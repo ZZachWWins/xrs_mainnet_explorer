@@ -285,7 +285,7 @@ export function createMarketViews(React, tools = {}) {
   // ---- Tokens and one token (token-views.mjs) -------------------------------------------
 
   const tokenViews = createTokenViews(React, tools);
-  const {PoolTable, Pager, cursorPaging, exactToken} = tokenViews.parts;
+  const {PoolTable, Pager, cursorPaging, exactToken, pairPart, pairName: pairOf, sideName} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
@@ -298,7 +298,7 @@ export function createMarketViews(React, tools = {}) {
   function poolFigures(pool, tokens, money, {places = null, headingLevel = 'h3'} = {}) {
     const a = tokens.get(pool.token_a), b = tokens.get(pool.token_b);
     const decimalsA = decimalsOf(tokens, pool.token_a), decimalsB = decimalsOf(tokens, pool.token_b);
-    const symbolA = symbolOf(a, pool.token_a), symbolB = symbolOf(b, pool.token_b);
+    const symbolA = sideName(pool.token_a, tokens), symbolB = sideName(pool.token_b, tokens);
     const ratio = decimalsA === null || decimalsB === null ? null : poolPriceText(pool.reserveA, decimalsA, pool.reserveB, decimalsB);
     const poolSays = ratio === null ? null : `1 ${symbolA} = ${localText(ratio)} ${symbolB}`;
     // The XRS price pool is priced the way the rest of the site prices XRS; the total is both sides at its own price.
@@ -418,7 +418,7 @@ export function createMarketViews(React, tools = {}) {
                   h('td', {'data-label': 'Contract', className: 'market-token-cell'},
                     readable ? link(`/contract/${encodeURIComponent(id)}`, h('code', {translate: 'no', title: id}, id), {className: 'market-contract-link', state: {from: 'contracts'}})
                       : h('code', {className: 'market-id is-odd', translate: 'no'}, id),
-                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairName(pool, ready.tokens)) : null),
+                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairOf(pool, ready.tokens)) : null),
                   h('td', {'data-label': 'Kind'}, kindText(typeOf(row))),
                   h('td', {'data-label': 'Owner'}, owner(row.owner)),
                   h('td', {'data-label': 'Status'}, status(row.is_active)));
@@ -452,16 +452,17 @@ export function createMarketViews(React, tools = {}) {
       state.status === 'loading' ? loading() : failed('This contract could not be loaded', retry));
     if (!ready.contract) return page('contract', h(RecordHeader, {back, icon: 'contract', title: 'Contract', id, copyLabel: 'Copy contract ID'}), empty('Contract not found'));
     const {contract, tokens} = ready, kind = contractKind(typeOf(contract));
-    const title = swap ? `${pairName(swap, tokens)} pool` : kind.name;
+    // A pool is named by its pair: a hidden token by its ID, and a copied, shared or mark-word symbol with its ID after it.
+    const title = swap ? h('span', {translate: 'no'}, pairOf(swap, tokens), ' pool') : kind.name;
     const created = Number.isSafeInteger(contract.created_slot) && contract.created_slot >= 0 ? contract.created_slot : null;
     const details = [
       fact('Kind', swap ? term('pool', 'Liquidity pool') : kindText(typeOf(contract)), 'kind'),
       fact(term('contract-owner', 'Owner'), owner(contract.owner), 'owner'),
       swap ? fact('Tokens', h('span', {className: 'market-stack'}, ...[swap.token_a, swap.token_b].map(token =>
-        h('span', {key: token}, link(`/token/${encodeURIComponent(token)}`, h('span', {translate: 'no'}, symbolOf(tokens.get(token), token)))))), 'tokens') : null,
+        h('span', {key: token}, link(`/token/${encodeURIComponent(token)}`, pairPart(token, tokens), {'aria-label': token})))), 'tokens') : null,
       swap ? fact('Share of supply', h('span', {className: 'market-stack'}, ...[[swap.token_a, swap.reserveA], [swap.token_b, swap.reserveB]].map(([token, held]) => {
         const share = shareFraction(held, tokens.get(token)?.current_supply);
-        return h('span', {key: token, className: 'market-share'}, h('span', {translate: 'no'}, symbolOf(tokens.get(token), token)), ' ', figure(percent(share)));
+        return h('span', {key: token, className: 'market-share'}, pairPart(token, tokens), ' ', figure(percent(share)));
       })), 'share') : null,
       created !== null ? fact('Created in', created > 0 ? blockLink(created) : 'At the start of the chain', 'created') : null,
       fact('Status', status(contract.is_active), 'status'),

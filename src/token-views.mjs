@@ -793,14 +793,29 @@ export function createTokenViews(React, tools = {}) {
    * How a token is named in a pair: its symbol, with its shortened ID after it when the symbol is
    * shared on this page, hidden, a copy of a network token's, or uses the words of a Xeris mark.
    */
-  function pairPart(tokenId, meta, shared) {
-    const row = meta.get(tokenId);
-    const who = row ? identity({...row, token_id: tokenId}) : null;
-    const symbol = who && !who.hidden ? who.symbol || who.name : '';
-    const flag = !symbol || who.hidden || who.lookalike || who.markWords || shared.has(fold(symbol)) && !isListed(tokenId);
+  function pairPart(tokenId, meta, shared = new Set()) {
+    const {symbol, flag} = namedAs(tokenId, meta, shared);
     return h('span', {className: 'market-pair-part'}, chain(symbol || middleId(tokenId)),
       flag && symbol ? h('span', {className: 'market-quiet-inline market-pair-id', translate: 'no', title: tokenId}, ' ' + middleId(tokenId, 16)) : null);
   }
+  /** What a token may be called beside a pool: its symbol (empty when hidden or unknown), and whether its shortened ID must follow it. */
+  function namedAs(tokenId, meta, shared = new Set()) {
+    const row = meta instanceof Map ? meta.get(tokenId) : null;
+    const who = row ? identity({...row, token_id: tokenId}) : null;
+    const symbol = who && !who.hidden ? who.symbol || who.name : '';
+    return {symbol, flag: !symbol || who.hidden || Boolean(who.lookalike) || who.markWords || shared.has(fold(symbol)) && !isListed(tokenId)};
+  }
+  /** The same rule in plain text, for amounts and prices: the symbol, the symbol then the shortened ID, or the shortened ID alone. */
+  function sideName(tokenId, meta, shared = new Set()) {
+    const {symbol, flag} = namedAs(tokenId, meta, shared);
+    return !symbol ? middleId(tokenId, 16) : flag ? symbol + ' ' + middleId(tokenId, 16) : symbol;
+  }
+  /** A pool's pair, "MVMNT / wXRS", each side named by the one rule above. */
+  function pairName(pool, meta, shared = sharedSymbols([pool.token_a, pool.token_b], meta)) {
+    return h('span', {className: 'market-pair', translate: 'no'}, pairPart(pool.token_a, meta, shared), ' / ', pairPart(pool.token_b, meta, shared));
+  }
+  /** The pair in plain text, for a label or the browser tab. */
+  const pairText = (pool, meta, shared = sharedSymbols([pool.token_a, pool.token_b], meta)) => sideName(pool.token_a, meta, shared) + ' / ' + sideName(pool.token_b, meta, shared);
   /** Folded symbols that two different tokens on this page share. */
   function sharedSymbols(ids, meta) {
     const seen = new Map(), shared = new Set();
@@ -816,8 +831,7 @@ export function createTokenViews(React, tools = {}) {
   /** A table of pools: pair, price in the pool, what it holds, fee. Every figure is the node's live reserve. */
   function PoolTable({pools, meta, caption = 'Pools, 25 per page', from = 'pools'}) {
     const shared = sharedSymbols(pools.flatMap(pool => [pool.token_a, pool.token_b]), meta);
-    const sideOf = tokenId => { const row = meta.get(tokenId); return {decimals: decimalsOf(row), symbol: (() => {
-      const who = row ? identity({...row, token_id: tokenId}) : null; return who && !who.hidden ? who.symbol || who.name || middleId(tokenId, 16) : middleId(tokenId, 16); })()}; };
+    const sideOf = tokenId => ({decimals: decimalsOf(meta.get(tokenId)), symbol: sideName(tokenId, meta, shared)});
     return h('div', {className: 'history-table-wrap market-table-wrap'},
       h('table', {className: 'history-table market-table market-pool-table'},
         h('caption', {className: 'sr-only'}, caption),
@@ -830,7 +844,7 @@ export function createTokenViews(React, tools = {}) {
             : poolRatioText(rb * 10n ** BigInt(a.decimals), ra * 10n ** BigInt(b.decimals));
           return h('tr', {key: pool.id},
             h('td', {'data-label': 'Pair', className: 'market-token-cell'},
-              link(`/contract/${enc(pool.id)}`, h('span', {className: 'market-pair'}, pairPart(pool.token_a, meta, shared), ' / ', pairPart(pool.token_b, meta, shared)),
+              link(`/contract/${enc(pool.id)}`, pairName(pool, meta, shared),
                 {className: 'market-token-link', state: {from}, 'aria-label': pool.id}),
               h('span', {className: 'market-quiet', translate: 'no', title: pool.id}, middleId(pool.id)),
               pool.is_active === false ? h('span', {className: 'market-quiet'}, 'Inactive') : null),
@@ -843,5 +857,5 @@ export function createTokenViews(React, tools = {}) {
   }
 
   return Object.freeze({TokensView, TokenView,
-    parts: Object.freeze({exactToken, PoolTable, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
+    parts: Object.freeze({exactToken, PoolTable, pairPart, pairName, pairText, sideName, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
 }

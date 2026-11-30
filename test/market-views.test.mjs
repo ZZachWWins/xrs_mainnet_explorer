@@ -10,6 +10,7 @@ import {createMarketViews, unitsText, ratioText, poolPriceText, percentText, sha
   poolShape, samplePrice, samplePicoDollars, stepPath, stepArea, unwatched, heldIndex, rawAmount, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
+import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 
 const OWNER = 'HJBaUVbGbRm1JFt6kuC9koxvx2H5NuPsxt4cMuR315iX', V1 = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL';
 const SIG = '2DbuhMZLxsRxQkSUiYrnhkHbuPR4hTmRszVjiRTFKqsyAXAgqKNVd5DpT2ch23c9bp5dFU36DGCw8FmX7wX2Moqz';
@@ -129,7 +130,7 @@ const HISTORY = {range: 'all', fromMs: START, toMs: NOW, recordingSinceMs: null,
   sample(Date.UTC(2026, 10, 28, 19, 30, 56), 2466055199338, 35101886, 'liquidity_added', 156168),
   {...sample(Date.UTC(2026, 10, 30, 6), 2466055199338, 35101886, null, 192000), kind: 'heartbeat', source: 'recorded', signature: null, blockHash: 'a'.repeat(64)}]};
 
-function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet'} = {}) {
+function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const loads = [];
   const imports = importModule ?? (async path => {
@@ -138,7 +139,7 @@ function page(view, {api = fakeApi(), params = {}, location = null, price = true
     throw new Error('Unknown module ' + path);
   });
   const Route = createMarketViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, useParams: () => params, useLocation: () => location,
-    useNavigate: () => () => {}, importModule: imports, now: () => NOW});
+    useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified});
   const element = h(Route, {view, Fallback: () => h('compiled', null, 'compiled view')});
   return {api, loads, element, render: () => harness.render(element), unmount: harness.unmount};
 }
@@ -384,6 +385,39 @@ test('a pool opened from Contracts goes back to Contracts; on Testnet no history
   const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}, location: {state: {from: 'contracts'}}, network: 'testnet', importModule});
   assert.deepEqual(links(all(tree, cls('record-head'))[0])[0], {to: '/contracts', text: 'Back to Contracts'});
   assert.equal(fetched, 0);
+  unmount();
+});
+
+// A user token calling itself "XRS", and a token the Xeris list hides, each in a pool with wXRS.
+const FAKE_XRS = {token_id: 'fake_xrs', name: 'XRS', symbol: 'XRS', decimals: 9, current_supply: '5000000000000', max_supply: '5000000000000', mint_authority: OWNER, created_slot: 77};
+const SECRET = {token_id: 'secret_tok', name: 'Rude Name', symbol: 'RUDE', decimals: 9, current_supply: '5000000000000', max_supply: '5000000000000', mint_authority: OWNER, created_slot: 78};
+const userPool = token => ({contract_id: 'pool_' + token, contract_type: 'swap', created_slot: 90, is_active: true, owner: OWNER,
+  state: {token_a: token, token_b: 'xrs_native', reserve_a: 5000000000000, reserve_b: 9000000000000, fee_bps: 30}});
+const userApi = () => {
+  const rows = [...TOKENS, FAKE_XRS, SECRET], pools = [FAKE_XRS, SECRET].map(token => ({pool_id: 'pool_' + token.token_id, ...userPool(token.token_id).state, is_active: true}));
+  return fakeApi({token: id => Promise.resolve(rows.find(row => row.token_id === id) || null),
+    tokenMeta: ids => Promise.resolve(new Map(rows.filter(row => ids.includes(row.token_id)).map(row => [row.token_id, row]))),
+    contract: id => Promise.resolve(id.startsWith('pool_') ? userPool(id.slice(5)) : REGISTRY),
+    page: kind => Promise.resolve(pageOf(kind === 'pools' ? pools : kind === 'contracts'
+      ? pools.map(pool => ({contract_id: pool.pool_id, created_slot: 90, is_active: true, owner: OWNER, type: 'Swap'})) : rows))});
+};
+const hiding = () => createVerifiedTokens({networks: {mainnet: []}, hidden: {mainnet: [{token_id: 'secret_tok', added: '2026-11-30'}]}});
+
+test('a pool of a token calling itself XRS names it with its ID after the symbol, in the title, the facts and the figures', async () => {
+  const {tree, unmount} = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi()});
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'XRS fake_xrs / wXRS pool');
+  const facts = words(all(tree, cls('market-facts'))[0]);
+  assert.match(facts, /TokensXRS fake_xrswXRS/);
+  assert.match(facts, /Share of supplyXRS fake_xrs 100%/);
+  assert.match(words(all(tree, cls('market-lead'))[0]), /1 XRS fake_xrs = 1\.80? wXRS.*5,000 XRS fake_xrs/);
+  unmount();
+});
+
+test('a pool of a hidden token names it only by its ID, never by its name or symbol', async () => {
+  const {tree, unmount} = await settle('contract', {params: {id: 'pool_secret_tok'}, api: userApi(), verified: hiding()});
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'secret_tok / wXRS pool');
+  assert.match(words(all(tree, cls('market-facts'))[0]), /Tokenssecret_tokwXRS/);
+  assert.doesNotMatch(words(all(tree, cls('market-cards'))[0]), /RUDE|Rude Name/);
   unmount();
 });
 
