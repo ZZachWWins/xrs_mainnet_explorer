@@ -40,7 +40,8 @@ test('every page of the explorer gets its own plain title and description', () =
     ['/tx/' + SIGNATURE, 'Transaction 3XjqbLiv…MMhhkn36 · Xeris Explorer', 'What this transaction did, its outcome and its block on Xeris Mainnet Beta.'],
     ['/block/186363', 'Block 186,363 · Xeris Explorer', 'The time, producer and transactions of block 186,363 on Xeris Mainnet Beta.'],
     ['/block/0', 'Block 0 · Xeris Explorer', 'The time, producer and transactions of block 0 on Xeris Mainnet Beta.'],
-    ['/token/xeris_usdc', 'Token xeris_usdc · Xeris Explorer', 'Supply and holders of this token on Xeris Mainnet Beta.'],
+    ['/token/xeris_usdc', 'Token xeris_usdc · Xeris Explorer', 'Supply, holders and price of this token on Xeris Mainnet Beta.'],
+    ['/token/' + 'lp_' + 'z'.repeat(30) + '_764612', 'Token lp_zzzzzzz…z_764612 · Xeris Explorer', 'Supply, holders and price of this token on Xeris Mainnet Beta.'],
     ['/contract/xrs-xusdc-mainnet-v1', 'Contract xrs-xusdc-mainnet-v1 · Xeris Explorer', 'Type, owner and recorded state of this contract on Xeris Mainnet Beta.'],
     ['/contract/' + 'a'.repeat(40) + 'tail0123', 'Contract aaaaaaaaaa…tail0123 · Xeris Explorer', 'Type, owner and recorded state of this contract on Xeris Mainnet Beta.'],
     ['/validator/' + VALIDATOR, 'Validator 4p897nUz…vnLoL · Xeris Explorer', 'Stake and blocks produced by this validator on Xeris Mainnet Beta.'],
@@ -71,6 +72,8 @@ test('?network=testnet says Testnet, and ?network=mainnet is the same as no choi
   assert.deepEqual(previewFor(at('/?network=testnet')),
     {title: 'Testnet · Xeris Explorer', description: 'Look up any wallet, transaction, block or token on Xeris Testnet, the practice network.'});
   assert.equal(previewFor(at('/tokens?network=testnet')).title, 'Tokens on Testnet · Xeris Explorer');
+  assert.deepEqual(previewFor(at('/token/lp_mvmnt_764612?network=testnet')),
+    {title: 'Token lp_mvmnt_764612 on Testnet · Xeris Explorer', description: 'Supply, holders and price of this token on Xeris Testnet.'});
   assert.deepEqual(previewFor(at('/tx/' + SIGNATURE + '?network=mainnet')), previewFor(at('/tx/' + SIGNATURE)));
   // The names are the ones the footer switch shows.
   assert.deepEqual(NETWORK_NAMES, Object.fromEntries(Object.entries(NETWORKS).map(([key, value]) => [key, value.name])));

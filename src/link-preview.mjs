@@ -60,7 +60,7 @@ const DETAILS = Object.freeze({
     say: (on, network) => network === 'mainnet' ? `Balance, transactions and charts for this wallet on ${on}.` : `Balance and transactions for this wallet on ${on}.`},
   tx: {valid: isSignature, show: id => shorten(id, 8, 8), name: 'Transaction', say: on => `What this transaction did, its outcome and its block on ${on}.`},
   block: {valid: isSlot, show: grouped, name: 'Block', say: (on, network, shown) => `The time, producer and transactions of block ${shown} on ${on}.`},
-  token: {valid: id => ID.test(id), show: shortName, name: 'Token', say: on => `Supply and holders of this token on ${on}.`},
+  token: {valid: id => ID.test(id), show: shortName, name: 'Token', say: on => `Supply, holders and price of this token on ${on}.`},
   contract: {valid: id => ID.test(id), show: shortName, name: 'Contract', say: on => `Type, owner and recorded state of this contract on ${on}.`},
   validator: {valid: isAddress, show: id => shorten(id, 8, 5), name: 'Validator', say: on => `Stake and blocks produced by this validator on ${on}.`},
 });
