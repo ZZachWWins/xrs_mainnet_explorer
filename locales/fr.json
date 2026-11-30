@@ -1101,7 +1101,7 @@
   },
   {
    "match": "^Slot #(\\d[\\d.,’' ]*)$",
-   "replace": "Slot #$1"
+   "replace": "Slot n° $1"
   },
   {
    "match": "^Avg block time: (\\d[\\d.,’' ]*)ms$",
@@ -1117,7 +1117,7 @@
   },
   {
    "match": "^Proposal #(\\d+)$",
-   "replace": "Proposition #$1"
+   "replace": "Proposition n° $1"
   },
   {
    "match": "^Price \\((\\S+)\\)$",
