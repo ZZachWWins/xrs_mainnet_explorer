@@ -364,6 +364,38 @@ html #network-freshness:empty{display:none}
 @media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
 @media(max-width:480px){.footer-network{padding:20px 12px}}
 
+/* The headings every page shares (src/page-kit.mjs): one for a list page, one for a record's
+   page. They sit on the page's own left edge, the same line the logo and the footer start on. */
+:root{--x-gutter:40px}
+@media(max-width:767px){:root{--x-gutter:16px}}
+
+/* A list page: the heading, one sentence, and a small note on the right. */
+.page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 32px;margin:0 0 32px}
+.page-head-text{flex:1 1 420px;min-width:0;max-width:760px}
+#root .page-head .page-title,.page-head .page-title{margin:0 0 12px;color:var(--x-text);font:800 clamp(28px,3.4vw,40px)/1.15 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.035em;text-transform:none;text-wrap:balance}
+.page-lede{margin:0;color:var(--x-text-body);font:400 18px/1.6 Inter,system-ui,sans-serif;text-wrap:balance}
+.page-head-aside{flex:0 0 auto;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+
+/* One record: the way back to its list, then what it is and its full identifier. */
+.record-head{margin:0 0 32px}
+#root .record-back,.record-back{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 12px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;text-decoration:none}
+#root .record-back:hover,.record-back:hover{color:var(--x-text)}
+#root .record-back:focus-visible,.record-back:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
+.record-head-main{display:flex;flex-wrap:wrap;align-items:center;gap:16px 20px;min-width:0}
+.record-tile{flex:none;display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:var(--x-radius-card,10px);background:var(--x-brand);color:var(--x-on-brand)}
+.record-head-text{flex:1 1 320px;min-width:0}
+#root .record-head .record-title,.record-head .record-title{margin:0 0 8px;color:var(--x-text);font:800 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.03em;text-transform:none;overflow-wrap:anywhere}
+.record-identity{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.record-id{min-width:0;padding:6px 10px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-inset);color:var(--x-accent);
+  font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.record-head-aside{flex:0 0 auto;margin-inline-start:auto;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.page-copy{flex:none}
+@media(max-width:640px){
+  .page-head,.record-head{margin-bottom:24px}
+  .page-lede{font-size:17px}
+  .record-tile{width:48px;height:48px}
+}
+
 /* Glossary help: a small round "?" beside a term and the note it opens
    (src/glossary.mjs). Every colour is a design token, so both themes follow.
    Rules are scoped under .glossary-hint so that page rules written for plain
