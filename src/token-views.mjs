@@ -563,7 +563,9 @@ export function createTokenViews(React, tools = {}) {
       const pool = poolRow(record);
       if (pool && (pool.token_a === id || pool.token_b === id)) found.set(pool.id, pool);
     }
-    const launchPool = launch.ok ? launch.value?.poolId : null;
+    // A launch counts only when the chain says it made this token: a mint authority alone does not tie them.
+    const made = launch.ok && plain(launch.value) && launch.value.tokenId === id ? launch.value : null;
+    const launchPool = made ? made.poolId : null;
     if (launchPool && !found.has(launchPool)) {
       const state = await settled(() => api.poolState(launchPool, {optional: true}));
       const pool = state.ok ? poolRow(state.value, launchPool) : null;
@@ -588,7 +590,7 @@ export function createTokenViews(React, tools = {}) {
     const others = [...new Set([...found.values()].flatMap(pool => [pool.token_a, pool.token_b]).filter(other => other !== id))];
     const meta = others.length ? await settled(() => api.tokenMeta(others)) : {ok: true, value: new Map()};
     const slot = stats.ok ? slotOf(stats.value?.current_slot) : null;
-    return {token, contract, launch: launch.ok && plain(launch.value) ? launch.value : null,
+    return {token, contract, launch: made,
       holders: holders.ok && plain(holders.value) ? holders.value : null, holdersError: holders.ok ? null : holders.error,
       pools: [...found.values()], xrsQuote: quote, xrsPool, meta: meta.ok && meta.value instanceof Map ? meta.value : new Map(), slot};
   }

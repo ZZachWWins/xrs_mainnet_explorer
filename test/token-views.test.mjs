@@ -460,6 +460,18 @@ test('the wXRS page reads the first 25 pools, as the Pools list does, however ma
   unmount();
 });
 
+test('a launch whose contract made another token is not shown as this token\'s launch', async () => {
+  const imposter = {token_id: 'imposter', name: 'Imposter', symbol: 'IMP', decimals: 9, current_supply: '5', max_supply: '9', mint_authority: 'mvmnt_764612', created_slot: 999};
+  const api = fakeApi({extra: [MVMNT, imposter], launches: {mvmnt_764612: MVMNT_LAUNCH}, states: {lp_mvmnt_764612_xrs_pool: MVMNT_POOL}});
+  const {tree, unmount} = await settle('token', {params: {id: 'imposter'}, api});
+  const said = words(tree);
+  assert.doesNotMatch(said, /was made through launch contract|Started its launch|Left for sale|Raised so far|lp_mvmnt_764612_xrs_pool/);
+  assert.equal(all(tree, cls('market-launch')).length, 0);
+  assert.match(words(all(tree, cls('market-summary-text'))[0]), /^IMP was made in block 999\./);
+  assert.equal(api.count('poolState'), 0, 'the other token\'s launch pool is not read');
+  unmount();
+});
+
 test('holders that add up to more than exists show no balance, no share and the one sentence that says why', async () => {
   const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
   const section = all(tree, cls('market-holders-section'))[0];
@@ -545,7 +557,7 @@ test('supply close to the limit is rounded down; zero supply says none exists ye
   assert.equal(all(made.tree, cls('market-amount'))[0].props.title, '999,999,999.99995 NEAR');
   made.unmount();
   const open = {...MVMNT, token_id: 'lp_zopen', mint_authority: 'zopen', current_supply: '0'};
-  made = await settle('token', {params: {id: 'lp_zopen'}, api: fakeApi({extra: [open], launches: {zopen: {...MVMNT_LAUNCH, contractId: 'zopen', finished: false, poolId: null, description: ''}}})});
+  made = await settle('token', {params: {id: 'lp_zopen'}, api: fakeApi({extra: [open], launches: {zopen: {...MVMNT_LAUNCH, contractId: 'zopen', tokenId: 'lp_zopen', finished: false, poolId: null, description: ''}}})});
   assert.match(words(all(made.tree, cls('market-summary-text'))[0]), /None exists yet\. Launch contract zopen holds the right to issue more\./);
   assert.match(words(all(made.tree, cls('market-launch'))[0]), /The launch is still open\./);
   assert.doesNotMatch(words(made.tree), /What the maker wrote/);
