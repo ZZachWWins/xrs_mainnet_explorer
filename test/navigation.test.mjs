@@ -88,12 +88,23 @@ test('built skip targets remain after navigation for every route and reachable d
 test('startup completion hands skip focus to content only while the loader still owns focus',async()=>{
   const source=await readFile(new URL('../src/bootstrap.mjs',import.meta.url),'utf8');
   const start=source.indexOf('const finishStartup = () => {'),end=source.indexOf('let retryTimer,',start);assert.ok(start>=0&&end>start);
-  const startup={hidden:false},skipLink={href:'#startup-loader'},root={setAttribute(name,value){assert.equal(name,'aria-busy');assert.equal(value,'false');}};
-  let focused=0,active=startup;const content={focus(options){assert.deepEqual(options,{preventScroll:true});focused++;}};
-  const document={get activeElement(){return active;},getElementById(id){assert.equal(id,'explorer-content');return content;}};
+  const panelButton={},elsewhere={};
+  const startup={hidden:false},skipLink={href:'#startup-loader'},root={setAttribute(name,value){assert.equal(name,'aria-busy');assert.equal(value,'false');},contains:node=>node===panelButton};
+  let focused=0,active=startup,focusin=null;const content={focus(options){assert.deepEqual(options,{preventScroll:true});focused++;}};
+  const body={};
+  const document={body,get activeElement(){return active;},getElementById(id){assert.equal(id,'explorer-content');return content;},
+    addEventListener(type,listener,capture){assert.equal(type,'focusin');assert.equal(capture,true);focusin=listener;}};
   const finish=Function('startup','skipLink','root','document',source.slice(start,end)+';return finishStartup;')(startup,skipLink,root,document);
   finish();assert.equal(focused,1);assert.equal(skipLink.href,'#explorer-content');assert.equal(startup.hidden,true);
   active={};finish();assert.equal(focused,1);
+  // An ordinary load: nothing was ever focused, so the page takes no focus (and draws no ring around itself).
+  active=body;finish();assert.equal(focused,1);
+  active=null;finish();assert.equal(focused,1);
+  // Focus sat on a button inside a panel that start-up then replaced: it moves to the new content.
+  focusin({target:panelButton});active=body;finish();assert.equal(focused,2);
+  focusin({target:panelButton});active={isConnected:false};finish();assert.equal(focused,3);
+  // Focus that moved to the top bar before the panel went stays where the reader put it.
+  focusin({target:elsewhere});active=body;finish();assert.equal(focused,3);
 });
 
 // ---- Plain-language sections, guided search and pasted links. All identifiers below are synthetic. ----

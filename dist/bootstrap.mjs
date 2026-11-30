@@ -167,8 +167,10 @@ const root = document.getElementById('root');
 const skipLink = document.getElementById('skip-to-content');
 const finishStartup = () => {
   // Focus that was on the loader, or was lost when a panel it sat in was replaced, goes to the new content.
+  // A reader who has not focused anything is left alone: the page must not take focus on an ordinary load.
   const active = document.activeElement;
-  const restoreFocus = active === startup || active === document.body || !active || active.isConnected === false;
+  const nowhere = !active || active === document.body || active.isConnected === false;
+  const restoreFocus = active === startup || (nowhere && focusHeld);
   startup.hidden = true; root.setAttribute('aria-busy', 'false');
   const content = document.getElementById('explorer-content');
   if (content) {
@@ -176,6 +178,9 @@ const finishStartup = () => {
     if (restoreFocus) content.focus({preventScroll:true});
   }
 };
+// Whether the reader's focus last sat on the loader or inside the page area, which start-up may replace.
+let focusHeld = false;
+document.addEventListener('focusin', event => { focusHeld = event.target === startup || root.contains(event.target); }, true);
 let retryTimer, freshnessRetryTimer;
 let healthTimer, healthStartedAt, lastVerifiedAt, healthState = 'verifying', network, statusOverride = null, paintedStatus = null;
 const duration = milliseconds => {

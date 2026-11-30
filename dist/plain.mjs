@@ -10,11 +10,14 @@ const RAW_DIGITS = /^(?:0|[1-9]\d{0,19})$/;
 const id = value => typeof value === 'string' && ID.test(value) ? value : '';
 const count = (value, fallback) => Number.isInteger(value) && value >= 1 && value <= 32 ? value : fallback;
 
-/** 'A1b2…9xYz'. A short value is returned as it is; nothing usable is '—'. Never throws. */
-export function shortAddress(value, lead = 4, tail = 4) {
+/**
+ * 'A1b2cc…dd9xYz': the first six and last six characters, the one way every address and signature
+ * is shortened on the site. A short value is returned as it is; nothing usable is '—'. Never throws.
+ */
+export function shortAddress(value, lead = 6, tail = 6) {
   const text = typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
   if (!text) return '—';
-  lead = count(lead, 4); tail = count(tail, 4);
+  lead = count(lead, 6); tail = count(tail, 6);
   const keep = lead + tail + 1;
   if (text.length <= keep) return text;
   // Whole characters only, so a value holding emoji is never cut through the middle of one.

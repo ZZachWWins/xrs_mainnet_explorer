@@ -1,12 +1,16 @@
 import {transactionStatus} from './view-loaders.mjs';
-import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, createActivityFeed} from './activity.mjs';
+import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, createActivityFeed, typeTerm} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime, relativeAge, timestampMs, createBlockTimes} from './chain-time.mjs';
 import {fallbackKit} from './experience.mjs';
 import {localText, localCount} from './numbers.mjs';
+import {createPageKit} from './page-kit.mjs';
 export {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount};
 
 const MAX_CACHED_PAGES=20;
 const ACTIVITY_PAGE_SIZE=25;
+// The archive hands out blocks 100 at a time; the list shows them 25 to a page, like Transactions.
+const BLOCK_PAGE_SIZE=25;
+const SYSTEM_PROGRAM='11111111111111111111111111111111';
 const REFRESH_MS=20_000;
 const TIME_RETRIES=4,TIME_RETRY_MS=21_000;
 // A download or a filter walks the whole history once. The archive is walked in full up
@@ -161,14 +165,32 @@ function csvFileName(network,address,now=new Date()) {
   return`xeris-${network==='mainnet'?'mainnet':'testnet'}-${who}-transactions${day}.csv`;
 }
 
-export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path)}={}) {
+/**
+ * Where one 25-block page of the Blocks list sits in the archive's 100-block pages.
+ * `stack` holds the archive pages already walked ({cursor, offset, index}: the archive cursor of
+ * the page, how many blocks come before it and the number of the 25-block page it starts), `part` the 25-block slice of the last one and
+ * `rows` how many blocks that archive page holds. Returns the slice and the numbers the
+ * pager needs. A part past the end of the page (or -1, "its last part") is clamped.
+ */
+export function blockPageWindow({stack,part,rows,cursor=null,size=BLOCK_PAGE_SIZE,total=null}) {
+  const parts=Math.max(1,Math.ceil(rows/size)),at=part<0||part>=parts?parts-1:part,offset=stack.at(-1)?.offset??0;
+  const start=at*size,end=Math.min(rows,start+size),first=offset+start+1,last=offset+end;
+  const index=(stack.at(-1)?.index??0)+at;
+  return{part:at,start,end,first:rows?first:0,last,index,hasPrevious:stack.length>1||at>0,hasNext:end<rows||Boolean(cursor),
+    pageCount:Number.isSafeInteger(total)&&total>0?Math.max(1,Math.ceil(total/size)):null};
+}
+
+export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path),document:page=globalThis.document}={}) {
   const h=React.createElement;
   // The experience kit adds values in the reader's currency, glossary help and name tags.
   // Each piece renders nothing when its feature is missing, so every view reads the same without it.
   const K=kit||fallbackKit();
+  // The headings every page shares: one for a list, one for a single record.
+  const PK=createPageKit(React,{Link,kit:K});
   const attempt=(run,fallback=null)=>{try{return run()??fallback;}catch{return fallback;}};
-  // A "?" beside a label. Only a few uncommon words carry one, so a page stays calm.
+  // A "?" beside a label, and a label with its "?" (a glossary id from src/glossary.mjs).
   const hint=id=>id?h(K.Hint,{id}):null;
+  const term=(id,label)=>id?h(K.Term,{id},label):label;
   // The value of a raw XRS amount in the reader's currency, shown plainly.
   const fiat=(raw,props={})=>h(K.Fiat,{raw,...props});
   const mainnet=client.network==='mainnet';
@@ -176,8 +198,17 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   const times=blockTimes||createBlockTimes({readers:[
     async slot=>client.network==='mainnet'?(await client.record('block',slot)).data.poh_timestamp:null,
     async slot=>api?(await api.block(slot,{optional:true}))?.poh_timestamp:null]});
-  const titles={blocks:'Blocks',block:'Block details',transaction:'Transaction details'};
+  const loadingText={blocks:'Loading blocks…',block:'Loading block…',transaction:'Loading transaction…'};
   const link=(to,text,props={})=>h(Link,{to,...props},text);
+  // The browser tab names the record the page shows ("Block 186,363 · Xeris Mainnet Beta Explorer").
+  function useTabTitle(text) {
+    React.useEffect(()=>{
+      if(typeof text!=='string'||!text||!page||typeof page.title!=='string')return undefined;
+      const before=page.title;
+      attempt(()=>{page.title=`${text} · ${before}`;});
+      return()=>attempt(()=>{page.title=before;});
+    },[text]);
+  }
   const duration=value=>value==null?'—':value<60_000?'Less than a minute old':value<3_600_000?`${Math.floor(value/60_000)} minutes old`:value<86_400_000?`${Math.floor(value/3_600_000)} hours old`:`${Math.floor(value/86_400_000)} days old`;
   // Counts and amounts are written by the same writer, in the reader's own grouping, so the two always
   // use the same separators and no number can be misread by a factor of 1,000.
@@ -206,9 +237,24 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       h('span',{className:'sr-only','aria-live':'polite'},feedback));
   }
 
+  // A copy action written out in words, for a whole record rather than one identifier ("Copy raw record").
+  function CopyTextButton({value,label}) {
+    const [state,setState]=React.useState('idle');
+    async function copy() {
+      try {
+        if(!globalThis.navigator?.clipboard?.writeText)throw Error('Clipboard unavailable');
+        await globalThis.navigator.clipboard.writeText(String(value));
+        setState('copied');globalThis.setTimeout(()=>setState('idle'),1800);
+      }catch{setState('error');globalThis.setTimeout(()=>setState('idle'),2200);}
+    }
+    return h('button',{type:'button',className:'history-quiet-action history-copy-text',onClick:copy},
+      h('span',{'aria-live':'polite'},state==='copied'?'Copied':state==='error'?'Copy failed. Try again.':label));
+  }
+
   // `tag` adds the name tag of a known address (validator, system program, pool): under it, or beside it in a table row.
-  function Identifier({value,to=null,compact=false,label='Copy',leading=12,trailing=10,tag=false}) {
-    const shown=compact?shortIdentifier(value,leading,trailing):String(value??'—');
+  // A compact identifier is shortened the one way the whole site uses: six characters, "…", six characters.
+  function Identifier({value,to=null,compact=false,label='Copy',tag=false}) {
+    const shown=compact?shortIdentifier(value):String(value??'—');
     const content=to?link(to,shown,{title:String(value),translate:'no'}):h('code',{title:String(value),translate:'no'},shown);
     const row=h('span',{className:`history-identifier-row${compact?' is-compact':''}`},content,h(CopyButton,{value,label}));
     return tag?h('span',{className:'history-identifier-stack'+(tag==='inline'?' is-inline':'')},row,h(K.NameTag,{address:value})):row;
@@ -250,13 +296,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     return value;
   }
 
-  // How much of the chain the archive holds. It follows the page content and stays closed until opened.
+  // How much of the chain the archive holds, at the end of the Blocks list only (a record that was
+  // found needs no note about where it came from). It stays closed until opened.
   // `snapshot` is the block a paged list is pinned to, when it has one.
   function Coverage({value,snapshot=null}) {
     if(!value)return null;
     const gaps=Array.isArray(value.gaps)?value.gaps:[];
     return h('details',{className:'history-coverage'},
-      h('summary',null,h('span',{className:'history-coverage-title'},'Archive coverage'),
+      h('summary',null,h('span',{className:'history-coverage-title'},term('archive-coverage','Archive coverage')),
         h('span',{className:'history-coverage-range'},`Blocks ${numeric(value.indexed_from)}–${numeric(value.tip?.slot)}`),
         value.stale&&h('span',{className:'history-status is-delayed'},'Updating')),
       h('dl',{className:'history-metrics'},
@@ -272,8 +319,13 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
 
   const details=(label,value,help=null)=>h('div',{className:'history-detail'},h('dt',null,label,hint(help)),h('dd',null,value));
   const statusTone=status=>['confirmed','success'].includes(status)?' is-positive':['failed'].includes(status)?' is-negative':['partial','pending','queued'].includes(status)?' is-pending':' is-neutral';
-  // A status is plain coloured words: no dot and no box.
-  const statusBadge=status=>h('span',{className:'history-outcome'+statusTone(status)},transactionStatus(status).label);
+  // A status is plain coloured words: no dot and no box. `explained` adds the bubble for that very outcome.
+  const statusBadge=(status,explained=false)=>{
+    const outcome=transactionStatus(status);
+    return h('span',{className:'history-outcome'+statusTone(status)},explained?term(outcome.term,outcome.label):outcome.label);
+  };
+  // A column heading with its "?": only the headings that hide a meaning carry one.
+  const heading=(name,id=null)=>h('th',{key:name,scope:'col',className:id?'has-hint':undefined},term(id,name));
   const firstDecoded=tx=>tx?.instructions?.find(ix=>ix?.decoded)?.decoded||null;
   const transactionType=tx=>{
     const labels=(tx?.instructions||[]).map(ix=>instructionLabel(ix?.decoded));
@@ -300,41 +352,61 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // An XRS amount with its value after it; anything else as it is.
   const amountNode=value=>value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
 
-  const DIRECTIONS={in:['In','Received by this wallet'],out:['Out','Sent from this wallet'],self:['Self','Sent to itself']};
-  function Party({value,kind='address',wallet=null}) {
+  function Party({value,kind='address'}) {
     if(!value)return h('span',{className:'activity-party is-empty'},'—');
-    if(value===wallet)return h('span',{className:'activity-party is-self',title:value},'This wallet');
     return h('span',{className:'activity-party-stack'},
-      link((kind==='contract'?'/contract/':kind==='token'?'/token/':'/account/')+value,shortIdentifier(value,6,6),{title:value,className:'activity-party',translate:'no'}),
+      link((kind==='contract'?'/contract/':kind==='token'?'/token/':'/account/')+value,shortIdentifier(value),{title:value,className:'activity-party',translate:'no'}),
       h(K.NameTag,{address:value}));
   }
 
+  // On a wallet's own list one column names the other side: "To 6Vci5F…UMb7tw" for money sent,
+  // "From 9w1q4q…XZ6SGn" for money received. The sign and colour of the amount carry the direction.
+  function OtherParty({row,wallet}) {
+    const side=(word,value,kind='address')=>value&&value!==wallet
+      ?h('span',{className:'activity-with'},h('span',{className:'activity-with-word'},word),' ',h(Party,{value,kind}))
+      :h(Party,{value:''});
+    if(row.direction==='self')return h('span',{className:'activity-party is-self'},'To itself');
+    if(row.direction==='in')return side('From',row.from);
+    const to=row.to?side('To',row.to,row.toKind||'address'):row.token?side('To',row.token,'token'):null;
+    if(row.direction==='out')return to||h(Party,{value:''});
+    // The wallet only took part (it signed for others, say): both sides are named.
+    return h('span',{className:'activity-with-both'},side('From',row.from),to);
+  }
+
+  // The list of transactions, for the whole chain or for one wallet. On a wide screen it is a table;
+  // where the panel is narrow every row becomes a short card of three lines: what it was and how much,
+  // who it went between and its value, then when and how it ended. The two headings that hide a
+  // meaning (Type and Outcome) carry their "?", and stay above the cards as a small key.
   function ActivityTable({rows,wallet=null,timeFor,settled,now}) {
-    // Column headings are plain words. The direction column needs no visible heading: its cells say IN or OUT.
-    const columns=['Transaction','Block','Time','Type','From',...(wallet?['Direction']:[]),'To','Amount','Outcome'];
-    return h('div',{className:'history-table-wrap',tabIndex:0,role:'region','aria-label':'Transactions table'},h('table',{className:'history-table history-transaction-table activity-table'},
+    const columns=[['Transaction'],['Block'],['Time'],['Type','transaction-type'],...(wallet?[['Other party']]:[['From'],['To']]),['Amount'],['Outcome','outcome']];
+    return h('div',{className:'history-table-wrap history-list-wrap',tabIndex:0,role:'region','aria-label':'Transactions table'},h('table',{className:'history-table history-transaction-table activity-table'+(wallet?' is-wallet':'')},
       h('caption',{className:'sr-only'},wallet?'Transactions involving this wallet, newest first':'Transactions, newest first'),
-      h('thead',null,h('tr',null,...columns.map(name=>h('th',{key:name,scope:'col'},name==='Direction'?h('span',{className:'sr-only'},name):name)))),
+      h('thead',null,h('tr',null,...columns.map(([name,id])=>heading(name,id)))),
       h('tbody',null,...rows.map(row=>{
-        const way=DIRECTIONS[row.direction],sign=row.native&&row.amount!=='—'?(row.direction==='in'?'+':row.direction==='out'?'−':''):'';
-        const priced=row.native===true&&typeof row.amountRaw==='string';
+        const sign=row.native&&row.amount!=='—'?(row.direction==='in'?'+':row.direction==='out'?'−':''):'';
+        const priced=row.native===true&&typeof row.amountRaw==='string',slot=Number.isSafeInteger(row.slot);
         return h('tr',{key:row.signature},
-          h('td',{'data-label':'Transaction'},h(Identifier,{value:row.signature,to:'/tx/'+row.signature,compact:true,leading:8,trailing:6,label:'Copy transaction signature'})),
-          h('td',{'data-label':'Block',className:'history-number'},Number.isSafeInteger(row.slot)?link('/block/'+row.slot,numeric(row.slot)):'—'),
-          h('td',{'data-label':'Time'},h(TimeCell,{value:timeFor(row),pending:!settled,now})),
-          h('td',{'data-label':'Type'},row.type),
-          h('td',{'data-label':'From'},h(Party,{value:row.from,wallet})),
-          wallet&&h('td',{'data-label':'Direction',className:'activity-direction-cell'},way?h('span',{className:'activity-direction is-'+row.direction,title:way[1]},way[0]):h('span',{className:'activity-direction is-other',title:'This wallet took part in the transaction'},'—')),
-          h('td',{'data-label':'To'},row.to?h(Party,{value:row.to,kind:row.toKind||'address',wallet}):row.token?h(Party,{value:row.token,kind:'token'}):h(Party,{value:''})),
-          h('td',{'data-label':'Amount',className:'history-number activity-amount'+(sign==='+'?' is-in':sign==='−'?' is-out':'')},
+          h('td',{'data-label':'Transaction',className:'activity-cell-signature'},h(Identifier,{value:row.signature,to:'/tx/'+row.signature,compact:true,label:'Copy transaction signature'})),
+          h('td',{'data-label':'Block',className:'activity-cell-block'},slot?link('/block/'+row.slot,numeric(row.slot)):'—'),
+          h('td',{'data-label':'Time',className:'activity-cell-time'},h(TimeCell,{value:timeFor(row),pending:!settled,now}),
+            // On a card the block number follows the time on its line.
+            slot?h('span',{className:'activity-card-block'},link('/block/'+row.slot,`Block ${numeric(row.slot)}`)):null),
+          // The type opens the transaction, so a card (which leaves the signature out) still leads to it.
+          h('td',{'data-label':'Type',className:'activity-cell-type'},link('/tx/'+row.signature,row.type,{className:'activity-type'})),
+          ...(wallet?[h('td',{key:'party','data-label':'Other party',className:'activity-cell-party'},h(OtherParty,{row,wallet}))]
+            :[h('td',{key:'from','data-label':'From',className:'activity-cell-from'},h(Party,{value:row.from})),
+              h('td',{key:'to','data-label':'To',className:'activity-cell-to'},row.to?h(Party,{value:row.to,kind:row.toKind||'address'}):row.token?h(Party,{value:row.token,kind:'token'}):h(Party,{value:''}))]),
+          h('td',{'data-label':'Amount',className:'history-number activity-amount activity-cell-amount'+(sign==='+'?' is-in':sign==='−'?' is-out':'')},
             h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},sign+shown(row.amount)),
               priced?fiat(row.amountRaw,{className:'activity-fiat'}):null)),
-          h('td',{'data-label':'Outcome'},statusBadge(row.status)));
+          h('td',{'data-label':'Outcome',className:'activity-cell-outcome'},statusBadge(row.status)));
       }))));
   }
 
-  function pagerNav({label,index,pageCount,hasNext,busy,go}) {
-    const last=pageCount?pageCount-1:null;
+  // First / Previous / "Page 2 of 5" / Next / Last. `jumpLast` is false where the last page cannot be
+  // reached in one step (the archive hands out blocks only from the newest end).
+  function pagerNav({label,index,pageCount,hasNext,busy,go,jumpLast=true}) {
+    const last=pageCount&&jumpLast?pageCount-1:null;
     return h('nav',{className:'history-pagination activity-pagination','aria-label':label},
       h('div',{className:'history-pagination-controls'},h('button',{type:'button',disabled:busy||index===0,onClick:()=>go(0)},'First'),h('button',{type:'button',disabled:busy||index===0,onClick:()=>go(index-1)},'Previous')),
       h('span',null,`Page ${numeric(index+1)}${pageCount?` of ${numeric(pageCount)}`:''}`),
@@ -347,7 +419,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
    * archive and adds newer live rows. A wallet can also be filtered by direction
    * and saved as a CSV file; both read the whole history first.
    */
-  function ActivityPanel({address=null,summary=false,onCoverage=null,onCount=null}) {
+  function ActivityPanel({address=null,summary=false,onCount=null}) {
     const [version,setVersion]=React.useState(0);
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
     const [view,setView]=React.useState({feed,index:0,retry:0}),[stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
@@ -360,7 +432,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const state=stored.feed===feed&&stored.key===key?stored:{status:'loading',previous:stored.feed===feed||stored.result?.mode==='live'&&stored.result.page===0&&index===0?stored.result:null};
     React.useEffect(()=>{
       let active=true;
-      feed.page(index).then(result=>{if(active){setStored({status:'ready',feed,key,result});onCoverage?.(result.coverage||null);}})
+      feed.page(index).then(result=>{if(active)setStored({status:'ready',feed,key,result});})
         .catch(()=>{if(active)setStored({status:'error',feed,key});});
       return()=>{active=false;};
     },[feed,key]);
@@ -515,7 +587,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:['—',null];};
     const overview=summary&&result?h('dl',{className:'history-metrics activity-summary'},
       // The archive holds every transaction the wallet ever made, so its count is a lifetime count and says so.
-      fact(result.mode==='archive'&&result.total!==null?'Lifetime transactions':'Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,
+      fact(result.mode==='archive'&&result.total!==null?term('lifetime-transactions','Lifetime transactions'):'Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,
         result.mode!=='archive'?'Recent only':result.total===null?'Full history':mainnet?'On Xeris Mainnet Beta':'On Xeris Testnet'),
       fact('Received / sent',result.counts?`${numeric(result.counts.in)} / ${numeric(result.counts.out)}`:'—',result.counts?.self?`${numeric(result.counts.self)} to itself`:null),
       fact('First activity',...(result.first?edge(result.first):[result.total===0?'None':'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
@@ -547,35 +619,53 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       body);
   }
 
+  // The Blocks list. Hash and Produced by are the two headings a newcomer cannot guess, so they
+  // carry the "?". A block with no transactions shows its 0 quietly, so the busy ones stand out.
   function blockTable(rows) {
-    return h('div',{className:'history-table-wrap',tabIndex:0,role:'region','aria-label':'Blocks table'},h('table',{className:'history-table history-block-table'},
+    return h('div',{className:'history-table-wrap history-list-wrap',tabIndex:0,role:'region','aria-label':'Blocks table'},h('table',{className:'history-table history-block-table'},
       h('caption',{className:'sr-only'},'Blocks, newest first'),
-      h('thead',null,h('tr',null,...['Block','Hash','Proposer','Transactions','Time'].map(name=>h('th',{key:name,scope:'col'},name)))),
+      h('thead',null,h('tr',null,heading('Block'),heading('Hash','hash'),heading('Produced by','proposer'),
+        h('th',{key:'count',scope:'col',className:'history-number'},'Transactions'),heading('Time'))),
       h('tbody',null,...rows.map(block=>h('tr',{key:block.hash},
-        h('td',{'data-label':'Block'},link('/block/'+block.slot,numeric(block.slot))),
-        h('td',{'data-label':'Hash'},h(Identifier,{value:block.hash,to:'/history/block/'+block.hash,compact:true,label:'Copy block hash'})),
-        h('td',{'data-label':'Proposer'},block.proposer?h(Identifier,{value:block.proposer,to:'/account/'+block.proposer,compact:true,label:'Copy proposer address',tag:'inline'}):'—'),
-        h('td',{'data-label':'Transactions',className:'history-number'},numeric(block.transaction_count)),
-        h('td',{'data-label':'Time'},h(TimeCell,{value:block.poh_timestamp})))))));
+        h('td',{'data-label':'Block',className:'block-cell-number'},link('/block/'+block.slot,numeric(block.slot))),
+        h('td',{'data-label':'Hash',className:'block-cell-hash'},h(Identifier,{value:block.hash,to:'/history/block/'+block.hash,compact:true,label:'Copy block hash'})),
+        h('td',{'data-label':'Produced by',className:'block-cell-producer'},block.proposer?h(Identifier,{value:block.proposer,to:'/account/'+block.proposer,compact:true,label:'Copy validator address'}):'—'),
+        h('td',{'data-label':'Transactions',className:'history-number block-cell-count'+(block.transaction_count===0?' is-zero':'')},numeric(block.transaction_count)),
+        h('td',{'data-label':'Time',className:'block-cell-time'},h(TimeCell,{value:block.poh_timestamp})))))));
   }
 
+  // Stepping to the block before or after is the main way around a block page, so each step is a
+  // full-height link beside the heading.
   function AdjacentBlocks({value,coverage}) {
     const {previous,next,previousState,nextState}=adjacentArchivedSlots(value.slot,coverage);
     return h('nav',{className:'history-adjacent','aria-label':'Previous and next block'},
-      previous?link('/history/block/'+previous,`← Block ${numeric(previous)}`):h('span',null,previousState==='boundary'?'First block':'Previous block not available'),
-      next?link('/history/block/'+next,`Block ${numeric(next)} →`):h('span',null,nextState==='boundary'?'Latest block':'Next block not available'));
+      previous!==null?link('/history/block/'+previous,`← Block ${numeric(previous)}`,{className:'history-adjacent-link',rel:'prev'}):h('span',{className:'history-adjacent-end'},previousState==='boundary'?'First block':'Previous block not available'),
+      next!==null?link('/history/block/'+next,`Block ${numeric(next)} →`,{className:'history-adjacent-link',rel:'next'}):h('span',{className:'history-adjacent-end'},nextState==='boundary'?'Latest block':'Next block not available'));
   }
 
-  function Instruction({instruction}) {
+  // The program an instruction ran. The built-in one is named in words; its row of 1s stays in the link's title and the copy.
+  function Program({value}) {
+    if(!value)return null;
+    if(value===SYSTEM_PROGRAM)return h('span',{className:'history-identifier-row history-program'},
+      h('span',{className:'glossary-term'},link('/account/'+value,'System program',{title:value}),hint('system-program')),h(CopyButton,{value,label:'Copy program address'}));
+    return h(Identifier,{value,to:'/account/'+value,compact:true,label:'Copy program address',tag:true});
+  }
+
+  // One step of a transaction. `told` is true when the sentence at the top of the page already says
+  // who sent what to whom for this step, so only its name and program are shown and its values stay
+  // in "Decoded fields".
+  function Instruction({instruction,told=false}) {
     const decoded=instruction?.decoded||{},facts=[];
     if(decoded.token_id)facts.push(['Token',h('span',{className:'history-identifier-stack'},link('/token/'+decoded.token_id,decoded.token_id,{translate:'no'}),h(K.NameTag,{address:decoded.token_id}))]);
     if(decoded.contract_id)facts.push(['Contract',h('span',{className:'history-identifier-stack'},link('/contract/'+decoded.contract_id,decoded.contract_id,{translate:'no'}),h(K.NameTag,{address:decoded.contract_id}))]);
     if(decoded.method)facts.push(['Method',h('code',{translate:'no'},decoded.method)]);
-    for(const side of ['from','to'])if(decoded[side])facts.push([side==='from'?'From':'To',h(Identifier,{value:decoded[side],to:'/account/'+decoded[side],compact:true,label:`Copy ${side} address`,tag:true})]);
-    if(decoded.amount_raw)facts.push(['Amount',amountNode(instructionValue(decoded))]);
+    if(!told){
+      for(const side of ['from','to'])if(decoded[side])facts.push([side==='from'?'From':'To',h(Identifier,{value:decoded[side],to:'/account/'+decoded[side],compact:true,label:`Copy ${side} address`,tag:true})]);
+      if(decoded.amount_raw)facts.push(['Amount',amountNode(instructionValue(decoded))]);
+    }
     return h('article',{className:'history-instruction'},
       h('div',{className:'history-instruction-heading'},h('div',null,h('span',null,`Instruction ${instruction.index+1}`),h('h3',null,instructionLabel(decoded))),
-        instruction.program_id&&h(Identifier,{value:instruction.program_id,to:'/account/'+instruction.program_id,compact:true,label:'Copy program address',tag:true})),
+        h(Program,{value:instruction.program_id})),
       facts.length?h('dl',{className:'history-facts'},...facts.map(([label,value])=>details(label,value))):null,
       h('details',null,h('summary',null,'Decoded fields'),h('pre',null,JSON.stringify(decoded,null,2))));
   }
@@ -584,19 +674,13 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   function Effects({effects}) {
     const kind=effect=>{const label=instructionLabel({type:effect.tx_type});return label==='Unparsed instruction'?effect.tx_type||'—':label;};
     return h('div',{className:'history-table-wrap',tabIndex:0,role:'region','aria-label':'Transaction results'},h('table',{className:'history-table history-effects-table'},
-      h('caption',{className:'sr-only'},'Results of this transaction'),h('thead',null,h('tr',null,...['Type','From','To','Amount','Validation'].map(v=>h('th',{key:v,scope:'col'},v)))),
+      h('caption',{className:'sr-only'},'Results of this transaction'),h('thead',null,h('tr',null,heading('Type','transaction-type'),heading('From'),heading('To'),
+        h('th',{key:'Amount',scope:'col',className:'history-number'},'Amount'),heading('Validation'))),
       h('tbody',null,...effects.map((effect,index)=>h('tr',{key:effect.receipt_id||index},h('td',{'data-label':'Type'},kind(effect)),
         h('td',{'data-label':'From'},effect.from?h(Identifier,{value:effect.from,to:'/account/'+effect.from,compact:true,label:'Copy sender address',tag:'inline'}):'—'),
         h('td',{'data-label':'To'},effect.to?h(Identifier,{value:effect.to,to:'/account/'+effect.to,compact:true,label:'Copy recipient address',tag:'inline'}):'—'),
         h('td',{'data-label':'Amount',className:'history-number'},amountNode(effectValue(effect))),
         h('td',{'data-label':'Validation'},effect.validation==='wire_fields_match'?'Verified':'Not reported'))))));
-  }
-
-  // The link to the live node's own copy is offered for blocks, which the node keeps. It keeps a
-  // transaction only briefly, so a transaction's link would nearly always lead back to this record.
-  function RecordActions({value,livePath}) {
-    return h('div',{className:'history-record-actions'},livePath&&link(livePath+'?source=live','Open live node view',{className:'history-quiet-link'}),
-      h(CopyButton,{value:JSON.stringify(value,null,2),label:'Copy raw record'}));
   }
 
   function BlockTimeDetail({slot,known=null}) {
@@ -605,14 +689,23 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     return h('time',{dateTime:isoTime(value),title:formatUTC(value)},`${formatDateTime(value)} (${relativeAge(value,now)})`);
   }
 
+  // The block page's one plain sentence: when it was produced and what it holds, as one text.
+  function BlockSentence({slot,known=null,count=null}) {
+    const value=useBlockTime(slot,known),now=useNow(),n=Number.isSafeInteger(count)&&count>=0?count:null;
+    if(value===null)return n===null?null:h('span',null,n===0?'This block holds no transactions.':n===1?'This block holds 1 transaction.':`This block holds ${numeric(n)} transactions.`);
+    const when=`${formatDateTime(value)} (${relativeAge(value,now)})`;
+    return h('time',{dateTime:isoTime(value),title:formatUTC(value)},n===null?`Produced on ${when}.`:n===0?`Produced on ${when}, with no transactions.`
+      :n===1?`Produced on ${when}, with 1 transaction.`:`Produced on ${when}, with ${numeric(n)} transactions.`);
+  }
+
   // One piece of the plain-language sentence: words stay words, and every address,
-  // contract or token becomes a link to its own page.
+  // contract or token becomes a link to its own page, shortened the one way the site uses.
   function storyPart(part,index) {
     const value=typeof part?.value==='string'?part.value:'',id=SAFE_ID.test(value)?value:null;
     const linked=(to,text)=>h('span',{key:index,className:'tx-party'},link(to+id,text,{title:id,translate:'no'}),h(K.NameTag,{address:id}));
-    if(part.type==='address'&&id){const short=attempt(()=>K.shortAddress(id,6,6),id);return linked('/account/',typeof short==='string'&&short?short:id);}
-    if(part.type==='contract'&&id)return linked('/contract/',id.length>28?shortIdentifier(id,10,8):id);
-    if(part.type==='token'&&id)return linked('/token/',id.length>28?shortIdentifier(id,10,8):id);
+    if(part.type==='address'&&id)return linked('/account/',shortIdentifier(id));
+    if(part.type==='contract'&&id)return linked('/contract/',id.length>28?shortIdentifier(id):id);
+    if(part.type==='token'&&id)return linked('/token/',id.length>28?shortIdentifier(id):id);
     if(part.type==='amount'){
       const priced=part.native===true&&typeof part.raw==='string';
       return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,shown(value)),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
@@ -634,69 +727,79 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     },[language]);
     const said=attempt(()=>typeof K.describeActivity==='function'?K.describeActivity(row,{t:K.t}):null);
     const parts=Array.isArray(said?.parts)?said.parts.filter(part=>part&&typeof part.value==='string'&&part.value):[];
-    const outcome=attempt(()=>K.outcomeSentence(value.status),'');
     return h('section',{className:'history-record-section tx-story'},
-      // The sentence is the heading of this box. The status sits alone in the top right corner,
-      // and the line under the sentence never repeats it.
+      // The sentence is the heading of this box. The outcome sits alone in the top right corner, with
+      // the bubble that says what that outcome means; the line under the sentence says when and where.
       h('div',{className:'tx-story-top'},h('h2',{className:'tx-headline'},...(parts.length?parts.map(storyPart):[transactionType(value)])),
-        h('p',{className:'tx-story-status'},statusBadge(value.status))),
-      typeof outcome==='string'&&outcome?h('p',{className:'tx-outcome'},outcome):null,
+        h('p',{className:'tx-story-status'},statusBadge(value.status,true))),
       h('p',{className:'tx-when'},h(BlockTimeDetail,{slot:value.slot,known:value.block_time_ms}),h('span',{className:'tx-when-divider','aria-hidden':'true'},'·'),
         link('/block/'+value.slot,`Block ${numeric(value.slot)}`)));
   }
 
-  function record(kind,value,coverage,livePath) {
-    if(kind==='block')return h(React.Fragment,null,
-      h(AdjacentBlocks,{value,coverage}),
-      h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,`Block ${numeric(value.slot)}`),h(RecordActions,{value,livePath})),
-        h('dl',{className:'history-details'},details('Block hash',h(Identifier,{value:value.hash,label:'Copy block hash'})),
-          details('Previous block hash',value.previous_hash?h(Identifier,{value:value.previous_hash,to:'/history/block/'+value.previous_hash,label:'Copy previous block hash'}):'First produced block'),
-          details('Proposer',h(Identifier,{value:value.proposer,to:'/account/'+value.proposer,label:'Copy proposer address',tag:true}),'proposer'),
-          details('Produced',h(BlockTimeDetail,{slot:value.slot,known:value.poh_timestamp})),details('Produced (UTC)',formatUTC(value.poh_timestamp)),details('Transactions',numeric(value.transaction_count)))),
-      h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Transactions')),
-        value.transactions.length?h('ol',{className:'history-record-list'},...value.transactions.map((signature,index)=>h('li',{key:signature},h('span',null,String(index+1).padStart(2,'0')),h(Identifier,{value:signature,to:'/tx/'+signature,compact:true,label:'Copy transaction signature'})))):h('p',{className:'history-empty-inline'},'No transactions in this block.')),
-      h('details',{className:'history-raw'},h('summary',null,'Raw archive record'),h('pre',null,JSON.stringify(value,null,2))));
+  // The closed box at the end of a record: the record exactly as stored, and the actions on it, named in words.
+  const rawRecord=(title,value,{wire=null,live=null}={})=>{
+    const json=JSON.stringify(value,null,2);
+    return h('details',{className:'history-raw'},h('summary',null,title),
+      h('div',{className:'history-raw-actions'},wire!==null&&h(CopyTextButton,{value:wire,label:'Copy signed wire'}),h(CopyTextButton,{value:json,label:'Copy raw record'}),
+        live&&link(live,'Same block, read from the node',{className:'history-quiet-link'})),
+      wire!==null&&h('pre',null,wire),h('pre',null,json));
+  };
+
+  // The body of one block or one transaction, under its RecordHeader. Each fact is said once.
+  function record(kind,value,livePath) {
+    if(kind==='block'){
+      const count=Number.isSafeInteger(value.transaction_count)?value.transaction_count:Array.isArray(value.transactions)?value.transactions.length:null;
+      const list=Array.isArray(value.transactions)?value.transactions:[];
+      return h(React.Fragment,null,
+        h('section',{className:'history-record-section block-summary'},
+          h('p',{className:'block-sentence'},h(BlockSentence,{slot:value.slot,known:value.poh_timestamp,count})),
+          h('dl',{className:'history-details'},
+            details('Produced by',value.proposer?h(Identifier,{value:value.proposer,to:'/account/'+value.proposer,label:'Copy validator address',tag:true}):'—','proposer'),
+            details('Previous block hash',value.previous_hash?h(Identifier,{value:value.previous_hash,to:'/history/block/'+value.previous_hash,label:'Copy previous block hash'}):'First produced block'))),
+        h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Transactions')),
+          list.length?h('ol',{className:'history-record-list'},...list.map((signature,index)=>h('li',{key:signature},h('span',null,String(index+1).padStart(2,'0')),
+            h(Identifier,{value:signature,to:'/tx/'+signature,compact:true,label:'Copy transaction signature'})))):h('p',{className:'history-empty-inline'},'No transactions in this block.')),
+        rawRecord('Raw archive record',value,{live:livePath?livePath+'?source=live':null}));
+    }
     const summary=activityFromArchive(value),amount=transactionValue(value),effects=Array.isArray(value.effects)?value.effects:[];
+    const instructions=Array.isArray(value.instructions)?value.instructions:[];
+    // The sentence at the top names the sender, the amount and the recipient whenever the kit can write it.
+    const told=typeof attempt(()=>K.describeActivity)==='function';
+    const lone=told&&instructions.length===1&&(()=>{
+      const decoded=instructions[0]?.decoded||{};
+      return(!decoded.from||decoded.from===summary.from)&&(!decoded.to||decoded.to===summary.to)&&(!decoded.amount_raw||instructionAmount(decoded)===summary.amount);
+    })();
     return h(React.Fragment,null,
       h(TransactionStory,{value,row:summary}),
-      // Help marks stay on the three words a newcomer is least likely to know: Signature, Signer and Instructions.
-      h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,transactionType(value)),h(RecordActions,{value,livePath})),
-        h('dl',{className:'history-details'},details('Signature',h(Identifier,{value:value.signature,label:'Copy transaction signature'}),'signature'),details('Block',link('/block/'+value.slot,numeric(value.slot))),
-          details('Outcome',statusBadge(value.status)),details('Time',h(BlockTimeDetail,{slot:value.slot,known:value.block_time_ms})),
+      // The heading is the kind of transaction, with the bubble that explains that kind.
+      h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,term(typeTerm(instructions[0]?.decoded?.type),transactionType(value)))),
+        h('dl',{className:'history-details'},
+          // The sentence shortens both sides; their full addresses, with a copy button each, are here.
           details('From',summary.from?h(Identifier,{value:summary.from,to:'/account/'+summary.from,label:'Copy sender address',tag:true}):'—'),
           details('To',summary.to?h(Identifier,{value:summary.to,to:(summary.toKind==='contract'?'/contract/':'/account/')+summary.to,label:'Copy recipient',tag:true}):'—'),
-          details('Amount',amountNode(amount)),details('Signer',h(Identifier,{value:value.signer,to:'/account/'+value.signer,label:'Copy signer address',tag:true}),'signer'),
-          details('Instructions',numeric(value.instructions?.length),'instruction'))),
+          (!told||effects.length>1)&&details('Amount',amountNode(amount)),
+          details('Signer',h(Identifier,{value:value.signer,to:'/account/'+value.signer,label:'Copy signer address',tag:true}),'signer'),
+          details('Instructions',numeric(instructions.length),'instruction'))),
       effects.length>0&&h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Results')),h(Effects,{effects})),
       h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Instructions')),
-        ...value.instructions.map(instruction=>h(Instruction,{instruction,key:instruction.index}))),
-      h('details',{className:'history-raw'},h('summary',null,'Signed wire data and raw record'),h(CopyButton,{value:value.wire_base64,label:'Copy signed wire'}),h('pre',null,value.wire_base64),h('pre',null,JSON.stringify(value,null,2))));
+        ...instructions.map(instruction=>h(Instruction,{instruction,told:lone,key:instruction.index}))),
+      rawRecord('Signed wire data and raw record',value,{wire:typeof value.wire_base64==='string'?value.wire_base64:null}));
   }
 
-  function Pagination({stack,response,onFirst,onPrevious,onNext}) {
-    return h('nav',{className:'history-pagination','aria-label':'Archive pages'},h('div',{className:'history-pagination-controls'},
-      h('button',{type:'button',disabled:stack.length===1,onClick:onFirst},'First'),h('button',{type:'button',disabled:stack.length===1,onClick:onPrevious},'Previous')),
-      h('span',null,`Page ${numeric(stack.length)} · ${numeric(response.data.length)} records`),
-      h('button',{type:'button',disabled:!response.cursor,onClick:onNext},'Next'));
-  }
-
-  // The top of a page: where you are, then its title. Nothing else sits above the content.
-  const breadcrumb=(...steps)=>h('nav',{className:'history-breadcrumb','aria-label':'Breadcrumb'},...steps.flatMap(([text,to],index)=>[
-    index?h('span',{'aria-hidden':'true'},'/'):null,to?link(to,text):h('span',{'aria-current':'page'},text)]));
-
+  const FIRST_PAGE=Object.freeze({cursor:null,offset:0,index:0});
   function HistoryRoute({kind='blocks',Fallback=null}) {
     const location=useLocation(),key=kind+':'+location.pathname;
     const id=location.pathname.split('/').filter(Boolean).at(-1);
     const wantsLive=Boolean(Fallback)&&new URLSearchParams(location.search).get('source')==='live';
-    const [pages,setPages]=React.useState({key,stack:[null]}),[stored,setState]=React.useState({status:'loading'}),[retry,setRetry]=React.useState(0);
-    const cache=React.useRef(new Map()),[feedCoverage,setFeedCoverage]=React.useState(null);
+    const [pages,setPages]=React.useState({key,stack:[FIRST_PAGE],part:0}),[stored,setState]=React.useState({status:'loading'}),[retry,setRetry]=React.useState(0);
+    const cache=React.useRef(new Map());
     const isActivity=kind==='transactions'||kind==='address';
-    const stack=pages.key===key?pages.stack:[null],cursor=stack.at(-1),cacheKey=key+':'+(cursor||'first');
+    const stack=pages.key===key?pages.stack:[FIRST_PAGE],part=pages.key===key?pages.part:0,cursor=stack.at(-1).cursor,cacheKey=key+':'+(cursor||'first');
     const state=stored.key===cacheKey?stored:{status:'loading'};
     // One record can be on the live node, in the archive, or in both: the node keeps only its newest
     // records and the archive runs a little behind it. So before either view gives up, the other source
     // is asked, and a reader who opens a record gets it from whichever one has it.
-    const isRecord=kind==='transaction'||kind==='block'&&/^\d+$/.test(id);
+    const isBlock=kind==='block',isTransaction=kind==='transaction',isRecord=isTransaction||isBlock&&/^\d+$/.test(id);
     const canAsk=Boolean(Fallback)&&mainnet&&isRecord&&typeof(kind==='transaction'?api?.transaction:api?.block)==='function';
     const [asked,setAsked]=React.useState({key:null,held:null}),askKey=key+':'+retry;
     // true: the node has it. false: the node answered that it does not. 'unknown': it could not be asked. null: asking.
@@ -724,46 +827,69 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         setState(tagged);
       });
     },[key,cursor,live,retry]);
+    // A record page is named after its record ("Block 186,363", "Transaction 2DbuhM…X2Moqz"), in its heading and in the browser tab.
+    const loaded=(isBlock||isTransaction)&&state.status==='ready'?state.response?.data||null:null;
+    const shortSlot=/^\d{1,15}$/.test(id)?Number(id):null;
+    const recordTitle=isTransaction?`Transaction ${shortIdentifier(loaded?.signature||id)}`
+      :isBlock?(Number.isSafeInteger(loaded?.slot)?`Block ${numeric(loaded.slot)}`:shortSlot!==null?`Block ${numeric(shortSlot)}`:'Block'):null;
+    useTabTitle(kind==='blocks'?'Blocks':kind==='transactions'?'Transactions':kind==='address'?'Wallet transactions':recordTitle);
     if(live){
       // While the node is being asked, the page waits rather than showing a view that may have nothing to show.
       if(canAsk&&held===null)return h('main',{className:'history-view','aria-busy':true},
-        h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,`Loading ${(titles[kind]||titles.blocks).toLowerCase()}…`)));
+        h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,loadingText[kind]||loadingText.blocks)));
       return h(Fallback);
     }
     if(isActivity&&(mainnet||api)){
-      const heading=kind==='address'?`Activity for ${shortIdentifier(id)}`:'Transactions';
       return h('main',{className:'history-view'},
-        breadcrumb(['Overview','/'],[heading]),
-        h('div',{className:'history-hero'},h('div',null,h('h1',null,heading),
-          kind==='address'&&h('p',null,link('/account/'+id,'Balance and wallet details'))),
-          kind==='address'&&h(Identifier,{value:id,label:'Copy address'})),
-        h(ActivityPanel,{key:kind+':'+id,address:kind==='address'?id:null,summary:kind==='address',onCoverage:setFeedCoverage}),
-        mainnet&&Coverage({value:feedCoverage}));
+        kind==='address'
+          ?h(PK.RecordHeader,{back:{to:'/balances',label:'Back to Wallets'},icon:'wallet',title:'Wallet transactions',id,copyLabel:'Copy address',
+            aside:link('/account/'+id,'Balance and wallet details',{className:'history-quiet-link'})})
+          :h(PK.PageHeader,{title:'Transactions',hint:'transaction',lede:'Every transaction on Xeris, newest first.'}),
+        h(ActivityPanel,{key:kind+':'+id,address:kind==='address'?id:null,summary:kind==='address'}));
     }
     if(client.network!=='mainnet')return Fallback?h(Fallback):h('main',{className:'history-view'},h('h1',null,'Historical archive'),h('p',null,'The archive covers Mainnet. Choose Mainnet to browse its full history.'));
     // From here on the page is a Mainnet archive page: the block list, one block or one transaction.
-    const response=state.response,isList=kind!=='block'&&kind!=='transaction';
-    const livePath=kind==='block'&&/^\d+$/.test(id)?'/block/'+id:null;
+    const response=state.response,isList=!isBlock&&!isTransaction;
+    const livePath=isBlock&&/^\d+$/.test(id)?'/block/'+id:null;
     // Too new for the archive, but the live node has it: its view is shown until the archive catches up.
     if(missing&&canAsk&&held===true)return h(Fallback);
     const waiting=state.status==='loading'||missing&&canAsk&&held===null;
     if(state.status==='unavailable'&&Fallback)return h(React.Fragment,null,
       h('aside',{className:'history-fallback',role:'status'},h('strong',null,'History is updating. '),'Recent network activity remains visible.'),h(Fallback));
-    const title=titles[kind]||titles.blocks;
-    const trail=kind==='transaction'?[['Transactions','/transactions'],['Transaction']]:kind==='block'?[['Blocks','/history/blocks'],['Block']]:[['Blocks']];
-    const pagination=response&&isList?Pagination({stack,response,onFirst:()=>setPages({key,stack:[null]}),onPrevious:()=>setPages({key,stack:stack.slice(0,-1)}),onNext:()=>setPages({key,stack:[...stack,response.cursor]})}):null;
+    // The top of the page: a list's title with its bubble and one sentence, or a record's way back, name and full identifier.
+    const recordId=isBlock?loaded?.hash||(shortSlot===null?id:null):isTransaction?loaded?.signature||id:null;
+    const top=isList?h(PK.PageHeader,{title:'Blocks',hint:'block',lede:'Each block is a batch of transactions added to the chain, newest first.'})
+      :h(PK.RecordHeader,{back:isBlock?{to:'/history/blocks',label:'Back to Blocks'}:{to:'/transactions',label:'Back to Transactions'},icon:isBlock?'block':'transaction',
+        title:recordTitle,id:recordId,copyLabel:isBlock?'Copy block hash':'Copy transaction signature',tag:recordId?hint(isBlock?'hash':'signature'):null,
+        aside:isBlock&&loaded?h(AdjacentBlocks,{value:loaded,coverage:response?.coverage}):null});
+    let body=null;
+    if(!waiting&&state.status==='ready'&&isList){
+      // Each archive page of up to 100 blocks is shown 25 at a time, the same as Transactions.
+      const total=Number.isSafeInteger(response.coverage?.counts?.blocks)?response.coverage.counts.blocks:null;
+      const at=blockPageWindow({stack,part,rows:response.data.length,cursor:response.cursor,total});
+      const go=target=>{
+        if(target<=0)return setPages({key,stack:[FIRST_PAGE],part:0});
+        if(target<at.index)return at.part>0?setPages({key,stack,part:at.part-1}):setPages({key,stack:stack.slice(0,-1),part:-1});
+        if(at.end<response.data.length)return setPages({key,stack,part:at.part+1});
+        if(response.cursor)return setPages({key,stack:[...stack,{cursor:response.cursor,offset:(stack.at(-1).offset||0)+response.data.length,index:at.index+1}],part:0});
+        return undefined;
+      };
+      const pager=at.hasPrevious||at.hasNext?pagerNav({label:'Block pages',index:at.index,pageCount:at.pageCount,hasNext:at.hasNext,busy:false,go,jumpLast:false}):null;
+      const range=!response.data.length?'':total!==null?`Showing ${numeric(at.first)}–${numeric(at.last)} of ${numeric(total)} blocks`:`Showing ${numeric(at.first)}–${numeric(at.last)} blocks`;
+      body=h(React.Fragment,null,
+        range&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range',role:'status'},range)),
+        response.data.length?h(React.Fragment,null,pager,blockTable(response.data.slice(at.start,at.end)),pager):h('section',{className:'history-state'},h('h2',null,'No blocks on this page')),
+        // How much of the chain the archive holds is said once, at the end of the list.
+        Coverage({value:response.coverage,snapshot:response.snapshot_tip}));
+    }
     return h('main',{className:'history-view','aria-busy':waiting},
-      breadcrumb(['Overview','/'],...trail),
-      h('div',{className:'history-hero'},h('div',null,h('h1',null,title))),
-      waiting?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,`Loading ${title.toLowerCase()}…`)):
+      top,
+      waiting?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,loadingText[kind]||loadingText.blocks)):
       state.status==='unavailable'?h('section',{className:'history-state',role:'status'},h('h2',null,'History is updating'),h('p',null,'Recent activity is on the overview.'),link('/','Open overview',{className:'history-primary-action'})):
       state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,state.error.code==='NOT_INDEXED'?'Not found':'History is updating'),
         h('p',null,state.error.code==='NOT_INDEXED'?'Check that the number, hash or signature is complete and that you are on the right network.':'Please try again in a moment.'),
         h('button',{type:'button',onClick:()=>{cache.current.clear();setRetry(value=>value+1);}},'Try again')):
-      isList?h(React.Fragment,null,pagination,response.data.length?blockTable(response.data):
-        h('section',{className:'history-state'},h('h2',null,'No blocks on this page')),pagination):record(kind,response.data,response.coverage,livePath),
-      // How much the archive covers follows the content of every page.
-      Coverage({value:response?.coverage||state.error?.coverage,snapshot:isList?response?.snapshot_tip:null}));
+      isList?body:record(kind,response.data,livePath));
   }
   // The wallet's charts are their own module, fetched the first time a reader opens them, so
   // the list never waits for them and keeps working when they cannot be loaded.
@@ -864,8 +990,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     return h('ol',{className:'recent-activity'},...state.rows.map(row=>{
       const value=row.timestamp??times.get(row.slot),priced=row.native===true&&typeof row.amountRaw==='string';
       return h('li',{key:row.signature},
-        h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature,6,4),{title:row.signature,className:'recent-signature',translate:'no'}),
-          h('span',{className:'recent-route',translate:'no'},row.from?shortIdentifier(row.from,4,4):'—',' → ',row.to?shortIdentifier(row.to,4,4):'—')),
+        h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature),{title:row.signature,className:'recent-signature',translate:'no'}),
+          h('span',{className:'recent-route',translate:'no'},row.from?shortIdentifier(row.from):'—',' → ',row.to?shortIdentifier(row.to):'—')),
         h('div',{className:'recent-value'},h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),
           h('span',{className:'recent-meta'},priced?fiat(row.amountRaw,{compact:true,className:'recent-fiat'}):null,
             value!==null?h('time',{dateTime:isoTime(value),title:formatDateTime(value)+' · '+formatUTC(value)},relativeAge(value,now)):h('span',null,`Block ${numeric(row.slot)}`))));

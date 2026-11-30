@@ -254,11 +254,12 @@ html :is(.site-choice,.site-footer .network-choice) button:focus-visible{z-index
 
 /* ==== Top bar =================================================================
    One calm row on the page's own grid: the XRS price, which network this is and
-   whether it is live, then on the right the three fields. Nothing in it is boxed
-   except the controls, and nothing in it makes the row jump: the two quiet notes
-   (how fresh the data is, and the audit) are shown only when there is room for
-   them whole, the freshness note first. */
-.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;padding:8px max(40px,calc((100vw - 1200px)/2));
+   whether it is live, then on the right the two compact fields. Nothing in it is
+   boxed except the controls, and nothing in it makes the row jump: the quiet note on
+   how fresh the data is shows only when there is room for it whole. Its edges are the
+   page's own gutter (--x-gutter), the line the logo, every page and the footer start on. */
+.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;
+  padding:8px max(var(--x-gutter,40px),calc((100% - 1280px)/2 + var(--x-gutter,40px)));
   border-bottom-color:var(--x-border-soft);font:500 14px/1.5 Inter,system-ui,sans-serif}
 .network-identification{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:2px 14px;width:auto;min-width:0}
 .network-identification>*{white-space:nowrap}
@@ -281,30 +282,22 @@ html[data-freshness="delayed"] #network-status{color:var(--x-warning)}
 html[data-freshness="unavailable"] #network-status{color:var(--x-negative)}
 html #network-freshness{color:var(--x-text-dim);font-size:13px;font-weight:400}
 html #network-freshness:empty{display:none}
-/* The audit statement is two quiet words here; the footer gives the full sentence. */
-.network-audit{display:none;margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;text-align:start}
-.network-audit strong{display:block;flex:none;min-height:0;padding:0;padding-inline-start:18px;border:0;border-inline-start:1px solid var(--x-border-soft);border-radius:0;background:none;
-  color:var(--x-text-dim);font:inherit;letter-spacing:0;text-transform:lowercase;white-space:nowrap}
-.network-audit strong::first-letter{text-transform:uppercase}
-.network-audit span{display:none}
-/* The three fields: one size, a clear gap, and never squeezed. If a long language name
+/* The two fields: one size, a clear gap, and never squeezed. If a long language name
    or price leaves no room beside them, they move together to a row of their own. */
 .quick-controls{display:flex;flex:none;align-items:stretch;gap:12px;margin-inline-start:auto}
 .quick-controls:empty{display:none}
 .quick-controls .site-field{flex:none;min-width:124px}
 
 @media(min-width:768px){
-  /* One row. Each quiet note is a strip one line high whose words drop out of sight,
-     whole, when the strip is narrower than they are, so a note is never cut short and
-     never pushes the fields down. The strips ask for no room of their own. */
+  /* One row. The freshness note is a strip one line high whose words drop out of sight,
+     whole, when the strip is narrower than they are, so it is never cut short and never
+     pushes the fields down. The strip asks for no room of its own. */
   .network-identification{display:contents}
   .network-identification>*{flex:none}
   .network-price{margin-inline-end:18px;padding-inline-end:18px}
   @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{margin-inline-end:18px}}
-  html #network-freshness,.network-audit{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden}
-  html #network-freshness{flex:1000 1 0;max-width:max-content}
-  .network-audit{flex:1 1 0}
-  #network-freshness::before,.network-audit::before{content:"";flex:none;width:18px;height:1.5em}
+  html #network-freshness{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden;flex:1000 1 0;max-width:max-content}
+  #network-freshness::before{content:"";flex:none;width:18px;height:1.5em}
   .quick-controls{padding-inline-start:18px}
 }
 @media(max-width:900px){
@@ -314,9 +307,9 @@ html #network-freshness:empty{display:none}
   .quick-controls .site-field::after{inset-inline-end:13px}
 }
 @media(max-width:767px){
-  /* Phones: the price and the network on one row, then Currency and Language side by
-     side at full width. Appearance is in the footer. */
-  .network-bar{row-gap:8px;padding:8px 16px 10px}
+  /* Phones: one quiet line, the price and the network. Currency, Language and Appearance
+     live in the footer's Preferences, so nothing is drawn above the logo. */
+  .network-bar{row-gap:8px;padding-block:8px 10px}
   .network-identification{flex:1 1 100%;min-height:28px;gap:2px 29px;overflow:hidden;overflow:clip visible}
   /* The line between the price and the network is drawn in the gap before the network.
      When a long price or status puts the network on a row of its own, the line falls
@@ -329,22 +322,11 @@ html #network-freshness:empty{display:none}
   /* The status line already says whether the data is live or late, in words and colour.
      The freshness note is left out here so the bar never changes height under a thumb. */
   html #network-freshness{display:none}
-  /* The two fields share the row equally. A language is always named in full, so its
-     field takes more than its half when a long name needs it, and Currency has the rest. */
-  .quick-controls{flex:1 1 100%;margin:0}
-  .quick-controls .site-field{flex:1 1 0;min-width:0}
-  .quick-controls .site-field.is-language{min-width:auto;max-width:68%}
-  /* There is room here for a larger label. */
-  .site-field-label{font-size:13px}
-}
-@media(max-width:480px){
-  .network-bar{padding:8px 12px 10px}
+  .quick-controls{display:none}
 }
 @media(max-width:359px){
-  /* The narrowest phones: a little tighter, so the same two fields still fit. */
+  /* The narrowest phones: a little tighter, so the price and the network share the line. */
   html #network-status,html[data-freshness] #network-status{font-size:13px}
-  .quick-controls .site-field{padding-inline:11px 32px}
-  .quick-controls .site-field::after{inset-inline-end:12px}
 }
 @media(prefers-reduced-motion:reduce){
   .site-field,.site-select select,.site-button,html :is(.site-choice,.site-footer .network-choice) button{transition:none}
@@ -358,11 +340,10 @@ html #network-freshness:empty{display:none}
    even if the footer itself cannot load. The footer moves them into its Network section. */
 .site-footer{display:block;margin:0;border-top:1px solid var(--x-border-soft);background:var(--x-bg-table);color:var(--x-text-body)}
 .site-footer [hidden]{display:none}
-.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px 40px}
+.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px var(--x-gutter,40px)}
 .footer-network-label{color:var(--x-text);font:600 15px/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
 .footer-network .network-choice{flex:0 1 320px}
-@media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
-@media(max-width:480px){.footer-network{padding:20px 12px}}
+@media(max-width:767px){.footer-network{padding-block:20px}.footer-network .network-choice{flex-basis:100%}}
 
 /* Japanese has no spaces to break at: where the browser can, a line breaks between phrases, never inside a word
    or a date, and a long-vowel mark never starts a line. Range buttons keep each label on one line. */
@@ -456,7 +437,8 @@ html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-
    token. Nothing animates except a short colour change on hover, which is switched
    off for readers who ask for reduced motion. */
 .site-footer{font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px 40px 24px}
+/* Its edges are the page's own gutter, the line the logo and every page start on. */
+.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px var(--x-gutter,40px) 24px}
 .site-footer :where(p,h2,ul){margin:0}
 .site-footer a{color:var(--x-text-body);text-decoration:none;transition:color .15s ease}
 .site-footer a:hover{color:var(--x-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
@@ -534,7 +516,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   .site-footer-field.is-appearance .site-footer-notes{margin:0}
 }
 @media(max-width:767px){
-  .site-footer-inner{padding:40px 16px 20px}
+  .site-footer-inner{padding-block:40px 20px}
   .site-footer-grid,.site-footer-row,.site-footer-fields,.site-footer-field.is-appearance{column-gap:24px}
 }
 @media(max-width:639px){
@@ -545,7 +527,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   .site-footer-bottom{align-items:flex-start;flex-direction:column}
 }
 @media(max-width:480px){
-  .site-footer-inner{padding:36px 12px 20px}
+  .site-footer-inner{padding-block:36px 20px}
 }
 @media(prefers-reduced-motion:reduce){
   .site-footer a{transition:none}
@@ -557,13 +539,13 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 /* Header: wordmark, guided search and the section links. Loaded after explorer.css
    and refines its header rules; every colour is a palette token so day and night match. */
 .explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border)}
-.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px 40px 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px var(--x-gutter,40px) 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
 
 .explorer-wordmark{flex:0 0 auto;min-height:44px;color:var(--x-text);border-radius:var(--x-radius,6px)}
 .explorer-wordmark span span{color:var(--x-accent)}
 
 /* Search: the text box leads, the type choice is a quiet second step. */
-.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:720px}
+.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:780px}
 .explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:48px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
 .explorer-search:focus-within{border-color:var(--x-focus);box-shadow:0 0 0 3px var(--x-focus-halo)}
 .explorer-search:has(input[aria-invalid=true]){border-color:var(--x-negative)}
@@ -572,14 +554,13 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
   font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
-.explorer-search-shortcut{width:auto;margin:0 10px 0 2px;border:0;background:none;color:var(--x-text-dim)}
-.explorer-search:focus-within .explorer-search-shortcut{display:none}
 /* Unseen copies of the field's hints, kept only so their width can be measured in the reader's language. */
 .explorer-search-hints{display:none!important}
 .explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
 .explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}
-.explorer-search select{-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
+/* The type menu is as wide as the type it shows, not its longest option, so the text box keeps the room. */
+.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
@@ -601,8 +582,10 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search-assist p{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}
 .explorer-search-assist p>span{display:block}
 /* While an error shows, the empty polite region stays available to screen readers but takes no room. */
-.explorer-search-assist.is-error .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.explorer-search-assist:is(.is-error,.is-tip) .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .explorer-search-assist .explorer-search-tip{color:var(--x-text-dim)}
+/* While the field is empty: how to come back to it from any page. */
+.explorer-search-assist.is-tip{color:var(--x-text-dim)}
 .explorer-search-assist-icon{flex:0 0 auto;margin-top:1px;color:var(--x-text-dim)}
 .explorer-search-assist.is-ready{color:var(--x-text)}
 .explorer-search-assist.is-ready .explorer-search-assist-icon{color:var(--x-positive)}
@@ -615,7 +598,8 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 @keyframes explorer-assist-arrive{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
 /* Section links. Longer words in other languages wrap onto a second row instead of scrolling out of sight. */
-.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 30px;flex-wrap:wrap;gap:0 6px;overflow:visible}
+/* A link's words start on the gutter: the link's own 10px of padding is taken from it. */
+.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 6px;overflow:visible}
 .explorer-navigation a{position:relative;min-height:48px;padding:0 10px;border-bottom:0;border-radius:var(--x-radius,6px);color:var(--x-text-dim);font:500 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.005em}
 .explorer-navigation a:hover{color:var(--x-text)}
 .explorer-navigation a[aria-current]{color:var(--x-text);font-weight:500}
@@ -631,10 +615,10 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 @media(min-width:901px){.explorer-search-assist:not(.is-idle){min-height:58px;align-items:center}}
 /* Tablet and phone: the links fold into a menu and the search takes its own full row, always in view. */
 @media(max-width:900px){
- .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px 40px 18px}
+ .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px var(--x-gutter,40px) 18px}
  .explorer-menu{display:inline-flex;margin-left:auto}
  .explorer-search-field{flex-basis:100%;max-width:none}
- .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px 40px 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
+ .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px var(--x-gutter,40px) 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
  .explorer-navigation.is-open{display:grid}
  .explorer-navigation a{min-height:48px;padding:4px 12px;border-bottom:0;border-radius:var(--x-radius,6px);font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
  .explorer-navigation a:hover{background:var(--x-bg-hover)}
@@ -643,25 +627,26 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  .explorer-navigation a[aria-current]::after{content:none}
 }
 @media(max-width:767px){
- .explorer-header-main{padding:12px 16px 16px}
+ .explorer-header-main{padding-block:12px 16px}
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
  /* Wide enough for the longest "any type" in the languages offered; a shorter one takes only the room it needs. */
  .explorer-search select{max-width:134px;padding:0 26px 0 10px}
  .explorer-search-type-icon{right:7px}
- .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px 14px}
+ .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding-block:8px 14px}
 }
 @media(max-width:480px){
- .explorer-header-main{padding:10px 12px 14px}
- .explorer-navigation{padding:8px 12px 12px}
+ .explorer-header-main{padding-block:10px 14px}
+ .explorer-navigation{padding-block:8px 12px}
  .explorer-search-icon{display:none}
  .explorer-search input{padding-left:12px}
  .explorer-search button{width:46px;min-width:46px;margin-left:0;padding:0}
  .explorer-search button>span{display:none}
  .explorer-search-submit-icon{display:block}
 }
-@media(hover:none){.explorer-search-enter,.explorer-search-shortcut{display:none}}
+/* The keyboard shortcut is told only where there is a keyboard to press it on. */
+@media(hover:none){.explorer-search-enter,.explorer-search-field .explorer-search-assist.is-tip{display:none}}
 /* Where the system replaces colours, the open section is marked by an underline instead of a tint. */
 @media(forced-colors:active){.explorer-navigation a[aria-current]{text-decoration:underline;text-underline-offset:6px}.explorer-navigation a[aria-current]::after{content:none}}
 @media(prefers-reduced-motion:reduce){.explorer-search-assist{animation:none}}
@@ -673,21 +658,20 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
    Corners are var(--x-radius) or var(--x-radius-small): nothing here is a pill,
    and a status is plain coloured words (see 90-shape.css). */
 
-/* Page top: where you are, then the title. The content starts right after. */
-.history-view .history-breadcrumb{margin-bottom:18px}
-.history-breadcrumb>span[aria-hidden="true"]{color:var(--x-text-dim)}
-.history-view .history-hero{margin-bottom:4px}
-#root .history-view .history-hero h1,.history-view .history-hero h1{margin:0}
-.history-view .history-hero>div>p{margin:8px 0 0;font-size:14px}
+/* The top of every page is the shared page kit heading (src/page-kit.mjs, 26-page-kit.css).
+   On a block page the previous and next blocks sit on its right, as full-height links
+   that are easy to press, with no box around them. */
+.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 24px;margin:0}
+.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:0}
+.history-view a.history-adjacent-link,.history-adjacent-end{display:inline-flex;align-items:center;min-height:44px;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.history-adjacent-end{color:var(--x-text-dim)}
+@media(max-width:640px){
+ .history-view .record-head-aside:has(>.history-adjacent){flex:1 1 100%;margin-inline-start:0}
+ .history-view .history-adjacent{justify-content:space-between;width:100%}
+}
 
-/* Previous and next block share one line, at any width. */
-.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 16px}
-.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:auto}
-
-/* Sections: one sentence-case heading each, with any actions on its right (under it when there is no room). */
+/* Sections: one sentence-case heading each. */
 .history-view .history-section-heading{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 24px}
-.history-view .history-record-actions{width:auto;gap:12px}
-.history-view .history-record-actions>*{flex:0 0 auto}
 #root .history-view .history-section-heading h2,.history-view .history-section-heading h2{margin:0}
 #root .history-view h3,.history-view h3{letter-spacing:0;text-transform:none}
 .history-section-heading+.history-instruction,.history-section-heading+.history-record-list,.history-section-heading+.history-table-wrap,.history-section-heading+.history-empty-inline{margin-top:14px}
@@ -707,7 +691,20 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .history-identifier-stack>.history-identifier-row{max-width:100%}
 .history-identifier-stack.is-inline{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .history-identifier-stack>a{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.activity-direction{border-radius:var(--x-radius-small)}
+/* A wallet's list names the other side in one column: "To 6Vci5F…UMb7tw", "From 9w1q4q…XZ6SGn". */
+.activity-with{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;min-width:0}
+.activity-with-word{color:var(--x-text-dim);font-size:13px}
+.activity-with-both{display:flex;flex-direction:column;gap:4px}
+/* The type opens the transaction: in the table it reads as plain text until pointed at. */
+.history-view a.activity-type{color:var(--x-text);text-decoration:none}
+.history-view a.activity-type:hover{color:var(--x-accent);text-decoration:underline}
+.activity-cell-block{font-variant-numeric:tabular-nums}
+/* The block number beside the time is for the card layout only; the table has its own Block column. */
+.activity-card-block{display:none}
+/* A block with no transactions shows its 0 quietly, so the blocks that did something stand out. */
+.history-block-table td.block-cell-count.is-zero{color:var(--x-text-dim)}
+/* A heading with a "?" keeps the label and the button on one line. */
+.history-table th.has-hint .glossary-term{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 
 /* Copy buttons are a quiet icon beside the value they copy; the box appears on hover and after a copy. */
 .history-view .history-copy:not(.is-copied){border-color:transparent;background:transparent!important;color:var(--x-text-dim)}
@@ -761,9 +758,20 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .tx-amount{white-space:nowrap}
 .tx-amount strong{font-weight:800}
 .tx-amount .fiat-secondary{font-size:max(.62em,13px);font-weight:500}
-.tx-outcome{margin:12px 0 0;color:var(--x-text-body);font-size:15px;line-height:1.5}
-.tx-when{margin:4px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-when{margin:8px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-story-status .glossary-term{display:inline-flex;align-items:center;gap:6px}
+
+/* Block page: one plain sentence, then who produced it and the block before it. */
+.block-sentence{margin:0;color:var(--x-text);font:600 clamp(17px,1.6vw,20px)/1.5 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
+.block-summary .history-details{margin-top:12px}
+
+/* The built-in program is named in words, with its bubble and its copy button beside it. */
+.history-program .glossary-term{display:inline-flex;align-items:center;gap:6px}
 .tx-when-divider{margin:0 8px;color:var(--x-text-faint)}
+
+/* The raw record's actions are named in words, side by side, inside the closed box. */
+.history-raw-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 12px}
+.history-view .history-copy-text{min-height:44px}
 
 /* The two closed rows that end a page (raw record, archive coverage) are quiet and alike. */
 .history-view details.history-raw,.history-view details.history-coverage{padding-top:6px;padding-bottom:6px;box-shadow:none}
@@ -904,23 +912,31 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
 /* The box's one column is held to the box, so a long word in a label wraps instead of pushing the box wider. */
 @supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
-.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:anywhere;hyphens:auto}
+/* A label wraps between its words and never inside one ("Circulating / supply", not "sup- / ply"); only a single
+   word longer than the whole box is hyphenated. Japanese and Chinese have no spaces, so there the line breaks between
+   phrases ("累計 / トランザクション"), never inside a word. */
+.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word;text-wrap:balance}
+/* Only a long word ("Marktkapitalisierung") may be hyphenated, and only where it cannot fit whole. */
+.home-stat-label{hyphens:auto;hyphenate-limit-chars:14 6 6}
+:is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1,.home-lede){line-break:strict;word-break:auto-phrase}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
    stays beside the last word and is never left alone on a second line. */
 .home-stat-label.has-hint{padding-inline-end:24px}
 .home-stat-label .glossary-hint{margin-inline-end:-24px}
 .home-stat-value{min-height:36px;margin:6px 0 0;overflow:hidden;container-type:inline-size;color:var(--x-text);font:700 26px/36px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap;text-overflow:ellipsis}
-/* A figure is set at the full size whenever it fits. A long one (a price in bitcoin, a nine-digit count) is
-   sized to the room its cell has, from its own length, and never below 15px: no digit is ever cut off. It
-   keeps the line's height and baseline, so the row does not move. */
-.home-figure{line-height:1}
-.home-figure.has-unit{--home-unit:34px}
-@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}
+/* A figure is set at the full size whenever it fits. Its unit stands beside it, and moves to the line under it
+   when the two do not fit side by side, so the number keeps the size of its neighbours. Only a number too long for
+   its cell on its own (a price in bitcoin, a nine-digit count) is sized to the room, from its drawn width in
+   digits, and never below 15px: no digit is ever cut off. */
+.home-figure{display:inline-flex;flex-wrap:wrap;align-items:baseline;column-gap:.3em;max-width:100%;line-height:1;vertical-align:baseline}
+.home-figure-number{white-space:nowrap}
+.home-figure.has-unit{line-height:36px}
+@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc(100cqw/(var(--home-chars,1)*.62))))}}
 .home-stat-value .fiat{font:inherit;letter-spacing:inherit}
-.home-stat-sub{min-height:22px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
-/* In a narrow box the line under a figure wraps rather than being cut: longer in some languages than in English. */
-@media(max-width:640px){.home-stat-sub{overflow:visible;white-space:normal;text-overflow:clip;text-wrap:balance}}
+/* The line under a figure wraps rather than being cut ("On Xeris Mainnet Beta" is longer in some languages). The
+   boxes in a row share its height, so their figures stay level. */
+.home-stat-sub{min-height:22px;margin:2px 0 0;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:normal;text-wrap:balance}
 .home-unit{color:var(--x-text-dim);font:600 14px/1 Inter,system-ui,sans-serif;letter-spacing:0}
 .home-missing{color:var(--x-text-faint)}
 /* A figure from an older price keeps showing as it is; its title says how old. */
@@ -950,8 +966,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table tbody tr:last-child{border-bottom:0}
 #root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
 #root .home-table .home-col-count{text-align:right;padding-inline-end:28px}
-/* Where a block's date has to wrap, it breaks after the day and never leaves the time zone alone on a line. */
-#root .home-table tbody td:last-child{text-wrap:balance}
+/* A block's date and its time each stay whole; where the cell is narrow the time takes the line under the date. */
+.home-when{white-space:nowrap}
 /* The same count as a phrase, used where the column has no room (see the narrow layout). */
 .home-count-phrase{display:none}
 /* Links in a row are as tall as the row's 44px target. */
@@ -964,10 +980,13 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
 .home-activity .view-loading{box-sizing:border-box;min-height:413px}
 
-/* The activity rows belong to the shared recent-activity list. The panel places them and sets their type at
-   this page's sizes; six rows stand as tall as the six blocks beside them. */
-.home-activity>:not(.home-list-head){margin:4px 24px 24px}
-.home-activity .recent-activity{gap:7px}
+/* The activity rows belong to the shared recent-activity list. Here they are drawn like the blocks beside them:
+   rows on the panel itself, divided by the same thin rule, with the same side padding and hover. */
+.home-activity>:not(.home-list-head){margin:0 12px 8px}
+.home-activity .recent-activity{gap:0;border-top:1px solid var(--x-border-soft)}
+.home-activity .recent-activity li{min-height:64px;box-sizing:border-box;padding:10px 12px;border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
+.home-activity .recent-activity li:last-child{border-bottom:0}
+.home-activity .recent-activity li:hover{background:var(--x-bg-hover)}
 .home-activity .recent-signature{font-size:14px;line-height:20px}
 .home-activity .recent-value strong{font-size:15px;line-height:20px}
 .home-activity .recent-route,.home-activity .recent-value time,.home-activity .recent-value span{font-size:13px;line-height:18px}
@@ -996,7 +1015,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   #root .home-table .home-col-count{padding-inline-end:16px}
   /* The narrower list keeps a transaction's value and age on one line by standing a little closer to its edge. */
   .home-activity .home-list-head{padding-inline:16px}
-  .home-activity>:not(.home-list-head){margin-inline:16px}
+  .home-activity>:not(.home-list-head){margin-inline:8px}
+  .home-activity .recent-activity li{padding-inline:8px}
 }
 @media(max-width:1023px){
   .home-lists{grid-template-columns:minmax(0,1fr)}
@@ -1013,6 +1033,12 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-stats.is-mainnet{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:639px){
+  /* A Japanese, Chinese or Korean label is often one long word with no space to break at ("累計トランザクション").
+     In a phone's half-width box it is set a size smaller so the word fits on its line whole, and its "?" may
+     take the next line rather than cut the word. */
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label{font-size:13px}
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label.has-hint{padding-inline-end:0}
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label .glossary-hint{margin-inline-end:0}
   #root .home-welcome{margin-bottom:24px}
   .home-lede{font-size:17px}
   .home-stats{--home-gap:12px}
@@ -1027,7 +1053,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   #root .home-table tbody td{padding-block:6px}
   #root .home-table .view-loading{min-height:401px}
   .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
-  .home-activity>:not(.home-list-head){margin:4px 16px 16px}
+  .home-activity>:not(.home-list-head){margin:0 6px 6px}
+  .home-activity .recent-activity li{padding-inline:10px}
   /* The value and the time each take a line, so every row is the same height whatever its age reads. */
   .home-activity .recent-meta{flex-direction:column;align-items:flex-end}
   .home-activity .view-loading{min-height:521px}
@@ -1040,7 +1067,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-activity .recent-route{white-space:normal}
 }
 @media(prefers-reduced-motion:reduce){
-  .home-more,.home-arrow,.home-next-links a{transition:none}
+  .home-more,.home-arrow,.home-next-links a,.home-activity .recent-activity li{transition:none}
   .home-more:hover .home-arrow,.home-next-links a:hover .home-arrow{transform:none}
 }
 @media print{.home-next,.home-more{display:none}}
@@ -1185,7 +1212,7 @@ html[data-theme="light"]{
    Figures and sentences that carry numbers use tabular numerals in reserved line
    boxes, so a new block changes numbers without moving anything. */
 
-#root main.network,main.network{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:40px 24px 96px;color:var(--x-text-body)}
+#root main.network,main.network{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:40px var(--x-gutter,40px) 96px;color:var(--x-text-body)}
 .network-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 
 /* 1. Heading: the overview's scale, with how fresh the data is at the right. */
@@ -1300,7 +1327,7 @@ html[data-theme="light"]{
   #root .network-table td .network-link{min-height:0}
 }
 @media(max-width:767px){
-  #root main.network,main.network{padding:28px 16px 64px}
+  #root main.network,main.network{padding-block:28px 64px}
   .network-head{margin-bottom:24px}
   .network-fresh{min-width:0;text-align:start}
   .home-stats.network-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
