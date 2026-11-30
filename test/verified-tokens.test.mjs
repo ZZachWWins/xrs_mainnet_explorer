@@ -89,8 +89,7 @@ test('copies of the network\'s tokens are named, with the token they are not', (
     assert.equal(hit?.coin, true, symbol);
     assert.equal(hit.token_id, 'xrs_native');
   }
-  assert.equal(lookalike('MVMNT', 'Xeris MoVeMeNT')?.coin, true);
-  // Ending with a reserved word is a copy too.
+  // Ending a symbol with a reserved word is a copy too.
   assert.equal(lookalike('MYUSDC')?.token_id, 'xeris_usdc');
   assert.equal(lookalike('SUPERXRS')?.coin, true);
   for (const symbol of ['MVMNT', 'PEPE', 'ペペ', 'WFLB', '', 'XR', 'MXRSX']) assert.equal(lookalike(symbol), null, symbol);
@@ -101,6 +100,38 @@ test('copies of the network\'s tokens are named, with the token they are not', (
   assert.equal(site.networkLookalikeOf({...wxrsRow, symbol: 'XRS'}, 'testnet'), null);
   // A Testnet copy points at Testnet's token.
   assert.equal(site.networkLookalikeOf(userRow('copy_1', 'xUSDC'), 'testnet').mint_authority, TEST_AUTHORITY);
+});
+
+test('a name is a copy only when it is a network word, or starts or ends with a network token\'s own word', () => {
+  const byName = name => site.networkLookalikeOf(userRow('named_1', 'ROCK', name), 'mainnet');
+  // Honest tokens on this network carry its name: a name that only starts or ends with xrs, xeris or usdc is not a copy.
+  // "Xeris MoVeMeNT" is a real Testnet token.
+  for (const name of ['Xeris Rocket 9', 'Xeris MoVeMeNT', 'USDC Killer', 'Moon XRS', 'The Xeris Fund', 'Super USDC', 'XRS Dog', 'Xeris Gold'])
+    assert.equal(byName(name), null, name);
+  // So such a token keeps its place: the owner may also check a project token with such a name.
+  const list = createVerifiedTokens(ownerList([checked({token_id: 'xg_1', symbol: 'XGLD', name: 'Xeris Gold'})]));
+  assert.equal(list.entryOf('mainnet', 'xg_1')?.kind, 'checked');
+  // A name that is exactly a reserved word is a copy: "XRS" and "Xeris" name the coin, "USDC" names xUSDC.
+  assert.equal(byName('XRS')?.coin, true);
+  assert.equal(byName('X e r i s')?.coin, true);
+  assert.equal(byName('usdc')?.token_id, 'xeris_usdc');
+  assert.equal(byName('Wrapped XRS')?.token_id, 'xrs_native');
+  // Starting or ending with xUSDC, wXRS, "Xeris USD Coin" or "Wrapped XRS" is a copy.
+  assert.equal(byName('xUSDC Classic')?.token_id, 'xeris_usdc');
+  assert.equal(byName('My xUSDC')?.token_id, 'xeris_usdc');
+  assert.equal(byName('wXRS 2')?.token_id, 'xrs_native');
+  assert.equal(byName('Real Wrapped XRS')?.token_id, 'xrs_native');
+  assert.equal(byName('Xeris USD Coin v2')?.token_id, 'xeris_usdc');
+  // Starting with "Xeris USD" is a copy of xUSDC; ending with it is not.
+  assert.equal(byName('Xeris USD')?.token_id, 'xeris_usdc');
+  assert.equal(byName('Xeris USDT')?.token_id, 'xeris_usdc');
+  assert.equal(byName('Not Xeris USD'), null);
+  // The symbol rule is unchanged: a symbol that starts or ends with xrs, xeris or usdc is still a copy.
+  assert.equal(site.networkLookalikeOf(userRow('named_2', 'XRSDOG', 'Xeris Rocket 9'), 'mainnet')?.coin, true);
+  assert.equal(site.networkLookalikeOf(userRow('named_3', 'USDCK', 'USDC Killer'), 'mainnet')?.token_id, 'xeris_usdc');
+  // The mark-words rule is unchanged: the name still may not use the words of a Xeris mark.
+  assert.equal(site.markWords(userRow('named_4', 'ROCK', 'Verified by Xeris'), 'mainnet'), true);
+  assert.equal(site.markWords(userRow('named_5', 'ROCK', 'Xeris Rocket 9'), 'mainnet'), false);
 });
 
 test('a name, symbol or description using the words of a Xeris mark is called out', () => {
@@ -162,7 +193,8 @@ test('entries the build would refuse never take effect', () => {
   const bad = [
     checked({kind: 'network', token_id: 'xeris_usdc', symbol: 'FAKE', name: 'Fake', mint_authority: 'someone'}),
     checked({token_id: 'xrs_native'}), checked({token_id: 'bad id'}), checked({kind: 'trusted'}),
-    checked({symbol: 'USDC2', token_id: 'a1'}), checked({name: 'Xeris Gold', token_id: 'a2', symbol: 'XG'}),
+    checked({symbol: 'USDC2', token_id: 'a1'}), checked({name: 'Xeris USD Gold', token_id: 'a2', symbol: 'XG'}),
+    checked({name: 'XRS', token_id: 'a2b', symbol: 'XG2'}),
     checked({symbol: '', token_id: 'a3'}), checked({symbol: 'S'.repeat(21), token_id: 'a4'}), checked({name: 'N'.repeat(65), token_id: 'a5'}),
     checked({symbol: 'A\u0000B', token_id: 'a6'}), checked({name: 'see example.com', token_id: 'a7'}),
     checked({decimals: 19, token_id: 'a8'}), checked({decimals: '9', token_id: 'a9'}), checked({mint_authority: 'a b', token_id: 'a10'}),
