@@ -244,8 +244,8 @@
     "Enter a wallet address, transaction signature or block number.": "Masukkan alamat dompet, tanda tangan transaksi, atau nomor blok.",
     "Enter the block number instead.": "Masukkan nomor bloknya saja.",
     "Escrow": "Escrow",
-    "Estimated from the XRS/xUSDC pool price.": "Diperkirakan dari harga pool XRS/xUSDC.",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.": "Diperkirakan dari harga pool XRS/xUSDC. Mungkin sudah tidak terkini.",
+    "Estimated from the XRS / xUSDC pool.": "Diperkirakan dari harga pool XRS/xUSDC.",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.": "Diperkirakan dari harga pool XRS/xUSDC. Mungkin sudah tidak terkini.",
     "Estimated values are not available right now.": "Nilai perkiraan belum tersedia saat ini.",
     "Ether": "Ether",
     "Euro": "Euro",
@@ -759,13 +759,13 @@
     "The address that signed a transaction and so approved it.": "Alamat yang menandatangani sebuah transaksi dan dengan begitu menyetujuinya.",
     "The address the chain records as this contract's owner.": "Alamat yang dicatat rantai sebagai pemilik kontrak ini.",
     "The addresses the live node lists as holding some of this token.": "Alamat-alamat yang dicantumkan node aktif sebagai pemegang sebagian token ini.",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "Jumlah kedua aset yang disimpannya menentukan harganya. Harga XRS di explorer ini berasal dari pool XRS/xUSDC.",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Jumlah kedua aset yang disimpannya menentukan harganya. Harga XRS di explorer ini berasal dari pool XRS/xUSDC.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Arsip mencakup Mainnet. Pilih Mainnet untuk menjelajahi riwayat lengkapnya.",
     "The built-in program on Xeris that carries out plain XRS transfers.": "Program bawaan di Xeris yang menjalankan transfer XRS biasa.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Angka di halaman token adalah banyaknya alamat dalam daftar itu. Unit yang ada di pool dihitung dalam cadangan pool, itulah sebabnya token bisa punya suplai tetapi 0 pemegang.",
     "The earliest transaction on record that involves this address.": "Transaksi paling awal yang tercatat dan melibatkan alamat ini.",
     "The explorer could not be loaded": "Explorer tidak dapat dimuat",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Explorer membaca harga XRS dari pool XRS/xUSDC dan menampilkan 1 xUSDC sebagai 1 dolar AS.",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Explorer membaca harga XRS dari pool XRS/xUSDC dan menampilkan 1 xUSDC sebagai 1 dolar AS.",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "Explorer menunjukkan bahwa transfer ini terjadi, dan siapa yang terlibat jika catatannya menyebutkan, tetapi tidak menunjukkan jumlahnya.",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "Salinan milik explorer sendiri atas setiap blok dan transaksi Mainnet, yang dicocokkan dengan catatan jaringan.",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "Angka ini berasal dari data suplai jaringan. Kapitalisasi pasar adalah jumlah ini dikalikan harga XRS.",
@@ -783,7 +783,7 @@
     "The network has not confirmed this transaction yet.": "Jaringan belum mengonfirmasi transaksi ini.",
     "The newest transactions are not in the archive yet.": "Transaksi terbaru belum masuk arsip.",
     "The part of every swap through this pool that is taken as a fee.": "Bagian dari setiap penukaran lewat pool ini yang diambil sebagai biaya.",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Harga berasal dari pool XRS/xUSDC on-chain, dengan 1 xUSDC ditampilkan sebagai $1. Mata uang lain dikonversi dari dolar dengan kurs referensi harian.",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Harga berasal dari pool XRS/xUSDC on-chain, dengan 1 xUSDC ditampilkan sebagai $1. Mata uang lain dikonversi dari dolar dengan kurs referensi harian.",
     "The price of 1 XRS in this pool after each change.": "Harga 1 XRS di pool ini setelah setiap perubahan.",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Kode publik sebuah dompet atau akun di Xeris, dipakai untuk mengirim dan menerima.",
     "The range of blocks the archive holds, with any gaps it knows about.": "Rentang blok yang disimpan arsip, beserta celah yang diketahuinya.",
@@ -1040,7 +1040,7 @@
     "What is XRS?": "Apa itu XRS?",
     "What is xUSDC?": "Apa itu xUSDC?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "Jenis tindakan sebuah transaksi, misalnya pembayaran, panggilan kontrak, atau staking.",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Nilai satu XRS saat ini, dibaca dari pool XRS/xUSDC di Xeris.",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Nilai satu XRS saat ini, dibaca dari pool XRS/xUSDC di Xeris.",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Jika tertulis 3 dari 3, semua validator ikut ambil bagian. Jika angka pertama lebih kecil, tabel Validator di halaman yang sama menyebutkan validator yang tidak membuat satu pun blok ini.",
     "Whether a transaction did what it asked for.": "Menunjukkan apakah transaksi berhasil melakukan apa yang dimintanya.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Rantai Xeris yang sedang Anda lihat: Mainnet Beta, tempat XRS sungguhan berpindah, atau Testnet, rantai untuk latihan.",
@@ -1104,47 +1104,47 @@
   },
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, terakhir diperbarui $1. Mungkin sudah tidak terkini. $2 memakai kurs referensi per $3, yang mungkin sudah tidak terkini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, diperbarui $1. $2 memakai kurs referensi per $3, yang mungkin sudah tidak terkini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC. $1 memakai kurs referensi per $2, yang mungkin sudah tidak terkini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, terakhir diperbarui $1. Mungkin sudah tidak terkini. $2 memakai kurs referensi per $3."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, diperbarui $1. $2 memakai kurs referensi per $3."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC. $1 memakai kurs referensi per $2."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, terakhir diperbarui $1. Mungkin sudah tidak terkini. Ditampilkan dalam dolar AS karena kurs $2 belum tersedia saat ini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, diperbarui $1. Ditampilkan dalam dolar AS karena kurs $2 belum tersedia saat ini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC. Ditampilkan dalam dolar AS karena kurs $1 belum tersedia saat ini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, terakhir diperbarui $1. Mungkin sudah tidak terkini."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC, diperbarui $1."
     },
     {

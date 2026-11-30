@@ -102,7 +102,7 @@ function createMoney({currency = 'USD'} = {}) {
   return {currencies: CURRENCIES, listeners, currency: () => currency,
     setCurrency(code) { if (!CURRENCIES.some(entry => entry.code === code)) return false; if (code !== currency) { currency = code; for (const listener of [...listeners]) listener(); } return true; },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    unitPrice: () => ({text: '$0.01423'}), describe: () => 'Estimated from the XRS/xUSDC pool price.', snapshot: () => ({available: true})};
+    unitPrice: () => ({text: '$0.01423'}), describe: () => 'Estimated from the XRS / xUSDC pool.', snapshot: () => ({available: true})};
 }
 function createTheme({mode = 'auto'} = {}) {
   const listeners = new Set();

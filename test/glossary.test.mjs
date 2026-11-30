@@ -188,11 +188,11 @@ test('every entry is a neutral definition: no disclaimer, warning or self-protec
 test('money and status entries say where figures come from, in plain words', () => {
   const text = id => words(GLOSSARY[id]);
   assert.deepEqual(GLOSSARY['fiat-value'], {term: 'Value', short: 'What an amount is worth in dollars or your chosen currency, at the current XRS price.',
-    long: 'The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.'});
+    long: 'The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.'});
   assert.equal(GLOSSARY['market-cap'].short, 'What all circulating XRS is worth at the current XRS price.');
   assert.equal(GLOSSARY['market-cap'].long, 'It is the circulating supply multiplied by the XRS price in one on-chain pool, and it moves with that price.');
   assert.match(text('circulating-supply'), /supply feed/); assert.match(text('circulating-supply'), /multiplied by the XRS price/);
-  assert.equal(GLOSSARY.xusdc.long, 'The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.');
+  assert.equal(GLOSSARY.xusdc.long, 'The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.');
   assert.match(text('xrs'), /9 decimal places/);
   assert.match(text('network'), /Mainnet/); assert.match(text('network'), /Testnet/); assert.match(text('network'), /separate/);
   assert.match(text('first-activity'), /earliest transaction/); assert.match(text('first-activity'), /date and time/);
@@ -203,7 +203,7 @@ test('money and status entries say where figures come from, in plain words', () 
   assert.match(text('outcome-recorded'), /neutral label/); assert.match(text('outcome-recorded'), /result of a transaction is unknown/);
   assert.match(text('outcome-included'), /in a block and its result is not known yet/);
   assert.match(text('outcome-partial'), /at least one did not/); assert.match(text('outcome-partial'), /separate instructions/);
-  assert.match(text('holders'), /live node/); assert.match(text('pool'), /XRS\/xUSDC pool\.$/);
+  assert.match(text('holders'), /live node/); assert.match(text('pool'), /XRS \/ xUSDC pool\.$/);
   for (const way of ['In', 'Out', 'Self']) assert.match(text('direction'), new RegExp(`\\b${way}\\b`));
   // A row names the instruction that matters to the page being read, which is not always the
   // first one, so "+1" is explained as a count of the others and not as an order.

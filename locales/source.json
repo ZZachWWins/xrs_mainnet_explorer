@@ -243,8 +243,8 @@
     "Enter a wallet address, transaction signature or block number.",
     "Enter the block number instead.",
     "Escrow",
-    "Estimated from the XRS/xUSDC pool price.",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.",
+    "Estimated from the XRS / xUSDC pool.",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.",
     "Estimated values are not available right now.",
     "Ether",
     "Euro",
@@ -758,13 +758,13 @@
     "The address that signed a transaction and so approved it.",
     "The address the chain records as this contract's owner.",
     "The addresses the live node lists as holding some of this token.",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.",
     "The built-in program on Xeris that carries out plain XRS transfers.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.",
     "The earliest transaction on record that involves this address.",
     "The explorer could not be loaded",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.",
@@ -782,7 +782,7 @@
     "The network has not confirmed this transaction yet.",
     "The newest transactions are not in the archive yet.",
     "The part of every swap through this pool that is taken as a fee.",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.",
     "The price of 1 XRS in this pool after each change.",
     "The public code for a wallet or account on Xeris, used to send and receive.",
     "The range of blocks the archive holds, with any gaps it knows about.",
@@ -1039,7 +1039,7 @@
     "What is XRS?",
     "What is xUSDC?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.",
     "Whether a transaction did what it asked for.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.",
@@ -1103,59 +1103,59 @@
   ],
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, last updated 5 mins ago. It may be out of date. EUR uses the reference rate of Nov 30, 2026, which may be out of date.",
-      "replace": "Estimated from the XRS/xUSDC pool price, last updated $1. It may be out of date. $2 uses the reference rate of $3, which may be out of date."
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, last updated 5 mins ago. It may be out of date. EUR uses the reference rate of Nov 30, 2026, which may be out of date.",
+      "replace": "Estimated from the XRS / xUSDC pool, last updated $1. It may be out of date. $2 uses the reference rate of $3, which may be out of date."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, updated 12 secs ago. EUR uses the reference rate of Nov 30, 2026, which may be out of date.",
-      "replace": "Estimated from the XRS/xUSDC pool price, updated $1. $2 uses the reference rate of $3, which may be out of date."
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, updated 12 secs ago. EUR uses the reference rate of Nov 30, 2026, which may be out of date.",
+      "replace": "Estimated from the XRS / xUSDC pool, updated $1. $2 uses the reference rate of $3, which may be out of date."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026, which may be out of date.",
-      "replace": "Estimated from the XRS/xUSDC pool price. $1 uses the reference rate of $2, which may be out of date."
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "example": "Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026, which may be out of date.",
+      "replace": "Estimated from the XRS / xUSDC pool. $1 uses the reference rate of $2, which may be out of date."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, last updated 5 mins ago. It may be out of date. EUR uses the reference rate of Nov 30, 2026.",
-      "replace": "Estimated from the XRS/xUSDC pool price, last updated $1. It may be out of date. $2 uses the reference rate of $3."
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, last updated 5 mins ago. It may be out of date. EUR uses the reference rate of Nov 30, 2026.",
+      "replace": "Estimated from the XRS / xUSDC pool, last updated $1. It may be out of date. $2 uses the reference rate of $3."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, updated 12 secs ago. EUR uses the reference rate of Nov 30, 2026.",
-      "replace": "Estimated from the XRS/xUSDC pool price, updated $1. $2 uses the reference rate of $3."
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, updated 12 secs ago. EUR uses the reference rate of Nov 30, 2026.",
+      "replace": "Estimated from the XRS / xUSDC pool, updated $1. $2 uses the reference rate of $3."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026.",
-      "replace": "Estimated from the XRS/xUSDC pool price. $1 uses the reference rate of $2."
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "example": "Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.",
+      "replace": "Estimated from the XRS / xUSDC pool. $1 uses the reference rate of $2."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, last updated 5 mins ago. It may be out of date. Shown in US dollars because no EUR rate is available right now.",
-      "replace": "Estimated from the XRS/xUSDC pool price, last updated $1. It may be out of date. Shown in US dollars because no $2 rate is available right now."
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, last updated 5 mins ago. It may be out of date. Shown in US dollars because no EUR rate is available right now.",
+      "replace": "Estimated from the XRS / xUSDC pool, last updated $1. It may be out of date. Shown in US dollars because no $2 rate is available right now."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, updated 12 secs ago. Shown in US dollars because no EUR rate is available right now.",
-      "replace": "Estimated from the XRS/xUSDC pool price, updated $1. Shown in US dollars because no $2 rate is available right now."
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, updated 12 secs ago. Shown in US dollars because no EUR rate is available right now.",
+      "replace": "Estimated from the XRS / xUSDC pool, updated $1. Shown in US dollars because no $2 rate is available right now."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price. Shown in US dollars because no EUR rate is available right now.",
-      "replace": "Estimated from the XRS/xUSDC pool price. Shown in US dollars because no $1 rate is available right now."
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "example": "Estimated from the XRS / xUSDC pool. Shown in US dollars because no EUR rate is available right now.",
+      "replace": "Estimated from the XRS / xUSDC pool. Shown in US dollars because no $1 rate is available right now."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, last updated 5 mins ago. It may be out of date.",
-      "replace": "Estimated from the XRS/xUSDC pool price, last updated $1. It may be out of date."
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, last updated 5 mins ago. It may be out of date.",
+      "replace": "Estimated from the XRS / xUSDC pool, last updated $1. It may be out of date."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
-      "example": "Estimated from the XRS/xUSDC pool price, updated 12 secs ago.",
-      "replace": "Estimated from the XRS/xUSDC pool price, updated $1."
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
+      "example": "Estimated from the XRS / xUSDC pool, updated 12 secs ago.",
+      "replace": "Estimated from the XRS / xUSDC pool, updated $1."
     },
     {
       "match": "^Auto · light until sunset, about (.+)$",

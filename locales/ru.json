@@ -244,8 +244,8 @@
   "Enter a wallet address, transaction signature or block number.": "Введите адрес кошелька, подпись транзакции или номер блока.",
   "Enter the block number instead.": "Введите номер блока.",
   "Escrow": "Эскроу",
-  "Estimated from the XRS/xUSDC pool price.": "Оценка по цене в пуле XRS/xUSDC.",
-  "Estimated from the XRS/xUSDC pool price. It may be out of date.": "Оценка по цене в пуле XRS/xUSDC. Цена могла устареть.",
+  "Estimated from the XRS / xUSDC pool.": "Оценка по цене в пуле XRS/xUSDC.",
+  "Estimated from the XRS / xUSDC pool. It may be out of date.": "Оценка по цене в пуле XRS/xUSDC. Цена могла устареть.",
   "Estimated values are not available right now.": "Оценочная стоимость сейчас недоступна.",
   "Ether": "Эфир",
   "Euro": "Евро",
@@ -759,13 +759,13 @@
   "The address that signed a transaction and so approved it.": "Адрес, который подписал транзакцию и тем самым её одобрил.",
   "The address the chain records as this contract's owner.": "Адрес, который записан в блокчейне как владелец этого контракта.",
   "The addresses the live node lists as holding some of this token.": "Адреса, у которых, по списку активного узла, есть этот токен.",
-  "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "Цену в пуле задают количества двух активов, которые в нём находятся. Цена XRS в этом обозревателе берётся из пула XRS/xUSDC.",
+  "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Цену в пуле задают количества двух активов, которые в нём находятся. Цена XRS в этом обозревателе берётся из пула XRS/xUSDC.",
   "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Архив охватывает Mainnet. Выберите Mainnet, чтобы просмотреть всю историю этой сети.",
   "The built-in program on Xeris that carries out plain XRS transfers.": "Встроенная программа Xeris, которая выполняет обычные переводы XRS.",
   "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Число на странице токена — это количество адресов в этом списке. Единицы, которые лежат в пуле, учитываются в резервах пула, поэтому у токена может быть предложение и 0 держателей.",
   "The earliest transaction on record that involves this address.": "Самая ранняя из записанных транзакций с участием этого адреса.",
   "The explorer could not be loaded": "Не удалось загрузить обозреватель",
-  "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Обозреватель берёт цену XRS из пула XRS/xUSDC и приравнивает 1 xUSDC к 1 доллару США.",
+  "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Обозреватель берёт цену XRS из пула XRS/xUSDC и приравнивает 1 xUSDC к 1 доллару США.",
   "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "Обозреватель показывает, что перевод был, и кто в нём участвовал, если это указано в записи, но не показывает сумму.",
   "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "Собственная копия обозревателя со всеми блоками и транзакциями Mainnet, сверенная с записями сети.",
   "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "Значение берётся из данных сети о монетах в обращении. Капитализация — это оно же, умноженное на цену XRS.",
@@ -783,7 +783,7 @@
   "The network has not confirmed this transaction yet.": "Сеть ещё не подтвердила эту транзакцию.",
   "The newest transactions are not in the archive yet.": "Самых новых транзакций в архиве пока нет.",
   "The part of every swap through this pool that is taken as a fee.": "Часть каждого обмена через этот пул, которая берётся как комиссия.",
-  "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Цена берётся из пула XRS/xUSDC в блокчейне, а 1 xUSDC приравнен к $1. Другие валюты пересчитываются из долларов по ежедневному справочному курсу.",
+  "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Цена берётся из пула XRS/xUSDC в блокчейне, а 1 xUSDC приравнен к $1. Другие валюты пересчитываются из долларов по ежедневному справочному курсу.",
   "The price of 1 XRS in this pool after each change.": "Цена 1 XRS в этом пуле после каждого изменения.",
   "The public code for a wallet or account on Xeris, used to send and receive.": "Публичный код кошелька или аккаунта в Xeris, который нужен для отправки и получения средств.",
   "The range of blocks the archive holds, with any gaps it knows about.": "Диапазон блоков, которые есть в архиве, с известными пропусками.",
@@ -1040,7 +1040,7 @@
   "What is XRS?": "Что такое XRS?",
   "What is xUSDC?": "Что такое xUSDC?",
   "What kind of action a transaction is, such as a payment, a contract call or staking.": "Какое действие совершает транзакция: например, платёж, вызов контракта или стейкинг.",
-  "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Сколько сейчас стоит один XRS по данным пула XRS/xUSDC в Xeris.",
+  "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Сколько сейчас стоит один XRS по данным пула XRS/xUSDC в Xeris.",
   "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Если здесь 3 из 3, участвовали все валидаторы. Если первое число меньше, таблица «Валидаторы» на этой же странице показывает тех, кто не создал ни одного из этих блоков.",
   "Whether a transaction did what it asked for.": "Выполнила ли транзакция то, что в ней запрошено.",
   "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Какую сеть Xeris вы смотрите: Mainnet Beta, где ходят настоящие XRS, или Testnet — тренировочную.",
@@ -1104,47 +1104,47 @@
  },
  "patterns": [
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, последнее обновление: $1. Цена могла устареть. Для $2 используется справочный курс от $3, который мог устареть."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, обновлено $1. Для $2 используется справочный курс от $3, который мог устареть."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC. Для $1 используется справочный курс от $2, который мог устареть."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, последнее обновление: $1. Цена могла устареть. Для $2 используется справочный курс от $3."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, обновлено $1. Для $2 используется справочный курс от $3."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC. Для $1 используется справочный курс от $2."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, последнее обновление: $1. Цена могла устареть. Показано в долларах США, потому что курс $2 сейчас недоступен."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, обновлено $1. Показано в долларах США, потому что курс $2 сейчас недоступен."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC. Показано в долларах США, потому что курс $1 сейчас недоступен."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, последнее обновление: $1. Цена могла устареть."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC, обновлено $1."
   },
   {

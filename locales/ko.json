@@ -244,8 +244,8 @@
     "Enter a wallet address, transaction signature or block number.": "지갑 주소, 트랜잭션 서명 또는 블록 번호를 입력해 주세요.",
     "Enter the block number instead.": "대신 블록 번호를 입력해 주세요.",
     "Escrow": "에스크로",
-    "Estimated from the XRS/xUSDC pool price.": "XRS/xUSDC 풀 가격으로 추정한 값이에요.",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.": "XRS/xUSDC 풀 가격으로 추정한 값이에요. 최신 가격이 아닐 수 있어요.",
+    "Estimated from the XRS / xUSDC pool.": "XRS/xUSDC 풀 가격으로 추정한 값이에요.",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.": "XRS/xUSDC 풀 가격으로 추정한 값이에요. 최신 가격이 아닐 수 있어요.",
     "Estimated values are not available right now.": "지금은 환산 금액을 표시할 수 없어요.",
     "Ether": "이더리움",
     "Euro": "유로",
@@ -759,13 +759,13 @@
     "The address that signed a transaction and so approved it.": "트랜잭션에 서명해서 승인한 주소예요.",
     "The address the chain records as this contract's owner.": "체인에 이 컨트랙트의 소유자로 기록된 주소예요.",
     "The addresses the live node lists as holding some of this token.": "실시간 노드가 이 토큰을 보유하고 있다고 알려 주는 주소들이에요.",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "풀이 보유한 두 자산의 수량에 따라 가격이 정해져요. 이 익스플로러의 XRS 가격은 XRS/xUSDC 풀에서 가져와요.",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "풀이 보유한 두 자산의 수량에 따라 가격이 정해져요. 이 익스플로러의 XRS 가격은 XRS/xUSDC 풀에서 가져와요.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "아카이브는 Mainnet만 지원해요. 전체 내역을 보려면 Mainnet을 선택해 주세요.",
     "The built-in program on Xeris that carries out plain XRS transfers.": "일반 XRS 전송을 처리하는, Xeris에 내장된 프로그램이에요.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "토큰 페이지의 숫자는 그 목록에 있는 주소의 수예요. 풀에 있는 수량은 풀의 보유량으로 세기 때문에, 공급량이 있어도 보유자가 0일 수 있어요.",
     "The earliest transaction on record that involves this address.": "이 주소와 관련된 트랜잭션 중 기록상 가장 오래된 것이에요.",
     "The explorer could not be loaded": "익스플로러를 불러오지 못했어요",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "익스플로러는 XRS/xUSDC 풀에서 XRS 가격을 읽어 오고, 1 xUSDC를 1 미국 달러로 계산해요.",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "익스플로러는 XRS/xUSDC 풀에서 XRS 가격을 읽어 오고, 1 xUSDC를 1 미국 달러로 계산해요.",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "익스플로러는 전송이 있었다는 사실과, 기록에 나와 있다면 참여한 주소를 보여 주지만, 금액은 보여 주지 않아요.",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "익스플로러가 따로 보관하는 Mainnet의 모든 블록과 트랜잭션 사본으로, 네트워크의 기록과 대조해 확인한 거예요.",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "이 수치는 네트워크의 공급량 데이터에서 가져와요. 시가총액은 이 수량에 XRS 가격을 곱한 값이에요.",
@@ -783,7 +783,7 @@
     "The network has not confirmed this transaction yet.": "네트워크에서 이 트랜잭션이 아직 확정되지 않았어요.",
     "The newest transactions are not in the archive yet.": "가장 최근 트랜잭션은 아직 아카이브에 없어요.",
     "The part of every swap through this pool that is taken as a fee.": "이 풀에서 스왑할 때마다 수수료로 떼어 가는 부분이에요.",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "가격은 온체인 XRS/xUSDC 풀에서 가져오며, 1 xUSDC를 $1로 계산해요. 다른 통화는 그날의 기준 환율로 달러에서 환산해요.",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "가격은 온체인 XRS/xUSDC 풀에서 가져오며, 1 xUSDC를 $1로 계산해요. 다른 통화는 그날의 기준 환율로 달러에서 환산해요.",
     "The price of 1 XRS in this pool after each change.": "변동이 있을 때마다 기록한 이 풀의 1 XRS 가격이에요.",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Xeris에서 지갑이나 계정을 나타내는 공개 코드로, 보내고 받을 때 써요.",
     "The range of blocks the archive holds, with any gaps it knows about.": "아카이브가 보관하는 블록 범위와, 확인된 누락 구간이에요.",
@@ -1040,7 +1040,7 @@
     "What is XRS?": "XRS란?",
     "What is xUSDC?": "xUSDC란?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "결제, 컨트랙트 호출, 스테이킹처럼 트랜잭션이 어떤 종류의 작업인지를 나타내요.",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "1 XRS의 현재 가치로, Xeris의 XRS/xUSDC 풀에서 읽어 와요.",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "1 XRS의 현재 가치로, Xeris의 XRS/xUSDC 풀에서 읽어 와요.",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "3 / 3으로 표시되면 모든 검증인이 참여한 거예요. 앞의 숫자가 더 작으면, 같은 페이지의 검증인 표에서 이 블록들을 하나도 만들지 않은 검증인을 볼 수 있어요.",
     "Whether a transaction did what it asked for.": "트랜잭션이 요청한 작업을 해냈는지를 나타내요.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "지금 보고 있는 Xeris 체인이 실제 XRS가 오가는 Mainnet Beta인지, 연습용인 Testnet인지를 나타내요.",
@@ -1104,47 +1104,47 @@
   },
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(마지막 업데이트: $1). 최신 가격이 아닐 수 있어요. $2 금액은 $3 기준 환율로 환산했으며, 최신 환율이 아닐 수 있어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(업데이트: $1). $2 금액은 $3 기준 환율로 환산했으며, 최신 환율이 아닐 수 있어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요. $1 금액은 $2 기준 환율로 환산했으며, 최신 환율이 아닐 수 있어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(마지막 업데이트: $1). 최신 가격이 아닐 수 있어요. $2 금액은 $3 기준 환율로 환산했어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(업데이트: $1). $2 금액은 $3 기준 환율로 환산했어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요. $1 금액은 $2 기준 환율로 환산했어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(마지막 업데이트: $1). 최신 가격이 아닐 수 있어요. 지금은 $2 환율을 알 수 없어 미국 달러로 표시해요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(업데이트: $1). 지금은 $2 환율을 알 수 없어 미국 달러로 표시해요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요. 지금은 $1 환율을 알 수 없어 미국 달러로 표시해요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(마지막 업데이트: $1). 최신 가격이 아닐 수 있어요."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
       "replace": "XRS/xUSDC 풀 가격으로 추정한 값이에요(업데이트: $1)."
     },
     {

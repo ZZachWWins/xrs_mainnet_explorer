@@ -244,8 +244,8 @@
     "Enter a wallet address, transaction signature or block number.": "Bir cüzdan adresi, işlem imzası veya blok numarası girin.",
     "Enter the block number instead.": "Bunun yerine blok numarasını girin.",
     "Escrow": "Emanet",
-    "Estimated from the XRS/xUSDC pool price.": "XRS/xUSDC havuz fiyatından tahmin edilmiştir.",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. Güncel olmayabilir.",
+    "Estimated from the XRS / xUSDC pool.": "XRS/xUSDC havuz fiyatından tahmin edilmiştir.",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. Güncel olmayabilir.",
     "Estimated values are not available right now.": "Tahmini değerler şu anda gösterilemiyor.",
     "Ether": "Ether",
     "Euro": "Euro",
@@ -759,13 +759,13 @@
     "The address that signed a transaction and so approved it.": "Bir işlemi imzalayarak onaylayan adres.",
     "The address the chain records as this contract's owner.": "Zincirin bu sözleşmenin sahibi olarak kaydettiği adres.",
     "The addresses the live node lists as holding some of this token.": "Canlı düğümün, bu token'dan bir miktar tuttuğunu listelediği adresler.",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "Tuttuğu iki varlığın miktarları fiyatını belirler. Bu gezgindeki XRS fiyatı XRS/xUSDC havuzundan gelir.",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Tuttuğu iki varlığın miktarları fiyatını belirler. Bu gezgindeki XRS fiyatı XRS/xUSDC havuzundan gelir.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Arşiv Mainnet'i kapsar. Tüm geçmişe göz atmak için Mainnet'i seçin.",
     "The built-in program on Xeris that carries out plain XRS transfers.": "Xeris'te basit XRS transferlerini gerçekleştiren yerleşik program.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Token sayfasındaki sayı, bu listedeki adreslerin sayısıdır. Bir havuzda tutulan birimler havuzun rezervlerinde sayılır; bu yüzden bir token'ın arzı olup 0 sahibi olabilir.",
     "The earliest transaction on record that involves this address.": "Bu adresin yer aldığı, kayıttaki en eski işlem.",
     "The explorer could not be loaded": "Gezgin yüklenemedi",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Gezgin, XRS fiyatını XRS/xUSDC havuzundan okur ve 1 xUSDC'yi 1 ABD doları olarak gösterir.",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Gezgin, XRS fiyatını XRS/xUSDC havuzundan okur ve 1 xUSDC'yi 1 ABD doları olarak gösterir.",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "Gezgin, transferin gerçekleştiğini ve kayıtta adları geçiyorsa kimlerin katıldığını gösterir, ama tutarı göstermez.",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "Gezginin her Mainnet bloğunun ve işleminin, ağın kayıtlarıyla karşılaştırılan kendi kopyası.",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "Bu değer ağın arz verisinden gelir. Piyasa değeri, bu miktarın XRS fiyatıyla çarpımıdır.",
@@ -783,7 +783,7 @@
     "The network has not confirmed this transaction yet.": "Ağ bu işlemi henüz onaylamadı.",
     "The newest transactions are not in the archive yet.": "En yeni işlemler henüz arşivde değil.",
     "The part of every swap through this pool that is taken as a fee.": "Bu havuzdan geçen her takastan ücret olarak alınan pay.",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Fiyat zincir üstündeki XRS/xUSDC havuzundan gelir ve 1 xUSDC, 1 $ olarak gösterilir. Diğer para birimleri, günlük referans kuruyla dolardan çevrilir.",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Fiyat zincir üstündeki XRS/xUSDC havuzundan gelir ve 1 xUSDC, 1 $ olarak gösterilir. Diğer para birimleri, günlük referans kuruyla dolardan çevrilir.",
     "The price of 1 XRS in this pool after each change.": "Bu havuzda her değişiklikten sonra 1 XRS'in fiyatı.",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Xeris'teki bir cüzdanın veya hesabın gönderim ve alım için kullanılan, herkese açık kodu.",
     "The range of blocks the archive holds, with any gaps it knows about.": "Arşivin tuttuğu blok aralığı ve bildiği boşluklar.",
@@ -1040,7 +1040,7 @@
     "What is XRS?": "XRS nedir?",
     "What is xUSDC?": "xUSDC nedir?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "Bir işlemin ne tür bir eylem olduğu; örneğin ödeme, sözleşme çağrısı veya staking.",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Bir XRS'in şu anki değeri; Xeris'teki XRS/xUSDC havuzundan okunur.",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Bir XRS'in şu anki değeri; Xeris'teki XRS/xUSDC havuzundan okunur.",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "3 / 3 yazıyorsa her doğrulayıcı katılmıştır. İlk sayı daha düşükse, aynı sayfadaki Doğrulayıcılar tablosu bu blokların hiçbirini üretmeyenleri listeler.",
     "Whether a transaction did what it asked for.": "Bir işlemin, istediği şeyi yapıp yapmadığı.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Hangi Xeris zincirini görüntülediğiniz: Gerçek XRS'in hareket ettiği Mainnet Beta veya deneme amaçlı Testnet.",
@@ -1104,47 +1104,47 @@
   },
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; son güncelleme: $1. Güncel olmayabilir. $2 için $3 tarihli referans kuru kullanılır; bu kur güncel olmayabilir."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; güncelleme: $1. $2 için $3 tarihli referans kuru kullanılır; bu kur güncel olmayabilir."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. $1 için $2 tarihli referans kuru kullanılır; bu kur güncel olmayabilir."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; son güncelleme: $1. Güncel olmayabilir. $2 için $3 tarihli referans kuru kullanılır."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; güncelleme: $1. $2 için $3 tarihli referans kuru kullanılır."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. $1 için $2 tarihli referans kuru kullanılır."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; son güncelleme: $1. Güncel olmayabilir. Şu anda $2 kuru alınamadığı için ABD doları cinsinden gösteriliyor."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; güncelleme: $1. Şu anda $2 kuru alınamadığı için ABD doları cinsinden gösteriliyor."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. Şu anda $1 kuru alınamadığı için ABD doları cinsinden gösteriliyor."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; son güncelleme: $1. Güncel olmayabilir."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir; güncelleme: $1."
     },
     {
