@@ -16,6 +16,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/rates"
+  to = "/.netlify/functions/rates"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/networks/*"
   to = "/.netlify/functions/explorer/:splat"
   status = 200
