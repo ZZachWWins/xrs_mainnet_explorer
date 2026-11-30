@@ -3,9 +3,15 @@
   "strings": {
     "(opens in a new tab)": "(dibuka di tab baru)",
     "0 matching wallets": "0 dompet yang cocok",
+    "0 of 1 validator produced blocks in this range.": "0 dari 1 validator membuat blok dalam rentang ini.",
+    "1 block": "1 blok",
     "1 day": "1 hari",
     "1 has a block number but no time yet.": "1 transaksi punya nomor blok, tetapi waktunya belum ada.",
+    "1 of 1 validator produced blocks in this range.": "1 dari 1 validator membuat blok dalam rentang ini.",
+    "1 of these days may still have more to count.": "Hitungan untuk 1 hari di antaranya mungkin masih bertambah.",
     "1 transaction": "1 transaksi",
+    "1 transaction does not have a time yet.": "1 transaksi belum memiliki waktu tercatat.",
+    "1 transaction in the last 14 days.": "1 transaksi dalam 14 hari terakhir.",
     "1 transfer": "1 transfer",
     "1 unit": "1 unit",
     "30 days": "30 hari",
@@ -46,6 +52,7 @@
     "Address Z–A": "Alamat Z–A",
     "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Metrik lanjutan dan indikator kinerja real-time untuk infrastruktur Xeris L1.",
     "All": "Semua",
+    "All counted": "Semua terhitung",
     "All the XRS currently staked on the network, as reported by the node.": "Seluruh XRS yang saat ini di-stake di jaringan, menurut laporan node.",
     "Always dark": "Selalu gelap",
     "Always light": "Selalu terang",
@@ -67,6 +74,7 @@
     "Auto switches to light at sunrise and dark at sunset.": "Otomatis beralih ke terang saat matahari terbit dan ke gelap saat matahari terbenam.",
     "Auto · dark": "Otomatis · gelap",
     "Auto · light": "Otomatis · terang",
+    "Average": "Rata-rata",
     "Back to Dashboard": "Kembali ke Ringkasan",
     "Back to Ledger": "Kembali ke Transaksi",
     "Back to Transactions": "Kembali ke Transaksi",
@@ -93,9 +101,15 @@
     "Block number — press Enter": "Nomor blok — tekan Enter",
     "Block numbers contain digits only.": "Nomor blok hanya berisi angka.",
     "Block time": "Waktu blok",
+    "Block time for each block in this range": "Waktu blok untuk setiap blok dalam rentang ini",
     "Block time is not available yet": "Waktu blok belum tersedia",
     "Blocks": "Blok",
+    "Blocks by validator": "Blok per validator",
     "Blocks cannot be found by their hash on this network.": "Di jaringan ini, blok tidak bisa dicari dengan hash-nya.",
+    "Blocks in this range": "Blok dalam rentang ini",
+    "Blocks in this range, newest first": "Blok dalam rentang ini, terbaru lebih dulu",
+    "Blocks produced by each validator, over time": "Blok yang dibuat setiap validator, dari waktu ke waktu",
+    "Blocks shown": "Blok yang ditampilkan",
     "Blocks table": "Tabel blok",
     "Blocks, newest first": "Blok, dari yang terbaru",
     "Both parties must confirm to release funds.": "Kedua pihak harus mengonfirmasi agar dana dicairkan.",
@@ -159,6 +173,7 @@
     "Copy to clipboard": "Salin ke papan klip",
     "Copy transaction signature": "Salin tanda tangan transaksi",
     "Copy wallet address": "Salin alamat dompet",
+    "Counted": "Terhitung",
     "Coverage gaps": "Celah cakupan",
     "Crypto": "Kripto",
     "Currency": "Mata uang",
@@ -167,6 +182,7 @@
     "Danish Krone": "Krone Denmark",
     "Dark": "Gelap",
     "Data": "Data",
+    "Date": "Tanggal",
     "Day": "Hari",
     "Days active": "Hari aktif",
     "Decimals": "Desimal",
@@ -178,6 +194,7 @@
     "Each bar covers more than one day.": "Setiap batang mencakup lebih dari satu hari.",
     "Each block also records the hash of the block before it, which links the chain together.": "Setiap blok juga mencatat hash blok sebelumnya, dan itulah yang menyambung rantai.",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "Setiap blok punya nomor, waktu, dan validator yang membuatnya. Blok saling menyusul secara berurutan, dan bersama-sama membentuk riwayat rantai.",
+    "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Setiap baris adalah satu validator dan setiap tanda adalah blok yang dibuatnya. Pilih sebuah tanda untuk membuka bloknya.",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "Setiap token punya ID, nama, dan suplai sendiri. ID token inilah yang membedakan dua token dengan nama mirip.",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "Setiap transaksi punya tanda tangannya sendiri. Tempel di kolom pencarian untuk menemukan transaksi itu lagi, atau bagikan agar orang lain bisa mencarinya.",
     "Egyptian Pound": "Pound Mesir",
@@ -233,9 +250,11 @@
     "How many decimal places a token's amounts can have.": "Banyaknya angka di belakang tanda desimal yang bisa dimiliki jumlah suatu token.",
     "How much of a coin or token an address holds at the moment.": "Banyaknya koin atau token yang dimiliki sebuah alamat saat ini.",
     "How much of each of its two assets a pool holds at the moment.": "Banyaknya masing-masing dari dua aset yang disimpan sebuah pool saat ini.",
+    "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Kondisi jaringan Xeris saat ini: seberapa sering blok baru datang, siapa yang membuatnya, dan seberapa sibuk rantainya.",
     "Hungarian Forint": "Forint Hungaria",
     "Identity / Address": "Identitas / Alamat",
     "In": "Masuk",
+    "In the last block": "Di blok terakhir",
     "Included": "Masuk blok",
     "Indexed blocks": "Blok terindeks",
     "Indexed transactions": "Transaksi terindeks",
@@ -264,6 +283,9 @@
     "Korean": "Korea",
     "Language": "Bahasa",
     "Last": "Terakhir",
+    "Last 1,000 blocks": "1.000 blok terakhir",
+    "Last 100 blocks": "100 blok terakhir",
+    "Last 300 blocks": "300 blok terakhir",
     "Last verified blocks": "Blok terverifikasi terakhir",
     "Latest activity": "Aktivitas terbaru",
     "Latest block": "Blok terbaru",
@@ -271,6 +293,7 @@
     "Latest transactions": "Transaksi terbaru",
     "Latest verified data will appear here automatically.": "Data terverifikasi terbaru akan muncul di sini secara otomatis.",
     "Learn about the Xeris network": "Kenali jaringan Xeris",
+    "Lifetime blocks": "Total blok sepanjang waktu",
     "Lifetime blocks proposed": "Total blok diusulkan sepanjang waktu",
     "Lifetime blocks proposed: —": "Total blok diusulkan sepanjang waktu: —",
     "Lifetime transactions": "Total transaksi sepanjang waktu",
@@ -294,6 +317,7 @@
     "Loading contract…": "Memuat kontrak…",
     "Loading history…": "Memuat riwayat…",
     "Loading holders…": "Memuat pemegang…",
+    "Loading older blocks…": "Memuat blok yang lebih lama…",
     "Loading pools…": "Memuat pool…",
     "Loading recent activity…": "Memuat aktivitas terbaru…",
     "Loading recent blocks…": "Memuat blok terbaru…",
@@ -304,6 +328,7 @@
     "Loading the explorer…": "Memuat explorer…",
     "Loading the full history: 1 transaction so far": "Memuat riwayat lengkap: 1 transaksi sejauh ini",
     "Loading the full history…": "Memuat riwayat lengkap…",
+    "Loading the latest blocks…": "Memuat blok terbaru…",
     "Loading the network page…": "Memuat halaman jaringan…",
     "Loading this wallet’s transactions…": "Memuat transaksi dompet ini…",
     "Loading token details...": "Memuat detail token...",
@@ -342,10 +367,12 @@
     "Method": "Metode",
     "Mexican Peso": "Peso Meksiko",
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "Pencetakan menambah suplai token. Jumlah pada baris ditulis dalam unit dasar.",
+    "Missed turns before it": "Giliran terlewat sebelumnya",
     "Missing public response": "Respons publik tidak ada",
     "More": "Lebih banyak",
     "More currencies": "Mata uang lainnya",
     "Moroccan Dirham": "Dirham Maroko",
+    "Much longer than usual": "Jauh lebih lama dari biasanya",
     "MultiSig": "MultiSig",
     "N/A": "Tidak ada",
     "Native transfer": "Transfer koin asli",
@@ -356,6 +383,7 @@
     "Network chain binding failed": "Pencocokan rantai jaringan gagal",
     "Network checkpoint mismatch; data display stopped": "Titik periksa jaringan tidak cocok; tampilan data dihentikan",
     "Network figures": "Statistik jaringan",
+    "Network figures are up to date.": "Angka jaringan sudah terkini.",
     "Network response binding failed": "Pencocokan respons jaringan gagal",
     "Network validators": "Validator jaringan",
     "Network verification is paused. Unverified updates will not be displayed.": "Verifikasi jaringan dijeda. Pembaruan yang belum terverifikasi tidak akan ditampilkan.",
@@ -373,8 +401,10 @@
     "No Pools Found": "Pool Tidak Ditemukan",
     "No XRS price is available right now, so estimated values are not shown.": "Harga XRS belum tersedia saat ini, jadi nilai perkiraan tidak ditampilkan.",
     "No blocks found in the retained window.": "Tidak ada blok dalam rentang yang disimpan.",
+    "No blocks in this range": "Tidak ada blok dalam rentang ini",
     "No blocks on this page": "Tidak ada blok di halaman ini",
     "No contracts found": "Tidak ada kontrak",
+    "No data yet": "Belum ada data",
     "No holders found": "Tidak ada pemegang",
     "No matching block record was found.": "Catatan blok yang cocok tidak ditemukan.",
     "No matching contract record was found.": "Catatan kontrak yang cocok tidak ditemukan.",
@@ -401,6 +431,7 @@
     "Not reported": "Tidak dilaporkan",
     "Nothing received in this range.": "Tidak ada yang masuk dalam rentang ini.",
     "Nothing sent in this range.": "Tidak ada yang keluar dalam rentang ini.",
+    "Older blocks are loaded.": "Blok yang lebih lama sudah dimuat.",
     "Oldest recorded first": "Paling lama tercatat dulu",
     "On Xeris Mainnet Beta": "Di Xeris Mainnet Beta",
     "On Xeris Testnet": "Di Xeris Testnet",
@@ -413,9 +444,11 @@
     "Open the last page to load it": "Buka halaman terakhir untuk memuatnya",
     "Open the transaction to see its separate instructions.": "Buka transaksinya untuk melihat tiap instruksinya.",
     "Opens in a new tab": "Dibuka di tab baru",
+    "Other": "Lainnya",
     "Others": "Lainnya",
     "Out": "Keluar",
     "Outcome": "Hasil",
+    "Over the last minute": "Selama satu menit terakhir",
     "Overview": "Ringkasan",
     "Owner": "Pemilik",
     "Page not found": "Halaman tidak ditemukan",
@@ -445,6 +478,7 @@
     "Preparing the latest verified Mainnet Beta data.": "Menyiapkan data Mainnet Beta terverifikasi yang terbaru.",
     "Preparing the latest verified Testnet data.": "Menyiapkan data Testnet terverifikasi yang terbaru.",
     "Preparing the latest verified data.": "Menyiapkan data terverifikasi yang terbaru.",
+    "Press Enter to open the selected one.": "Tekan Enter untuk membuka yang dipilih.",
     "Previous": "Sebelumnya",
     "Previous and next block": "Blok sebelumnya dan berikutnya",
     "Previous block hash": "Hash blok sebelumnya",
@@ -454,6 +488,7 @@
     "Produced": "Dibuat",
     "Produced (UTC)": "Dibuat (UTC)",
     "Produced by": "Dibuat oleh",
+    "Producing": "Membuat blok",
     "Proposals": "Proposal",
     "Proposer": "Pengusul",
     "Public response exceeds size limit": "Respons publik melebihi batas ukuran",
@@ -494,6 +529,7 @@
     "Reserve B": "Cadangan B",
     "Reserves": "Cadangan",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Cadangan berubah saat orang menukar token lewat pool. Perbandingan keduanya itulah yang menentukan harga pool.",
+    "Response time": "Waktu respons",
     "Results": "Rincian hasil",
     "Results of this transaction": "Rincian hasil transaksi ini",
     "Retry contracts": "Muat ulang kontrak",
@@ -513,6 +549,9 @@
     "Search the network": "Cari di jaringan",
     "Search type": "Jenis pencarian",
     "Search wallets": "Cari dompet",
+    "Seconds between blocks": "Detik antarblok",
+    "Seconds between blocks, newest first": "Detik antarblok, terbaru lebih dulu",
+    "Seconds since the previous block": "Detik sejak blok sebelumnya",
     "Security audit status": "Status audit keamanan",
     "Security audited. Built on the CertiK-audited Xeris L1 core.": "Lulus audit keamanan. Dibangun di atas inti Xeris L1 yang diaudit CertiK.",
     "See details": "Lihat detail",
@@ -527,8 +566,12 @@
     "Sent to itself": "Dikirim ke diri sendiri",
     "Setting XRS aside as stake, as validators do.": "Menyisihkan XRS sebagai stake, seperti yang dilakukan validator.",
     "Several amounts, listed below": "Beberapa jumlah, dirinci di bawah",
+    "Share of stake": "Porsi stake",
+    "Share of the blocks in this range": "Porsi blok dalam rentang ini",
     "Show": "Tampilkan",
     "Show all transactions": "Tampilkan semua transaksi",
+    "Show chart": "Tampilkan grafik",
+    "Show table": "Tampilkan tabel",
     "Show transactions": "Tampilkan transaksi",
     "Showing 1–1 of 1 received transaction": "Menampilkan 1–1 dari 1 transaksi masuk",
     "Showing 1–1 of 1 sent transaction": "Menampilkan 1–1 dari 1 transaksi keluar",
@@ -541,6 +584,7 @@
     "Signed wire data and raw record": "Data transaksi bertanda tangan dan catatan mentah",
     "Signer": "Penanda tangan",
     "Signers:": "Penanda tangan:",
+    "Since the previous block": "Sejak blok sebelumnya",
     "Singapore Dollar": "Dolar Singapura",
     "Skip to explorer content": "Langsung ke konten explorer",
     "Slot": "Slot",
@@ -563,9 +607,11 @@
     "Stake recorded": "Stake tercatat",
     "Staked": "Di-stake",
     "Staking": "Staking",
+    "Staking and wallets": "Staking dan dompet",
     "Start of this range": "Awal rentang ini",
     "Status": "Status",
     "Status:": "Status:",
+    "Still counting": "Masih dihitung",
     "Success": "Berhasil",
     "Supply and value": "Suplai dan nilai",
     "Swap Pool": "Pool Swap",
@@ -682,11 +728,16 @@
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "Tanda tangan transaksi tidak pernah memuat angka nol, huruf O besar, huruf I besar, huruf L kecil, atau simbol.",
     "Transactions": "Transaksi",
     "Transactions could not be loaded": "Transaksi tidak bisa dimuat",
+    "Transactions counted so far": "Transaksi yang terhitung sejauh ini",
     "Transactions for this wallet": "Transaksi dompet ini",
     "Transactions involving this wallet, newest first": "Transaksi yang melibatkan dompet ini, dari yang terbaru",
     "Transactions on each active day, newest first": "Transaksi pada setiap hari aktif, terbaru lebih dulu",
     "Transactions on each day": "Transaksi pada setiap hari",
     "Transactions on each day over the last three months.": "Transaksi pada setiap hari selama tiga bulan terakhir.",
+    "Transactions on each of the last 14 days": "Transaksi pada setiap hari dalam 14 hari terakhir",
+    "Transactions per day": "Transaksi per hari",
+    "Transactions per day, newest first": "Transaksi per hari, terbaru lebih dulu",
+    "Transactions per second": "Transaksi per detik",
     "Transactions table": "Tabel transaksi",
     "Transactions, newest first": "Transaksi, dari yang terbaru",
     "Transfer": "Transfer",
@@ -720,8 +771,10 @@
     "Validator identities reported by the selected network": "Identitas validator yang dilaporkan jaringan yang dipilih",
     "Validator list is updating": "Daftar validator sedang diperbarui",
     "Validators": "Validator",
+    "Validators and their stake": "Validator dan stake-nya",
     "Validators are updating. Try again shortly.": "Data validator sedang diperbarui. Coba sebentar lagi.",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "Validator memegang stake, dan halaman Validator menampilkan jumlah milik masing-masing. Angka ini adalah total yang dilaporkan node aktif.",
+    "Validators producing": "Validator yang membuat blok",
     "Value": "Nilai",
     "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "Nilai memakai harga XRS on-chain, dengan 1 xUSDC ditampilkan sebagai $1.",
     "Verified": "Terverifikasi",
@@ -736,6 +789,7 @@
     "View all": "Lihat semua",
     "View all blocks": "Lihat semua blok",
     "View all transactions": "Lihat semua transaksi",
+    "Waiting for the network to answer…": "Menunggu jawaban dari jaringan…",
     "Wallet": "Dompet",
     "Wallet address — press Enter": "Alamat dompet — tekan Enter",
     "Wallet addresses and transaction signatures contain only letters and numbers.": "Alamat dompet dan tanda tangan transaksi hanya berisi huruf dan angka.",
@@ -1188,6 +1242,98 @@
     {
       "match": "^Price \\((\\S+)\\)$",
       "replace": "Harga ($1)"
+    },
+    {
+      "match": "^Updated (.+)$",
+      "replace": "Diperbarui $1"
+    },
+    {
+      "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "Rata-rata dari $1 blok terakhir"
+    },
+    {
+      "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "Dalam $1 blok terakhir"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "$1 dari $2"
+    },
+    {
+      "match": "^Average (.+) to read the newest blocks$",
+      "replace": "Rata-rata $1 untuk membaca blok terbaru"
+    },
+    {
+      "match": "^Shortest (.+), longest (.+)$",
+      "replace": "Tersingkat $1, terlama $2"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1 dalam $2 blok terakhir"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last block$",
+      "replace": "$1 di blok terakhir"
+    },
+    {
+      "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+      "replace": "Memuat blok yang lebih lama… $1 dari $2 sudah dimuat."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+      "replace": "Menampilkan $1 blok, dari $2 hingga $3"
+    },
+    {
+      "match": "^Blocks are arriving every (.+) on average\\.$",
+      "replace": "Rata-rata, blok baru datang setiap $1."
+    },
+    {
+      "match": "^The longest wait was (.+)\\.$",
+      "replace": "Jeda terlama antarblok adalah $1."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+      "replace": "$1 jeda lebih lama dari $2 dan ditandai pada garis."
+    },
+    {
+      "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+      "replace": "1 jeda lebih lama dari $1 dan ditandai pada garis."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+      "replace": "$1 jeda lebih lama dari $2."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+      "replace": "$1 dari $2 validator membuat blok dalam rentang ini."
+    },
+    {
+      "match": "^(.+) produced none\\.$",
+      "replace": "$1 tidak membuat blok sama sekali."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1 blok"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+      "replace": "$1 transaksi dalam 14 hari terakhir."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+      "replace": "Hitungan untuk $1 hari di antaranya mungkin masih bertambah."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+      "replace": "$1 transaksi belum memiliki waktu tercatat."
+    },
+    {
+      "match": "^Average (\\d.*)$",
+      "replace": "Rata-rata $1"
+    },
+    {
+      "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+      "replace": "Menampilkan $1 dari $2 baris terbaru; baris yang lebih lama tidak ditampilkan."
     },
     {
       "match": "^Loading (.+?)…$",

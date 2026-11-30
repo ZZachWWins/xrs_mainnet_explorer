@@ -3,9 +3,15 @@
  "strings": {
   "(opens in a new tab)": "(откроется в новой вкладке)",
   "0 matching wallets": "Найдено кошельков: 0",
+  "0 of 1 validator produced blocks in this range.": "Единственный валидатор не создал в этом периоде ни одного блока.",
+  "1 block": "1 блок",
   "1 day": "1 день",
   "1 has a block number but no time yet.": "У 1 транзакции есть номер блока, но пока нет времени.",
+  "1 of 1 validator produced blocks in this range.": "Блоки в этом периоде создал единственный валидатор.",
+  "1 of these days may still have more to count.": "За один из этих дней подсчёт, возможно, ещё не завершён.",
   "1 transaction": "1 транзакция",
+  "1 transaction does not have a time yet.": "Время 1 транзакции пока неизвестно.",
+  "1 transaction in the last 14 days.": "Транзакций за последние 14 дней: 1.",
   "1 transfer": "1 перевод",
   "1 unit": "1 ед.",
   "30 days": "30 дней",
@@ -46,6 +52,7 @@
   "Address Z–A": "Адрес Z–A",
   "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Расширенные метрики и показатели работы инфраструктуры Xeris L1 в реальном времени.",
   "All": "Все",
+  "All counted": "Подсчитано полностью",
   "All the XRS currently staked on the network, as reported by the node.": "Все XRS, которые сейчас находятся в стейкинге в сети, по данным узла.",
   "Always dark": "Всегда тёмная",
   "Always light": "Всегда светлая",
@@ -67,6 +74,7 @@
   "Auto switches to light at sunrise and dark at sunset.": "В режиме «Авто» тема становится светлой на восходе и тёмной на закате.",
   "Auto · dark": "Авто · тёмная",
   "Auto · light": "Авто · светлая",
+  "Average": "Среднее",
   "Back to Dashboard": "Назад к обзору",
   "Back to Ledger": "Назад к транзакциям",
   "Back to Transactions": "Назад к транзакциям",
@@ -93,9 +101,15 @@
   "Block number — press Enter": "Номер блока — нажмите Enter",
   "Block numbers contain digits only.": "Номер блока состоит только из цифр.",
   "Block time": "Время блока",
+  "Block time for each block in this range": "Время блока по каждому блоку в этом периоде",
   "Block time is not available yet": "Время блока пока недоступно",
   "Blocks": "Блоки",
+  "Blocks by validator": "Блоки по валидаторам",
   "Blocks cannot be found by their hash on this network.": "В этой сети блоки нельзя найти по хешу.",
+  "Blocks in this range": "Блоков в этом периоде",
+  "Blocks in this range, newest first": "Блоки в этом периоде, сначала новые",
+  "Blocks produced by each validator, over time": "Блоки, созданные каждым валидатором, во времени",
+  "Blocks shown": "Показанные блоки",
   "Blocks table": "Таблица блоков",
   "Blocks, newest first": "Блоки, сначала новые",
   "Both parties must confirm to release funds.": "Средства выдаются только после подтверждения обеих сторон.",
@@ -159,6 +173,7 @@
   "Copy to clipboard": "Копировать в буфер обмена",
   "Copy transaction signature": "Копировать подпись транзакции",
   "Copy wallet address": "Копировать адрес кошелька",
+  "Counted": "Подсчёт",
   "Coverage gaps": "Пропуски в охвате",
   "Crypto": "Криптовалюты",
   "Currency": "Валюта",
@@ -167,6 +182,7 @@
   "Danish Krone": "Датская крона",
   "Dark": "Тёмная",
   "Data": "Данные",
+  "Date": "Дата",
   "Day": "День",
   "Days active": "Дней с активностью",
   "Decimals": "Десятичные знаки",
@@ -178,6 +194,7 @@
   "Each bar covers more than one day.": "Каждый столбец охватывает больше одного дня.",
   "Each block also records the hash of the block before it, which links the chain together.": "В каждом блоке записан ещё и хеш предыдущего блока — так блоки связаны в цепочку.",
   "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "У каждого блока есть номер, время и валидатор, который его создал. Блоки идут один за другим по порядку и вместе составляют историю блокчейна.",
+  "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Каждая строка — один валидатор, каждая отметка — созданный им блок. Выберите отметку, чтобы открыть этот блок.",
   "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "У каждого токена свой ID, название и предложение (общее количество). Именно по ID можно различить два токена с похожими названиями.",
   "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "У каждой транзакции она своя. Вставьте её в поиск, чтобы снова найти эту транзакцию, или отправьте другому человеку, чтобы он мог её посмотреть.",
   "Egyptian Pound": "Египетский фунт",
@@ -233,9 +250,11 @@
   "How many decimal places a token's amounts can have.": "Сколько знаков после запятой может быть в суммах токена.",
   "How much of a coin or token an address holds at the moment.": "Сколько монет или токенов сейчас находится на адресе.",
   "How much of each of its two assets a pool holds at the moment.": "Сколько каждого из двух активов сейчас находится в пуле.",
+  "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Как работает сеть Xeris прямо сейчас: как часто появляются новые блоки, кто их создаёт и насколько загружен блокчейн.",
   "Hungarian Forint": "Венгерский форинт",
   "Identity / Address": "Имя / адрес",
   "In": "Вх.",
+  "In the last block": "В последнем блоке",
   "Included": "В блоке",
   "Indexed blocks": "Блоков в индексе",
   "Indexed transactions": "Транзакций в индексе",
@@ -264,6 +283,9 @@
   "Korean": "Корейский",
   "Language": "Язык",
   "Last": "Последняя",
+  "Last 1,000 blocks": "Последние 1 000 блоков",
+  "Last 100 blocks": "Последние 100 блоков",
+  "Last 300 blocks": "Последние 300 блоков",
   "Last verified blocks": "Последние проверенные блоки",
   "Latest activity": "Последняя активность",
   "Latest block": "Последний блок",
@@ -271,6 +293,7 @@
   "Latest transactions": "Последние транзакции",
   "Latest verified data will appear here automatically.": "Свежие проверенные данные появятся здесь автоматически.",
   "Learn about the Xeris network": "Узнайте больше о сети Xeris",
+  "Lifetime blocks": "Блоков за всё время",
   "Lifetime blocks proposed": "Создано блоков за всё время",
   "Lifetime blocks proposed: —": "Создано блоков за всё время: —",
   "Lifetime transactions": "Транзакций за всё время",
@@ -294,6 +317,7 @@
   "Loading contract…": "Загружаем контракт…",
   "Loading history…": "Загружаем историю…",
   "Loading holders…": "Загружаем держателей…",
+  "Loading older blocks…": "Загружаем более старые блоки…",
   "Loading pools…": "Загружаем пулы…",
   "Loading recent activity…": "Загружаем недавнюю активность…",
   "Loading recent blocks…": "Загружаем недавние блоки…",
@@ -304,6 +328,7 @@
   "Loading the explorer…": "Загружаем обозреватель…",
   "Loading the full history: 1 transaction so far": "Загружаем всю историю. Загружено транзакций: 1",
   "Loading the full history…": "Загружаем всю историю…",
+  "Loading the latest blocks…": "Загружаем последние блоки…",
   "Loading the network page…": "Загружаем страницу сети…",
   "Loading this wallet’s transactions…": "Загружаем транзакции этого кошелька…",
   "Loading token details...": "Загружаем сведения о токене...",
@@ -342,10 +367,12 @@
   "Method": "Метод",
   "Mexican Peso": "Мексиканское песо",
   "Minting adds to the token's supply. Any amount on the row is in raw units.": "Выпуск увеличивает предложение токена — его общее количество. Сумма в строке указана в минимальных единицах.",
+  "Missed turns before it": "Пропущенных очередей перед ним",
   "Missing public response": "Сервер не прислал ответ",
   "More": "Больше",
   "More currencies": "Другие валюты",
   "Moroccan Dirham": "Марокканский дирхам",
+  "Much longer than usual": "Гораздо дольше обычного",
   "MultiSig": "Мультиподпись",
   "N/A": "Н/Д",
   "Native transfer": "Перевод XRS",
@@ -356,6 +383,7 @@
   "Network chain binding failed": "Не удалось сверить блокчейн с выбранной сетью",
   "Network checkpoint mismatch; data display stopped": "Контрольная точка сети не совпала; показ данных остановлен",
   "Network figures": "Показатели сети",
+  "Network figures are up to date.": "Данные сети обновлены.",
   "Network response binding failed": "Не удалось сверить ответ с выбранной сетью",
   "Network validators": "Валидаторы сети",
   "Network verification is paused. Unverified updates will not be displayed.": "Проверка сети приостановлена. Непроверенные обновления показаны не будут.",
@@ -373,8 +401,10 @@
   "No Pools Found": "Пулы не найдены",
   "No XRS price is available right now, so estimated values are not shown.": "Цена XRS сейчас недоступна, поэтому оценочная стоимость не показана.",
   "No blocks found in the retained window.": "В хранимом диапазоне блоки не найдены.",
+  "No blocks in this range": "Нет блоков в этом периоде",
   "No blocks on this page": "На этой странице нет блоков",
   "No contracts found": "Контракты не найдены",
+  "No data yet": "Данных пока нет",
   "No holders found": "Держатели не найдены",
   "No matching block record was found.": "Подходящая запись о блоке не найдена.",
   "No matching contract record was found.": "Подходящая запись о контракте не найдена.",
@@ -401,6 +431,7 @@
   "Not reported": "Нет данных",
   "Nothing received in this range.": "В этом периоде ничего не получено.",
   "Nothing sent in this range.": "В этом периоде ничего не отправлено.",
+  "Older blocks are loaded.": "Более старые блоки загружены.",
   "Oldest recorded first": "Сначала старые",
   "On Xeris Mainnet Beta": "В сети Xeris Mainnet Beta",
   "On Xeris Testnet": "В сети Xeris Testnet",
@@ -413,9 +444,11 @@
   "Open the last page to load it": "Чтобы загрузить, откройте последнюю страницу",
   "Open the transaction to see its separate instructions.": "Откройте транзакцию, чтобы увидеть её отдельные инструкции.",
   "Opens in a new tab": "Откроется в новой вкладке",
+  "Other": "Остальные",
   "Others": "Остальные",
   "Out": "Исх.",
   "Outcome": "Итог",
+  "Over the last minute": "За последнюю минуту",
   "Overview": "Обзор",
   "Owner": "Владелец",
   "Page not found": "Страница не найдена",
@@ -445,6 +478,7 @@
   "Preparing the latest verified Mainnet Beta data.": "Готовим свежие проверенные данные Mainnet Beta.",
   "Preparing the latest verified Testnet data.": "Готовим свежие проверенные данные Testnet.",
   "Preparing the latest verified data.": "Готовим свежие проверенные данные.",
+  "Press Enter to open the selected one.": "Чтобы открыть выбранный элемент, нажмите Enter.",
   "Previous": "Назад",
   "Previous and next block": "Предыдущий и следующий блок",
   "Previous block hash": "Хеш предыдущего блока",
@@ -454,6 +488,7 @@
   "Produced": "Создан",
   "Produced (UTC)": "Создан (UTC)",
   "Produced by": "Создатель блока",
+  "Producing": "Создаёт блоки",
   "Proposals": "Предложения",
   "Proposer": "Создатель блока",
   "Public response exceeds size limit": "Ответ сервера превышает допустимый размер",
@@ -494,6 +529,7 @@
   "Reserve B": "Резерв B",
   "Reserves": "Резервы",
   "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Резервы меняются, когда люди совершают обмены через пул. Цену в пуле определяет соотношение двух резервов.",
+  "Response time": "Время ответа",
   "Results": "Результаты",
   "Results of this transaction": "Результаты этой транзакции",
   "Retry contracts": "Повторить загрузку",
@@ -513,6 +549,9 @@
   "Search the network": "Поиск по сети",
   "Search type": "Тип поиска",
   "Search wallets": "Поиск кошельков",
+  "Seconds between blocks": "Секунды между блоками",
+  "Seconds between blocks, newest first": "Секунды между блоками, сначала новые",
+  "Seconds since the previous block": "Секунд с предыдущего блока",
   "Security audit status": "Статус аудита безопасности",
   "Security audited. Built on the CertiK-audited Xeris L1 core.": "Аудит безопасности пройден. Работает на ядре Xeris L1, прошедшем аудит CertiK.",
   "See details": "Подробнее",
@@ -527,8 +566,12 @@
   "Sent to itself": "Отправлено самому себе",
   "Setting XRS aside as stake, as validators do.": "Размещение XRS в стейкинге, как это делают валидаторы.",
   "Several amounts, listed below": "Несколько сумм, список ниже",
+  "Share of stake": "Доля стейка",
+  "Share of the blocks in this range": "Доля блоков в этом периоде",
   "Show": "Показать",
   "Show all transactions": "Показать все транзакции",
+  "Show chart": "Показать график",
+  "Show table": "Показать таблицу",
   "Show transactions": "Показать транзакции",
   "Showing 1–1 of 1 received transaction": "Показана входящая транзакция 1 из 1",
   "Showing 1–1 of 1 sent transaction": "Показана исходящая транзакция 1 из 1",
@@ -541,6 +584,7 @@
   "Signed wire data and raw record": "Подписанные данные и исходная запись",
   "Signer": "Подписант",
   "Signers:": "Подписанты:",
+  "Since the previous block": "С предыдущего блока",
   "Singapore Dollar": "Сингапурский доллар",
   "Skip to explorer content": "Перейти к содержимому обозревателя",
   "Slot": "Слот",
@@ -563,9 +607,11 @@
   "Stake recorded": "Стейк учтён",
   "Staked": "В стейкинге",
   "Staking": "Стейкинг",
+  "Staking and wallets": "Стейкинг и кошельки",
   "Start of this range": "Начало этого периода",
   "Status": "Статус",
   "Status:": "Статус:",
+  "Still counting": "Подсчёт идёт",
   "Success": "Успешно",
   "Supply and value": "Предложение и стоимость",
   "Swap Pool": "Пул обмена",
@@ -682,11 +728,16 @@
   "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "В подписях транзакций не бывает нуля, заглавной O, заглавной I, строчной L и специальных символов.",
   "Transactions": "Транзакции",
   "Transactions could not be loaded": "Не удалось загрузить транзакции",
+  "Transactions counted so far": "Подсчитано транзакций на данный момент",
   "Transactions for this wallet": "Транзакции этого кошелька",
   "Transactions involving this wallet, newest first": "Транзакции с участием этого кошелька, сначала новые",
   "Transactions on each active day, newest first": "Транзакции за каждый активный день, сначала новые",
   "Transactions on each day": "Транзакции за каждый день",
   "Transactions on each day over the last three months.": "Транзакции за каждый день за последние три месяца.",
+  "Transactions on each of the last 14 days": "Транзакции за каждый из последних 14 дней",
+  "Transactions per day": "Транзакции по дням",
+  "Transactions per day, newest first": "Транзакции по дням, сначала новые",
+  "Transactions per second": "Транзакций в секунду",
   "Transactions table": "Таблица транзакций",
   "Transactions, newest first": "Транзакции, сначала новые",
   "Transfer": "Перевод",
@@ -720,8 +771,10 @@
   "Validator identities reported by the selected network": "Имена валидаторов по данным выбранной сети",
   "Validator list is updating": "Список валидаторов обновляется",
   "Validators": "Валидаторы",
+  "Validators and their stake": "Валидаторы и их стейк",
   "Validators are updating. Try again shortly.": "Валидаторы обновляются. Попробуйте чуть позже.",
   "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "У валидаторов есть стейк, и на странице «Валидаторы» показано, сколько его у каждого. Это значение — общая сумма, которую сообщает активный узел.",
+  "Validators producing": "Валидаторы, создающие блоки",
   "Value": "Стоимость",
   "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "Стоимость считается по цене XRS в блокчейне, а 1 xUSDC приравнен к $1.",
   "Verified": "Проверено",
@@ -736,6 +789,7 @@
   "View all": "Смотреть все",
   "View all blocks": "Смотреть все блоки",
   "View all transactions": "Смотреть все транзакции",
+  "Waiting for the network to answer…": "Ждём ответа сети…",
   "Wallet": "Кошелёк",
   "Wallet address — press Enter": "Адрес кошелька — нажмите Enter",
   "Wallet addresses and transaction signatures contain only letters and numbers.": "Адреса кошельков и подписи транзакций состоят только из букв и цифр.",
@@ -1188,6 +1242,98 @@
   {
    "match": "^Price \\((\\S+)\\)$",
    "replace": "Цена ($1)"
+  },
+  {
+   "match": "^Updated (.+)$",
+   "replace": "Обновлено $1"
+  },
+  {
+   "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "Среднее по последним блокам (блоков: $1)"
+  },
+  {
+   "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "В последних блоках (блоков: $1)"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+   "replace": "$1 из $2"
+  },
+  {
+   "match": "^Average (.+) to read the newest blocks$",
+   "replace": "В среднем $1 на получение новых блоков"
+  },
+  {
+   "match": "^Shortest (.+), longest (.+)$",
+   "replace": "Минимум: $1, максимум: $2"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "$1 в последних блоках (блоков: $2)"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) in the last block$",
+   "replace": "$1 в последнем блоке"
+  },
+  {
+   "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+   "replace": "Загружаем более старые блоки… Загружено $1 из $2."
+  },
+  {
+   "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+   "replace": "Блоков: $1, с $2 до $3"
+  },
+  {
+   "match": "^Blocks are arriving every (.+) on average\\.$",
+   "replace": "Среднее время между блоками: $1."
+  },
+  {
+   "match": "^The longest wait was (.+)\\.$",
+   "replace": "Самый долгий промежуток между блоками: $1."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+   "replace": "Промежутков дольше порога ($2): $1. Они отмечены на линии."
+  },
+  {
+   "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+   "replace": "Один промежуток дольше порога ($1). Он отмечен на линии."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+   "replace": "Промежутков дольше порога ($2): $1."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+   "replace": "Блоки в этом периоде создали валидаторы: $1 из $2."
+  },
+  {
+   "match": "^(.+) produced none\\.$",
+   "replace": "$1 не создал ни одного блока."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) blocks$",
+   "replace": "Блоков: $1"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+   "replace": "Транзакций за последние 14 дней: $1."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+   "replace": "Дней, за которые подсчёт, возможно, ещё не завершён: $1."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+   "replace": "Транзакций, время которых пока неизвестно: $1."
+  },
+  {
+   "match": "^Average (\\d.*)$",
+   "replace": "Среднее: $1"
+  },
+  {
+   "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+   "replace": "Показаны последние строки: $1 из $2. Более старые строки не показаны."
   },
   {
    "match": "^Loading (.+?)…$",

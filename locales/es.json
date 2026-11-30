@@ -3,9 +3,15 @@
   "strings": {
     "(opens in a new tab)": "(se abre en una pestaña nueva)",
     "0 matching wallets": "Ninguna billetera coincide",
+    "0 of 1 validator produced blocks in this range.": "El único validador no produjo bloques en este periodo.",
+    "1 block": "1 bloque",
     "1 day": "1 día",
     "1 has a block number but no time yet.": "1 tiene número de bloque, pero aún no tiene hora.",
+    "1 of 1 validator produced blocks in this range.": "El único validador produjo bloques en este periodo.",
+    "1 of these days may still have more to count.": "En 1 de estos días puede que el recuento aún no esté completo.",
     "1 transaction": "1 transacción",
+    "1 transaction does not have a time yet.": "1 transacción aún no tiene hora.",
+    "1 transaction in the last 14 days.": "1 transacción en los últimos 14 días.",
     "1 transfer": "1 transferencia",
     "1 unit": "1 unidad",
     "30 days": "30 días",
@@ -46,6 +52,7 @@
     "Address Z–A": "Dirección Z–A",
     "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Métricas avanzadas e indicadores de rendimiento en tiempo real de la infraestructura L1 de Xeris.",
     "All": "Todas",
+    "All counted": "Completo",
     "All the XRS currently staked on the network, as reported by the node.": "Todo el XRS que está en staking en la red en este momento, según indica el nodo.",
     "Always dark": "Siempre oscuro",
     "Always light": "Siempre claro",
@@ -67,6 +74,7 @@
     "Auto switches to light at sunrise and dark at sunset.": "Auto cambia a claro al amanecer y a oscuro al atardecer.",
     "Auto · dark": "Auto · oscuro",
     "Auto · light": "Auto · claro",
+    "Average": "Promedio",
     "Back to Dashboard": "Volver al resumen",
     "Back to Ledger": "Volver a Transacciones",
     "Back to Transactions": "Volver a Transacciones",
@@ -93,9 +101,15 @@
     "Block number — press Enter": "Número de bloque — Enter para buscar",
     "Block numbers contain digits only.": "Los números de bloque solo tienen dígitos.",
     "Block time": "Hora del bloque",
+    "Block time for each block in this range": "Tiempo entre bloques, para cada bloque de este periodo",
     "Block time is not available yet": "La hora del bloque aún no está disponible",
     "Blocks": "Bloques",
+    "Blocks by validator": "Bloques por validador",
     "Blocks cannot be found by their hash on this network.": "En esta red no se pueden buscar bloques por su hash.",
+    "Blocks in this range": "Bloques en este periodo",
+    "Blocks in this range, newest first": "Bloques de este periodo, los más recientes primero",
+    "Blocks produced by each validator, over time": "Bloques producidos por cada validador a lo largo del tiempo",
+    "Blocks shown": "Bloques mostrados",
     "Blocks table": "Tabla de bloques",
     "Blocks, newest first": "Bloques, los más recientes primero",
     "Both parties must confirm to release funds.": "Ambas partes deben confirmar para liberar los fondos.",
@@ -159,6 +173,7 @@
     "Copy to clipboard": "Copiar al portapapeles",
     "Copy transaction signature": "Copiar firma de la transacción",
     "Copy wallet address": "Copiar dirección de billetera",
+    "Counted": "Recuento",
     "Coverage gaps": "Huecos de cobertura",
     "Crypto": "Cripto",
     "Currency": "Moneda",
@@ -167,6 +182,7 @@
     "Danish Krone": "Corona danesa",
     "Dark": "Oscuro",
     "Data": "Datos",
+    "Date": "Fecha",
     "Day": "Día",
     "Days active": "Días con actividad",
     "Decimals": "Decimales",
@@ -178,6 +194,7 @@
     "Each bar covers more than one day.": "Cada barra abarca más de un día.",
     "Each block also records the hash of the block before it, which links the chain together.": "Cada bloque registra además el hash del bloque anterior, y eso enlaza toda la cadena.",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "Cada bloque tiene un número, una hora y el validador que lo produjo. Los bloques se suceden en orden y, juntos, forman el historial de la cadena.",
+    "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Cada fila es un validador y cada marca, un bloque que produjo. Al seleccionar una marca se abre su bloque.",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "Cada token tiene su propio ID, nombre y suministro. El ID del token es lo que distingue a dos tokens con nombres parecidos.",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "Cada transacción tiene la suya. Al pegarla en el buscador se vuelve a encontrar esa transacción, y al compartirla otra persona puede consultarla.",
     "Egyptian Pound": "Libra egipcia",
@@ -233,9 +250,11 @@
     "How many decimal places a token's amounts can have.": "Cuántos decimales pueden tener las cantidades de un token.",
     "How much of a coin or token an address holds at the moment.": "Cuánto tiene una dirección de una moneda o de un token en este momento.",
     "How much of each of its two assets a pool holds at the moment.": "Cuánto tiene un pool de cada uno de sus dos activos en este momento.",
+    "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Cómo funciona la red de Xeris en este momento: cada cuánto llegan bloques nuevos, quién los produce y cuánta actividad tiene la cadena.",
     "Hungarian Forint": "Forinto húngaro",
     "Identity / Address": "Identidad / Dirección",
     "In": "Entrada",
+    "In the last block": "En el último bloque",
     "Included": "Incluida",
     "Indexed blocks": "Bloques indexados",
     "Indexed transactions": "Transacciones indexadas",
@@ -264,6 +283,9 @@
     "Korean": "Coreano",
     "Language": "Idioma",
     "Last": "Última",
+    "Last 1,000 blocks": "Últimos 1000 bloques",
+    "Last 100 blocks": "Últimos 100 bloques",
+    "Last 300 blocks": "Últimos 300 bloques",
     "Last verified blocks": "Últimos bloques verificados",
     "Latest activity": "Última actividad",
     "Latest block": "Último bloque",
@@ -271,6 +293,7 @@
     "Latest transactions": "Últimas transacciones",
     "Latest verified data will appear here automatically.": "Los datos verificados más recientes aparecerán aquí automáticamente.",
     "Learn about the Xeris network": "Conocer la red Xeris",
+    "Lifetime blocks": "Total histórico de bloques",
     "Lifetime blocks proposed": "Total histórico de bloques propuestos",
     "Lifetime blocks proposed: —": "Total histórico de bloques propuestos: —",
     "Lifetime transactions": "Total histórico de transacciones",
@@ -294,6 +317,7 @@
     "Loading contract…": "Cargando contrato…",
     "Loading history…": "Cargando historial…",
     "Loading holders…": "Cargando titulares…",
+    "Loading older blocks…": "Cargando bloques anteriores…",
     "Loading pools…": "Cargando pools…",
     "Loading recent activity…": "Cargando actividad reciente…",
     "Loading recent blocks…": "Cargando bloques recientes…",
@@ -304,6 +328,7 @@
     "Loading the explorer…": "Cargando el explorador…",
     "Loading the full history: 1 transaction so far": "Cargando el historial completo. Transacciones cargadas: 1",
     "Loading the full history…": "Cargando el historial completo…",
+    "Loading the latest blocks…": "Cargando los bloques más recientes…",
     "Loading the network page…": "Cargando la página de la red…",
     "Loading this wallet’s transactions…": "Cargando las transacciones de esta billetera…",
     "Loading token details...": "Cargando detalles del token...",
@@ -342,10 +367,12 @@
     "Method": "Método",
     "Mexican Peso": "Peso mexicano",
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "La emisión aumenta el suministro del token. Las cantidades de la fila están en unidades mínimas.",
+    "Missed turns before it": "Turnos perdidos antes de este",
     "Missing public response": "Falta la respuesta pública",
     "More": "Más",
     "More currencies": "Más monedas",
     "Moroccan Dirham": "Dírham marroquí",
+    "Much longer than usual": "Espera mucho más larga de lo habitual",
     "MultiSig": "Multifirma",
     "N/A": "N/D",
     "Native transfer": "Transferencia nativa",
@@ -356,6 +383,7 @@
     "Network chain binding failed": "No se pudo verificar la cadena de la red",
     "Network checkpoint mismatch; data display stopped": "El punto de control de la red no coincide; se detuvo la visualización de datos",
     "Network figures": "Cifras de la red",
+    "Network figures are up to date.": "Las cifras de la red están actualizadas.",
     "Network response binding failed": "No se pudo verificar la respuesta de la red",
     "Network validators": "Validadores de la red",
     "Network verification is paused. Unverified updates will not be displayed.": "La verificación de la red está en pausa. No se mostrarán actualizaciones sin verificar.",
@@ -373,8 +401,10 @@
     "No Pools Found": "No se encontraron pools",
     "No XRS price is available right now, so estimated values are not shown.": "Ahora mismo no hay precio de XRS disponible, así que no se muestran valores estimados.",
     "No blocks found in the retained window.": "No se encontraron bloques en el periodo conservado.",
+    "No blocks in this range": "Sin bloques en este periodo",
     "No blocks on this page": "No hay bloques en esta página",
     "No contracts found": "No se encontraron contratos",
+    "No data yet": "Aún no hay datos",
     "No holders found": "No se encontraron titulares",
     "No matching block record was found.": "No se encontró ningún registro de bloque que coincida.",
     "No matching contract record was found.": "No se encontró ningún registro de contrato que coincida.",
@@ -401,6 +431,7 @@
     "Not reported": "No informada",
     "Nothing received in this range.": "No se recibió nada en este periodo.",
     "Nothing sent in this range.": "No se envió nada en este periodo.",
+    "Older blocks are loaded.": "Los bloques anteriores ya están cargados.",
     "Oldest recorded first": "Registro más antiguo primero",
     "On Xeris Mainnet Beta": "En Xeris Mainnet Beta",
     "On Xeris Testnet": "En Xeris Testnet",
@@ -413,9 +444,11 @@
     "Open the last page to load it": "Se carga al abrir la última página",
     "Open the transaction to see its separate instructions.": "Al abrir la transacción se ven sus instrucciones por separado.",
     "Opens in a new tab": "Se abre en una pestaña nueva",
+    "Other": "Otros",
     "Others": "Otros",
     "Out": "Salida",
     "Outcome": "Resultado",
+    "Over the last minute": "En el último minuto",
     "Overview": "Resumen",
     "Owner": "Propietario",
     "Page not found": "Página no encontrada",
@@ -445,6 +478,7 @@
     "Preparing the latest verified Mainnet Beta data.": "Preparando los datos verificados más recientes de Mainnet Beta.",
     "Preparing the latest verified Testnet data.": "Preparando los datos verificados más recientes de Testnet.",
     "Preparing the latest verified data.": "Preparando los datos verificados más recientes.",
+    "Press Enter to open the selected one.": "Con la tecla Enter se abre el elemento seleccionado.",
     "Previous": "Anterior",
     "Previous and next block": "Bloque anterior y siguiente",
     "Previous block hash": "Hash del bloque anterior",
@@ -454,6 +488,7 @@
     "Produced": "Producido",
     "Produced (UTC)": "Producido (UTC)",
     "Produced by": "Producido por",
+    "Producing": "Produciendo",
     "Proposals": "Propuestas",
     "Proposer": "Proponente",
     "Public response exceeds size limit": "La respuesta pública supera el límite de tamaño",
@@ -494,6 +529,7 @@
     "Reserve B": "Reserva B",
     "Reserves": "Reservas",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Las reservas cambian a medida que la gente intercambia en el pool. La proporción entre las dos es lo que fija el precio del pool.",
+    "Response time": "Tiempo de respuesta",
     "Results": "Resultados",
     "Results of this transaction": "Resultados de esta transacción",
     "Retry contracts": "Recargar contratos",
@@ -513,6 +549,9 @@
     "Search the network": "Buscar en la red",
     "Search type": "Tipo de búsqueda",
     "Search wallets": "Buscar billeteras",
+    "Seconds between blocks": "Segundos entre bloques",
+    "Seconds between blocks, newest first": "Segundos entre bloques, los más recientes primero",
+    "Seconds since the previous block": "Segundos desde el bloque anterior",
     "Security audit status": "Estado de la auditoría de seguridad",
     "Security audited. Built on the CertiK-audited Xeris L1 core.": "Auditoría de seguridad superada. Creado sobre el núcleo L1 de Xeris, auditado por CertiK.",
     "See details": "Ver detalles",
@@ -527,8 +566,12 @@
     "Sent to itself": "Enviada a sí misma",
     "Setting XRS aside as stake, as validators do.": "Apartar XRS y dejarlo en staking, como hacen los validadores.",
     "Several amounts, listed below": "Varias cantidades, detalladas abajo",
+    "Share of stake": "Parte del total en staking",
+    "Share of the blocks in this range": "Parte de los bloques de este periodo",
     "Show": "Mostrar",
     "Show all transactions": "Ver todas las transacciones",
+    "Show chart": "Mostrar gráfico",
+    "Show table": "Mostrar tabla",
     "Show transactions": "Mostrar transacciones",
     "Showing 1–1 of 1 received transaction": "Mostrando 1–1 de 1 transacción recibida",
     "Showing 1–1 of 1 sent transaction": "Mostrando 1–1 de 1 transacción enviada",
@@ -541,6 +584,7 @@
     "Signed wire data and raw record": "Datos firmados y registro en bruto",
     "Signer": "Firmante",
     "Signers:": "Firmantes:",
+    "Since the previous block": "Desde el bloque anterior",
     "Singapore Dollar": "Dólar de Singapur",
     "Skip to explorer content": "Saltar al contenido del explorador",
     "Slot": "Slot",
@@ -563,9 +607,11 @@
     "Stake recorded": "Staking registrado",
     "Staked": "En staking",
     "Staking": "Staking",
+    "Staking and wallets": "Staking y billeteras",
     "Start of this range": "Inicio de este periodo",
     "Status": "Estado",
     "Status:": "Estado:",
+    "Still counting": "En curso",
     "Success": "Exitosa",
     "Supply and value": "Suministro y valor",
     "Swap Pool": "Pool de intercambio",
@@ -682,11 +728,16 @@
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "Las firmas de transacción nunca llevan el cero, la O mayúscula, la I mayúscula, la L minúscula ni símbolos.",
     "Transactions": "Transacciones",
     "Transactions could not be loaded": "No se pudieron cargar las transacciones",
+    "Transactions counted so far": "Transacciones contadas hasta ahora",
     "Transactions for this wallet": "Transacciones de esta billetera",
     "Transactions involving this wallet, newest first": "Transacciones en las que participa esta billetera, las más recientes primero",
     "Transactions on each active day, newest first": "Transacciones de cada día con actividad, del más reciente al más antiguo",
     "Transactions on each day": "Transacciones de cada día",
     "Transactions on each day over the last three months.": "Transacciones de cada día durante los últimos tres meses.",
+    "Transactions on each of the last 14 days": "Transacciones de cada uno de los últimos 14 días",
+    "Transactions per day": "Transacciones por día",
+    "Transactions per day, newest first": "Transacciones por día, del más reciente al más antiguo",
+    "Transactions per second": "Transacciones por segundo",
     "Transactions table": "Tabla de transacciones",
     "Transactions, newest first": "Transacciones, las más recientes primero",
     "Transfer": "Transferencia",
@@ -720,8 +771,10 @@
     "Validator identities reported by the selected network": "Identidades de validadores indicadas por la red seleccionada",
     "Validator list is updating": "La lista de validadores se está actualizando",
     "Validators": "Validadores",
+    "Validators and their stake": "Validadores y sus cantidades en staking",
     "Validators are updating. Try again shortly.": "Los validadores se están actualizando. Se puede volver a intentar en breve.",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "Los validadores tienen fondos en staking, y la página Validadores muestra cuánto tiene cada uno. Esta cifra es el total que indica el nodo en vivo.",
+    "Validators producing": "Validadores que producen",
     "Value": "Valor",
     "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "Los valores usan el precio de XRS en la cadena, con 1 xUSDC mostrado como US$1.",
     "Verified": "Verificada",
@@ -736,6 +789,7 @@
     "View all": "Ver todo",
     "View all blocks": "Ver todos los bloques",
     "View all transactions": "Ver todas las transacciones",
+    "Waiting for the network to answer…": "Esperando respuesta de la red…",
     "Wallet": "Billetera",
     "Wallet address — press Enter": "Dirección de billetera — Enter para buscar",
     "Wallet addresses and transaction signatures contain only letters and numbers.": "Las direcciones de billetera y las firmas de transacción solo tienen letras y números.",
@@ -1188,6 +1242,98 @@
     {
       "match": "^Price \\((\\S+)\\)$",
       "replace": "Precio ($1)"
+    },
+    {
+      "match": "^Updated (.+)$",
+      "replace": "Actualizado $1"
+    },
+    {
+      "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "Promedio de los últimos $1 bloques"
+    },
+    {
+      "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "En los últimos $1 bloques"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "$1 de $2"
+    },
+    {
+      "match": "^Average (.+) to read the newest blocks$",
+      "replace": "Promedio de $1 para leer los bloques más recientes"
+    },
+    {
+      "match": "^Shortest (.+), longest (.+)$",
+      "replace": "Mínimo $1, máximo $2"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1 en los últimos $2 bloques"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last block$",
+      "replace": "$1 en el último bloque"
+    },
+    {
+      "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+      "replace": "Cargando bloques anteriores… $1 de $2 cargados hasta ahora."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+      "replace": "Mostrando $1 bloques, de $2 a $3"
+    },
+    {
+      "match": "^Blocks are arriving every (.+) on average\\.$",
+      "replace": "Los bloques llegan cada $1, en promedio."
+    },
+    {
+      "match": "^The longest wait was (.+)\\.$",
+      "replace": "La espera más larga entre bloques fue de $1."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+      "replace": "$1 esperas entre bloques duraron más de $2 y están marcadas en la línea."
+    },
+    {
+      "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+      "replace": "1 espera entre bloques duró más de $1 y está marcada en la línea."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+      "replace": "$1 esperas entre bloques duraron más de $2."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+      "replace": "$1 de $2 validadores produjeron bloques en este periodo."
+    },
+    {
+      "match": "^(.+) produced none\\.$",
+      "replace": "$1 no produjo ningún bloque."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1 bloques"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+      "replace": "$1 transacciones en los últimos 14 días."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+      "replace": "En $1 de estos días puede que el recuento aún no esté completo."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+      "replace": "$1 transacciones aún no tienen hora."
+    },
+    {
+      "match": "^Average (\\d.*)$",
+      "replace": "Promedio: $1"
+    },
+    {
+      "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+      "replace": "Se muestran las $1 filas más recientes de un total de $2; las más antiguas quedan fuera."
     },
     {
       "match": "^Loading (.+?)…$",

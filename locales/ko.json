@@ -3,9 +3,15 @@
   "strings": {
     "(opens in a new tab)": "(새 탭에서 열림)",
     "0 matching wallets": "일치하는 지갑 0개",
+    "0 of 1 validator produced blocks in this range.": "이 범위에서 블록을 만든 검증인은 1명 중 0명이에요.",
+    "1 block": "블록 1개",
     "1 day": "1일",
     "1 has a block number but no time yet.": "1건은 블록 번호만 있고 시각은 아직 없어요.",
+    "1 of 1 validator produced blocks in this range.": "이 범위에서 블록을 만든 검증인은 1명 중 1명이에요.",
+    "1 of these days may still have more to count.": "이 중 하루는 아직 집계가 끝나지 않았을 수 있어요.",
     "1 transaction": "트랜잭션 1건",
+    "1 transaction does not have a time yet.": "트랜잭션 1건은 아직 시각이 없어요.",
+    "1 transaction in the last 14 days.": "최근 14일 동안 트랜잭션 1건이 있었어요.",
     "1 transfer": "전송 1건",
     "1 unit": "1단위",
     "30 days": "30일",
@@ -46,6 +52,7 @@
     "Address Z–A": "주소 Z–A",
     "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Xeris L1 인프라의 상세 지표와 실시간 성능을 보여 드려요.",
     "All": "전체",
+    "All counted": "집계 완료",
     "All the XRS currently staked on the network, as reported by the node.": "노드가 알려 주는, 현재 네트워크에 스테이킹된 XRS 전체 수량이에요.",
     "Always dark": "항상 다크 모드",
     "Always light": "항상 라이트 모드",
@@ -67,6 +74,7 @@
     "Auto switches to light at sunrise and dark at sunset.": "자동은 해가 뜨면 라이트, 해가 지면 다크로 바뀌어요.",
     "Auto · dark": "자동 · 다크",
     "Auto · light": "자동 · 라이트",
+    "Average": "평균",
     "Back to Dashboard": "대시보드로 돌아가기",
     "Back to Ledger": "트랜잭션 목록으로",
     "Back to Transactions": "트랜잭션 목록으로",
@@ -93,9 +101,15 @@
     "Block number — press Enter": "블록 번호 — Enter를 누르세요",
     "Block numbers contain digits only.": "블록 번호는 숫자로만 이루어져 있어요.",
     "Block time": "블록 시각",
+    "Block time for each block in this range": "이 범위의 블록별 생성 시간",
     "Block time is not available yet": "블록 시각을 아직 알 수 없어요",
     "Blocks": "블록",
+    "Blocks by validator": "검증인별 블록",
     "Blocks cannot be found by their hash on this network.": "이 네트워크에서는 해시로 블록을 찾을 수 없어요.",
+    "Blocks in this range": "이 범위의 블록 수",
+    "Blocks in this range, newest first": "이 범위의 블록, 최신순",
+    "Blocks produced by each validator, over time": "시간에 따른 검증인별 생성 블록",
+    "Blocks shown": "표시할 블록",
     "Blocks table": "블록 표",
     "Blocks, newest first": "블록 (최신순)",
     "Both parties must confirm to release funds.": "양쪽 당사자가 모두 확인해야 자금이 지급돼요.",
@@ -159,6 +173,7 @@
     "Copy to clipboard": "클립보드에 복사",
     "Copy transaction signature": "트랜잭션 서명 복사",
     "Copy wallet address": "지갑 주소 복사",
+    "Counted": "집계 상태",
     "Coverage gaps": "누락 구간",
     "Crypto": "암호화폐",
     "Currency": "통화",
@@ -167,6 +182,7 @@
     "Danish Krone": "덴마크 크로네",
     "Dark": "다크",
     "Data": "데이터",
+    "Date": "날짜",
     "Day": "날짜",
     "Days active": "활동한 날",
     "Decimals": "소수 자릿수",
@@ -178,6 +194,7 @@
     "Each bar covers more than one day.": "막대 하나가 하루보다 긴 기간을 나타내요.",
     "Each block also records the hash of the block before it, which links the chain together.": "각 블록에는 바로 앞 블록의 해시도 기록돼 있어서, 블록들이 사슬처럼 이어져요.",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "블록마다 번호와 시각, 그 블록을 만든 검증인이 있어요. 블록은 순서대로 이어지며, 모두 합쳐 체인의 내역이 돼요.",
+    "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "행 하나는 검증인 하나, 표시 하나는 그 검증인이 만든 블록 하나예요. 표시를 선택하면 해당 블록이 열려요.",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "토큰마다 고유한 ID와 이름, 공급량이 있어요. 이름이 비슷한 토큰은 토큰 ID로 구분할 수 있어요.",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "트랜잭션마다 서명이 하나씩 있어요. 검색창에 붙여 넣으면 그 트랜잭션을 다시 찾을 수 있고, 다른 사람에게 공유해 조회하게 할 수도 있어요.",
     "Egyptian Pound": "이집트 파운드",
@@ -233,9 +250,11 @@
     "How many decimal places a token's amounts can have.": "토큰 수량을 소수점 아래 몇 자리까지 나타낼 수 있는지를 뜻해요.",
     "How much of a coin or token an address holds at the moment.": "주소가 지금 보유하고 있는 코인이나 토큰의 수량이에요.",
     "How much of each of its two assets a pool holds at the moment.": "풀이 지금 보유하고 있는 두 자산 각각의 수량이에요.",
+    "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Xeris 네트워크가 지금 어떻게 돌아가고 있는지 보여 줘요. 새 블록이 얼마나 자주 나오는지, 누가 만드는지, 체인이 얼마나 바쁜지 알 수 있어요.",
     "Hungarian Forint": "헝가리 포린트",
     "Identity / Address": "이름 / 주소",
     "In": "받음",
+    "In the last block": "최신 블록 기준",
     "Included": "블록 포함",
     "Indexed blocks": "수집된 블록",
     "Indexed transactions": "수집된 트랜잭션",
@@ -264,6 +283,9 @@
     "Korean": "한국어",
     "Language": "언어",
     "Last": "마지막",
+    "Last 1,000 blocks": "최근 블록 1,000개",
+    "Last 100 blocks": "최근 블록 100개",
+    "Last 300 blocks": "최근 블록 300개",
     "Last verified blocks": "마지막으로 검증된 블록",
     "Latest activity": "최근 활동",
     "Latest block": "최신 블록",
@@ -271,6 +293,7 @@
     "Latest transactions": "최신 트랜잭션",
     "Latest verified data will appear here automatically.": "검증된 최신 데이터가 여기에 자동으로 표시돼요.",
     "Learn about the Xeris network": "Xeris 네트워크 알아보기",
+    "Lifetime blocks": "누적 블록",
     "Lifetime blocks proposed": "누적 제안 블록",
     "Lifetime blocks proposed: —": "누적 제안 블록: —",
     "Lifetime transactions": "누적 트랜잭션",
@@ -294,6 +317,7 @@
     "Loading contract…": "컨트랙트 불러오는 중…",
     "Loading history…": "내역 불러오는 중…",
     "Loading holders…": "보유자 불러오는 중…",
+    "Loading older blocks…": "이전 블록 불러오는 중…",
     "Loading pools…": "풀 불러오는 중…",
     "Loading recent activity…": "최근 활동 불러오는 중…",
     "Loading recent blocks…": "최근 블록 불러오는 중…",
@@ -304,6 +328,7 @@
     "Loading the explorer…": "익스플로러 불러오는 중…",
     "Loading the full history: 1 transaction so far": "전체 내역 불러오는 중: 지금까지 트랜잭션 1건",
     "Loading the full history…": "전체 내역 불러오는 중…",
+    "Loading the latest blocks…": "최신 블록 불러오는 중…",
     "Loading the network page…": "네트워크 페이지 불러오는 중…",
     "Loading this wallet’s transactions…": "이 지갑의 트랜잭션 불러오는 중…",
     "Loading token details...": "토큰 상세 정보 불러오는 중...",
@@ -342,10 +367,12 @@
     "Method": "메서드",
     "Mexican Peso": "멕시코 페소",
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "발행하면 토큰 공급량이 늘어요. 행에 표시된 수량은 최소 단위 기준이에요.",
+    "Missed turns before it": "이 블록 전에 놓친 차례",
     "Missing public response": "응답을 받지 못했어요",
     "More": "많음",
     "More currencies": "기타 통화",
     "Moroccan Dirham": "모로코 디르함",
+    "Much longer than usual": "평소보다 훨씬 김",
     "MultiSig": "멀티시그",
     "N/A": "해당 없음",
     "Native transfer": "XRS 전송",
@@ -356,6 +383,7 @@
     "Network chain binding failed": "응답이 선택한 네트워크의 체인과 일치하지 않아요",
     "Network checkpoint mismatch; data display stopped": "네트워크 체크포인트가 일치하지 않아 데이터 표시를 멈췄어요",
     "Network figures": "네트워크 주요 수치",
+    "Network figures are up to date.": "네트워크 수치가 최신 상태예요.",
     "Network response binding failed": "응답이 선택한 네트워크와 일치하지 않아요",
     "Network validators": "네트워크 검증인",
     "Network verification is paused. Unverified updates will not be displayed.": "네트워크 검증이 일시 중지됐어요. 검증되지 않은 업데이트는 표시하지 않아요.",
@@ -373,8 +401,10 @@
     "No Pools Found": "풀이 없어요",
     "No XRS price is available right now, so estimated values are not shown.": "지금은 XRS 가격을 알 수 없어 환산 금액을 표시하지 않아요.",
     "No blocks found in the retained window.": "보관 중인 범위에서 블록을 찾지 못했어요.",
+    "No blocks in this range": "이 범위에 블록 없음",
     "No blocks on this page": "이 페이지에는 블록이 없어요",
     "No contracts found": "컨트랙트가 없어요",
+    "No data yet": "아직 데이터가 없어요",
     "No holders found": "보유자가 없어요",
     "No matching block record was found.": "일치하는 블록 기록을 찾지 못했어요.",
     "No matching contract record was found.": "일치하는 컨트랙트 기록을 찾지 못했어요.",
@@ -401,6 +431,7 @@
     "Not reported": "정보 없음",
     "Nothing received in this range.": "이 기간에 받은 내역이 없어요.",
     "Nothing sent in this range.": "이 기간에 보낸 내역이 없어요.",
+    "Older blocks are loaded.": "이전 블록을 불러왔어요.",
     "Oldest recorded first": "오래된 기록 순",
     "On Xeris Mainnet Beta": "Xeris Mainnet Beta 기준",
     "On Xeris Testnet": "Xeris Testnet 기준",
@@ -413,9 +444,11 @@
     "Open the last page to load it": "마지막 페이지를 열면 불러와요",
     "Open the transaction to see its separate instructions.": "트랜잭션을 열면 명령을 하나씩 볼 수 있어요.",
     "Opens in a new tab": "새 탭에서 열림",
+    "Other": "기타",
     "Others": "기타",
     "Out": "보냄",
     "Outcome": "결과",
+    "Over the last minute": "최근 1분 기준",
     "Overview": "개요",
     "Owner": "소유자",
     "Page not found": "페이지를 찾을 수 없어요",
@@ -445,6 +478,7 @@
     "Preparing the latest verified Mainnet Beta data.": "검증된 최신 Mainnet Beta 데이터를 준비하고 있어요.",
     "Preparing the latest verified Testnet data.": "검증된 최신 Testnet 데이터를 준비하고 있어요.",
     "Preparing the latest verified data.": "검증된 최신 데이터를 준비하고 있어요.",
+    "Press Enter to open the selected one.": "Enter 키를 누르면 선택한 항목이 열려요.",
     "Previous": "이전",
     "Previous and next block": "이전 블록과 다음 블록",
     "Previous block hash": "이전 블록 해시",
@@ -454,6 +488,7 @@
     "Produced": "생성 시각",
     "Produced (UTC)": "생성 시각 (UTC)",
     "Produced by": "블록 생성자",
+    "Producing": "생성 중",
     "Proposals": "제안",
     "Proposer": "제안자",
     "Public response exceeds size limit": "응답이 허용 크기를 넘었어요",
@@ -494,6 +529,7 @@
     "Reserve B": "보유량 B",
     "Reserves": "보유량",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "사람들이 풀에서 스왑할 때마다 보유량이 바뀌어요. 두 자산의 비율에 따라 풀 가격이 정해져요.",
+    "Response time": "응답 시간",
     "Results": "실행 결과",
     "Results of this transaction": "이 트랜잭션의 실행 결과",
     "Retry contracts": "컨트랙트 다시 불러오기",
@@ -513,6 +549,9 @@
     "Search the network": "네트워크 검색",
     "Search type": "검색 유형",
     "Search wallets": "지갑 검색",
+    "Seconds between blocks": "블록 간격(초)",
+    "Seconds between blocks, newest first": "블록 간격(초), 최신순",
+    "Seconds since the previous block": "이전 블록 이후 경과 시간(초)",
     "Security audit status": "보안 감사 상태",
     "Security audited. Built on the CertiK-audited Xeris L1 core.": "보안 감사 완료. CertiK의 보안 감사를 받은 Xeris L1 코어를 기반으로 해요.",
     "See details": "상세 보기",
@@ -527,8 +566,12 @@
     "Sent to itself": "자기 자신에게 보냄",
     "Setting XRS aside as stake, as validators do.": "검증인이 하듯이 XRS를 스테이킹으로 맡겨 두는 것을 말해요.",
     "Several amounts, listed below": "여러 건 (아래 목록 참고)",
+    "Share of stake": "스테이킹 비중",
+    "Share of the blocks in this range": "이 범위의 블록 비중",
     "Show": "보기",
     "Show all transactions": "모든 트랜잭션 보기",
+    "Show chart": "차트 보기",
+    "Show table": "표 보기",
     "Show transactions": "표시할 트랜잭션",
     "Showing 1–1 of 1 received transaction": "받은 트랜잭션 1건 중 1–1 표시",
     "Showing 1–1 of 1 sent transaction": "보낸 트랜잭션 1건 중 1–1 표시",
@@ -541,6 +584,7 @@
     "Signed wire data and raw record": "서명 데이터와 원본 기록",
     "Signer": "서명자",
     "Signers:": "서명자:",
+    "Since the previous block": "이전 블록 이후",
     "Singapore Dollar": "싱가포르 달러",
     "Skip to explorer content": "본문으로 바로가기",
     "Slot": "슬롯",
@@ -563,9 +607,11 @@
     "Stake recorded": "스테이킹 기록됨",
     "Staked": "스테이킹",
     "Staking": "스테이킹",
+    "Staking and wallets": "스테이킹과 지갑",
     "Start of this range": "이 기간의 시작",
     "Status": "상태",
     "Status:": "상태:",
+    "Still counting": "집계 중",
     "Success": "성공",
     "Supply and value": "공급량과 가치",
     "Swap Pool": "스왑 풀",
@@ -682,11 +728,16 @@
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "트랜잭션 서명에는 숫자 0, 대문자 O, 대문자 I, 소문자 L, 기호가 들어가지 않아요.",
     "Transactions": "트랜잭션",
     "Transactions could not be loaded": "트랜잭션을 불러오지 못했어요",
+    "Transactions counted so far": "지금까지 집계된 트랜잭션",
     "Transactions for this wallet": "이 지갑의 트랜잭션",
     "Transactions involving this wallet, newest first": "이 지갑과 관련된 트랜잭션 (최신순)",
     "Transactions on each active day, newest first": "활동한 날짜별 트랜잭션, 최신순",
     "Transactions on each day": "날짜별 트랜잭션",
     "Transactions on each day over the last three months.": "최근 3개월 동안의 날짜별 트랜잭션이에요.",
+    "Transactions on each of the last 14 days": "최근 14일 동안의 날짜별 트랜잭션",
+    "Transactions per day": "일별 트랜잭션",
+    "Transactions per day, newest first": "일별 트랜잭션, 최신순",
+    "Transactions per second": "초당 트랜잭션",
     "Transactions table": "트랜잭션 표",
     "Transactions, newest first": "트랜잭션 (최신순)",
     "Transfer": "전송",
@@ -720,8 +771,10 @@
     "Validator identities reported by the selected network": "선택한 네트워크가 알려 주는 검증인 정보",
     "Validator list is updating": "검증인 목록을 업데이트하고 있어요",
     "Validators": "검증인",
+    "Validators and their stake": "검증인과 스테이킹 수량",
     "Validators are updating. Try again shortly.": "검증인 정보를 업데이트하고 있어요. 잠시 후 다시 시도해 주세요.",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "검증인은 XRS를 스테이킹하고 있으며, 검증인별 수량은 검증인 페이지에서 볼 수 있어요. 이 수치는 실시간 노드가 알려 주는 전체 합계예요.",
+    "Validators producing": "블록 생성 중인 검증인",
     "Value": "환산 금액",
     "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "환산 금액은 온체인 XRS 가격을 기준으로 하며, 1 xUSDC를 $1로 계산해요.",
     "Verified": "검증됨",
@@ -736,6 +789,7 @@
     "View all": "전체 보기",
     "View all blocks": "모든 블록 보기",
     "View all transactions": "모든 트랜잭션 보기",
+    "Waiting for the network to answer…": "네트워크 응답을 기다리는 중…",
     "Wallet": "지갑",
     "Wallet address — press Enter": "지갑 주소 — Enter를 누르세요",
     "Wallet addresses and transaction signatures contain only letters and numbers.": "지갑 주소와 트랜잭션 서명은 영문자와 숫자로만 이루어져 있어요.",
@@ -1188,6 +1242,98 @@
     {
       "match": "^Price \\((\\S+)\\)$",
       "replace": "가격 ($1)"
+    },
+    {
+      "match": "^Updated (.+)$",
+      "replace": "업데이트: $1"
+    },
+    {
+      "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "최근 블록 $1개 평균"
+    },
+    {
+      "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "최근 블록 $1개 기준"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "$1 / $2"
+    },
+    {
+      "match": "^Average (.+) to read the newest blocks$",
+      "replace": "최신 블록을 읽는 데 평균 $1"
+    },
+    {
+      "match": "^Shortest (.+), longest (.+)$",
+      "replace": "최단 $1, 최장 $2"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "최근 블록 $2개에서 $1건"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last block$",
+      "replace": "최신 블록에서 $1건"
+    },
+    {
+      "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+      "replace": "이전 블록 불러오는 중… 지금까지 $2개 중 $1개를 불러왔어요."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+      "replace": "$2부터 $3까지 블록 $1개 표시"
+    },
+    {
+      "match": "^Blocks are arriving every (.+) on average\\.$",
+      "replace": "블록이 평균 $1마다 나오고 있어요."
+    },
+    {
+      "match": "^The longest wait was (.+)\\.$",
+      "replace": "가장 길었던 간격은 $1 동안이었어요."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+      "replace": "$2보다 긴 간격이 $1번 있었고, 선에 표시했어요."
+    },
+    {
+      "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+      "replace": "$1보다 긴 간격이 1번 있었고, 선에 표시했어요."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+      "replace": "$2보다 긴 간격이 $1번 있었어요."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+      "replace": "이 범위에서 블록을 만든 검증인은 $2명 중 $1명이에요."
+    },
+    {
+      "match": "^(.+) produced none\\.$",
+      "replace": "블록을 만들지 않은 검증인: $1."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) blocks$",
+      "replace": "블록 $1개"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+      "replace": "최근 14일 동안 트랜잭션 $1건이 있었어요."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+      "replace": "이 중 날짜 $1개는 아직 집계가 끝나지 않았을 수 있어요."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+      "replace": "트랜잭션 $1건은 아직 시각이 없어요."
+    },
+    {
+      "match": "^Average (\\d.*)$",
+      "replace": "평균 $1"
+    },
+    {
+      "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+      "replace": "최신 $1행을 표시하고 있어요(전체 $2행). 이전 행은 생략했어요."
     },
     {
       "match": "^Loading (.+?)…$",

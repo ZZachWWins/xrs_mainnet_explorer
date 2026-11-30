@@ -3,9 +3,15 @@
  "strings": {
   "(opens in a new tab)": "(नए टैब में खुलता है)",
   "0 matching wallets": "0 वॉलेट मिले",
+  "0 of 1 validator produced blocks in this range.": "इस अवधि में इकलौते वैलिडेटर ने कोई ब्लॉक नहीं बनाया।",
+  "1 block": "1 ब्लॉक",
   "1 day": "1 दिन",
   "1 has a block number but no time yet.": "1 का ब्लॉक नंबर तो है, पर समय अभी नहीं।",
+  "1 of 1 validator produced blocks in this range.": "इस अवधि में इकलौते वैलिडेटर ने ब्लॉक बनाए।",
+  "1 of these days may still have more to count.": "इनमें से 1 दिन की गिनती शायद अभी पूरी नहीं हुई है।",
   "1 transaction": "1 ट्रांज़ैक्शन",
+  "1 transaction does not have a time yet.": "1 ट्रांज़ैक्शन का समय अभी उपलब्ध नहीं है।",
+  "1 transaction in the last 14 days.": "पिछले 14 दिनों में 1 ट्रांज़ैक्शन।",
   "1 transfer": "1 ट्रांसफ़र",
   "1 unit": "1 यूनिट",
   "30 days": "30 दिन",
@@ -46,6 +52,7 @@
   "Address Z–A": "पता Z–A",
   "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Xeris L1 इंफ़्रास्ट्रक्चर के विस्तृत आंकड़े और रियल-टाइम प्रदर्शन संकेतक।",
   "All": "सभी",
+  "All counted": "पूरी गिनती हो गई",
   "All the XRS currently staked on the network, as reported by the node.": "नोड के अनुसार, नेटवर्क पर इस समय स्टेक किए गए कुल XRS।",
   "Always dark": "हमेशा डार्क",
   "Always light": "हमेशा लाइट",
@@ -67,6 +74,7 @@
   "Auto switches to light at sunrise and dark at sunset.": "ऑटो चुनने पर सूर्योदय के समय लाइट और सूर्यास्त के समय डार्क थीम लग जाती है।",
   "Auto · dark": "ऑटो · डार्क",
   "Auto · light": "ऑटो · लाइट",
+  "Average": "औसत",
   "Back to Dashboard": "डैशबोर्ड पर वापस",
   "Back to Ledger": "बहीखाते पर वापस",
   "Back to Transactions": "ट्रांज़ैक्शन पर वापस",
@@ -93,9 +101,15 @@
   "Block number — press Enter": "ब्लॉक नंबर — Enter दबाएं",
   "Block numbers contain digits only.": "ब्लॉक नंबर में सिर्फ़ अंक होते हैं।",
   "Block time": "ब्लॉक समय",
+  "Block time for each block in this range": "इस अवधि के हर ब्लॉक का ब्लॉक समय",
   "Block time is not available yet": "ब्लॉक समय अभी उपलब्ध नहीं है",
   "Blocks": "ब्लॉक",
+  "Blocks by validator": "वैलिडेटर के हिसाब से ब्लॉक",
   "Blocks cannot be found by their hash on this network.": "इस नेटवर्क पर ब्लॉक को हैश से नहीं खोजा जा सकता।",
+  "Blocks in this range": "इस अवधि में ब्लॉक",
+  "Blocks in this range, newest first": "इस अवधि के ब्लॉक, नए से पुराने",
+  "Blocks produced by each validator, over time": "समय के साथ, हर वैलिडेटर के बनाए ब्लॉक",
+  "Blocks shown": "दिखाए गए ब्लॉक",
   "Blocks table": "ब्लॉक टेबल",
   "Blocks, newest first": "ब्लॉक, सबसे नए पहले",
   "Both parties must confirm to release funds.": "रकम जारी करने के लिए दोनों पक्षों की पुष्टि ज़रूरी है।",
@@ -159,6 +173,7 @@
   "Copy to clipboard": "क्लिपबोर्ड पर कॉपी करें",
   "Copy transaction signature": "ट्रांज़ैक्शन सिग्नेचर कॉपी करें",
   "Copy wallet address": "वॉलेट का पता कॉपी करें",
+  "Counted": "गिनती",
   "Coverage gaps": "कवरेज के गैप",
   "Crypto": "क्रिप्टो",
   "Currency": "मुद्रा",
@@ -167,6 +182,7 @@
   "Danish Krone": "डेनिश क्रोन",
   "Dark": "डार्क",
   "Data": "डेटा",
+  "Date": "तारीख",
   "Day": "दिन",
   "Days active": "सक्रिय दिन",
   "Decimals": "दशमलव",
@@ -178,6 +194,7 @@
   "Each bar covers more than one day.": "हर बार एक से ज़्यादा दिन दिखाता है।",
   "Each block also records the hash of the block before it, which links the chain together.": "हर ब्लॉक में उससे पिछले ब्लॉक का हैश भी दर्ज होता है, जिससे पूरी चेन आपस में जुड़ी रहती है।",
   "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "हर ब्लॉक का एक नंबर, एक समय और उसे बनाने वाला वैलिडेटर होता है। ब्लॉक एक के बाद एक क्रम से आते हैं और मिलकर चेन का इतिहास बनाते हैं।",
+  "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "हर पंक्ति एक वैलिडेटर है और हर निशान उसका बनाया एक ब्लॉक है। किसी ब्लॉक को खोलने के लिए उसका निशान चुनें।",
   "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "हर टोकन की अपनी ID, नाम और सप्लाई होती है। मिलते-जुलते नाम वाले दो टोकन में फ़र्क टोकन ID से ही पता चलता है।",
   "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "हर ट्रांज़ैक्शन का अपना सिग्नेचर होता है। उस ट्रांज़ैक्शन को दोबारा खोजने के लिए इसे खोज में पेस्ट करें, या किसी को भेजें ताकि वह भी उसे देख सके।",
   "Egyptian Pound": "मिस्री पाउंड",
@@ -233,9 +250,11 @@
   "How many decimal places a token's amounts can have.": "टोकन की राशि में दशमलव के बाद कितने अंक हो सकते हैं।",
   "How much of a coin or token an address holds at the moment.": "किसी पते के पास इस समय कोई कॉइन या टोकन कितना है।",
   "How much of each of its two assets a pool holds at the moment.": "पूल के पास इस समय उसके दोनों एसेट में से हर एक कितना है।",
+  "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Xeris नेटवर्क अभी कैसे चल रहा है: नए ब्लॉक कितनी जल्दी-जल्दी आ रहे हैं, उन्हें कौन बना रहा है और चेन कितनी व्यस्त है।",
   "Hungarian Forint": "हंगेरियन फ़ोरिंट",
   "Identity / Address": "पहचान / पता",
   "In": "आया",
+  "In the last block": "सबसे नए ब्लॉक में",
   "Included": "शामिल",
   "Indexed blocks": "इंडेक्स किए गए ब्लॉक",
   "Indexed transactions": "इंडेक्स किए गए ट्रांज़ैक्शन",
@@ -264,6 +283,9 @@
   "Korean": "कोरियाई",
   "Language": "भाषा",
   "Last": "आखिरी",
+  "Last 1,000 blocks": "पिछले 1,000 ब्लॉक",
+  "Last 100 blocks": "पिछले 100 ब्लॉक",
+  "Last 300 blocks": "पिछले 300 ब्लॉक",
   "Last verified blocks": "आखिरी सत्यापित ब्लॉक",
   "Latest activity": "ताज़ा गतिविधि",
   "Latest block": "ताज़ा ब्लॉक",
@@ -271,6 +293,7 @@
   "Latest transactions": "ताज़ा ट्रांज़ैक्शन",
   "Latest verified data will appear here automatically.": "ताज़ा सत्यापित डेटा यहां अपने-आप दिखेगा।",
   "Learn about the Xeris network": "Xeris नेटवर्क के बारे में जानें",
+  "Lifetime blocks": "अब तक के कुल ब्लॉक",
   "Lifetime blocks proposed": "अब तक प्रस्तावित कुल ब्लॉक",
   "Lifetime blocks proposed: —": "अब तक प्रस्तावित कुल ब्लॉक: —",
   "Lifetime transactions": "अब तक के कुल ट्रांज़ैक्शन",
@@ -294,6 +317,7 @@
   "Loading contract…": "कॉन्ट्रैक्ट लोड हो रहा है…",
   "Loading history…": "इतिहास लोड हो रहा है…",
   "Loading holders…": "होल्डर लोड हो रहे हैं…",
+  "Loading older blocks…": "पुराने ब्लॉक लोड हो रहे हैं…",
   "Loading pools…": "पूल लोड हो रहे हैं…",
   "Loading recent activity…": "हाल की गतिविधि लोड हो रही है…",
   "Loading recent blocks…": "हाल के ब्लॉक लोड हो रहे हैं…",
@@ -304,6 +328,7 @@
   "Loading the explorer…": "एक्सप्लोरर लोड हो रहा है…",
   "Loading the full history: 1 transaction so far": "पूरा इतिहास लोड हो रहा है: अब तक 1 ट्रांज़ैक्शन",
   "Loading the full history…": "पूरा इतिहास लोड हो रहा है…",
+  "Loading the latest blocks…": "नए ब्लॉक लोड हो रहे हैं…",
   "Loading the network page…": "नेटवर्क पेज लोड हो रहा है…",
   "Loading this wallet’s transactions…": "इस वॉलेट के ट्रांज़ैक्शन लोड हो रहे हैं…",
   "Loading token details...": "टोकन विवरण लोड हो रहा है...",
@@ -342,10 +367,12 @@
   "Method": "मेथड",
   "Mexican Peso": "मैक्सिकन पेसो",
   "Minting adds to the token's supply. Any amount on the row is in raw units.": "मिंट करने से टोकन की सप्लाई बढ़ती है। पंक्ति में दिखी राशि रॉ यूनिट में होती है।",
+  "Missed turns before it": "इससे पहले छूटी बारियां",
   "Missing public response": "सर्वर से जवाब नहीं मिला",
   "More": "ज़्यादा",
   "More currencies": "और मुद्राएं",
   "Moroccan Dirham": "मोरक्कन दिरहम",
+  "Much longer than usual": "सामान्य से बहुत ज़्यादा देर",
   "MultiSig": "MultiSig",
   "N/A": "उपलब्ध नहीं",
   "Native transfer": "नेटिव ट्रांसफ़र",
@@ -356,6 +383,7 @@
   "Network chain binding failed": "नेटवर्क की चेन की पुष्टि नहीं हो सकी",
   "Network checkpoint mismatch; data display stopped": "नेटवर्क चेकपॉइंट मेल नहीं खाता; डेटा दिखाना रोक दिया गया है",
   "Network figures": "नेटवर्क के आंकड़े",
+  "Network figures are up to date.": "नेटवर्क के आंकड़े अपडेट हो गए हैं।",
   "Network response binding failed": "नेटवर्क के जवाब की पुष्टि नहीं हो सकी",
   "Network validators": "नेटवर्क के वैलिडेटर",
   "Network verification is paused. Unverified updates will not be displayed.": "नेटवर्क का सत्यापन रुका हुआ है। बिना सत्यापन वाले अपडेट नहीं दिखाए जाएंगे।",
@@ -373,8 +401,10 @@
   "No Pools Found": "कोई पूल नहीं मिला",
   "No XRS price is available right now, so estimated values are not shown.": "अभी XRS की कीमत उपलब्ध नहीं है, इसलिए अनुमानित मूल्य नहीं दिखाए जा रहे।",
   "No blocks found in the retained window.": "सेव रखी गई अवधि में कोई ब्लॉक नहीं मिला।",
+  "No blocks in this range": "इस अवधि में कोई ब्लॉक नहीं",
   "No blocks on this page": "इस पेज पर कोई ब्लॉक नहीं है",
   "No contracts found": "कोई कॉन्ट्रैक्ट नहीं मिला",
+  "No data yet": "अभी कोई डेटा नहीं",
   "No holders found": "कोई होल्डर नहीं मिला",
   "No matching block record was found.": "इससे मेल खाता कोई ब्लॉक रिकॉर्ड नहीं मिला।",
   "No matching contract record was found.": "इससे मेल खाता कोई कॉन्ट्रैक्ट रिकॉर्ड नहीं मिला।",
@@ -401,6 +431,7 @@
   "Not reported": "बताया नहीं गया",
   "Nothing received in this range.": "इस अवधि में कुछ प्राप्त नहीं हुआ।",
   "Nothing sent in this range.": "इस अवधि में कुछ भेजा नहीं गया।",
+  "Older blocks are loaded.": "पुराने ब्लॉक लोड हो गए हैं।",
   "Oldest recorded first": "सबसे पुराने वॉलेट पहले",
   "On Xeris Mainnet Beta": "Xeris Mainnet Beta पर",
   "On Xeris Testnet": "Xeris Testnet पर",
@@ -413,9 +444,11 @@
   "Open the last page to load it": "इसे लोड करने के लिए आखिरी पेज खोलें",
   "Open the transaction to see its separate instructions.": "अलग-अलग निर्देश देखने के लिए ट्रांज़ैक्शन खोलें।",
   "Opens in a new tab": "नए टैब में खुलता है",
+  "Other": "अन्य",
   "Others": "अन्य",
   "Out": "गया",
   "Outcome": "नतीजा",
+  "Over the last minute": "पिछले एक मिनट में",
   "Overview": "ओवरव्यू",
   "Owner": "मालिक",
   "Page not found": "पेज नहीं मिला",
@@ -445,6 +478,7 @@
   "Preparing the latest verified Mainnet Beta data.": "Mainnet Beta का ताज़ा सत्यापित डेटा तैयार हो रहा है।",
   "Preparing the latest verified Testnet data.": "Testnet का ताज़ा सत्यापित डेटा तैयार हो रहा है।",
   "Preparing the latest verified data.": "ताज़ा सत्यापित डेटा तैयार हो रहा है।",
+  "Press Enter to open the selected one.": "चुने गए को खोलने के लिए Enter दबाएं।",
   "Previous": "पिछला",
   "Previous and next block": "पिछला और अगला ब्लॉक",
   "Previous block hash": "पिछले ब्लॉक का हैश",
@@ -454,6 +488,7 @@
   "Produced": "बनने का समय",
   "Produced (UTC)": "बनने का समय (UTC)",
   "Produced by": "बनाने वाला",
+  "Producing": "ब्लॉक बना रहा है",
   "Proposals": "प्रस्ताव",
   "Proposer": "प्रस्तावक",
   "Public response exceeds size limit": "सर्वर का जवाब तय सीमा से बड़ा है",
@@ -494,6 +529,7 @@
   "Reserve B": "रिज़र्व B",
   "Reserves": "रिज़र्व",
   "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "जैसे-जैसे लोग पूल से स्वैप करते हैं, रिज़र्व बदलते हैं। दोनों के बीच का अनुपात ही पूल की कीमत तय करता है।",
+  "Response time": "जवाब का समय",
   "Results": "नतीजे",
   "Results of this transaction": "इस ट्रांज़ैक्शन के नतीजे",
   "Retry contracts": "कॉन्ट्रैक्ट फिर लोड करें",
@@ -513,6 +549,9 @@
   "Search the network": "नेटवर्क में खोजें",
   "Search type": "खोज का प्रकार",
   "Search wallets": "वॉलेट खोजें",
+  "Seconds between blocks": "ब्लॉकों के बीच के सेकंड",
+  "Seconds between blocks, newest first": "ब्लॉकों के बीच के सेकंड, नए से पुराने",
+  "Seconds since the previous block": "पिछले ब्लॉक के बाद के सेकंड",
   "Security audit status": "सुरक्षा ऑडिट की स्थिति",
   "Security audited. Built on the CertiK-audited Xeris L1 core.": "सुरक्षा ऑडिट पूरा। CertiK से ऑडिट किए गए Xeris L1 कोर पर बना।",
   "See details": "विवरण देखें",
@@ -527,8 +566,12 @@
   "Sent to itself": "खुद को भेजा गया",
   "Setting XRS aside as stake, as validators do.": "XRS को स्टेक के रूप में अलग रखना, जैसा वैलिडेटर करते हैं।",
   "Several amounts, listed below": "कई राशियां, नीचे दी गई हैं",
+  "Share of stake": "स्टेक में हिस्सा",
+  "Share of the blocks in this range": "इस अवधि के ब्लॉकों में हिस्सा",
   "Show": "दिखाएं",
   "Show all transactions": "सभी ट्रांज़ैक्शन दिखाएं",
+  "Show chart": "चार्ट दिखाएं",
+  "Show table": "टेबल दिखाएं",
   "Show transactions": "ट्रांज़ैक्शन दिखाएं",
   "Showing 1–1 of 1 received transaction": "कुल 1 प्राप्त ट्रांज़ैक्शन में से 1–1",
   "Showing 1–1 of 1 sent transaction": "कुल 1 भेजे गए ट्रांज़ैक्शन में से 1–1",
@@ -541,6 +584,7 @@
   "Signed wire data and raw record": "साइन किया वायर डेटा और रॉ रिकॉर्ड",
   "Signer": "साइनर",
   "Signers:": "साइनर:",
+  "Since the previous block": "पिछले ब्लॉक के बाद से",
   "Singapore Dollar": "सिंगापुर डॉलर",
   "Skip to explorer content": "सीधे एक्सप्लोरर की सामग्री पर जाएं",
   "Slot": "स्लॉट",
@@ -563,9 +607,11 @@
   "Stake recorded": "स्टेक दर्ज",
   "Staked": "स्टेक में",
   "Staking": "स्टेकिंग",
+  "Staking and wallets": "स्टेकिंग और वॉलेट",
   "Start of this range": "इस अवधि की शुरुआत",
   "Status": "स्थिति",
   "Status:": "स्थिति:",
+  "Still counting": "गिनती जारी है",
   "Success": "सफल",
   "Supply and value": "सप्लाई और मूल्य",
   "Swap Pool": "स्वैप पूल",
@@ -682,11 +728,16 @@
   "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "ट्रांज़ैक्शन सिग्नेचर में शून्य, कैपिटल O, कैपिटल I, स्मॉल L या चिह्न कभी नहीं होते।",
   "Transactions": "ट्रांज़ैक्शन",
   "Transactions could not be loaded": "ट्रांज़ैक्शन लोड नहीं हो सके",
+  "Transactions counted so far": "अब तक गिने गए ट्रांज़ैक्शन",
   "Transactions for this wallet": "इस वॉलेट के ट्रांज़ैक्शन",
   "Transactions involving this wallet, newest first": "इस वॉलेट से जुड़े ट्रांज़ैक्शन, सबसे नए पहले",
   "Transactions on each active day, newest first": "हर सक्रिय दिन के ट्रांज़ैक्शन, नए से पुराने",
   "Transactions on each day": "हर दिन के ट्रांज़ैक्शन",
   "Transactions on each day over the last three months.": "पिछले तीन महीनों में हर दिन के ट्रांज़ैक्शन।",
+  "Transactions on each of the last 14 days": "पिछले 14 दिनों में हर दिन के ट्रांज़ैक्शन",
+  "Transactions per day": "प्रति दिन ट्रांज़ैक्शन",
+  "Transactions per day, newest first": "प्रति दिन ट्रांज़ैक्शन, नए से पुराने",
+  "Transactions per second": "प्रति सेकंड ट्रांज़ैक्शन",
   "Transactions table": "ट्रांज़ैक्शन टेबल",
   "Transactions, newest first": "ट्रांज़ैक्शन, सबसे नए पहले",
   "Transfer": "ट्रांसफ़र",
@@ -720,8 +771,10 @@
   "Validator identities reported by the selected network": "चुने गए नेटवर्क से मिली वैलिडेटर की पहचान",
   "Validator list is updating": "वैलिडेटर की सूची अपडेट हो रही है",
   "Validators": "वैलिडेटर",
+  "Validators and their stake": "वैलिडेटर और उनका स्टेक",
   "Validators are updating. Try again shortly.": "वैलिडेटर अपडेट हो रहे हैं। थोड़ी देर में फिर कोशिश करें।",
   "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "स्टेक वैलिडेटर के पास रहता है, और वैलिडेटर पेज पर दिखता है कि हर एक के पास कितना है। यह आंकड़ा लाइव नोड से मिला कुल जोड़ है।",
+  "Validators producing": "ब्लॉक बना रहे वैलिडेटर",
   "Value": "मूल्य",
   "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "मूल्य XRS की ऑन-चेन कीमत पर आधारित हैं, जिसमें 1 xUSDC को $1 माना गया है।",
   "Verified": "सत्यापित",
@@ -736,6 +789,7 @@
   "View all": "सभी देखें",
   "View all blocks": "सभी ब्लॉक देखें",
   "View all transactions": "सभी ट्रांज़ैक्शन देखें",
+  "Waiting for the network to answer…": "नेटवर्क के जवाब का इंतज़ार है…",
   "Wallet": "वॉलेट",
   "Wallet address — press Enter": "वॉलेट का पता — Enter दबाएं",
   "Wallet addresses and transaction signatures contain only letters and numbers.": "वॉलेट के पते और ट्रांज़ैक्शन सिग्नेचर में सिर्फ़ अक्षर और अंक होते हैं।",
@@ -1188,6 +1242,98 @@
   {
    "match": "^Price \\((\\S+)\\)$",
    "replace": "कीमत ($1)"
+  },
+  {
+   "match": "^Updated (.+)$",
+   "replace": "$1 अपडेट हुआ"
+  },
+  {
+   "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "पिछले $1 ब्लॉक का औसत"
+  },
+  {
+   "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "पिछले $1 ब्लॉक में"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+   "replace": "$2 में से $1"
+  },
+  {
+   "match": "^Average (.+) to read the newest blocks$",
+   "replace": "नए ब्लॉक पढ़ने में औसतन $1"
+  },
+  {
+   "match": "^Shortest (.+), longest (.+)$",
+   "replace": "सबसे कम $1, सबसे ज़्यादा $2"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "पिछले $2 ब्लॉक में $1"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) in the last block$",
+   "replace": "सबसे नए ब्लॉक में $1"
+  },
+  {
+   "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+   "replace": "पुराने ब्लॉक लोड हो रहे हैं… अब तक लोड: $2 में से $1।"
+  },
+  {
+   "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+   "replace": "$1 ब्लॉक, $2 से $3 तक"
+  },
+  {
+   "match": "^Blocks are arriving every (.+) on average\\.$",
+   "replace": "औसतन हर $1 में एक नया ब्लॉक आ रहा है।"
+  },
+  {
+   "match": "^The longest wait was (.+)\\.$",
+   "replace": "सबसे लंबा इंतज़ार $1 का था।"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+   "replace": "$1 बार इंतज़ार $2 से ज़्यादा लंबा रहा। रेखा पर इन्हें निशान से दिखाया गया है।"
+  },
+  {
+   "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+   "replace": "एक बार इंतज़ार $1 से ज़्यादा लंबा रहा। रेखा पर इसे निशान से दिखाया गया है।"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+   "replace": "$1 बार इंतज़ार $2 से ज़्यादा लंबा रहा।"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+   "replace": "इस अवधि में $2 में से $1 वैलिडेटर ने ब्लॉक बनाए।"
+  },
+  {
+   "match": "^(.+) produced none\\.$",
+   "replace": "$1 ने कोई ब्लॉक नहीं बनाया।"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) blocks$",
+   "replace": "$1 ब्लॉक"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+   "replace": "पिछले 14 दिनों में $1 ट्रांज़ैक्शन।"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+   "replace": "इनमें से $1 दिनों की गिनती शायद अभी पूरी नहीं हुई है।"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+   "replace": "$1 ट्रांज़ैक्शन का समय अभी उपलब्ध नहीं है।"
+  },
+  {
+   "match": "^Average (\\d.*)$",
+   "replace": "औसत $1"
+  },
+  {
+   "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+   "replace": "$2 में से सबसे नई $1 पंक्तियां दिखाई गई हैं; पुरानी पंक्तियां शामिल नहीं हैं।"
   },
   {
    "match": "^Loading (.+?)…$",

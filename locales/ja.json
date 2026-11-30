@@ -3,9 +3,15 @@
   "strings": {
     "(opens in a new tab)": "（新しいタブで開きます）",
     "0 matching wallets": "該当するウォレットはありません",
+    "0 of 1 validator produced blocks in this range.": "この範囲でブロックを生成したバリデーターは、1件中0件です。",
+    "1 block": "1ブロック",
     "1 day": "1日間",
     "1 has a block number but no time yet.": "1件はブロック番号がありますが、時刻はまだわかりません。",
+    "1 of 1 validator produced blocks in this range.": "この範囲でブロックを生成したバリデーターは、1件中1件です。",
+    "1 of these days may still have more to count.": "このうち1日分は、まだ集計が終わっていない可能性があります。",
     "1 transaction": "トランザクション：1件",
+    "1 transaction does not have a time yet.": "1件のトランザクションは、時刻がまだわかりません。",
+    "1 transaction in the last 14 days.": "過去14日間のトランザクションは1件です。",
     "1 transfer": "送金：1件",
     "1 unit": "1単位",
     "30 days": "30日間",
@@ -46,6 +52,7 @@
     "Address Z–A": "アドレス（Z→A）",
     "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Xeris L1インフラの詳細な指標とリアルタイムのパフォーマンスです。",
     "All": "すべて",
+    "All counted": "集計済み",
     "All the XRS currently staked on the network, as reported by the node.": "ネットワーク上で現在ステークされているXRSの合計です（ノードの報告による）。",
     "Always dark": "常にダーク",
     "Always light": "常にライト",
@@ -67,6 +74,7 @@
     "Auto switches to light at sunrise and dark at sunset.": "自動にすると、日の出でライト、日の入りでダークに切り替わります。",
     "Auto · dark": "自動 · ダーク",
     "Auto · light": "自動 · ライト",
+    "Average": "平均",
     "Back to Dashboard": "ダッシュボードに戻る",
     "Back to Ledger": "台帳に戻る",
     "Back to Transactions": "トランザクション一覧に戻る",
@@ -93,9 +101,15 @@
     "Block number — press Enter": "ブロック番号 — Enterで検索",
     "Block numbers contain digits only.": "ブロック番号は数字のみです。",
     "Block time": "ブロック時刻",
+    "Block time for each block in this range": "この範囲の各ブロックのブロック時間",
     "Block time is not available yet": "ブロック時刻はまだわかりません",
     "Blocks": "ブロック",
+    "Blocks by validator": "バリデーター別のブロック",
     "Blocks cannot be found by their hash on this network.": "このネットワークでは、ハッシュでブロックを検索できません。",
+    "Blocks in this range": "この範囲のブロック数",
+    "Blocks in this range, newest first": "この範囲のブロック（新しい順）",
+    "Blocks produced by each validator, over time": "各バリデーターが生成したブロックの推移",
+    "Blocks shown": "表示するブロック",
     "Blocks table": "ブロック一覧の表",
     "Blocks, newest first": "ブロック（新しい順）",
     "Both parties must confirm to release funds.": "資金を引き出すには、双方の承認が必要です。",
@@ -159,6 +173,7 @@
     "Copy to clipboard": "クリップボードにコピー",
     "Copy transaction signature": "トランザクション署名をコピー",
     "Copy wallet address": "ウォレットアドレスをコピー",
+    "Counted": "集計状況",
     "Coverage gaps": "未収録の範囲",
     "Crypto": "暗号資産",
     "Currency": "通貨",
@@ -167,6 +182,7 @@
     "Danish Krone": "デンマーク・クローネ",
     "Dark": "ダーク",
     "Data": "データ",
+    "Date": "日付",
     "Day": "日付",
     "Days active": "アクティブな日数",
     "Decimals": "小数桁数",
@@ -178,6 +194,7 @@
     "Each bar covers more than one day.": "各バーは複数日分を表します。",
     "Each block also records the hash of the block before it, which links the chain together.": "各ブロックには1つ前のブロックのハッシュも記録されており、これによってチェーンがつながっています。",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "各ブロックには番号、時刻、生成したバリデーターがあります。ブロックは順番に並び、全体でチェーンの履歴になります。",
+    "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "各行が1つのバリデーター、各マークがそのバリデーターが生成した1つのブロックを表します。マークを選択すると、そのブロックを開きます。",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "トークンにはそれぞれ固有のID、名前、供給量があります。名前が似ているトークンも、トークンIDで見分けられます。",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "トランザクションごとに固有の署名があります。検索欄に貼り付ければそのトランザクションをもう一度探せますし、共有すれば他の人も確認できます。",
     "Egyptian Pound": "エジプト・ポンド",
@@ -233,9 +250,11 @@
     "How many decimal places a token's amounts can have.": "トークンの数量に使える小数点以下の桁数です。",
     "How much of a coin or token an address holds at the moment.": "アドレスが現在保有しているコインやトークンの量です。",
     "How much of each of its two assets a pool holds at the moment.": "プールが現在保有している2種類の資産それぞれの量です。",
+    "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Xerisネットワークの今の状況です。新しいブロックがどのくらいの間隔で届くか、誰が生成しているか、チェーンがどのくらい混み合っているかがわかります。",
     "Hungarian Forint": "ハンガリー・フォリント",
     "Identity / Address": "ID／アドレス",
     "In": "入金",
+    "In the last block": "直近のブロック",
     "Included": "ブロック収録済み",
     "Indexed blocks": "インデックス済みのブロック",
     "Indexed transactions": "インデックス済みのトランザクション",
@@ -264,6 +283,9 @@
     "Korean": "韓国語",
     "Language": "言語",
     "Last": "最後",
+    "Last 1,000 blocks": "直近1,000ブロック",
+    "Last 100 blocks": "直近100ブロック",
+    "Last 300 blocks": "直近300ブロック",
     "Last verified blocks": "最近の検証済みブロック",
     "Latest activity": "最新のアクティビティ",
     "Latest block": "最新のブロック",
@@ -271,6 +293,7 @@
     "Latest transactions": "最新のトランザクション",
     "Latest verified data will appear here automatically.": "検証済みの最新データがここに自動で表示されます。",
     "Learn about the Xeris network": "Xerisネットワークについて知る",
+    "Lifetime blocks": "累計ブロック数",
     "Lifetime blocks proposed": "累計提案ブロック数",
     "Lifetime blocks proposed: —": "累計提案ブロック数：—",
     "Lifetime transactions": "累計トランザクション",
@@ -294,6 +317,7 @@
     "Loading contract…": "コントラクトを読み込み中…",
     "Loading history…": "履歴を読み込み中…",
     "Loading holders…": "保有者を読み込み中…",
+    "Loading older blocks…": "以前のブロックを読み込み中…",
     "Loading pools…": "プールを読み込み中…",
     "Loading recent activity…": "最近のアクティビティを読み込み中…",
     "Loading recent blocks…": "最近のブロックを読み込み中…",
@@ -304,6 +328,7 @@
     "Loading the explorer…": "エクスプローラーを読み込み中…",
     "Loading the full history: 1 transaction so far": "全履歴を読み込み中：これまでに1件",
     "Loading the full history…": "全履歴を読み込み中…",
+    "Loading the latest blocks…": "最新のブロックを読み込み中…",
     "Loading the network page…": "ネットワークページを読み込み中…",
     "Loading this wallet’s transactions…": "このウォレットのトランザクションを読み込み中…",
     "Loading token details...": "トークンの詳細を読み込み中...",
@@ -342,10 +367,12 @@
     "Method": "メソッド",
     "Mexican Peso": "メキシコ・ペソ",
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "発行するとトークンの供給量が増えます。この行の数量はすべて最小単位で表示されます。",
+    "Missed turns before it": "直前に逃した順番",
     "Missing public response": "公開レスポンスがありません",
     "More": "多",
     "More currencies": "その他の通貨",
     "Moroccan Dirham": "モロッコ・ディルハム",
+    "Much longer than usual": "通常よりかなり長い",
     "MultiSig": "マルチシグ",
     "N/A": "該当なし",
     "Native transfer": "XRS送金",
@@ -356,6 +383,7 @@
     "Network chain binding failed": "ネットワークのチェーン照合に失敗しました",
     "Network checkpoint mismatch; data display stopped": "ネットワークのチェックポイントが一致しないため、データの表示を停止しました",
     "Network figures": "ネットワークの指標",
+    "Network figures are up to date.": "ネットワークの数値は最新です。",
     "Network response binding failed": "ネットワークのレスポンス照合に失敗しました",
     "Network validators": "ネットワークのバリデーター",
     "Network verification is paused. Unverified updates will not be displayed.": "ネットワークの検証を一時停止しています。未検証の更新は表示されません。",
@@ -373,8 +401,10 @@
     "No Pools Found": "プールが見つかりません",
     "No XRS price is available right now, so estimated values are not shown.": "現在XRSの価格を取得できないため、推定値は表示していません。",
     "No blocks found in the retained window.": "保持期間内にブロックが見つかりません。",
+    "No blocks in this range": "この範囲のブロックなし",
     "No blocks on this page": "このページにブロックはありません",
     "No contracts found": "コントラクトが見つかりません",
+    "No data yet": "まだデータがありません",
     "No holders found": "保有者が見つかりません",
     "No matching block record was found.": "該当するブロックの記録が見つかりませんでした。",
     "No matching contract record was found.": "該当するコントラクトの記録が見つかりませんでした。",
@@ -401,6 +431,7 @@
     "Not reported": "報告なし",
     "Nothing received in this range.": "この期間に受信はありません。",
     "Nothing sent in this range.": "この期間に送信はありません。",
+    "Older blocks are loaded.": "以前のブロックを読み込みました。",
     "Oldest recorded first": "記録の古い順",
     "On Xeris Mainnet Beta": "Xeris Mainnet Beta上",
     "On Xeris Testnet": "Xeris Testnet上",
@@ -413,9 +444,11 @@
     "Open the last page to load it": "最後のページを開くと読み込まれます",
     "Open the transaction to see its separate instructions.": "個々の命令は、トランザクションを開くと確認できます。",
     "Opens in a new tab": "新しいタブで開きます",
+    "Other": "その他",
     "Others": "その他",
     "Out": "出金",
     "Outcome": "結果",
+    "Over the last minute": "直近1分間",
     "Overview": "概要",
     "Owner": "所有者",
     "Page not found": "ページが見つかりません",
@@ -445,6 +478,7 @@
     "Preparing the latest verified Mainnet Beta data.": "検証済みの最新Mainnet Betaデータを準備しています。",
     "Preparing the latest verified Testnet data.": "検証済みの最新Testnetデータを準備しています。",
     "Preparing the latest verified data.": "検証済みの最新データを準備しています。",
+    "Press Enter to open the selected one.": "Enterキーで選択した項目を開きます。",
     "Previous": "前へ",
     "Previous and next block": "前後のブロック",
     "Previous block hash": "前のブロックハッシュ",
@@ -454,6 +488,7 @@
     "Produced": "生成日時",
     "Produced (UTC)": "生成日時（UTC）",
     "Produced by": "生成したバリデーター",
+    "Producing": "生成中",
     "Proposals": "提案",
     "Proposer": "提案者",
     "Public response exceeds size limit": "公開レスポンスがサイズ上限を超えています",
@@ -494,6 +529,7 @@
     "Reserve B": "リザーブB",
     "Reserves": "リザーブ",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "リザーブは、プールでスワップが行われるたびに変動します。2つのリザーブのバランスによってプールの価格が決まります。",
+    "Response time": "応答時間",
     "Results": "結果",
     "Results of this transaction": "このトランザクションの結果",
     "Retry contracts": "コントラクトを再読み込み",
@@ -513,6 +549,9 @@
     "Search the network": "ネットワークを検索",
     "Search type": "検索の種類",
     "Search wallets": "ウォレットを検索",
+    "Seconds between blocks": "ブロック間の秒数",
+    "Seconds between blocks, newest first": "ブロック間の秒数（新しい順）",
+    "Seconds since the previous block": "前のブロックからの秒数",
     "Security audit status": "セキュリティ監査の状況",
     "Security audited. Built on the CertiK-audited Xeris L1 core.": "セキュリティ監査済み。CertiKの監査を受けたXeris L1コアで構築されています。",
     "See details": "詳細を見る",
@@ -527,8 +566,12 @@
     "Sent to itself": "自分宛て",
     "Setting XRS aside as stake, as validators do.": "バリデーターと同じように、XRSをステークとして預けることです。",
     "Several amounts, listed below": "複数の数量（下記参照）",
+    "Share of stake": "ステークの割合",
+    "Share of the blocks in this range": "この範囲のブロックの割合",
     "Show": "表示",
     "Show all transactions": "すべてのトランザクションを表示",
+    "Show chart": "チャートを表示",
+    "Show table": "表を表示",
     "Show transactions": "トランザクションを表示",
     "Showing 1–1 of 1 received transaction": "受信したトランザクション 1件中 1–1件を表示",
     "Showing 1–1 of 1 sent transaction": "送信したトランザクション 1件中 1–1件を表示",
@@ -541,6 +584,7 @@
     "Signed wire data and raw record": "署名済みデータと元データ",
     "Signer": "署名者",
     "Signers:": "署名者：",
+    "Since the previous block": "前のブロックから",
     "Singapore Dollar": "シンガポール・ドル",
     "Skip to explorer content": "エクスプローラーのコンテンツへスキップ",
     "Slot": "スロット",
@@ -563,9 +607,11 @@
     "Stake recorded": "ステークの記録",
     "Staked": "ステーク中",
     "Staking": "ステーキング",
+    "Staking and wallets": "ステーキングとウォレット",
     "Start of this range": "この期間の開始時点",
     "Status": "ステータス",
     "Status:": "ステータス：",
+    "Still counting": "集計中",
     "Success": "成功",
     "Supply and value": "供給量と評価額",
     "Swap Pool": "スワッププール",
@@ -682,11 +728,16 @@
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "トランザクション署名には、ゼロ、大文字のO、大文字のI、小文字のL、記号は含まれません。",
     "Transactions": "トランザクション",
     "Transactions could not be loaded": "トランザクションを読み込めませんでした",
+    "Transactions counted so far": "これまでに集計したトランザクション",
     "Transactions for this wallet": "このウォレットのトランザクション",
     "Transactions involving this wallet, newest first": "このウォレットに関わるトランザクション（新しい順）",
     "Transactions on each active day, newest first": "アクティブな日ごとのトランザクション（新しい順）",
     "Transactions on each day": "日ごとのトランザクション",
     "Transactions on each day over the last three months.": "過去3か月間の日ごとのトランザクション。",
+    "Transactions on each of the last 14 days": "過去14日間の日ごとのトランザクション",
+    "Transactions per day": "1日あたりのトランザクション",
+    "Transactions per day, newest first": "1日あたりのトランザクション（新しい順）",
+    "Transactions per second": "1秒あたりのトランザクション",
     "Transactions table": "トランザクション一覧の表",
     "Transactions, newest first": "トランザクション（新しい順）",
     "Transfer": "送金",
@@ -720,8 +771,10 @@
     "Validator identities reported by the selected network": "選択中のネットワークが報告したバリデーターのID",
     "Validator list is updating": "バリデーター一覧を更新中です",
     "Validators": "バリデーター",
+    "Validators and their stake": "バリデーターとステーク",
     "Validators are updating. Try again shortly.": "バリデーターを更新中です。しばらくしてからもう一度お試しください。",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "バリデーターはステークを保有しており、各バリデーターのステーク額は「バリデーター」ページで確認できます。この数値は、ライブノードが報告する合計です。",
+    "Validators producing": "生成中のバリデーター",
     "Value": "評価額",
     "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "評価額はオンチェーンのXRS価格をもとに、1 xUSDCを1ドルとして計算しています。",
     "Verified": "検証済み",
@@ -736,6 +789,7 @@
     "View all": "すべて見る",
     "View all blocks": "すべてのブロックを見る",
     "View all transactions": "すべてのトランザクションを見る",
+    "Waiting for the network to answer…": "ネットワークの応答を待っています…",
     "Wallet": "ウォレット",
     "Wallet address — press Enter": "ウォレットアドレス — Enterで検索",
     "Wallet addresses and transaction signatures contain only letters and numbers.": "ウォレットアドレスとトランザクション署名に使えるのは、英字と数字のみです。",
@@ -1188,6 +1242,98 @@
     {
       "match": "^Price \\((\\S+)\\)$",
       "replace": "価格（$1）"
+    },
+    {
+      "match": "^Updated (.+)$",
+      "replace": "更新：$1"
+    },
+    {
+      "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "直近$1ブロックの平均"
+    },
+    {
+      "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "直近$1ブロック"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "$1 / $2"
+    },
+    {
+      "match": "^Average (.+) to read the newest blocks$",
+      "replace": "最新ブロックの読み込みに平均$1"
+    },
+    {
+      "match": "^Shortest (.+), longest (.+)$",
+      "replace": "最短$1、最長$2"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "直近$2ブロックで$1件"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last block$",
+      "replace": "直近のブロックで$1件"
+    },
+    {
+      "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+      "replace": "以前のブロックを読み込み中…これまでに$2ブロック中$1ブロックを読み込みました。"
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+      "replace": "$1ブロックを表示中（$2～$3）"
+    },
+    {
+      "match": "^Blocks are arriving every (.+) on average\\.$",
+      "replace": "ブロックは平均$1ごとに届いています。"
+    },
+    {
+      "match": "^The longest wait was (.+)\\.$",
+      "replace": "最も長い間隔は$1でした。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+      "replace": "$2を超えた間隔が$1回あり、線上に印を付けています。"
+    },
+    {
+      "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+      "replace": "$1を超えた間隔が1回あり、線上に印を付けています。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+      "replace": "$2を超えた間隔が$1回ありました。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+      "replace": "この範囲でブロックを生成したバリデーターは、$2件中$1件です。"
+    },
+    {
+      "match": "^(.+) produced none\\.$",
+      "replace": "$1はブロックを生成していません。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1ブロック"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+      "replace": "過去14日間のトランザクションは$1件です。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+      "replace": "このうち$1日分は、まだ集計が終わっていない可能性があります。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+      "replace": "$1件のトランザクションは、時刻がまだわかりません。"
+    },
+    {
+      "match": "^Average (\\d.*)$",
+      "replace": "平均$1"
+    },
+    {
+      "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+      "replace": "最新の$1行を表示しています（全$2行）。それより前の行は省略しています。"
     },
     {
       "match": "^Loading (.+?)…$",

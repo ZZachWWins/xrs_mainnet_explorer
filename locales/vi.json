@@ -3,9 +3,15 @@
  "strings": {
   "(opens in a new tab)": "(mở trong thẻ mới)",
   "0 matching wallets": "0 ví phù hợp",
+  "0 of 1 validator produced blocks in this range.": "0 trong số 1 validator đã tạo ra khối trong khoảng thời gian này.",
+  "1 block": "1 khối",
   "1 day": "1 ngày",
   "1 has a block number but no time yet.": "1 giao dịch đã có số khối nhưng chưa có thời gian.",
+  "1 of 1 validator produced blocks in this range.": "1 trong số 1 validator đã tạo ra khối trong khoảng thời gian này.",
+  "1 of these days may still have more to count.": "1 ngày trong số này có thể vẫn chưa được đếm hết.",
   "1 transaction": "1 giao dịch",
+  "1 transaction does not have a time yet.": "1 giao dịch chưa có thời gian.",
+  "1 transaction in the last 14 days.": "1 giao dịch trong 14 ngày gần đây.",
   "1 transfer": "1 lượt chuyển",
   "1 unit": "1 đơn vị",
   "30 days": "30 ngày",
@@ -46,6 +52,7 @@
   "Address Z–A": "Địa chỉ Z–A",
   "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Số liệu chuyên sâu và chỉ số hiệu năng theo thời gian thực của hạ tầng Xeris L1.",
   "All": "Tất cả",
+  "All counted": "Đã đếm đủ",
   "All the XRS currently staked on the network, as reported by the node.": "Toàn bộ lượng XRS đang được stake trên mạng, theo báo cáo của node.",
   "Always dark": "Luôn tối",
   "Always light": "Luôn sáng",
@@ -67,6 +74,7 @@
   "Auto switches to light at sunrise and dark at sunset.": "Chế độ Tự động chuyển sang sáng lúc bình minh và sang tối lúc hoàng hôn.",
   "Auto · dark": "Tự động · tối",
   "Auto · light": "Tự động · sáng",
+  "Average": "Trung bình",
   "Back to Dashboard": "Về trang tổng quan",
   "Back to Ledger": "Quay lại Giao dịch",
   "Back to Transactions": "Quay lại Giao dịch",
@@ -93,9 +101,15 @@
   "Block number — press Enter": "Số khối — nhấn Enter",
   "Block numbers contain digits only.": "Số khối chỉ gồm các chữ số.",
   "Block time": "Thời gian khối",
+  "Block time for each block in this range": "Thời gian khối của từng khối trong khoảng thời gian này",
   "Block time is not available yet": "Chưa có thời gian khối",
   "Blocks": "Khối",
+  "Blocks by validator": "Khối theo validator",
   "Blocks cannot be found by their hash on this network.": "Trên mạng này không thể tìm khối bằng mã hash.",
+  "Blocks in this range": "Khối trong khoảng thời gian này",
+  "Blocks in this range, newest first": "Các khối trong khoảng thời gian này, mới nhất trước",
+  "Blocks produced by each validator, over time": "Khối do từng validator tạo ra, theo thời gian",
+  "Blocks shown": "Số khối hiển thị",
   "Blocks table": "Bảng khối",
   "Blocks, newest first": "Các khối, mới nhất trước",
   "Both parties must confirm to release funds.": "Cả hai bên phải xác nhận thì tiền mới được giải ngân.",
@@ -159,6 +173,7 @@
   "Copy to clipboard": "Sao chép vào bộ nhớ tạm",
   "Copy transaction signature": "Sao chép chữ ký giao dịch",
   "Copy wallet address": "Sao chép địa chỉ ví",
+  "Counted": "Đã đếm",
   "Coverage gaps": "Khoảng trống lưu trữ",
   "Crypto": "Tiền mã hóa",
   "Currency": "Tiền tệ",
@@ -167,6 +182,7 @@
   "Danish Krone": "Krone Đan Mạch",
   "Dark": "Tối",
   "Data": "Dữ liệu",
+  "Date": "Ngày",
   "Day": "Ngày",
   "Days active": "Số ngày có hoạt động",
   "Decimals": "Số thập phân",
@@ -178,6 +194,7 @@
   "Each bar covers more than one day.": "Mỗi cột gộp nhiều hơn một ngày.",
   "Each block also records the hash of the block before it, which links the chain together.": "Mỗi khối còn ghi lại mã hash của khối liền trước, nhờ đó các khối được nối thành chuỗi.",
   "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "Mỗi khối có số thứ tự, thời gian và validator đã tạo ra nó. Các khối nối tiếp nhau theo thứ tự và cùng tạo nên lịch sử của chuỗi.",
+  "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Mỗi hàng là một validator và mỗi dấu là một khối do validator đó tạo ra. Chọn một dấu để mở khối tương ứng.",
   "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "Mỗi token có ID, tên và nguồn cung riêng. ID token giúp phân biệt hai token có tên giống nhau.",
   "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "Mỗi giao dịch có một chữ ký riêng. Dán chữ ký vào ô tìm kiếm để tìm lại giao dịch đó, hoặc chia sẻ để người khác tra cứu.",
   "Egyptian Pound": "Bảng Ai Cập",
@@ -233,9 +250,11 @@
   "How many decimal places a token's amounts can have.": "Số chữ số thập phân tối đa mà số lượng của một token có thể có.",
   "How much of a coin or token an address holds at the moment.": "Lượng coin hoặc token mà một địa chỉ đang nắm giữ ở thời điểm hiện tại.",
   "How much of each of its two assets a pool holds at the moment.": "Lượng của từng tài sản trong hai tài sản mà một pool đang nắm giữ ở thời điểm hiện tại.",
+  "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Tình hình hoạt động hiện tại của mạng Xeris: khối mới đến thường xuyên ra sao, ai tạo ra chúng và chuỗi đang bận rộn đến mức nào.",
   "Hungarian Forint": "Forint Hungary",
   "Identity / Address": "Danh tính / Địa chỉ",
   "In": "Nhận",
+  "In the last block": "Trong khối gần nhất",
   "Included": "Đã vào khối",
   "Indexed blocks": "Khối đã lưu trữ",
   "Indexed transactions": "Giao dịch đã lưu trữ",
@@ -264,6 +283,9 @@
   "Korean": "Tiếng Hàn",
   "Language": "Ngôn ngữ",
   "Last": "Cuối",
+  "Last 1,000 blocks": "1.000 khối gần nhất",
+  "Last 100 blocks": "100 khối gần nhất",
+  "Last 300 blocks": "300 khối gần nhất",
   "Last verified blocks": "Các khối đã xác minh gần nhất",
   "Latest activity": "Hoạt động mới nhất",
   "Latest block": "Khối mới nhất",
@@ -271,6 +293,7 @@
   "Latest transactions": "Giao dịch mới nhất",
   "Latest verified data will appear here automatically.": "Dữ liệu đã xác minh mới nhất sẽ tự động hiển thị tại đây.",
   "Learn about the Xeris network": "Tìm hiểu về mạng Xeris",
+  "Lifetime blocks": "Tổng số khối từ trước đến nay",
   "Lifetime blocks proposed": "Tổng số khối đã đề xuất từ trước đến nay",
   "Lifetime blocks proposed: —": "Tổng số khối đã đề xuất từ trước đến nay: —",
   "Lifetime transactions": "Tổng giao dịch từ trước đến nay",
@@ -294,6 +317,7 @@
   "Loading contract…": "Đang tải hợp đồng…",
   "Loading history…": "Đang tải lịch sử…",
   "Loading holders…": "Đang tải người nắm giữ…",
+  "Loading older blocks…": "Đang tải các khối cũ hơn…",
   "Loading pools…": "Đang tải các pool…",
   "Loading recent activity…": "Đang tải hoạt động gần đây…",
   "Loading recent blocks…": "Đang tải các khối gần đây…",
@@ -304,6 +328,7 @@
   "Loading the explorer…": "Đang tải trình khám phá…",
   "Loading the full history: 1 transaction so far": "Đang tải toàn bộ lịch sử: đã tải 1 giao dịch",
   "Loading the full history…": "Đang tải toàn bộ lịch sử…",
+  "Loading the latest blocks…": "Đang tải các khối mới nhất…",
   "Loading the network page…": "Đang tải trang mạng lưới…",
   "Loading this wallet’s transactions…": "Đang tải giao dịch của ví này…",
   "Loading token details...": "Đang tải chi tiết token...",
@@ -342,10 +367,12 @@
   "Method": "Phương thức",
   "Mexican Peso": "Peso Mexico",
   "Minting adds to the token's supply. Any amount on the row is in raw units.": "Việc đúc làm tăng nguồn cung của token. Mọi số lượng trên dòng đều tính theo đơn vị nhỏ nhất.",
+  "Missed turns before it": "Số lượt bị bỏ lỡ trước đó",
   "Missing public response": "Không nhận được dữ liệu phản hồi",
   "More": "Nhiều hơn",
   "More currencies": "Tiền tệ khác",
   "Moroccan Dirham": "Dirham Maroc",
+  "Much longer than usual": "Lâu hơn nhiều so với bình thường",
   "MultiSig": "MultiSig",
   "N/A": "Không có",
   "Native transfer": "Chuyển XRS",
@@ -356,6 +383,7 @@
   "Network chain binding failed": "Xác minh chuỗi của mạng không thành công",
   "Network checkpoint mismatch; data display stopped": "Điểm kiểm tra của mạng không khớp; đã dừng hiển thị dữ liệu",
   "Network figures": "Số liệu mạng",
+  "Network figures are up to date.": "Số liệu của mạng đã được cập nhật.",
   "Network response binding failed": "Xác minh phản hồi của mạng không thành công",
   "Network validators": "Validator của mạng",
   "Network verification is paused. Unverified updates will not be displayed.": "Việc xác minh mạng đang tạm dừng. Các cập nhật chưa xác minh sẽ không được hiển thị.",
@@ -373,8 +401,10 @@
   "No Pools Found": "Không tìm thấy pool nào",
   "No XRS price is available right now, so estimated values are not shown.": "Hiện chưa có giá XRS nên giá trị ước tính không được hiển thị.",
   "No blocks found in the retained window.": "Không tìm thấy khối nào trong khoảng dữ liệu đang được lưu giữ.",
+  "No blocks in this range": "Không có khối nào trong khoảng thời gian này",
   "No blocks on this page": "Trang này không có khối nào",
   "No contracts found": "Không tìm thấy hợp đồng nào",
+  "No data yet": "Chưa có dữ liệu",
   "No holders found": "Không tìm thấy người nắm giữ",
   "No matching block record was found.": "Không tìm thấy bản ghi khối phù hợp.",
   "No matching contract record was found.": "Không tìm thấy bản ghi hợp đồng phù hợp.",
@@ -401,6 +431,7 @@
   "Not reported": "Chưa báo cáo",
   "Nothing received in this range.": "Không nhận gì trong khoảng thời gian này.",
   "Nothing sent in this range.": "Không gửi gì trong khoảng thời gian này.",
+  "Older blocks are loaded.": "Đã tải xong các khối cũ hơn.",
   "Oldest recorded first": "Ghi nhận sớm nhất trước",
   "On Xeris Mainnet Beta": "Trên Xeris Mainnet Beta",
   "On Xeris Testnet": "Trên Xeris Testnet",
@@ -413,9 +444,11 @@
   "Open the last page to load it": "Mở trang cuối để tải",
   "Open the transaction to see its separate instructions.": "Mở giao dịch để xem từng lệnh riêng lẻ.",
   "Opens in a new tab": "Mở trong thẻ mới",
+  "Other": "Khác",
   "Others": "Khác",
   "Out": "Gửi",
   "Outcome": "Kết quả",
+  "Over the last minute": "Trong một phút vừa qua",
   "Overview": "Tổng quan",
   "Owner": "Chủ sở hữu",
   "Page not found": "Không tìm thấy trang",
@@ -445,6 +478,7 @@
   "Preparing the latest verified Mainnet Beta data.": "Đang chuẩn bị dữ liệu Mainnet Beta đã xác minh mới nhất.",
   "Preparing the latest verified Testnet data.": "Đang chuẩn bị dữ liệu Testnet đã xác minh mới nhất.",
   "Preparing the latest verified data.": "Đang chuẩn bị dữ liệu đã xác minh mới nhất.",
+  "Press Enter to open the selected one.": "Nhấn Enter để mở mục đã chọn.",
   "Previous": "Trước",
   "Previous and next block": "Khối trước và khối tiếp theo",
   "Previous block hash": "Mã hash khối trước",
@@ -454,6 +488,7 @@
   "Produced": "Tạo lúc",
   "Produced (UTC)": "Tạo lúc (UTC)",
   "Produced by": "Tạo bởi",
+  "Producing": "Đang tạo khối",
   "Proposals": "Đề xuất",
   "Proposer": "Bên đề xuất",
   "Public response exceeds size limit": "Dữ liệu phản hồi vượt quá giới hạn kích thước",
@@ -494,6 +529,7 @@
   "Reserve B": "Dự trữ B",
   "Reserves": "Dự trữ",
   "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Dự trữ thay đổi khi mọi người hoán đổi qua pool. Tỷ lệ giữa hai tài sản quyết định giá của pool.",
+  "Response time": "Thời gian phản hồi",
   "Results": "Kết quả",
   "Results of this transaction": "Kết quả của giao dịch này",
   "Retry contracts": "Tải lại hợp đồng",
@@ -513,6 +549,9 @@
   "Search the network": "Tìm trong mạng Xeris",
   "Search type": "Loại tìm kiếm",
   "Search wallets": "Tìm ví",
+  "Seconds between blocks": "Số giây giữa các khối",
+  "Seconds between blocks, newest first": "Số giây giữa các khối, mới nhất trước",
+  "Seconds since the previous block": "Số giây kể từ khối trước",
   "Security audit status": "Trạng thái kiểm toán bảo mật",
   "Security audited. Built on the CertiK-audited Xeris L1 core.": "Đã kiểm toán bảo mật. Xây dựng trên lõi Xeris L1 đã được CertiK kiểm toán.",
   "See details": "Xem chi tiết",
@@ -527,8 +566,12 @@
   "Sent to itself": "Gửi cho chính mình",
   "Setting XRS aside as stake, as validators do.": "Việc dành riêng XRS để stake, như các validator vẫn làm.",
   "Several amounts, listed below": "Nhiều khoản, liệt kê bên dưới",
+  "Share of stake": "Tỷ lệ stake",
+  "Share of the blocks in this range": "Tỷ lệ khối trong khoảng thời gian này",
   "Show": "Hiển thị",
   "Show all transactions": "Hiển thị tất cả giao dịch",
+  "Show chart": "Hiện biểu đồ",
+  "Show table": "Hiện bảng",
   "Show transactions": "Hiển thị giao dịch",
   "Showing 1–1 of 1 received transaction": "Hiển thị 1–1 trong tổng số 1 giao dịch đã nhận",
   "Showing 1–1 of 1 sent transaction": "Hiển thị 1–1 trong tổng số 1 giao dịch đã gửi",
@@ -541,6 +584,7 @@
   "Signed wire data and raw record": "Dữ liệu đã ký và bản ghi thô",
   "Signer": "Người ký",
   "Signers:": "Người ký:",
+  "Since the previous block": "Kể từ khối trước",
   "Singapore Dollar": "Đô la Singapore",
   "Skip to explorer content": "Chuyển đến nội dung chính",
   "Slot": "Slot",
@@ -563,9 +607,11 @@
   "Stake recorded": "Đã ghi nhận stake",
   "Staked": "Đã stake",
   "Staking": "Staking",
+  "Staking and wallets": "Staking và ví",
   "Start of this range": "Đầu khoảng thời gian này",
   "Status": "Trạng thái",
   "Status:": "Trạng thái:",
+  "Still counting": "Vẫn đang đếm",
   "Success": "Thành công",
   "Supply and value": "Nguồn cung và giá trị",
   "Swap Pool": "Pool hoán đổi",
@@ -682,11 +728,16 @@
   "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "Chữ ký giao dịch không bao giờ chứa số 0, chữ O hoa, chữ I hoa, chữ L thường hay ký hiệu.",
   "Transactions": "Giao dịch",
   "Transactions could not be loaded": "Không tải được giao dịch",
+  "Transactions counted so far": "Số giao dịch đã đếm được đến lúc này",
   "Transactions for this wallet": "Giao dịch của ví này",
   "Transactions involving this wallet, newest first": "Giao dịch liên quan đến ví này, mới nhất trước",
   "Transactions on each active day, newest first": "Giao dịch trong từng ngày có hoạt động, mới nhất trước",
   "Transactions on each day": "Giao dịch trong từng ngày",
   "Transactions on each day over the last three months.": "Giao dịch trong từng ngày của ba tháng gần đây.",
+  "Transactions on each of the last 14 days": "Giao dịch trong từng ngày của 14 ngày gần đây",
+  "Transactions per day": "Giao dịch mỗi ngày",
+  "Transactions per day, newest first": "Giao dịch mỗi ngày, mới nhất trước",
+  "Transactions per second": "Giao dịch mỗi giây",
   "Transactions table": "Bảng giao dịch",
   "Transactions, newest first": "Giao dịch, mới nhất trước",
   "Transfer": "Chuyển tiền",
@@ -720,8 +771,10 @@
   "Validator identities reported by the selected network": "Danh tính validator do mạng đã chọn báo cáo",
   "Validator list is updating": "Danh sách validator đang cập nhật",
   "Validators": "Validator",
+  "Validators and their stake": "Các validator và lượng stake",
   "Validators are updating. Try again shortly.": "Danh sách validator đang được cập nhật. Vui lòng thử lại sau giây lát.",
   "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "Các validator nắm giữ stake, và trang Validator cho biết mỗi validator có bao nhiêu. Con số này là tổng mà node trực tiếp báo cáo.",
+  "Validators producing": "Validator đang tạo khối",
   "Value": "Giá trị",
   "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "Giá trị được tính theo giá XRS trên chuỗi, với 1 xUSDC được tính là $1.",
   "Verified": "Đã xác minh",
@@ -736,6 +789,7 @@
   "View all": "Xem tất cả",
   "View all blocks": "Xem tất cả khối",
   "View all transactions": "Xem tất cả giao dịch",
+  "Waiting for the network to answer…": "Đang chờ mạng phản hồi…",
   "Wallet": "Ví",
   "Wallet address — press Enter": "Địa chỉ ví — nhấn Enter",
   "Wallet addresses and transaction signatures contain only letters and numbers.": "Địa chỉ ví và chữ ký giao dịch chỉ gồm chữ cái và chữ số.",
@@ -1188,6 +1242,98 @@
   {
    "match": "^Price \\((\\S+)\\)$",
    "replace": "Giá ($1)"
+  },
+  {
+   "match": "^Updated (.+)$",
+   "replace": "Cập nhật $1"
+  },
+  {
+   "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "Trung bình trong $1 khối gần nhất"
+  },
+  {
+   "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "Trong $1 khối gần nhất"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+   "replace": "$1/$2"
+  },
+  {
+   "match": "^Average (.+) to read the newest blocks$",
+   "replace": "Trung bình mất $1 để đọc các khối mới nhất"
+  },
+  {
+   "match": "^Shortest (.+), longest (.+)$",
+   "replace": "Ngắn nhất $1, dài nhất $2"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+   "replace": "$1 trong $2 khối gần nhất"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) in the last block$",
+   "replace": "$1 trong khối gần nhất"
+  },
+  {
+   "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+   "replace": "Đang tải các khối cũ hơn… đã tải $1 trong số $2."
+  },
+  {
+   "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+   "replace": "Hiển thị $1 khối, từ $2 đến $3"
+  },
+  {
+   "match": "^Blocks are arriving every (.+) on average\\.$",
+   "replace": "Trung bình cứ $1 lại có một khối mới."
+  },
+  {
+   "match": "^The longest wait was (.+)\\.$",
+   "replace": "Khoảng chờ lâu nhất là $1."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+   "replace": "$1 khoảng chờ dài hơn $2 và được đánh dấu trên đường biểu đồ."
+  },
+  {
+   "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+   "replace": "1 khoảng chờ dài hơn $1 và được đánh dấu trên đường biểu đồ."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+   "replace": "$1 khoảng chờ dài hơn $2."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+   "replace": "$1 trong số $2 validator đã tạo ra khối trong khoảng thời gian này."
+  },
+  {
+   "match": "^(.+) produced none\\.$",
+   "replace": "$1 không tạo ra khối nào."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) blocks$",
+   "replace": "$1 khối"
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+   "replace": "$1 giao dịch trong 14 ngày gần đây."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+   "replace": "$1 ngày trong số này có thể vẫn chưa được đếm hết."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+   "replace": "$1 giao dịch chưa có thời gian."
+  },
+  {
+   "match": "^Average (\\d.*)$",
+   "replace": "Trung bình $1"
+  },
+  {
+   "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+   "replace": "Hiển thị $1 hàng mới nhất trong số $2 hàng; các hàng cũ hơn được lược bỏ."
   },
   {
    "match": "^Loading (.+?)…$",

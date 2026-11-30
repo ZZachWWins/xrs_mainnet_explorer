@@ -3,9 +3,15 @@
   "strings": {
     "(opens in a new tab)": "(yeni sekmede açılır)",
     "0 matching wallets": "Eşleşen cüzdan yok",
+    "0 of 1 validator produced blocks in this range.": "Bu aralıkta blok üreten doğrulayıcı: 0 / 1.",
+    "1 block": "1 blok",
     "1 day": "1 gün",
     "1 has a block number but no time yet.": "1 işlemin blok numarası var ama henüz zamanı yok.",
+    "1 of 1 validator produced blocks in this range.": "Bu aralıkta blok üreten doğrulayıcı: 1 / 1.",
+    "1 of these days may still have more to count.": "Bu günlerden 1 tanesinin sayımı henüz bitmemiş olabilir.",
     "1 transaction": "1 işlem",
+    "1 transaction does not have a time yet.": "1 işlemin henüz zaman bilgisi yok.",
+    "1 transaction in the last 14 days.": "Son 14 günde 1 işlem.",
     "1 transfer": "1 transfer",
     "1 unit": "1 birim",
     "30 days": "30 gün",
@@ -46,6 +52,7 @@
     "Address Z–A": "Adres Z–A",
     "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Xeris L1 altyapısı için gelişmiş ölçümler ve anlık performans göstergeleri.",
     "All": "Tümü",
+    "All counted": "Tamamı sayıldı",
     "All the XRS currently staked on the network, as reported by the node.": "Ağda şu anda stake edilmiş tüm XRS (düğümün bildirdiği şekilde).",
     "Always dark": "Her zaman koyu",
     "Always light": "Her zaman açık",
@@ -67,6 +74,7 @@
     "Auto switches to light at sunrise and dark at sunset.": "Otomatik mod gün doğumunda açık, gün batımında koyu temaya geçer.",
     "Auto · dark": "Otomatik · koyu",
     "Auto · light": "Otomatik · açık",
+    "Average": "Ortalama",
     "Back to Dashboard": "Ana panele dön",
     "Back to Ledger": "İşlemlere dön",
     "Back to Transactions": "İşlemlere dön",
@@ -93,9 +101,15 @@
     "Block number — press Enter": "Blok numarası — Enter'a basın",
     "Block numbers contain digits only.": "Blok numaraları yalnızca rakamlardan oluşur.",
     "Block time": "Blok zamanı",
+    "Block time for each block in this range": "Bu aralıktaki her bloğun blok zamanı",
     "Block time is not available yet": "Blok zamanı henüz belli değil",
     "Blocks": "Bloklar",
+    "Blocks by validator": "Doğrulayıcıya göre bloklar",
     "Blocks cannot be found by their hash on this network.": "Bu ağda bloklar hash ile aranamaz.",
+    "Blocks in this range": "Bu aralıktaki bloklar",
+    "Blocks in this range, newest first": "Bu aralıktaki bloklar, en yeniden eskiye",
+    "Blocks produced by each validator, over time": "Her doğrulayıcının zaman içinde ürettiği bloklar",
+    "Blocks shown": "Gösterilen bloklar",
     "Blocks table": "Blok tablosu",
     "Blocks, newest first": "Bloklar, en yeniler önce",
     "Both parties must confirm to release funds.": "Fonların serbest kalması için iki tarafın da onaylaması gerekir.",
@@ -159,6 +173,7 @@
     "Copy to clipboard": "Panoya kopyala",
     "Copy transaction signature": "İşlem imzasını kopyala",
     "Copy wallet address": "Cüzdan adresini kopyala",
+    "Counted": "Sayım",
     "Coverage gaps": "Kapsam boşlukları",
     "Crypto": "Kripto",
     "Currency": "Para birimi",
@@ -167,6 +182,7 @@
     "Danish Krone": "Danimarka Kronu",
     "Dark": "Koyu",
     "Data": "Veri",
+    "Date": "Tarih",
     "Day": "Gün",
     "Days active": "Hareketli gün sayısı",
     "Decimals": "Ondalık basamak",
@@ -178,6 +194,7 @@
     "Each bar covers more than one day.": "Her çubuk birden fazla günü kapsar.",
     "Each block also records the hash of the block before it, which links the chain together.": "Her blok, kendinden önceki bloğun hash'ini de kaydeder; zinciri birbirine bağlayan budur.",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "Her bloğun bir numarası, bir zamanı ve onu üreten bir doğrulayıcısı vardır. Bloklar sırayla birbirini izler ve birlikte zincirin geçmişini oluşturur.",
+    "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Her satır bir doğrulayıcıyı, her işaret de onun ürettiği bir bloğu gösterir. Bloğu açmak için bir işaret seçin.",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "Her token'ın kendi kimliği, adı ve arzı vardır. Adları birbirine benzeyen iki token'ı ayıran şey token kimliğidir.",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "Her işlemin kendine ait bir imzası vardır. O işlemi yeniden bulmak için aramaya yapıştırın ya da başkası da bakabilsin diye paylaşın.",
     "Egyptian Pound": "Mısır Lirası",
@@ -233,9 +250,11 @@
     "How many decimal places a token's amounts can have.": "Bir token'ın tutarlarının kaç ondalık basamağa sahip olabileceği.",
     "How much of a coin or token an address holds at the moment.": "Bir adresin şu anda tuttuğu coin veya token miktarı.",
     "How much of each of its two assets a pool holds at the moment.": "Bir havuzun iki varlığının her birinden şu anda ne kadar tuttuğu.",
+    "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Xeris ağının şu anki durumu: yeni blokların ne sıklıkla geldiği, onları kimin ürettiği ve zincirin ne kadar yoğun olduğu.",
     "Hungarian Forint": "Macar Forinti",
     "Identity / Address": "Kimlik / Adres",
     "In": "Gelen",
+    "In the last block": "Son blokta",
     "Included": "Bloğa eklendi",
     "Indexed blocks": "Dizinlenmiş bloklar",
     "Indexed transactions": "Dizinlenmiş işlemler",
@@ -264,6 +283,9 @@
     "Korean": "Korece",
     "Language": "Dil",
     "Last": "Son",
+    "Last 1,000 blocks": "Son 1.000 blok",
+    "Last 100 blocks": "Son 100 blok",
+    "Last 300 blocks": "Son 300 blok",
     "Last verified blocks": "Son doğrulanan bloklar",
     "Latest activity": "Son hareketler",
     "Latest block": "Son blok",
@@ -271,6 +293,7 @@
     "Latest transactions": "Son işlemler",
     "Latest verified data will appear here automatically.": "En son doğrulanan veriler burada otomatik olarak görünecek.",
     "Learn about the Xeris network": "Xeris ağını tanıyın",
+    "Lifetime blocks": "Başlangıçtan bugüne bloklar",
     "Lifetime blocks proposed": "Başlangıçtan bugüne üretilen blok",
     "Lifetime blocks proposed: —": "Başlangıçtan bugüne üretilen blok: —",
     "Lifetime transactions": "Başlangıçtan bugüne işlemler",
@@ -294,6 +317,7 @@
     "Loading contract…": "Sözleşme yükleniyor…",
     "Loading history…": "Geçmiş yükleniyor…",
     "Loading holders…": "Sahipler yükleniyor…",
+    "Loading older blocks…": "Daha eski bloklar yükleniyor…",
     "Loading pools…": "Havuzlar yükleniyor…",
     "Loading recent activity…": "Son hareketler yükleniyor…",
     "Loading recent blocks…": "Son bloklar yükleniyor…",
@@ -304,6 +328,7 @@
     "Loading the explorer…": "Gezgin yükleniyor…",
     "Loading the full history: 1 transaction so far": "Tüm geçmiş yükleniyor: şu ana kadar 1 işlem",
     "Loading the full history…": "Tüm geçmiş yükleniyor…",
+    "Loading the latest blocks…": "En yeni bloklar yükleniyor…",
     "Loading the network page…": "Ağ sayfası yükleniyor…",
     "Loading this wallet’s transactions…": "Bu cüzdanın işlemleri yükleniyor…",
     "Loading token details...": "Token ayrıntıları yükleniyor...",
@@ -342,10 +367,12 @@
     "Method": "Yöntem",
     "Mexican Peso": "Meksika Pesosu",
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "Basım, token'ın arzını artırır. Satırdaki tutarlar ham birimdir.",
+    "Missed turns before it": "Öncesinde kaçırılan sıra",
     "Missing public response": "Sunucu yanıtı eksik",
     "More": "Daha çok",
     "More currencies": "Diğer para birimleri",
     "Moroccan Dirham": "Fas Dirhemi",
+    "Much longer than usual": "Normalden çok daha uzun",
     "MultiSig": "Çoklu imza",
     "N/A": "Yok",
     "Native transfer": "XRS transferi",
@@ -356,6 +383,7 @@
     "Network chain binding failed": "Ağ zinciri eşleştirmesi başarısız oldu",
     "Network checkpoint mismatch; data display stopped": "Ağ kontrol noktası uyuşmuyor; veri gösterimi durduruldu",
     "Network figures": "Ağ verileri",
+    "Network figures are up to date.": "Ağ verileri güncel.",
     "Network response binding failed": "Ağ yanıtı eşleştirmesi başarısız oldu",
     "Network validators": "Ağ doğrulayıcıları",
     "Network verification is paused. Unverified updates will not be displayed.": "Ağ doğrulaması duraklatıldı. Doğrulanmamış güncellemeler gösterilmeyecek.",
@@ -373,8 +401,10 @@
     "No Pools Found": "Havuz bulunamadı",
     "No XRS price is available right now, so estimated values are not shown.": "Şu anda XRS fiyatı alınamıyor, bu yüzden tahmini değerler gösterilmiyor.",
     "No blocks found in the retained window.": "Saklanan aralıkta blok bulunamadı.",
+    "No blocks in this range": "Bu aralıkta blok yok",
     "No blocks on this page": "Bu sayfada blok yok",
     "No contracts found": "Sözleşme bulunamadı",
+    "No data yet": "Henüz veri yok",
     "No holders found": "Sahip bulunamadı",
     "No matching block record was found.": "Eşleşen bir blok kaydı bulunamadı.",
     "No matching contract record was found.": "Eşleşen bir sözleşme kaydı bulunamadı.",
@@ -401,6 +431,7 @@
     "Not reported": "Bildirilmedi",
     "Nothing received in this range.": "Bu aralıkta alınan bir şey yok.",
     "Nothing sent in this range.": "Bu aralıkta gönderilen bir şey yok.",
+    "Older blocks are loaded.": "Daha eski bloklar yüklendi.",
     "Oldest recorded first": "Önce en eski kayıt",
     "On Xeris Mainnet Beta": "Xeris Mainnet Beta’da",
     "On Xeris Testnet": "Xeris Testnet’te",
@@ -413,9 +444,11 @@
     "Open the last page to load it": "Yüklemek için son sayfayı açın",
     "Open the transaction to see its separate instructions.": "Ayrı talimatlarını görmek için işlemi açın.",
     "Opens in a new tab": "Yeni sekmede açılır",
+    "Other": "Diğer",
     "Others": "Diğerleri",
     "Out": "Giden",
     "Outcome": "Sonuç",
+    "Over the last minute": "Son bir dakikada",
     "Overview": "Genel bakış",
     "Owner": "Sahip",
     "Page not found": "Sayfa bulunamadı",
@@ -445,6 +478,7 @@
     "Preparing the latest verified Mainnet Beta data.": "En son doğrulanan Mainnet Beta verileri hazırlanıyor.",
     "Preparing the latest verified Testnet data.": "En son doğrulanan Testnet verileri hazırlanıyor.",
     "Preparing the latest verified data.": "En son doğrulanan veriler hazırlanıyor.",
+    "Press Enter to open the selected one.": "Seçileni açmak için Enter'a basın.",
     "Previous": "Önceki",
     "Previous and next block": "Önceki ve sonraki blok",
     "Previous block hash": "Önceki blok hash'i",
@@ -454,6 +488,7 @@
     "Produced": "Üretim zamanı",
     "Produced (UTC)": "Üretim zamanı (UTC)",
     "Produced by": "Üreten",
+    "Producing": "Blok üretiyor",
     "Proposals": "Teklifler",
     "Proposer": "Üretici",
     "Public response exceeds size limit": "Sunucu yanıtı boyut sınırını aşıyor",
@@ -494,6 +529,7 @@
     "Reserve B": "Rezerv B",
     "Reserves": "Rezervler",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Kullanıcılar havuz üzerinden takas yaptıkça rezervler değişir. Havuz fiyatını, ikisi arasındaki denge belirler.",
+    "Response time": "Yanıt süresi",
     "Results": "Sonuçlar",
     "Results of this transaction": "Bu işlemin sonuçları",
     "Retry contracts": "Sözleşmeleri yeniden dene",
@@ -513,6 +549,9 @@
     "Search the network": "Ağda ara",
     "Search type": "Arama türü",
     "Search wallets": "Cüzdan ara",
+    "Seconds between blocks": "Bloklar arası saniye",
+    "Seconds between blocks, newest first": "Bloklar arası saniye, en yeniden eskiye",
+    "Seconds since the previous block": "Önceki bloktan bu yana geçen saniye",
     "Security audit status": "Güvenlik denetimi durumu",
     "Security audited. Built on the CertiK-audited Xeris L1 core.": "Güvenlik denetiminden geçti. CertiK denetiminden geçmiş Xeris L1 çekirdeği üzerine kurulu.",
     "See details": "Ayrıntıları gör",
@@ -527,8 +566,12 @@
     "Sent to itself": "Kendine gönderildi",
     "Setting XRS aside as stake, as validators do.": "Doğrulayıcıların yaptığı gibi XRS'i stake olarak ayırma.",
     "Several amounts, listed below": "Birden çok tutar (aşağıda)",
+    "Share of stake": "Stake payı",
+    "Share of the blocks in this range": "Bu aralıktaki bloklardan alınan pay",
     "Show": "Göster",
     "Show all transactions": "Tüm işlemleri göster",
+    "Show chart": "Grafiği göster",
+    "Show table": "Tabloyu göster",
     "Show transactions": "İşlemleri göster",
     "Showing 1–1 of 1 received transaction": "1 gelen işlemden 1–1 gösteriliyor",
     "Showing 1–1 of 1 sent transaction": "1 giden işlemden 1–1 gösteriliyor",
@@ -541,6 +584,7 @@
     "Signed wire data and raw record": "İmzalı veri ve ham kayıt",
     "Signer": "İmzalayan",
     "Signers:": "İmzalayanlar:",
+    "Since the previous block": "Önceki bloktan bu yana",
     "Singapore Dollar": "Singapur Doları",
     "Skip to explorer content": "Gezgin içeriğine geç",
     "Slot": "Slot",
@@ -563,9 +607,11 @@
     "Stake recorded": "Kayıtlı stake",
     "Staked": "Stake edilen",
     "Staking": "Staking",
+    "Staking and wallets": "Stake ve cüzdanlar",
     "Start of this range": "Bu aralığın başlangıcı",
     "Status": "Durum",
     "Status:": "Durum:",
+    "Still counting": "Sayım sürüyor",
     "Success": "Başarılı",
     "Supply and value": "Arz ve değer",
     "Swap Pool": "Takas havuzu",
@@ -682,11 +728,16 @@
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "İşlem imzalarında asla sıfır, büyük O, büyük I, küçük L veya simge bulunmaz.",
     "Transactions": "İşlemler",
     "Transactions could not be loaded": "İşlemler yüklenemedi",
+    "Transactions counted so far": "Şu ana kadar sayılan işlemler",
     "Transactions for this wallet": "Bu cüzdanın işlemleri",
     "Transactions involving this wallet, newest first": "Bu cüzdanın yer aldığı işlemler, en yeniler önce",
     "Transactions on each active day, newest first": "Hareket olan her gündeki işlemler, en yeniden eskiye",
     "Transactions on each day": "Her gündeki işlemler",
     "Transactions on each day over the last three months.": "Son üç ayda her gündeki işlemler.",
+    "Transactions on each of the last 14 days": "Son 14 günün her birindeki işlemler",
+    "Transactions per day": "Günlük işlemler",
+    "Transactions per day, newest first": "Günlük işlemler, en yeniden eskiye",
+    "Transactions per second": "Saniye başına işlem",
     "Transactions table": "İşlem tablosu",
     "Transactions, newest first": "İşlemler, en yeniler önce",
     "Transfer": "Transfer",
@@ -720,8 +771,10 @@
     "Validator identities reported by the selected network": "Seçili ağın bildirdiği doğrulayıcı kimlikleri",
     "Validator list is updating": "Doğrulayıcı listesi güncelleniyor",
     "Validators": "Doğrulayıcılar",
+    "Validators and their stake": "Doğrulayıcılar ve stake miktarları",
     "Validators are updating. Try again shortly.": "Doğrulayıcılar güncelleniyor. Birazdan tekrar deneyin.",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "Doğrulayıcılar stake tutar; her birinin ne kadar tuttuğunu Doğrulayıcılar sayfası gösterir. Bu değer, canlı düğümün bildirdiği toplamdır.",
+    "Validators producing": "Blok üreten doğrulayıcılar",
     "Value": "Değer",
     "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "Değerler zincir üstündeki XRS fiyatıyla hesaplanır; 1 xUSDC, 1 $ olarak gösterilir.",
     "Verified": "Doğrulandı",
@@ -736,6 +789,7 @@
     "View all": "Tümünü gör",
     "View all blocks": "Tüm blokları gör",
     "View all transactions": "Tüm işlemleri gör",
+    "Waiting for the network to answer…": "Ağın yanıt vermesi bekleniyor…",
     "Wallet": "Cüzdan",
     "Wallet address — press Enter": "Cüzdan adresi — Enter'a basın",
     "Wallet addresses and transaction signatures contain only letters and numbers.": "Cüzdan adresleri ve işlem imzaları yalnızca harf ve rakam içerir.",
@@ -1188,6 +1242,98 @@
     {
       "match": "^Price \\((\\S+)\\)$",
       "replace": "Fiyat ($1)"
+    },
+    {
+      "match": "^Updated (.+)$",
+      "replace": "$1 güncellendi"
+    },
+    {
+      "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "Son $1 bloğun ortalaması"
+    },
+    {
+      "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "Son $1 blokta"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "$1 / $2"
+    },
+    {
+      "match": "^Average (.+) to read the newest blocks$",
+      "replace": "En yeni blokları okumak ortalama $1 sürüyor"
+    },
+    {
+      "match": "^Shortest (.+), longest (.+)$",
+      "replace": "En kısa $1, en uzun $2"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "Son $2 blokta $1"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last block$",
+      "replace": "Son blokta $1"
+    },
+    {
+      "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+      "replace": "Daha eski bloklar yükleniyor… Şu ana kadar $2 bloktan $1 tanesi yüklendi."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+      "replace": "$2 ile $3 arasındaki $1 blok gösteriliyor"
+    },
+    {
+      "match": "^Blocks are arriving every (.+) on average\\.$",
+      "replace": "Yeni bloklar ortalama $1 arayla geliyor."
+    },
+    {
+      "match": "^The longest wait was (.+)\\.$",
+      "replace": "En uzun bekleme süresi $1 oldu."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+      "replace": "Bekleme süresi $1 kez $2 değerini aştı ve bu noktalar çizgide işaretlendi."
+    },
+    {
+      "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+      "replace": "Bekleme süresi 1 kez $1 değerini aştı ve bu nokta çizgide işaretlendi."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+      "replace": "Bekleme süresi $1 kez $2 değerini aştı."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+      "replace": "Bu aralıkta blok üreten doğrulayıcı: $1 / $2."
+    },
+    {
+      "match": "^(.+) produced none\\.$",
+      "replace": "$1 hiç blok üretmedi."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1 blok"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+      "replace": "Son 14 günde $1 işlem."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+      "replace": "Bu günlerden $1 tanesinin sayımı henüz bitmemiş olabilir."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+      "replace": "$1 işlemin henüz zaman bilgisi yok."
+    },
+    {
+      "match": "^Average (\\d.*)$",
+      "replace": "Ortalama $1"
+    },
+    {
+      "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+      "replace": "$2 satırın en yeni $1 tanesi gösteriliyor; daha eski satırlar gösterilmiyor."
     },
     {
       "match": "^Loading (.+?)…$",

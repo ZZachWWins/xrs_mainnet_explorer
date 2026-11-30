@@ -3,9 +3,15 @@
   "strings": {
     "(opens in a new tab)": "（在新标签页中打开）",
     "0 matching wallets": "0 个匹配的钱包",
+    "0 of 1 validator produced blocks in this range.": "此范围内，1 个验证者中有 0 个产出了区块。",
+    "1 block": "1 个区块",
     "1 day": "1 天",
     "1 has a block number but no time yet.": "其中 1 笔已有区块号，但暂无时间。",
+    "1 of 1 validator produced blocks in this range.": "此范围内，1 个验证者中有 1 个产出了区块。",
+    "1 of these days may still have more to count.": "其中 1 天的交易可能还没有统计完。",
     "1 transaction": "1 笔交易",
+    "1 transaction does not have a time yet.": "有 1 笔交易暂无时间。",
+    "1 transaction in the last 14 days.": "最近 14 天共有 1 笔交易。",
     "1 transfer": "1 笔转账",
     "1 unit": "1 单位",
     "30 days": "30 天",
@@ -46,6 +52,7 @@
     "Address Z–A": "地址 Z–A",
     "Advanced metrics and real-time performance indicators for the Xeris L1 infrastructure.": "Xeris L1 基础设施的进阶指标与实时性能数据。",
     "All": "全部",
+    "All counted": "已全部统计",
     "All the XRS currently staked on the network, as reported by the node.": "节点报告的全网当前质押的 XRS 总量。",
     "Always dark": "始终深色",
     "Always light": "始终浅色",
@@ -67,6 +74,7 @@
     "Auto switches to light at sunrise and dark at sunset.": "“自动”会在日出时切换为浅色，日落时切换为深色。",
     "Auto · dark": "自动 · 深色",
     "Auto · light": "自动 · 浅色",
+    "Average": "平均",
     "Back to Dashboard": "返回首页",
     "Back to Ledger": "返回交易列表",
     "Back to Transactions": "返回交易列表",
@@ -93,9 +101,15 @@
     "Block number — press Enter": "区块号 — 按回车键",
     "Block numbers contain digits only.": "区块号只包含数字。",
     "Block time": "区块时间",
+    "Block time for each block in this range": "此范围内每个区块的出块时间",
     "Block time is not available yet": "区块时间暂不可用",
     "Blocks": "区块",
+    "Blocks by validator": "各验证者的区块",
     "Blocks cannot be found by their hash on this network.": "此网络不支持通过哈希查找区块。",
+    "Blocks in this range": "此范围内的区块数",
+    "Blocks in this range, newest first": "此范围内的区块，由新到旧",
+    "Blocks produced by each validator, over time": "各验证者随时间产出的区块",
+    "Blocks shown": "显示的区块",
     "Blocks table": "区块表格",
     "Blocks, newest first": "区块，最新的在前",
     "Both parties must confirm to release funds.": "需双方确认后才能释放资金。",
@@ -159,6 +173,7 @@
     "Copy to clipboard": "复制到剪贴板",
     "Copy transaction signature": "复制交易签名",
     "Copy wallet address": "复制钱包地址",
+    "Counted": "统计状态",
     "Coverage gaps": "存档缺口",
     "Crypto": "加密货币",
     "Currency": "货币",
@@ -167,6 +182,7 @@
     "Danish Krone": "丹麦克朗",
     "Dark": "深色",
     "Data": "数据",
+    "Date": "日期",
     "Day": "日期",
     "Days active": "活跃天数",
     "Decimals": "小数位数",
@@ -178,6 +194,7 @@
     "Each bar covers more than one day.": "每根柱代表不止一天。",
     "Each block also records the hash of the block before it, which links the chain together.": "每个区块还会记录上一个区块的哈希，区块就这样连成了一条链。",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "每个区块都有编号、时间和产出它的验证者。区块按顺序一个接一个排列，共同组成了这条链的历史。",
+    "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "每一行代表一个验证者，每个标记代表它产出的一个区块。选择标记即可打开对应区块。",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "每种代币都有自己的 ID、名称和供应量。名称相近的两种代币，要靠代币 ID 来区分。",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "每笔交易都有自己的签名。把它粘贴到搜索框就能再次找到这笔交易，也可以分享给别人查询。",
     "Egyptian Pound": "埃及镑",
@@ -233,9 +250,11 @@
     "How many decimal places a token's amounts can have.": "代币数量最多可以有几位小数。",
     "How much of a coin or token an address holds at the moment.": "某个地址当前持有的某种币或代币的数量。",
     "How much of each of its two assets a pool holds at the moment.": "资金池当前持有的两种资产各自的数量。",
+    "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Xeris 网络当前的运行情况：新区块多久产出一个、由谁产出，以及链上有多繁忙。",
     "Hungarian Forint": "匈牙利福林",
     "Identity / Address": "身份 / 地址",
     "In": "转入",
+    "In the last block": "最新区块中",
     "Included": "已打包",
     "Indexed blocks": "已收录区块",
     "Indexed transactions": "已收录交易",
@@ -264,6 +283,9 @@
     "Korean": "韩语",
     "Language": "语言",
     "Last": "末页",
+    "Last 1,000 blocks": "最近 1,000 个区块",
+    "Last 100 blocks": "最近 100 个区块",
+    "Last 300 blocks": "最近 300 个区块",
     "Last verified blocks": "最近验证的区块",
     "Latest activity": "最近活动",
     "Latest block": "最新区块",
@@ -271,6 +293,7 @@
     "Latest transactions": "最新交易",
     "Latest verified data will appear here automatically.": "最新的已验证数据会自动显示在这里。",
     "Learn about the Xeris network": "了解 Xeris 网络",
+    "Lifetime blocks": "累计出块数",
     "Lifetime blocks proposed": "累计出块数",
     "Lifetime blocks proposed: —": "累计出块数：—",
     "Lifetime transactions": "累计交易",
@@ -294,6 +317,7 @@
     "Loading contract…": "正在加载合约…",
     "Loading history…": "正在加载历史记录…",
     "Loading holders…": "正在加载持有者…",
+    "Loading older blocks…": "正在加载更早的区块…",
     "Loading pools…": "正在加载资金池…",
     "Loading recent activity…": "正在加载近期活动…",
     "Loading recent blocks…": "正在加载近期区块…",
@@ -304,6 +328,7 @@
     "Loading the explorer…": "正在加载区块浏览器…",
     "Loading the full history: 1 transaction so far": "正在加载完整历史：已加载 1 笔交易",
     "Loading the full history…": "正在加载完整历史…",
+    "Loading the latest blocks…": "正在加载最新区块…",
     "Loading the network page…": "正在加载网络页面…",
     "Loading this wallet’s transactions…": "正在加载此钱包的交易…",
     "Loading token details...": "正在加载代币详情...",
@@ -342,10 +367,12 @@
     "Method": "方法",
     "Mexican Peso": "墨西哥比索",
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "铸造会增加该代币的供应量。这一行的数量以原始单位显示。",
+    "Missed turns before it": "此前错过的轮次",
     "Missing public response": "公共接口未返回数据",
     "More": "多",
     "More currencies": "更多货币",
     "Moroccan Dirham": "摩洛哥迪拉姆",
+    "Much longer than usual": "比平常长很多",
     "MultiSig": "多签",
     "N/A": "暂无",
     "Native transfer": "原生币转账",
@@ -356,6 +383,7 @@
     "Network chain binding failed": "网络链绑定校验失败",
     "Network checkpoint mismatch; data display stopped": "网络检查点不一致，已停止显示数据",
     "Network figures": "网络数据",
+    "Network figures are up to date.": "网络数据已是最新。",
     "Network response binding failed": "网络响应绑定校验失败",
     "Network validators": "网络验证者",
     "Network verification is paused. Unverified updates will not be displayed.": "网络验证已暂停。未经验证的更新不会显示。",
@@ -373,8 +401,10 @@
     "No Pools Found": "未找到资金池",
     "No XRS price is available right now, so estimated values are not shown.": "目前没有 XRS 价格，因此不显示估算价值。",
     "No blocks found in the retained window.": "在保留的范围内未找到区块。",
+    "No blocks in this range": "此范围内没有区块",
     "No blocks on this page": "此页没有区块",
     "No contracts found": "未找到合约",
+    "No data yet": "暂无数据",
     "No holders found": "未找到持有者",
     "No matching block record was found.": "未找到匹配的区块记录。",
     "No matching contract record was found.": "未找到匹配的合约记录。",
@@ -401,6 +431,7 @@
     "Not reported": "未报告",
     "Nothing received in this range.": "此时间范围内没有转入。",
     "Nothing sent in this range.": "此时间范围内没有转出。",
+    "Older blocks are loaded.": "更早的区块已加载。",
     "Oldest recorded first": "首次记录从旧到新",
     "On Xeris Mainnet Beta": "Xeris Mainnet Beta 网络",
     "On Xeris Testnet": "Xeris Testnet 网络",
@@ -413,9 +444,11 @@
     "Open the last page to load it": "打开最后一页即可加载",
     "Open the transaction to see its separate instructions.": "打开交易即可查看其中的各条指令。",
     "Opens in a new tab": "在新标签页中打开",
+    "Other": "其他",
     "Others": "其他",
     "Out": "转出",
     "Outcome": "结果",
+    "Over the last minute": "最近一分钟",
     "Overview": "概览",
     "Owner": "所有者",
     "Page not found": "找不到页面",
@@ -445,6 +478,7 @@
     "Preparing the latest verified Mainnet Beta data.": "正在准备最新的已验证 Mainnet Beta 数据。",
     "Preparing the latest verified Testnet data.": "正在准备最新的已验证 Testnet 数据。",
     "Preparing the latest verified data.": "正在准备最新的已验证数据。",
+    "Press Enter to open the selected one.": "按 Enter 键打开所选项。",
     "Previous": "上一页",
     "Previous and next block": "上一个和下一个区块",
     "Previous block hash": "上一区块哈希",
@@ -454,6 +488,7 @@
     "Produced": "出块时间",
     "Produced (UTC)": "出块时间 (UTC)",
     "Produced by": "出块者",
+    "Producing": "正在出块",
     "Proposals": "提案",
     "Proposer": "出块者",
     "Public response exceeds size limit": "公共接口返回的数据超出大小限制",
@@ -494,6 +529,7 @@
     "Reserve B": "储备 B",
     "Reserves": "储备",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "随着大家通过资金池兑换，储备会不断变化。两种资产之间的比例决定了资金池的价格。",
+    "Response time": "响应时间",
     "Results": "结果",
     "Results of this transaction": "这笔交易的结果",
     "Retry contracts": "重新加载合约",
@@ -513,6 +549,9 @@
     "Search the network": "搜索网络",
     "Search type": "搜索类型",
     "Search wallets": "搜索钱包",
+    "Seconds between blocks": "区块间隔（秒）",
+    "Seconds between blocks, newest first": "区块间隔（秒），由新到旧",
+    "Seconds since the previous block": "距上一区块的秒数",
     "Security audit status": "安全审计状态",
     "Security audited. Built on the CertiK-audited Xeris L1 core.": "已通过安全审计。基于经 CertiK 审计的 Xeris L1 核心构建。",
     "See details": "查看详情",
@@ -527,8 +566,12 @@
     "Sent to itself": "转给自己",
     "Setting XRS aside as stake, as validators do.": "像验证者那样，把 XRS 存入质押。",
     "Several amounts, listed below": "多笔数量，详见下方",
+    "Share of stake": "质押占比",
+    "Share of the blocks in this range": "此范围内的区块占比",
     "Show": "显示",
     "Show all transactions": "显示全部交易",
+    "Show chart": "显示图表",
+    "Show table": "显示表格",
     "Show transactions": "显示交易",
     "Showing 1–1 of 1 received transaction": "显示第 1–1 笔，共 1 笔转入交易",
     "Showing 1–1 of 1 sent transaction": "显示第 1–1 笔，共 1 笔转出交易",
@@ -541,6 +584,7 @@
     "Signed wire data and raw record": "已签名数据与原始记录",
     "Signer": "签名者",
     "Signers:": "签名者：",
+    "Since the previous block": "距上一区块",
     "Singapore Dollar": "新加坡元",
     "Skip to explorer content": "跳到主要内容",
     "Slot": "时隙",
@@ -563,9 +607,11 @@
     "Stake recorded": "质押已记录",
     "Staked": "已质押",
     "Staking": "质押",
+    "Staking and wallets": "质押与钱包",
     "Start of this range": "此时间范围的起点",
     "Status": "状态",
     "Status:": "状态：",
+    "Still counting": "仍在统计",
     "Success": "成功",
     "Supply and value": "供应量与价值",
     "Swap Pool": "兑换资金池",
@@ -682,11 +728,16 @@
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "交易签名不会包含数字 0、大写 O、大写 I、小写 L 或符号。",
     "Transactions": "交易",
     "Transactions could not be loaded": "无法加载交易",
+    "Transactions counted so far": "目前已统计的交易",
     "Transactions for this wallet": "此钱包的交易",
     "Transactions involving this wallet, newest first": "涉及此钱包的交易，最新的在前",
     "Transactions on each active day, newest first": "每个活跃日的交易，由新到旧",
     "Transactions on each day": "每天的交易",
     "Transactions on each day over the last three months.": "最近三个月每天的交易。",
+    "Transactions on each of the last 14 days": "最近 14 天每天的交易",
+    "Transactions per day": "每日交易",
+    "Transactions per day, newest first": "每日交易，由新到旧",
+    "Transactions per second": "每秒交易数",
     "Transactions table": "交易表格",
     "Transactions, newest first": "交易，最新的在前",
     "Transfer": "转账",
@@ -720,8 +771,10 @@
     "Validator identities reported by the selected network": "所选网络报告的验证者身份",
     "Validator list is updating": "验证者列表正在更新",
     "Validators": "验证者",
+    "Validators and their stake": "验证者及其质押",
     "Validators are updating. Try again shortly.": "验证者数据正在更新，请稍后重试。",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "质押由验证者持有，“验证者”页面会显示每个验证者的质押量。这个数字是实时节点报告的总量。",
+    "Validators producing": "正在出块的验证者",
     "Value": "价值",
     "Values use the on-chain XRS price, with 1 xUSDC shown as $1.": "价值按链上 XRS 价格计算，其中 1 xUSDC 按 $1 显示。",
     "Verified": "已验证",
@@ -736,6 +789,7 @@
     "View all": "查看全部",
     "View all blocks": "查看全部区块",
     "View all transactions": "查看全部交易",
+    "Waiting for the network to answer…": "正在等待网络响应…",
     "Wallet": "钱包",
     "Wallet address — press Enter": "钱包地址 — 按回车键",
     "Wallet addresses and transaction signatures contain only letters and numbers.": "钱包地址和交易签名只包含字母和数字。",
@@ -1188,6 +1242,98 @@
     {
       "match": "^Price \\((\\S+)\\)$",
       "replace": "价格 ($1)"
+    },
+    {
+      "match": "^Updated (.+)$",
+      "replace": "更新：$1"
+    },
+    {
+      "match": "^Average over the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "最近 $1 个区块的平均值"
+    },
+    {
+      "match": "^In the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "最近 $1 个区块中"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "$1 / $2"
+    },
+    {
+      "match": "^Average (.+) to read the newest blocks$",
+      "replace": "读取最新区块平均用时 $1"
+    },
+    {
+      "match": "^Shortest (.+), longest (.+)$",
+      "replace": "最短 $1，最长 $2"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$",
+      "replace": "最近 $2 个区块中有 $1 笔"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) in the last block$",
+      "replace": "最新区块中有 $1 笔"
+    },
+    {
+      "match": "^Loading older blocks… (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) loaded so far\\.$",
+      "replace": "正在加载更早的区块…目前已加载 $2 个中的 $1 个。"
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) blocks, from (.+) to (.+)$",
+      "replace": "显示 $1 个区块（$2 至 $3）"
+    },
+    {
+      "match": "^Blocks are arriving every (.+) on average\\.$",
+      "replace": "平均每 $1 产出一个新区块。"
+    },
+    {
+      "match": "^The longest wait was (.+)\\.$",
+      "replace": "最长的一次间隔为 $1。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+) and are marked on the line\\.$",
+      "replace": "有 $1 次间隔超过 $2，已在线上标出。"
+    },
+    {
+      "match": "^1 wait was longer than (.+) and is marked on the line\\.$",
+      "replace": "有 1 次间隔超过 $1，已在线上标出。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$",
+      "replace": "有 $1 次间隔超过 $2。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$",
+      "replace": "此范围内，$2 个验证者中有 $1 个产出了区块。"
+    },
+    {
+      "match": "^(.+) produced none\\.$",
+      "replace": "$1 没有产出区块。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) blocks$",
+      "replace": "$1 个区块"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$",
+      "replace": "最近 14 天共有 $1 笔交易。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$",
+      "replace": "其中 $1 天的交易可能还没有统计完。"
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
+      "replace": "有 $1 笔交易暂无时间。"
+    },
+    {
+      "match": "^Average (\\d.*)$",
+      "replace": "平均 $1"
+    },
+    {
+      "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
+      "replace": "显示最新的 $1 行，共 $2 行；更早的行未显示。"
     },
     {
       "match": "^Loading (.+?)…$",
