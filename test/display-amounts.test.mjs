@@ -102,6 +102,11 @@ test('the ID follows a symbol that is shared, hidden, a copy of a network token,
   for (const copy of [meta('copy_xusdc', 'xUSDC'), meta('cyr_xusdc', 'хUSDC'), meta('usdcx', 'USDCX'), meta('wrapped', 'WRAP', 9, 'Wrapped XRS'), meta('xeris2', 'XERIS2')])
     assert.equal(say(copy).showId, true, copy.token_id);
   assert.equal(say(meta('verified_by', 'VBX', 9, 'Verified by Xeris')).showId, true, 'the words of a mark');
+  // Names and symbols that only the words of a mark give away: neither starts nor ends with a network word.
+  const made = say(meta('made_by', 'MOON', 9, 'Made by the Xeris network'));
+  assert.equal(made.showId, true, 'a name with the words of a mark'); assert.equal(made.text, '100 MOON made_by');
+  assert.equal(say(meta('listed_sym', 'XERISLISTED')).showId, true, 'a symbol with the words of a mark');
+  assert.equal(say(meta('plain_moon', 'MOON', 9, 'Moon')).showId, false, 'a symbol of its own needs no ID');
   assert.equal(say(meta('vg_copy', 'vg')).showId, true, 'the symbol of a token on the Xeris list');
   // A hidden token: its ID in place of its name.
   const hidden = say(meta('hidden_one', 'SCAM'));
