@@ -441,7 +441,9 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.deepEqual(headings(tree, 'h1'), ['Transaction details']);
     assert.deepEqual(find(tree, withClass('history-hero'))[0].children.map(clean), ['Transaction details']);
     assert.doesNotMatch(text(tree), /Verified archive|Verified blocks|Verified transactions/);
-    assert.deepEqual(find(tree, node => node.type === 'Link' && /source=live/.test(node.props.to)).map(node => [clean(node), node.props.className]), [['Open live node view', 'history-quiet-link']]);
+    // No link to the live node's copy: the node keeps a transaction only briefly, so the link would lead back here.
+    assert.deepEqual(find(tree, node => node.type === 'Link' && /source=live/.test(node.props.to)), []);
+    assert.doesNotMatch(text(tree), /live node view/i);
     // Each section has one sentence-case heading, and nothing is drawn for results the transaction does not have.
     assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer', 'Instructions']);
     assert.doesNotMatch(text(tree), /Results|no separately verified results/);

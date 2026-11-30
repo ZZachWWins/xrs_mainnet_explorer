@@ -193,8 +193,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     }
     throw new Error('List exceeds the explorer display limit');
   }
-  async function stats() {
-    const response = await read('/v2/stats');
+  // optional: a background refresh whose failure must not raise a page notice.
+  async function stats({optional = false} = {}) {
+    const response = await read('/v2/stats', optional ? {reportError: false} : {});
     if (!response.data || !Number.isSafeInteger(response.data.current_slot)) throw new Error('Invalid network statistics');
     const result = {...response.data, num_validators: response.data.validator_count};
     if (network === 'mainnet') {
@@ -265,13 +266,26 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       if (!Array.isArray(response.data)) throw new Error('Invalid blocks response');
       return response.data.map(normalizeBlock);
     },
+    // A page of the node's newest blocks for the network page. It is a background read,
+    // so a failure stays quiet; `stale` says the answer is a kept copy, not a fresh one.
+    recentBlocks: async (page = 1, pageSize = 100) => {
+      if (!Number.isInteger(page) || page < 1 || page > 10 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
+        throw error('Invalid blocks page', {code: 'INVALID_REQUEST'});
+      const path = `/v2/blocks?page=${page}&page_size=${pageSize}`;
+      const response = await read(path, {reportError: false});
+      if (!Array.isArray(response.data) || response.data.length > pageSize) throw error('Invalid blocks response', {code: 'INVALID_RESPONSE'});
+      const total = response.pagination?.total;
+      return {blocks: response.data.map(normalizeBlock), total: Number.isSafeInteger(total) && total >= 0 ? total : null, stale: stalePaths.has(path)};
+    },
     block: async (slot, {optional = false} = {}) => {
       if (!/^\d{1,16}$/.test(String(slot)) || !Number.isSafeInteger(Number(slot))) throw error('Invalid block slot', {code: 'INVALID_IDENTIFIER'});
       const value = (await read(`/v2/block/slot/${Number(slot)}`, optional ? {reportError: false, timeoutMs: 2000} : {})).data;
       return normalizeBlock(matchingRecord(value, 'slot', Number(slot)));
     },
     transactions: async (page = 1, pageSize = 20) => read(`/v2/transactions?page=${page}&page_size=${pageSize}`),
-    transaction: async signature => matchingRecord((await read(`/v2/tx/${encodeURIComponent(signature)}`)).data, 'signature', signature),
+    // optional: a lookup whose "not held" answer is expected, so it is not reported to the page as a failure.
+    transaction: async (signature, {optional = false} = {}) =>
+      matchingRecord((await read(`/v2/tx/${encodeURIComponent(signature)}`, optional ? {reportError: false} : {})).data, 'signature', signature),
     account: async address => matchingRecord((await read(`/v2/account/${encodeURIComponent(address)}`)).data, 'address', address),
     accountTransactions: async (address, page = 1, pageSize = 20) => read(`/v2/account/${encodeURIComponent(address)}/transactions?page=${page}&page_size=${pageSize}`),
     validators: async ({optional = false} = {}) => (await read('/v2/validators', optional ? {reportError: false} : {})).data,

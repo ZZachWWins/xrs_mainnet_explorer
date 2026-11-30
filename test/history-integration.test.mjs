@@ -123,6 +123,79 @@ test('view fallback is explicit; Testnet returns its existing component without 
   ui.location.pathname='/block/1';ui.render({kind:'block',Fallback});await tick();const tree=ui.render({kind:'block',Fallback});assert.match(textOf(tree),/Recent network activity remains visible/);assert.ok(findNodes(tree,n=>n.type===Fallback).length);
   const testnet=viewHarness({network:'testnet',readiness:async()=>{throw Error('must not call');}});assert.equal(testnet.render({Fallback}).type,Fallback);assert.equal(calls,1);
 });
+import {notHeld} from '../src/history-views.mjs';
+// A record page with both sources: the archive (client) and the live node (api).
+function recordHarness({client,api,pathname,search=''}){
+  const state=[],refs=[],effects=[];let at=0,refAt=0,effectAt=0;const location={pathname,search};
+  const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat().filter(v=>v!==false&&v!=null)}),
+    useState(initial){const n=at++;if(!(n in state))state[n]=initial;return[state[n],v=>{state[n]=typeof v==='function'?v(state[n]):v;}];},
+    useRef(initial){const n=refAt++;return refs[n]||(refs[n]={current:initial});},
+    useEffect(fn,deps){const n=effectAt++,old=effects[n];if(!old||deps.some((v,i)=>v!==old.deps[i])){old?.cleanup?.();effects[n]={deps,cleanup:fn()};}}};
+  const View=createHistoryViews(React,'Link',()=>location,client,{api});
+  const render=props=>{at=0;refAt=0;effectAt=0;return View.HistoryRoute?View.HistoryRoute(props):View(props);};
+  return {location,render,async settled(props){render(props);for(let turn=0;turn<6;turn++){await tick();render(props);}return render(props);}};
+}
+const SIGNATURE_A='4'.repeat(88);
+const unavailable=()=>Object.assign(new Error('requested record is unavailable'),{code:'RECORD_UNAVAILABLE',retryable:false});
+const busy=()=>Object.assign(new Error('this data is currently unavailable'),{code:'TRANSPORT_ERROR',retryable:true});
+const notIndexed=()=>Object.assign(new Error('not in the archive'),{code:'NOT_INDEXED'});
+const archivedTransaction={signature:SIGNATURE_A,slot:9,status:'confirmed',signer:'1'.repeat(32),instructions:[],effects:[],block_time_ms:1795545129854};
+
+test('a link to the live view of a transaction the node no longer keeps shows its record from the archive, never an error',async()=>{
+  const Fallback=()=>null;let asked=0,archived=0;
+  const client={network:'mainnet',readiness:async()=>({ready:true}),record:async()=>{archived++;return body(archivedTransaction);}};
+  const api={transaction:async(id,options)=>{asked++;assert.equal(id,SIGNATURE_A);assert.deepEqual(options,{optional:true});throw unavailable();},block:async()=>null};
+  const ui=recordHarness({client,api,pathname:'/tx/'+SIGNATURE_A,search:'?source=live&network=mainnet'});
+  // While the node is asked the page waits; it does not hand over to a view that would only report a failure.
+  const first=ui.render({kind:'transaction',Fallback});assert.match(textOf(first),/Loading transaction details…/);assert.equal(findNodes(first,n=>n.type===Fallback).length,0);
+  const tree=await ui.settled({kind:'transaction',Fallback});
+  assert.equal(asked,1);assert.equal(archived,1);assert.equal(findNodes(tree,n=>n.type===Fallback).length,0);
+  assert.match(textOf(tree),/Transaction details/);assert.doesNotMatch(textOf(tree),/Not found|could not|Try again/);
+  // The record offers no link back to the live view it could not come from.
+  assert.equal(findNodes(tree,n=>n.type==='Link'&&/source=live/.test(n.props.to||'')).length,0);
+});
+
+test('the live view is shown when the node has the record, and also when the node cannot be asked right now',async()=>{
+  const Fallback=()=>null;
+  for(const transaction of [async()=>({signature:SIGNATURE_A}),async()=>{throw busy();}]){
+    let archived=0;
+    const client={network:'mainnet',readiness:async()=>({ready:true}),record:async()=>{archived++;return body(archivedTransaction);}};
+    const ui=recordHarness({client,api:{transaction,block:async()=>null},pathname:'/tx/'+SIGNATURE_A,search:'?source=live'});
+    const tree=await ui.settled({kind:'transaction',Fallback});
+    assert.equal(tree.type,Fallback);assert.equal(archived,0,'the archive is not read for a live view that can be shown');
+  }
+  // A block the node holds: its live view, asked quietly.
+  let options=null;
+  const client={network:'mainnet',readiness:async()=>({ready:true}),record:async()=>{throw Error('must not read the archive');}};
+  const ui=recordHarness({client,api:{transaction:async()=>null,block:async(slot,given)=>{options=[slot,given];return{slot:7};}},pathname:'/block/7',search:'?source=live'});
+  assert.equal((await ui.settled({kind:'block',Fallback})).type,Fallback);assert.deepEqual(options,[7,{optional:true}]);
+});
+
+test('a transaction too new for the archive is shown from the live node, and only one that neither has is Not found',async()=>{
+  const Fallback=()=>null;
+  const client={network:'mainnet',readiness:async()=>({ready:true}),record:async()=>{throw notIndexed();}};
+  // The node has it: its view, with no "Not found" in between.
+  let ui=recordHarness({client,api:{transaction:async()=>({signature:SIGNATURE_A}),block:async()=>null},pathname:'/tx/'+SIGNATURE_A});
+  const seen=[];ui.render({kind:'transaction',Fallback});for(let turn=0;turn<6;turn++){await tick();seen.push(textOf(ui.render({kind:'transaction',Fallback})));}
+  assert.ok(seen.every(text=>!/Not found/.test(text)),'never flashes Not found while the node is asked');
+  assert.equal(ui.render({kind:'transaction',Fallback}).type,Fallback);
+  // Neither has it: Not found, with a way to try again that asks both once more.
+  let asks=0;
+  ui=recordHarness({client,api:{transaction:async()=>{asks++;throw unavailable();},block:async()=>null},pathname:'/tx/'+SIGNATURE_A});
+  let tree=await ui.settled({kind:'transaction',Fallback});
+  assert.match(textOf(tree),/Not found/);assert.equal(findNodes(tree,n=>n.type===Fallback).length,0);assert.equal(asks,1);
+  findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again')[0].props.onClick();
+  tree=await ui.settled({kind:'transaction',Fallback});assert.equal(asks,2);assert.match(textOf(tree),/Not found/);
+  // Without a live node to ask (no api), the archive's answer stands as before.
+  ui=recordHarness({client,api:null,pathname:'/tx/'+SIGNATURE_A});
+  assert.match(textOf(await ui.settled({kind:'transaction',Fallback})),/Not found/);
+});
+
+test('only a definite answer from the node counts as not holding a record',()=>{
+  for(const error of [unavailable(),{code:'RECORD_MISMATCH'},{code:'INVALID_IDENTIFIER'},{code:'HTTP_ERROR',status:404,retryable:false}])assert.equal(notHeld(error),true);
+  for(const error of [busy(),{code:'RATE_LIMITED',retryable:true,status:429},{code:'TIMEOUT',retryable:true},{code:'HTTP_ERROR',status:500,retryable:true},{code:'NETWORK_MISMATCH'},null,undefined,'x'])assert.equal(notHeld(error),false);
+});
+
 test('unpublished Mainnet searches resolve built live fallbacks and preserve the account balance route',async()=>{
   const source=await readFile(new URL('../dist/assets/explorer-ui.js',import.meta.url),'utf8');
   const start=source.indexOf('function hv(){'),end=source.indexOf('class XerisExplorerBoundary',start);
