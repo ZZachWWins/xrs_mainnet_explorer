@@ -10,7 +10,11 @@ import {fold, FOLD_MAP} from './token-fold.mjs';
 const NETWORKS = Object.freeze(['mainnet', 'testnet']);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const WEB_ADDRESS = /:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu;
+/**
+ * What counts as a web address in a list entry's symbol, name or note. The build's check refuses exactly what this
+ * matches (so "Dr.Pepe" is refused there too, with a message), and an entry that matches it never takes effect here.
+ */
+export const WEB_ADDRESS = /:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu;
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const MAX_LISTED = 500, MAX_HIDDEN = 1000, MAX_NOTE = 140;
 /** Slots after which an archive copy of a row is too old to carry a mark in a list. */

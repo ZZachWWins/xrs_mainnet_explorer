@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as site from '../src/verified-tokens.mjs';
-import {createVerifiedTokens, NETWORK_TOKENS, RESERVED, MARK_WORDS, MARK_FRESH_SLOTS} from '../src/verified-tokens.mjs';
+import {createVerifiedTokens, NETWORK_TOKENS, RESERVED, MARK_WORDS, MARK_FRESH_SLOTS, WEB_ADDRESS} from '../src/verified-tokens.mjs';
 
 const MAIN_AUTHORITY = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL';
 const TEST_AUTHORITY = '8evPjjozSHNcoGRcv7zzxwan9sf3ubJ8q9CFzms6AK97';
@@ -148,6 +148,14 @@ test('search finds the list\'s entries by folded symbol or name', () => {
   assert.deepEqual(site.listedMatching('mainnet', 'xus'), []);
   assert.deepEqual(site.listedMatching('mainnet', '!!!'), []);
   assert.deepEqual(site.listedMatching('mainnet', null), []);
+});
+
+test('the web-address rule is shared, so the build refuses what the browser would drop', () => {
+  for (const text of ['see example.com', 'https://x', 'www.pepe', 'Dr.Pepe', 'pepe.io/x']) assert.ok(WEB_ADDRESS.test(text), text);
+  for (const text of ['Village Green', 'Dr. Pepe', 'V.2', 'X.R.S', '3.14']) assert.ok(!WEB_ADDRESS.test(text), text);
+  // An entry the shared rule calls a web address is not listed.
+  const list = createVerifiedTokens(ownerList([checked({token_id: 'drp_1', symbol: 'DRP', name: 'Dr.Pepe'})]));
+  assert.equal(list.entryOf('mainnet', 'drp_1'), null);
 });
 
 test('entries the build would refuse never take effect', () => {
