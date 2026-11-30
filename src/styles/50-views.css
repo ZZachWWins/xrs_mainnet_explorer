@@ -5,21 +5,20 @@
    Corners are var(--x-radius) or var(--x-radius-small): nothing here is a pill,
    and a status is plain coloured words (see 90-shape.css). */
 
-/* Page top: where you are, then the title. The content starts right after. */
-.history-view .history-breadcrumb{margin-bottom:18px}
-.history-breadcrumb>span[aria-hidden="true"]{color:var(--x-text-dim)}
-.history-view .history-hero{margin-bottom:4px}
-#root .history-view .history-hero h1,.history-view .history-hero h1{margin:0}
-.history-view .history-hero>div>p{margin:8px 0 0;font-size:14px}
+/* The top of every page is the shared page kit heading (src/page-kit.mjs, 26-page-kit.css).
+   On a block page the previous and next blocks sit on its right, as full-height links
+   that are easy to press, with no box around them. */
+.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 24px;margin:0}
+.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:0}
+.history-view a.history-adjacent-link,.history-adjacent-end{display:inline-flex;align-items:center;min-height:44px;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.history-adjacent-end{color:var(--x-text-dim)}
+@media(max-width:640px){
+ .history-view .record-head-aside:has(>.history-adjacent){flex:1 1 100%;margin-inline-start:0}
+ .history-view .history-adjacent{justify-content:space-between;width:100%}
+}
 
-/* Previous and next block share one line, at any width. */
-.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 16px}
-.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:auto}
-
-/* Sections: one sentence-case heading each, with any actions on its right (under it when there is no room). */
+/* Sections: one sentence-case heading each. */
 .history-view .history-section-heading{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 24px}
-.history-view .history-record-actions{width:auto;gap:12px}
-.history-view .history-record-actions>*{flex:0 0 auto}
 #root .history-view .history-section-heading h2,.history-view .history-section-heading h2{margin:0}
 #root .history-view h3,.history-view h3{letter-spacing:0;text-transform:none}
 .history-section-heading+.history-instruction,.history-section-heading+.history-record-list,.history-section-heading+.history-table-wrap,.history-section-heading+.history-empty-inline{margin-top:14px}
@@ -39,7 +38,20 @@
 .history-identifier-stack>.history-identifier-row{max-width:100%}
 .history-identifier-stack.is-inline{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .history-identifier-stack>a{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.activity-direction{border-radius:var(--x-radius-small)}
+/* A wallet's list names the other side in one column: "To 6Vci5F…UMb7tw", "From 9w1q4q…XZ6SGn". */
+.activity-with{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;min-width:0}
+.activity-with-word{color:var(--x-text-dim);font-size:13px}
+.activity-with-both{display:flex;flex-direction:column;gap:4px}
+/* The type opens the transaction: in the table it reads as plain text until pointed at. */
+.history-view a.activity-type{color:var(--x-text);text-decoration:none}
+.history-view a.activity-type:hover{color:var(--x-accent);text-decoration:underline}
+.activity-cell-block{font-variant-numeric:tabular-nums}
+/* The block number beside the time is for the card layout only; the table has its own Block column. */
+.activity-card-block{display:none}
+/* A block with no transactions shows its 0 quietly, so the blocks that did something stand out. */
+.history-block-table td.block-cell-count.is-zero{color:var(--x-text-dim)}
+/* A heading with a "?" keeps the label and the button on one line. */
+.history-table th.has-hint .glossary-term{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 
 /* Copy buttons are a quiet icon beside the value they copy; the box appears on hover and after a copy. */
 .history-view .history-copy:not(.is-copied){border-color:transparent;background:transparent!important;color:var(--x-text-dim)}
@@ -93,9 +105,20 @@
 .tx-amount{white-space:nowrap}
 .tx-amount strong{font-weight:800}
 .tx-amount .fiat-secondary{font-size:max(.62em,13px);font-weight:500}
-.tx-outcome{margin:12px 0 0;color:var(--x-text-body);font-size:15px;line-height:1.5}
-.tx-when{margin:4px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-when{margin:8px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-story-status .glossary-term{display:inline-flex;align-items:center;gap:6px}
+
+/* Block page: one plain sentence, then who produced it and the block before it. */
+.block-sentence{margin:0;color:var(--x-text);font:600 clamp(17px,1.6vw,20px)/1.5 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
+.block-summary .history-details{margin-top:12px}
+
+/* The built-in program is named in words, with its bubble and its copy button beside it. */
+.history-program .glossary-term{display:inline-flex;align-items:center;gap:6px}
 .tx-when-divider{margin:0 8px;color:var(--x-text-faint)}
+
+/* The raw record's actions are named in words, side by side, inside the closed box. */
+.history-raw-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 12px}
+.history-view .history-copy-text{min-height:44px}
 
 /* The two closed rows that end a page (raw record, archive coverage) are quiet and alike. */
 .history-view details.history-raw,.history-view details.history-coverage{padding-top:6px;padding-bottom:6px;box-shadow:none}
