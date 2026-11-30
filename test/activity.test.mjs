@@ -339,7 +339,9 @@ test('the wallet page lists every transaction with its date and time, direction 
     assert.ok(times.every(node => /\b2026\b/.test(text(node)))); assert.doesNotMatch(text(tree), /N\/A/);
     // The archive answered for archived blocks; only the newer live block asked the node. The pre-timed row cost nothing.
     assert.deepEqual(blockReads, [1004]); assert.equal(times[3].props.dateTime, '2026-11-20T08:00:00.000Z');
-    assert.deepEqual(rows.map(row => text(find(row, n => String(n.props.className).startsWith('activity-direction '))[0])), ['Out', 'Out', 'In', 'Out']);
+    // One column names the other side: "To" for money sent, "From" for money received. No row says "This wallet".
+    assert.deepEqual(rows.map(row => text(find(row, n => n.props.className === 'activity-with-word')[0])), ['To', 'To', 'From', 'To']);
+    assert.doesNotMatch(text(tree), /This wallet|\bOut\b/);
     assert.match(text(rows[2]), /\+5 XRS/); assert.match(text(rows[0]), /−2 XRS/);
     for (const [row, status] of [[rows[2], 'partial'], [rows[3], 'unrecognized']]) {
       const badge = find(row, n => String(n.props.className).startsWith('history-outcome'))[0];

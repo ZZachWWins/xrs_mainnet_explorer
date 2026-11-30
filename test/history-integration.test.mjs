@@ -115,7 +115,7 @@ test('ready view renders honest coverage, records, paging, and never stale recor
   const client={network:'mainnet',readiness:async()=>({ready:true}),page:async()=>({...body([block]),cursor:'next_cursor'}),record:async()=>body({...block,slot:1})};
   const ui=viewHarness(client);ui.render();await tick();await tick();let tree=ui.render();assert.match(textOf(tree),/Archive coverage\s+Blocks 1–47,625/);assert.match(textOf(tree),/Transactions\s+16/);assert.match(textOf(tree),/47,625/);
   const next=findNodes(tree,n=>n.type==='button'&&textOf(n)==='Next')[0];assert.equal(next.props.disabled,false);next.props.onClick();ui.render();await tick();await tick();assert.match(textOf(ui.render()),/Page 2/);
-  ui.location.pathname='/history/block/1';tree=ui.render({kind:'block'});assert.match(textOf(tree),/Loading block details…/);assert.doesNotMatch(textOf(tree),/47,625/);
+  ui.location.pathname='/history/block/1';tree=ui.render({kind:'block'});assert.match(textOf(tree),/Loading block…/);assert.doesNotMatch(textOf(tree),/47,625/);
   await tick();await tick();tree=ui.render({kind:'block'});assert.match(textOf(tree),/No transactions in this block/);
 });
 test('view fallback is explicit; Testnet returns its existing component without archive reads',async()=>{
@@ -147,10 +147,11 @@ test('a link to the live view of a transaction the node no longer keeps shows it
   const api={transaction:async(id,options)=>{asked++;assert.equal(id,SIGNATURE_A);assert.deepEqual(options,{optional:true});throw unavailable();},block:async()=>null};
   const ui=recordHarness({client,api,pathname:'/tx/'+SIGNATURE_A,search:'?source=live&network=mainnet'});
   // While the node is asked the page waits; it does not hand over to a view that would only report a failure.
-  const first=ui.render({kind:'transaction',Fallback});assert.match(textOf(first),/Loading transaction details…/);assert.equal(findNodes(first,n=>n.type===Fallback).length,0);
+  const first=ui.render({kind:'transaction',Fallback});assert.match(textOf(first),/Loading transaction…/);assert.equal(findNodes(first,n=>n.type===Fallback).length,0);
   const tree=await ui.settled({kind:'transaction',Fallback});
   assert.equal(asked,1);assert.equal(archived,1);assert.equal(findNodes(tree,n=>n.type===Fallback).length,0);
-  assert.match(textOf(tree),/Transaction details/);assert.doesNotMatch(textOf(tree),/Not found|could not|Try again/);
+  // The page is named after its record, and the archive's copy fills it.
+  assert.equal(findNodes(tree,n=>n.props?.title===`Transaction ${'4'.repeat(6)}…${'4'.repeat(6)}`).length,1);assert.doesNotMatch(textOf(tree),/Not found|could not|Try again/);
   // The record offers no link back to the live view it could not come from.
   assert.equal(findNodes(tree,n=>n.type==='Link'&&/source=live/.test(n.props.to||'')).length,0);
 });
@@ -220,7 +221,7 @@ test('unpublished Mainnet searches resolve built live fallbacks and preserve the
 test('history loading names the view and reuses the accessible existing loading circle',()=>{
   const ui=viewHarness({network:'mainnet',readiness:()=>new Promise(()=>{})},'/history/block/7');
   const tree=ui.render({kind:'block'}),loading=findNodes(tree,n=>n.props.className==='view-loading')[0];
-  assert.equal(loading.props.role,'status');assert.equal(loading.props['aria-live'],'polite');assert.match(textOf(loading),/Loading block details/);
+  assert.equal(loading.props.role,'status');assert.equal(loading.props['aria-live'],'polite');assert.match(textOf(loading),/Loading block…/);
   const circle=findNodes(loading,n=>n.props.className==='loading-circle')[0];assert.equal(circle.props['aria-hidden'],'true');
 });
 test('history page cache retains recent pages but evicts older data beyond 20 entries',async()=>{

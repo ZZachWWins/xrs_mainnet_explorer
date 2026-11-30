@@ -23,14 +23,14 @@ VENDOR = ROOT / 'vendor'
 MANIFEST = 'build-manifest.json'
 # The module graph bootstrap.mjs loads before anything else runs.
 CORE_MODULES = ('network.mjs', 'accounts.mjs', 'explorer-api.mjs', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs',
-                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs')
+                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs', 'page-kit.mjs')
 # Experience modules are optional at runtime; the ones that exist are published.
 OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs',
                     'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')
 # Modules of one page, published but never preloaded: bootstrap.mjs fetches them when that
 # page opens, so they cannot slow the first paint of any other page.
 PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs',
-                'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'page-kit.mjs', 'price-history.mjs')
+                'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'price-history.mjs')
 PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text', 'ui_numbers')
 # A classic script, so it still runs when the module graph cannot load at all.
 STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the loader turns into a short
