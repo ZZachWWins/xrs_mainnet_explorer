@@ -68,6 +68,8 @@ ADDRESS_PAGE = 10
 POOLS_SHOWN = 20
 CAP = 1001
 META_IDS = 25
+# Registry rows looked at for one page of tokens no wallet has received yet.
+TAIL_SCAN = 20_000
 NAME_MAX, SYMBOL_MAX, POLICY_MAX, DESCRIPTION_MAX = 64, 20, 32, 280
 XRS, USDC, PRICE_POOL = 'xrs_native', 'xeris_usdc', 'xrs-xusdc-mainnet-v1'
 
@@ -117,8 +119,8 @@ CREATE INDEX IF NOT EXISTS pool_event_slot ON pool_event(slot);
 CREATE TABLE IF NOT EXISTS pool_replay(pool_id TEXT PRIMARY KEY,status TEXT NOT NULL,through_slot INTEGER,through_position INTEGER,
   through_ix INTEGER,waiting_signature TEXT,stopped_reason TEXT,token_a TEXT,token_b TEXT,fee_bps INTEGER,reserve_a TEXT,
   reserve_b TEXT,last_event_slot INTEGER NOT NULL,pending INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS pool_replay_a ON pool_replay(token_a);
-CREATE INDEX IF NOT EXISTS pool_replay_b ON pool_replay(token_b);
+CREATE INDEX IF NOT EXISTS pool_replay_a ON pool_replay(token_a,last_event_slot);
+CREATE INDEX IF NOT EXISTS pool_replay_b ON pool_replay(token_b,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_pending ON pool_replay(pool_id) WHERE pending=1;
 CREATE TABLE IF NOT EXISTS tokens_dirty(slot INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS token_registry(token_id TEXT NOT NULL,generation INTEGER NOT NULL,name TEXT NOT NULL,symbol TEXT NOT NULL,
@@ -129,7 +131,7 @@ CREATE INDEX IF NOT EXISTS token_registry_newest ON token_registry(generation,cr
 CREATE INDEX IF NOT EXISTS token_registry_symbol ON token_registry(generation,fold_symbol,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS token_registry_name ON token_registry(generation,fold_name);
 CREATE INDEX IF NOT EXISTS token_registry_id ON token_registry(generation,token_id COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS token_registry_maker ON token_registry(generation,mint_authority,created_slot DESC);
+CREATE INDEX IF NOT EXISTS token_registry_maker ON token_registry(generation,mint_authority,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS token_registry_read ON token_registry(read_at_slot);
 CREATE TABLE IF NOT EXISTS pool_registry(pool_id TEXT NOT NULL,generation INTEGER NOT NULL,token_a TEXT,token_b TEXT,
   reserve_a TEXT,reserve_b TEXT,fee_bps INTEGER,is_active INTEGER,read_at_slot INTEGER NOT NULL,PRIMARY KEY(pool_id,generation));
@@ -137,11 +139,12 @@ CREATE INDEX IF NOT EXISTS pool_registry_generation ON pool_registry(generation)
 CREATE INDEX IF NOT EXISTS pool_registry_read ON pool_registry(read_at_slot);
 CREATE TABLE IF NOT EXISTS token_pool(generation INTEGER NOT NULL,token_id TEXT NOT NULL,pool_id TEXT NOT NULL,quote_token TEXT,
   quote_side_xrs TEXT,read_at_slot INTEGER NOT NULL,PRIMARY KEY(generation,token_id,pool_id));
-CREATE INDEX IF NOT EXISTS token_pool_size ON token_pool(generation,token_id,quote_side_xrs DESC);
+CREATE INDEX IF NOT EXISTS token_pool_size ON token_pool(generation,token_id,quote_side_xrs DESC,pool_id);
+CREATE INDEX IF NOT EXISTS token_pool_read ON token_pool(generation,token_id,read_at_slot);
 CREATE TABLE IF NOT EXISTS launch(contract_id TEXT NOT NULL,generation INTEGER NOT NULL,token_id TEXT,creator TEXT,xrs_collected TEXT,
   target TEXT,tokens_remaining TEXT,trade_count INTEGER,finalized INTEGER,dex_pool_id TEXT,description TEXT,
-  read_at_slot INTEGER NOT NULL,PRIMARY KEY(contract_id,generation));
-CREATE INDEX IF NOT EXISTS launch_creator ON launch(generation,creator);
+  read_at_slot INTEGER NOT NULL,created_slot INTEGER,PRIMARY KEY(contract_id,generation));
+CREATE INDEX IF NOT EXISTS launch_creator ON launch(generation,creator,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS launch_token ON launch(generation,token_id);
 CREATE INDEX IF NOT EXISTS launch_open ON launch(generation,finalized,read_at_slot);
 CREATE INDEX IF NOT EXISTS launch_read ON launch(read_at_slot);
@@ -1003,6 +1006,10 @@ class Mirror:
                     fts_write(db, old['rowid'], (fields['token_id'].lower(), fields['fold_symbol'], fields['fold_name']))
             else:
                 db.execute('UPDATE token_registry SET read_at_slot=? WHERE rowid=?', (self.tip, old['rowid']))
+            # A launch keeps its token's created_slot, so a maker's launches are read in
+            # the maker list's own order by an index, never sorted whole.
+            db.execute('UPDATE launch SET created_slot=? WHERE generation=? AND token_id=? AND created_slot IS NOT ?',
+                       (fields['created_slot'], generation, fields['token_id'], fields['created_slot']))
         db.execute('DELETE FROM token_absent WHERE token_id=?', (fields['token_id'],))
 
     def xrs_value(self, quote_token, raw):
@@ -1053,8 +1060,14 @@ class Mirror:
                   pool if type(pool) is str and TOKEN_ID.fullmatch(pool) else None,
                   text(value.get('description'), DESCRIPTION_MAX))
         for generation in self.generations():
-            self.db.execute('INSERT OR REPLACE INTO launch VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                            (contract_id, generation, *values, self.tip))
+            created = None
+            if values[0] is not None:
+                found = self.db.execute('SELECT created_slot FROM token_registry WHERE token_id=? AND generation=?',
+                                        (values[0], generation)).fetchone()
+                created = found[0] if found else None
+            self.db.execute('INSERT OR REPLACE INTO launch(contract_id,generation,token_id,creator,xrs_collected,target,'
+                            'tokens_remaining,trade_count,finalized,dex_pool_id,description,read_at_slot,created_slot) '
+                            'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', (contract_id, generation, *values, self.tip, created))
         if values[0] and TOKEN_ID.fullmatch(values[0]):
             queue(self.db, 'token', values[0], self.tip)
         if values[7]:
@@ -1341,11 +1354,17 @@ def answer(index, coverage, kind, ident, query, cursor):
     revision = int(index.meta('revision') or 0)
     page = {'token_moves': PAGE, 'pool_prices': PRICES_PAGE, 'address_tokens': ADDRESS_PAGE}.get(kind, PAGE)
     with Guard(db):
-        data, extra = ROUTE_READERS[kind](db, serving, wired, ident, query, tip, before, page)
+        data, extra, *resume = ROUTE_READERS[kind](db, serving, wired, ident, query, tip, before, page)
+    # Every answer carries next and truncated; only the paged routes ever set them.
+    result.update(next=None, truncated=False)
     if kind in CURSOR_ROUTES:
         more = len(data) > page
         data = data[:page]
-        result.update(next=encode_cursor(kind, ident, revision, tip, extra(data[-1])) if more else None, truncated=more)
+        if more:
+            result.update(next=encode_cursor(kind, ident, revision, tip, extra(data[-1])), truncated=True)
+        elif resume and resume[0] is not None:
+            # A reader that stopped at its own bound gives where the next page goes on from.
+            result.update(next=encode_cursor(kind, ident, revision, tip, resume[0]), truncated=True)
     elif kind == 'tokens_search':
         result['more'] = extra
     result['data'] = data
@@ -1370,13 +1389,24 @@ def read_receivers(db, serving, wired, _ident, _query, _tip, before, page):
                               + clause + 'ORDER BY a.receivers_confirmed DESC,a.token_id LIMIT ?', (serving, *params, page + 1)):
             rows.append(registry_out(row, row['receivers'], True))
         before = None
+    resume = None
     if len(rows) <= page:
-        after = before[1] if before is not None else ''
-        for row in db.execute('SELECT r.* FROM token_registry r WHERE r.generation=? AND r.token_id>? AND NOT EXISTS('
-                              'SELECT 1 FROM token_activity a WHERE a.token_id=r.token_id AND a.receivers_confirmed>0) '
-                              'ORDER BY r.token_id LIMIT ?', (serving, after, page + 1 - len(rows))):
-            rows.append(registry_out(row, 0, True))
-    return rows, lambda row: [row['receivers_confirmed'], row['token_id']]
+        # Tokens no wallet has received yet, by ID along the primary key ('+' keeps SQLite
+        # off the generation indexes, which would sort). At most TAIL_SCAN registry rows
+        # are looked at a page; a page cut short there goes on from the last row looked at.
+        after, scanned = before[1] if before is not None else '', 0
+        for row in db.execute('SELECT r.*,EXISTS(SELECT 1 FROM token_activity a WHERE a.token_id=r.token_id '
+                              'AND a.receivers_confirmed>0) AS received FROM token_registry r WHERE r.token_id>? '
+                              'AND +r.generation=? ORDER BY r.token_id LIMIT ?', (after, serving, TAIL_SCAN)):
+            scanned += 1
+            after = row['token_id']
+            if not row['received']:
+                rows.append(registry_out(row, 0, True))
+                if len(rows) > page:
+                    break
+        if len(rows) <= page and scanned == TAIL_SCAN:
+            resume = [0, after]
+    return rows, lambda row: [row['receivers_confirmed'], row['token_id']], resume
 
 
 def newest_clause(before, tip, alias='r'):
@@ -1392,26 +1422,31 @@ def read_newest(db, serving, wired, _ident, _query, tip, before, page):
     found = db.execute('SELECT r.* FROM token_registry r INDEXED BY token_registry_newest WHERE r.generation=? ' + clause
                        + 'ORDER BY r.created_slot DESC,r.token_id LIMIT ?', (serving, *params, page + 1)).fetchall()
     receivers = receivers_of(db, [row['token_id'] for row in found], wired)
-    return ([registry_out(row, receivers.get(row['token_id'], 0) if wired else None, True) for row in found],
+    return ([registry_out(row, receivers.get(row['token_id'], 0), wired) for row in found],
             lambda row: [row['created_slot'], row['token_id']])
 
 
-def maker_rows(db, serving, address, clause, params, limit):
+def maker_rows(db, serving, address, before, tip, limit):
+    """A maker's tokens, newest first: two index walks in the same order, merged.
+
+    Tokens without a created_slot are never listed, as in the newest order."""
+    clause, params = newest_clause(before, tip)
     by_authority = db.execute('SELECT r.* FROM token_registry r INDEXED BY token_registry_maker WHERE r.generation=? '
                               'AND r.mint_authority=? ' + clause + 'ORDER BY r.created_slot DESC,r.token_id LIMIT ?',
                               (serving, address, *params, limit)).fetchall()
-    by_launch = db.execute('SELECT r.* FROM launch l JOIN token_registry r ON r.token_id=l.token_id AND r.generation=l.generation '
-                           'WHERE l.generation=? AND l.creator=? ' + clause + 'ORDER BY r.created_slot DESC,r.token_id LIMIT ?',
+    clause, params = newest_clause(before, tip, 'l')
+    by_launch = db.execute('SELECT r.* FROM launch l INDEXED BY launch_creator JOIN token_registry r ON r.token_id=l.token_id '
+                           'AND r.generation=l.generation WHERE l.generation=? AND l.creator=? ' + clause
+                           + 'AND r.created_slot=l.created_slot ORDER BY l.created_slot DESC,l.token_id LIMIT ?',
                            (serving, address, *params, limit)).fetchall()
     merged = {row['token_id']: row for row in [*by_authority, *by_launch]}
     return sorted(merged.values(), key=lambda row: (-row['created_slot'], row['token_id']))[:limit]
 
 
 def read_maker(db, serving, wired, address, _query, tip, before, page):
-    clause, params = newest_clause(before, tip)
-    found = maker_rows(db, serving, address, clause, params, page + 1)
+    found = maker_rows(db, serving, address, before, tip, page + 1)
     receivers = receivers_of(db, [row['token_id'] for row in found], wired)
-    return ([registry_out(row, receivers.get(row['token_id'], 0) if wired else None, True) for row in found],
+    return ([registry_out(row, receivers.get(row['token_id'], 0), wired) for row in found],
             lambda row: [row['created_slot'], row['token_id']])
 
 
@@ -1453,7 +1488,7 @@ def read_search(db, serving, wired, _ident, query, _tip, _before, page):
         take(db.execute('SELECT r.* FROM token_search s JOIN token_registry r ON r.rowid=s.rowid WHERE token_search MATCH ? '
                         'AND r.generation=? ORDER BY s.rowid DESC LIMIT ?', ('"' + folded + '"', serving, page + 1)))
     receivers = receivers_of(db, list(found), wired)
-    rows = [registry_out(row, receivers.get(row['token_id'], 0) if wired else None, True) for row in found.values()]
+    rows = [registry_out(row, receivers.get(row['token_id'], 0), wired) for row in found.values()]
     return rows, more
 
 
@@ -1489,7 +1524,7 @@ def read_token(db, serving, wired, token_id, _query, tip, _before, _page):
     maker_ids = set()
     for maker in dict.fromkeys(makers):
         if ACCOUNT.fullmatch(maker):
-            maker_ids.update(r['token_id'] for r in maker_rows(db, serving, maker, '', [], CAP))
+            maker_ids.update(r['token_id'] for r in maker_rows(db, serving, maker, None, tip, CAP))
     out.update(
         activity=None if activity is None else {k: activity[k] for k in (
             'first_seen_slot', 'last_slot', 'sends_confirmed', 'sends_all', 'mints_confirmed', 'mint_sum_raw',
@@ -1503,7 +1538,7 @@ def read_token(db, serving, wired, token_id, _query, tip, _before, _page):
                 'is_active': None if p['is_active'] is None else bool(p['is_active']), 'read_at_slot': p['read_at_slot']}
                for p in pools],
         pool_count=pool_count,
-        pools_complete=pools_complete(db, serving, wired, token_id, pools, pool_count),
+        pools_complete=pools_complete(db, serving, wired, token_id, pools, pool_count, launch),
         same_symbol_count=capped(db, 'SELECT 1 FROM token_registry WHERE generation=? AND fold_symbol=? AND token_id!=?',
                                  (serving, row['fold_symbol'], token_id)) if row['fold_symbol'] else 0,
         maker_count=min(len(maker_ids), CAP),
@@ -1511,9 +1546,10 @@ def read_token(db, serving, wired, token_id, _query, tip, _before, _page):
     return out, None
 
 
-def pools_complete(db, serving, wired, token_id, pools, pool_count):
+def pools_complete(db, serving, wired, token_id, pools, pool_count, launch=None):
     """True only when the last finished pool sweep started after the token's newest pool
-    event, and every listed pool was read after it; never without the wire tables."""
+    event, and every listed pool was read after it; never without the wire tables, and
+    never while the token's launch, or the pool its graduation made, is still to be read."""
     if not wired:
         return False
     mirror = {}
@@ -1524,15 +1560,27 @@ def pools_complete(db, serving, wired, token_id, pools, pool_count):
     started = ((mirror.get('lists') or {}).get('pools') or {}).get('completed_start')
     if type(started) is not int:
         return False
-    newest = db.execute('SELECT max(last_event_slot) FROM (SELECT last_event_slot FROM pool_replay INDEXED BY pool_replay_a '
-                        'WHERE token_a=? UNION ALL SELECT last_event_slot FROM pool_replay INDEXED BY pool_replay_b WHERE token_b=?)',
-                        (token_id, token_id)).fetchone()[0]
-    newest = -1 if newest is None else newest
+    if launch is not None:
+        # A graduation makes its pool by a call to the launch, not by a deploy, so it is
+        # not a pool event: the pool is known only once the launch and then the pool are read.
+        waiting = [i for i in (launch['contract_id'], launch['dex_pool_id']) if i]
+        if db.execute('SELECT 1 FROM token_queue WHERE kind=\'contract\' AND id IN (%s) LIMIT 1'
+                      % ','.join('?' * len(waiting)), waiting).fetchone():
+            return False
+        if launch['finalized'] and launch['dex_pool_id'] and launch['dex_pool_id'] not in {p['pool_id'] for p in pools} \
+                and not db.execute('SELECT 1 FROM token_pool WHERE generation=? AND token_id=? AND pool_id=?',
+                                   (serving, token_id, launch['dex_pool_id'])).fetchone():
+            return False
+    # Each a single step down an index, however many pools the token has.
+    newest = max([-1] + [found[0] for side in ('a', 'b') for found in [db.execute(
+        f'SELECT last_event_slot FROM pool_replay INDEXED BY pool_replay_{side} WHERE token_{side}=? '
+        'ORDER BY last_event_slot DESC LIMIT 1', (token_id,)).fetchone()] if found])
     if started <= newest:
         return False
     if pool_count > len(pools):
-        oldest = db.execute('SELECT min(read_at_slot) FROM token_pool WHERE generation=? AND token_id=?',
-                            (serving, token_id)).fetchone()[0]
+        found = db.execute('SELECT read_at_slot FROM token_pool INDEXED BY token_pool_read WHERE generation=? AND token_id=? '
+                           'ORDER BY read_at_slot LIMIT 1', (serving, token_id)).fetchone()
+        oldest = found[0] if found else None
     else:
         oldest = min((p['read_at_slot'] for p in pools), default=None)
     return oldest is None or oldest > newest
@@ -1546,7 +1594,7 @@ def read_moves(db, _serving, _wired, token_id, _query, tip, before, page):
                        + 'ORDER BY slot DESC,position DESC,ix DESC LIMIT ?', (token_id, tip['slot'], *params, page + 1)).fetchall()
     times = stamps(db, [row['slot'] for row in found])
     return ([{'signature': r['signature'], 'slot': r['slot'], 'position': r['position'], 'ix': r['ix'], 'kind': r['kind'],
-              'from': r['from_addr'], 'to': r['to_addr'], 'amount_raw': r['amount_raw'], 'outcome': r['outcome'],
+              'from_addr': r['from_addr'], 'to_addr': r['to_addr'], 'amount_raw': r['amount_raw'], 'outcome': r['outcome'],
               'block_time_ms': times.get(r['slot'])} for r in found],
             lambda row: [row['slot'], row['position'], row['ix']])
 

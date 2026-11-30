@@ -319,7 +319,10 @@ class WireKeeperTests(TokenService):
         self.assertEqual(self.state()['odd_ids'], 1)
         self.assertFalse(self.query("SELECT 1 FROM token_move WHERE token_id='bad token'"))
         sent = next(r for r in self.get('/history/token/tok_a/moves')['data'] if r['slot'] == 6)
-        self.assertEqual((sent['ix'], sent['to']), (1, wallet(14)))
+        self.assertEqual((sent['ix'], sent['to_addr']), (1, wallet(14)))
+        # The row keys are the table's own names (design 3.2), the ones the site checks for.
+        self.assertEqual(set(sent), {'signature', 'slot', 'position', 'ix', 'kind', 'from_addr', 'to_addr', 'amount_raw',
+                                     'outcome', 'block_time_ms'})
 
     @unstarted
     def test_the_routes_answer_not_ready_at_once_while_the_rows_are_built(self):
@@ -1020,6 +1023,130 @@ class RouteTests(unittest.TestCase):
             # Tokens made after the answer's tip are left out, by the index's own order.
             newest = self.answer('tokens_newest')
             self.assertEqual([r['token_id'] for r in newest['data']], ['k0000001', 'k0000000'])
+
+
+    def cursor(self, kind, before, ident=None):
+        tip = coverage(self.index)['tip']
+        return tokens.encode_cursor(kind, ident, int(self.index.meta('revision') or 0), tip, before)
+
+    def test_every_answer_has_next_and_truncated(self):
+        self.put([('a1', 'A', 'Alpha', 1)])
+        for kind, ident, query in (('tokens_search', None, {'q': 'alpha'}), ('tokens_meta', None, {'ids': 'a1'}),
+                                   ('token', 'a1', None), ('tokens_newest', None, None)):
+            body = self.answer(kind, ident, query)
+            self.assertIsNone(body['next'], kind)
+            self.assertIs(body['truncated'], False, kind)
+
+    def test_rows_leave_out_receiving_wallets_while_the_wire_tables_rebuild(self):
+        self.put([('a1', 'A', 'Alpha', 1)])
+        with patch.object(tokens, 'wire_ready', return_value=False):
+            for kind, ident, query in (('tokens_newest', None, None), ('tokens_maker', wallet(9), None),
+                                       ('tokens_search', None, {'q': 'alpha'})):
+                rows = self.answer(kind, ident, query)['data']
+                self.assertEqual([r['token_id'] for r in rows], ['a1'], kind)
+                self.assertNotIn('receivers_confirmed', rows[0], kind)
+        self.assertEqual(self.answer('tokens_newest')['data'][0]['receivers_confirmed'], 0)
+
+    def test_a_token_without_a_created_slot_leaves_its_maker_records_working(self):
+        self.put([('a1', 'A', 'Alpha', 1), ('nodate', 'N', 'No date', None)])
+        self.assertEqual(self.answer('token', 'nodate')['data']['maker_count'], 1)
+        self.assertEqual(self.answer('token', 'a1')['data']['maker_count'], 1)
+        self.assertEqual([r['token_id'] for r in self.answer('tokens_maker', wallet(9))['data']], ['a1'])
+
+    def test_pools_are_not_complete_while_a_graduation_pool_is_still_to_be_read(self):
+        self.put([('lpx', 'LPX', 'Launched', 1)])
+        db = self.index.db
+
+        def set_state(finalized, queued, pool):
+            with history.atomic(db):
+                state = json.loads(self.index.meta('tokens_mirror_state'))
+                state['lists']['pools']['completed_start'] = 10
+                self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
+                for table in ('launch', 'token_queue', 'token_pool'):
+                    db.execute('DELETE FROM ' + table)
+                db.execute('INSERT INTO launch(contract_id,generation,token_id,creator,finalized,dex_pool_id,read_at_slot,'
+                           'created_slot) VALUES(?,1,?,?,?,?,5,1)', ('launch_x', 'lpx', wallet(8), finalized,
+                                                                    'lp_lpx_xrs_pool' if finalized else None))
+                for ident in queued:
+                    tokens.queue(db, 'contract', ident, 5)
+                if pool:
+                    db.execute('INSERT INTO token_pool VALUES(1,?,?,?,?,?)', ('lpx', 'lp_lpx_xrs_pool', 'xrs_native', None, 11))
+        set_state(0, ['launch_x'], False)
+        self.assertFalse(self.answer('token', 'lpx')['data']['pools_complete'])
+        set_state(1, ['lp_lpx_xrs_pool'], False)
+        self.assertFalse(self.answer('token', 'lpx')['data']['pools_complete'])
+        set_state(1, [], False)
+        self.assertFalse(self.answer('token', 'lpx')['data']['pools_complete'])
+        set_state(1, [], True)
+        self.assertTrue(self.answer('token', 'lpx')['data']['pools_complete'])
+        set_state(0, [], False)
+        self.assertTrue(self.answer('token', 'lpx')['data']['pools_complete'])
+
+    def test_the_record_of_a_token_in_a_million_pools_stays_under_the_query_bounds(self):
+        self.put([('xrs_native', 'wXRS', 'Wrapped XRS', 0)])
+        db = self.index.db
+        with history.atomic(db):
+            state = json.loads(self.index.meta('tokens_mirror_state'))
+            state['lists']['pools']['completed_start'] = 2_000_000
+            self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
+            db.executemany('INSERT INTO token_pool VALUES(1,?,?,?,?,?)', (
+                ('xrs_native', 'lp_%07d_xrs_pool' % n, 'lp_%07d' % n, None, 1_000_000 + n) for n in range(1_000_000)))
+            db.executemany("INSERT INTO pool_replay(pool_id,status,token_a,token_b,last_event_slot,pending) "
+                           "VALUES(?,'running',?,'xrs_native',?,0)",
+                           (('p%07d' % n, 'lp_%07d' % n, n) for n in range(1_000_000)))
+        data = self.answer('token', 'xrs_native')['data']
+        self.assertEqual(len(data['pools']), 20)
+        self.assertEqual(data['pools'][0]['pool_id'], 'lp_0000000_xrs_pool')
+        self.assertEqual(data['pool_count'], 1001)
+        self.assertTrue(data['pools_complete'])
+
+    def test_the_tail_of_the_receiving_wallets_order_stays_under_the_query_bounds(self):
+        db = self.index.db
+        with history.atomic(db):
+            db.executemany('INSERT INTO token_registry(token_id,generation,name,symbol,created_slot,fold_symbol,fold_name,'
+                           "odd_id,read_at_slot) VALUES(?,1,'n','s',1,'s','n',0,1)",
+                           (('k%07d' % n,) for n in range(1_000_000)))
+            db.executemany("INSERT INTO token_activity VALUES(?,1,1,1,1,0,'0',0,'0',?)",
+                           (('k%07d' % n, 1 + n % 7) for n in range(1_000_000)))
+            db.executemany('INSERT INTO token_registry(token_id,generation,name,symbol,created_slot,fold_symbol,fold_name,'
+                           "odd_id,read_at_slot) VALUES(?,1,'n','s',1,'s','n',0,1)",
+                           (('z%02d' % n,) for n in range(30)))
+        found, cursor, pages = [], self.cursor('tokens_receivers', [0, '']), 0
+        while cursor:
+            body = tokens.route_answer(self.index, coverage(self.index), 'tokens_receivers', None, {}, cursor)
+            self.assertEqual(body['truncated'], body['next'] is not None)
+            self.assertTrue(all(r['receivers_confirmed'] == 0 for r in body['data']))
+            found += [r['token_id'] for r in body['data']]
+            cursor, pages = body['next'], pages + 1
+        self.assertEqual(found, ['z%02d' % n for n in range(30)])
+        self.assertLessEqual(pages, 1_000_000 // tokens.TAIL_SCAN + 3)
+
+    def test_the_tokens_of_a_maker_with_a_hundred_thousand_launches_stay_under_the_query_bounds(self):
+        db, maker = self.index.db, wallet(8)
+        with history.atomic(db):
+            db.executemany('INSERT INTO token_registry(token_id,generation,name,symbol,created_slot,fold_symbol,fold_name,'
+                           "odd_id,read_at_slot) VALUES(?,1,'n','s',?,'s','n',0,1)",
+                           (('t%06d' % n, n % 2) for n in range(100_000)))
+            db.executemany('INSERT INTO launch(contract_id,generation,token_id,creator,read_at_slot,created_slot) '
+                           'VALUES(?,1,?,?,1,?)', (('c%06d' % n, 't%06d' % n, maker, n % 2) for n in range(100_000)))
+        self.put([('t_tip', 'T', 'At the tip', 1)])
+        body = self.answer('tokens_maker', maker)
+        rows = [(r['created_slot'], r['token_id']) for r in body['data']]
+        self.assertEqual(rows[:3], [(1, 't000001'), (1, 't000003'), (1, 't000005')])
+        self.assertTrue(body['truncated'])
+        self.assertEqual(self.answer('token', 't000001')['data']['maker_count'], 1001)
+
+    def test_a_launch_keeps_its_token_created_slot(self):
+        state = {'generation': 1, 'serving_generation': 1, 'registry_count': 0}
+        mirror = tokens.Mirror(self.index, state, 7)
+        with history.atomic(self.index.db):
+            mirror.launch('launch_q', {'token_id': 'tq', 'creator': wallet(8), 'finalized': False})
+            self.assertEqual(self.index.db.execute('SELECT created_slot FROM launch').fetchone()[0], None)
+            mirror.token(tokens.registry_fields({'token_id': 'tq', 'name': 'Q', 'symbol': 'Q', 'created_slot': 1}))
+            self.assertEqual(self.index.db.execute('SELECT created_slot FROM launch').fetchone()[0], 1)
+            mirror.launch('launch_q', {'token_id': 'tq', 'creator': wallet(8), 'finalized': True})
+            self.assertEqual(self.index.db.execute('SELECT created_slot FROM launch').fetchone()[0], 1)
+        self.assertEqual([r['token_id'] for r in self.answer('tokens_maker', wallet(8))['data']], ['tq'])
 
 
 class OpeningTests(unittest.TestCase):
