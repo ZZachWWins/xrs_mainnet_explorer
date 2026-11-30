@@ -55,9 +55,11 @@ export function activityFromArchive(tx, wallet = null) {
   const labels = instructions.map(ix => instructionLabel(ix?.decoded));
   const lead = decoded ? instructionLabel(decoded) : labels[0];
   let amount = instructionAmount(decoded), native = Boolean(decoded && NATIVE.includes(decoded.type) && amount.endsWith(' XRS'));
+  let amountRaw = native ? decoded.amount_raw : null;
   if (!decoded && effects.length === 1 && typeof effects[0].amount_raw === 'string') {
     native = ['native_transfer', 'stake', 'unstake'].includes(effects[0].tx_type);
     amount = native ? formatRawXrs(effects[0].amount_raw) || '—' : `${effects[0].amount_raw} raw units`;
+    amountRaw = native && amount !== '—' ? effects[0].amount_raw : null;
   }
   const row = {
     signature: tx.signature, slot: tx.slot, source: 'archive', signer: address(tx.signer),
@@ -68,7 +70,7 @@ export function activityFromArchive(tx, wallet = null) {
     to: address(decoded?.to) || (typeof decoded?.contract_id === 'string' ? decoded.contract_id : ''),
     toKind: address(decoded?.to) ? 'address' : decoded?.contract_id ? 'contract' : null,
     token: typeof decoded?.token_id === 'string' ? decoded.token_id : null,
-    amount, native, status: tx.status,
+    amount, native, amountRaw, status: tx.status,
   };
   return {...row, direction: direction(row, wallet)};
 }
@@ -83,7 +85,8 @@ export function activityFromLive(row, wallet = null) {
     source: 'live', signer: address(row.from), timestamp: timestampMs(row.timestamp ?? row.block_time_ms ?? row.poh_timestamp),
     type: LABELS[kind] || (kind ? kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Transfer'), kind,
     from: address(row.from), to: address(row.to), toKind: address(row.to) ? 'address' : null, token: null,
-    amount: native ? formatRawXrs(raw) || '—' : '—', native, status: row.status ?? (row.error ? 'failed' : undefined),
+    amount: native ? formatRawXrs(raw) || '—' : '—', native, amountRaw: native && formatRawXrs(raw) ? raw : null,
+    status: row.status ?? (row.error ? 'failed' : undefined),
   };
   const computed = direction(value, wallet);
   return {...value, direction: computed || (wallet && hint ? (hint === 'sent' ? 'out' : 'in') : null)};

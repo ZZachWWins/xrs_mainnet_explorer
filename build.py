@@ -6,6 +6,7 @@ not included in the supplied deployment. The static UI build needs no downloads;
 the Netlify history Function uses the pinned SDK dependency.
 """
 import hashlib
+import importlib
 import json
 import re
 from pathlib import Path
@@ -163,6 +164,12 @@ def build():
     if code.count(anchor) != 1: raise RuntimeError('Archive router boundary changed')
     code = code.replace(anchor, anchor + extra + ',')
     code = code.replace('function hv(){', 'const XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
+    # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
+    # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
+    for name in ('ui_money', 'ui_home'):
+        if (ROOT / f'{name}.py').exists():
+            code, extra = importlib.import_module(name).apply(code)
+            reliability_count += extra
     (DIST / 'assets/explorer-ui.js').write_text(code)
     (DIST / 'index.html').write_text('''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -174,10 +181,11 @@ def build():
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>
 <header class="network-bar"><div class="network-identification"><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness">Session --:--:--</span></div>
 <div class="network-audit" aria-label="Security audit status"><strong>SECURITY AUDITED</strong><span>Built on the CertiK-audited Xeris L1 core.</span></div>
-<div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button></div></header>
+<div class="quick-controls" id="quick-controls"></div><div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button></div></header>
 <div class="data-notice" id="data-notice" role="status" hidden></div>
 <main class="startup-loader" id="startup-loader" tabindex="-1" role="status" aria-live="polite"><span class="loading-ring" aria-hidden="true"></span><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></main>
 <div id="root" aria-busy="true"></div>
+<footer class="site-footer" id="site-footer" hidden></footer>
 <noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
     manifest = {'format': 1, 'recovered_ui': True, 'default_network': default_network,
         'read_only': True, 'source_sha256': hashlib.sha256(original.encode()).hexdigest(),
