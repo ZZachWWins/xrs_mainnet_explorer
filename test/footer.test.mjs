@@ -360,7 +360,7 @@ test('the price note is said once, plainly, and nothing reads like a disclaimer'
 test('the bottom bar carries the year, the read-only line, the full audit sentence and a way back up', () => {
   const page = mount(), bottom = byClass(page.content(), 'site-footer-bottom')[0];
   assert.deepEqual(byClass(bottom, 'site-footer-legal')[0].children.map(node => node.textContent),
-    ['© 2026 Xeris', 'Read-only explorer. It never asks for your wallet or keys.', 'Security audited. Built on the CertiK-audited Xeris L1 core.']);
+    ['© 2026 Xeris Technologies LLC', 'Read-only explorer. It never asks for your wallet or keys.', 'Security audited. Built on the CertiK-audited Xeris L1 core.']);
   assert.equal(byClass(bottom, 'site-footer-legal')[0].children[0].getAttribute('translate'), 'no');
   const top = byTag(bottom, 'button')[0];
   assert.equal(top.textContent, 'Back to top');
@@ -371,7 +371,7 @@ test('the bottom bar carries the year, the read-only line, the full audit senten
   // A clock that cannot be read leaves the year out rather than guessing one.
   const undated = createPage();
   mountFooter({document: undated.document, network: 'mainnet', now: () => NaN});
-  assert.equal(byClass(undated.content(), 'site-footer-legal')[0].children[0].textContent, '© Xeris');
+  assert.equal(byClass(undated.content(), 'site-footer-legal')[0].children[0].textContent, '© Xeris Technologies LLC');
 });
 
 test('every piece of text is a whole phrase in its own node, and every heading is written as a sentence', () => {

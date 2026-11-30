@@ -359,7 +359,7 @@ export function mountFooter({document = globalThis.document, network, money = nu
         listen(top, 'click', () => { attempt(() => view.scrollTo(0, 0)); attempt(() => page().focus({preventScroll: true})); });
         return h('div', {className: 'site-footer-bottom'},
           h('p', {className: 'site-footer-legal'},
-            h('span', {translate: 'no'}, year ? `© ${year} Xeris` : '© Xeris'),
+            h('span', {translate: 'no'}, year ? `© ${year} Xeris Technologies LLC` : '© Xeris Technologies LLC'),
             h('span', null, 'Read-only explorer'),
             h('span', null, 'Security audited. Built on the CertiK-audited Xeris L1 core.')),
           top);
