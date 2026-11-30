@@ -111,10 +111,11 @@ export const NETWORK_TEXT = Object.freeze([
   'Network figures are up to date.', 'Updates are taking longer than usual.', 'Older blocks are loaded.',
   'Not available right now', 'Network figures', 'Latest block', 'Block time', 'Transactions per second', 'Validators producing', 'Response time',
   'Lifetime transactions', 'On Xeris Mainnet Beta', 'On Xeris Testnet', 'Transactions', 'Over the last minute', 'In the last block',
+  'Average time to read the newest blocks',
   // Range
   'Blocks shown', 'Last 100 blocks', 'Last 300 blocks', 'Last 1,000 blocks', 'Loading older blocks…',
   // Block time
-  'Block time for each block in this range', 'Seconds between blocks', 'Much longer than usual',
+  'Block time for each block in this range', 'Seconds between blocks', 'Average', 'Much longer than usual',
   'Since the previous block', 'Block', 'Produced by', 'Missed turns before it', 'Seconds between blocks, newest first', 'Time', 'Seconds since the previous block',
   // Blocks by validator
   'Blocks by validator', '1 of 1 validator produced blocks in this range.', '0 of 1 validator produced blocks in this range.',
@@ -236,11 +237,13 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
     const latestSlot = latest ? count(latest.slot) : count(chain.latestBlock);
     const average = finite(blockTime.average) ? formatDuration(blockTime.average, {locale: lang}) : null;
     const seconds = blocks.list.map(block => block.seconds).filter(finite);
-    const spark = (values, low, high) => values.length > 1 ? h(C.Sparkline, {values, height: 32, label: `Shortest ${low}, longest ${high}`}) : null;
+    // The words beside a trend line describe exactly the values it draws.
+    const spark = (values, write) => values.length > 1 ? h(C.Sparkline, {values, height: 32, label: `Shortest ${write(Math.min(...values))}, longest ${write(Math.max(...values))}`}) : null;
     const rate = snapshot.transactionsPerSecond.lastMinute;
     const rateText = finite(rate) ? formatNumber(rate, {locale: lang, digits: 2}) : null;
     const reads = snapshot.browserReadTime.samples.map(sample => sample.ms);
-    const readText = finite(snapshot.browserReadTime.lastMs) ? milliseconds(snapshot.browserReadTime.lastMs, lang) : null;
+    // The figure is the average of the recent reads, the same kind of figure as the block time beside it.
+    const readText = finite(snapshot.browserReadTime.averageMs) ? milliseconds(snapshot.browserReadTime.averageMs, lang) : null;
     const known = validators.registered > 0;
     const producing = known ? `${count(validators.producing)} of ${count(validators.registered)}` : null;
     const total = count(chain.totalTransactions);
@@ -251,15 +254,15 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
           sub: latest?.time ? h(Ago, {at: latest.time}) : null}),
         h(Stat, {key: 'time', label: 'Block time', value: average, text: average, loading: waiting,
           sub: average && held > 1 ? `Average over the last ${count(held)} blocks` : null,
-          trend: spark(seconds.slice(-120), formatDuration(blockTime.shortest, {locale: lang}), formatDuration(blockTime.longest, {locale: lang}))}),
+          trend: spark(seconds.slice(-120), value => formatDuration(value, {locale: lang}))}),
         h(Stat, {key: 'rate', label: 'Transactions per second', value: rateText, text: rateText, loading: waiting, sub: rateText ? 'Over the last minute' : null}),
         h(Stat, {key: 'producing', label: 'Validators producing', value: producing, text: producing, figure: false,
           loading: validators.status === 'loading' && !known,
           sub: !known || held < 1 ? null : held === 1 ? 'In the last block' : `In the last ${count(held)} blocks`}),
         // What the figure measures is said in words under it, not left to a hover.
         h(Stat, {key: 'read', label: 'Response time', value: readText, text: readText, loading: waiting,
-          sub: finite(snapshot.browserReadTime.averageMs) ? `Average ${milliseconds(snapshot.browserReadTime.averageMs, lang)} to read the newest blocks` : null,
-          trend: spark(reads, milliseconds(Math.min(...reads), lang), milliseconds(Math.max(...reads), lang))}),
+          sub: readText ? 'Average time to read the newest blocks' : null,
+          trend: spark(reads, value => milliseconds(value, lang))}),
         // A count since the first block: it says so, names its network, and keeps the recent part on its own line.
         h(Stat, {key: 'transactions', label: 'Lifetime transactions', value: total, text: total, loading: chain.status === 'loading' && !total,
           sub: total ? NETWORK_LINE[network] ?? null : null,
@@ -269,7 +272,8 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
   // The first and last block time of a list, whatever order the times came in.
   const timeSpan = list => {
     let low = Infinity, high = -Infinity;
-    for (const block of list) if (finite(block.time)) { if (block.time < low) low = block.time; if (block.time > high) high = block.time; }
+    // A block whose time is out of line with the others is left out, so it cannot stretch the axis.
+    for (const block of list) if (finite(block.time) && block.placed !== false) { if (block.time < low) low = block.time; if (block.time > high) high = block.time; }
     return high > low ? [low, high] : null;
   };
 
@@ -321,7 +325,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
         {key: 'txCount', label: 'Transactions', numeric: true, format: row => count(row.txCount) ? num(count(row.txCount)) : '—'}],
       rows: [...blocks.list].reverse().map(block => ({...block, key: block.slot}))};
     return h(C.ChartFrame, {title: 'Block time', summary, table: blocks.list.length ? table : null, className: 'network-chart' + (refreshing ? ' is-refreshing' : '')},
-      h(C.LineChart, {points, label: 'Block time for each block in this range', yAxis: 'seconds', average: blockTime.average, averageLabel: 'Average',
+      h(C.LineChart, {points, label: 'Block time for each block in this range', yAxis: 'seconds', average: blockTime.average,
         height: narrow ? 190 : 240, xDomain: timeSpan(blocks.list), emptyText: waitingText(blocks),
         formatValue: value => formatDuration(value, {locale: lang}),
         tooltip: point => {
@@ -332,6 +336,8 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
             ...(block.skipped > 0 ? [{value: count(block.skipped), label: 'Missed turns before it'}] : [])];
         }}),
       points.length ? h(C.Legend, {items: [{label: 'Seconds between blocks', series: 0, kind: 'line'},
+        // The average is named here with its value, not written across the newest part of the line.
+        ...(finite(blockTime.average) ? [{label: 'Average', value: formatDuration(blockTime.average, {locale: lang}), kind: 'ref'}] : []),
         ...(marked ? [{label: 'Much longer than usual', series: 0, kind: 'mark'}] : [])]}) : null);
   }
 
@@ -339,7 +345,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
   function Lanes({snapshot, narrow, refreshing, navigate}) {
     const {blocks, validators} = snapshot, lang = locale();
     const lanes = validatorLanes(snapshot), series = new Map(lanes.map(lane => [lane.id, lane.series]));
-    const events = blocks.list.filter(block => finite(block.time) && series.has(block.proposer)).map(block => ({key: block.slot, x: block.time, lane: block.proposer, block}));
+    const events = blocks.list.filter(block => finite(block.time) && block.placed !== false && series.has(block.proposer)).map(block => ({key: block.slot, x: block.time, lane: block.proposer, block}));
     const counts = new Map();
     for (const block of blocks.list) if (block.proposer) counts.set(block.proposer, (counts.get(block.proposer) || 0) + 1);
     const idle = validators.list.filter(row => !row.producing);
@@ -457,7 +463,8 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
         figure('staked', 'Total staked', stakedFigure, {hint: 'total-staked'}),
         figure('wallets', 'Wallets', count(chain.wallets) ? num(count(chain.wallets)) : null)));
     const unit = attempt(() => money?.unitPrice?.());
-    const price = unit?.text ? h('span', {className: 'fiat', translate: 'no', 'data-currency': unit.code, title: unit.title || undefined}, unit.text) : null;
+    // The explanation in the title is interface text and is translated; only the figure itself is left as written.
+    const price = unit?.text ? h('span', {className: 'fiat', 'data-currency': unit.code, title: unit.title || undefined}, h('span', {translate: 'no'}, unit.text)) : null;
     let cap = null;
     if (chain.marketCapRaw) {
       const plain = attempt(() => compactUSD(chain.marketCapRaw, chain.marketCapDecimals), '—');

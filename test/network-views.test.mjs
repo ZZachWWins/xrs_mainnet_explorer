@@ -131,7 +131,9 @@ function fakeTelemetry(view) {
     push(next) { current = next; for (const fn of listeners) fn(next); },
   };
 }
-const money = {unitPrice: () => ({text: '$0.01423', code: 'USD', title: 'From the on-chain pool'}), value: () => null, fromUsdMicros: () => null};
+// The title is the money module's own sentence, which the catalogs hold: the page must leave it translatable.
+const PRICE_TITLE = 'Estimated from the XRS/xUSDC pool price.';
+const money = {unitPrice: () => ({text: '$0.01423', code: 'USD', title: PRICE_TITLE}), value: () => null, fromUsdMicros: () => null};
 function page({view = snapshot(), network = 'mainnet', navigate = null, kit = {}, chartOptions = {}} = {}) {
   const {React, render, unmount} = createReact();
   const telemetry = fakeTelemetry(view);
@@ -159,7 +161,8 @@ test('a ready Mainnet snapshot renders every section, top to bottom', () => {
   assert.match(figures[1], /^Block time3\.8 secAverage over the last 100 blocks/);
   assert.match(figures[2], /^Transactions per second0Over the last minute/);
   assert.match(figures[3], /^Validators producing2 of 3In the last 100 blocks/);
-  assert.match(figures[4], /^Response time212 msAverage 230 ms to read the newest blocks/);
+  // The figure is the average of the recent reads, and the line under it says so.
+  assert.match(figures[4], /^Response time230 msAverage time to read the newest blocks/);
   // A count since the first block says so, names its network, and keeps the recent part on its own line.
   assert.equal(figures[5], 'Lifetime transactions114On Xeris Mainnet Beta2 in the last 100 blocks');
   assert.deepEqual(all(all(tree, cls('network-stat'))[5], cls('network-stat-detail')).map(words), ['2 in the last 100 blocks']);
@@ -176,13 +179,13 @@ test('a ready Mainnet snapshot renders every section, top to bottom', () => {
   assert.equal(all(time, cls('chart-line-path')).length, 1);
   assert.equal(all(time, cls('chart-ref-line')).length, 1, 'the average is a labelled line');
   assert.equal(all(all(time, cls('chart-svg'))[0], cls('chart-marker')).length, 11, 'each long wait is marked');
-  assert.match(words(all(time, cls('chart-legend'))[0]), /Seconds between blocksMuch longer than usual/);
+  assert.match(words(all(time, cls('chart-legend'))[0]), /Seconds between blocksAverage3\.8 secMuch longer than usual/);
   // Every registered validator has a lane, including the one that produced nothing.
   const lanes = section(tree, 'Blocks by validator');
   assert.deepEqual(all(lanes, cls('chart-lane-label')).map(words), ['4p89…nLoL', '86TZ…mkB1', '6Y4e…y6XH']);
   assert.match(words(lanes), /2 of 3 validators produced blocks in this range\. 6Y4e…y6XH produced none\./);
   assert.equal(all(lanes, cls('chart-share-part')).length, 2, 'a share at zero draws nothing');
-  assert.match(words(all(lanes, cls('chart-legend'))[0]), /6Y4e…y6XH0 blocks/);
+  assert.match(words(all(lanes, cls('chart-legend'))[0]), /6Y4e…y6XH0%0 blocks/);
   const daily = section(tree, 'Transactions per day');
   assert.match(words(daily), /77 transactions in the last 14 days\./);
   assert.equal(all(daily, cls('chart-bar-slot')).length, 14);
@@ -402,7 +405,6 @@ const PATTERNS = [
   [`^Average over the last ${N} blocks$`, 'Average over the last 100 blocks'],
   [`^In the last ${N} blocks$`, 'In the last 100 blocks'],
   [`^${N} of ${N}$`, '2 of 3'],
-  ['^Average (.+) to read the newest blocks$', 'Average 230 ms to read the newest blocks'],
   ['^Shortest (.+), longest (.+)$', 'Shortest 3 sec, longest 10.4 sec'],
   [`^${N} in the last ${N} blocks$`, '2 in the last 100 blocks'],
   [`^${N} in the last block$`, '2 in the last block'],
@@ -419,8 +421,7 @@ const PATTERNS = [
   [`^${N} transactions in the last 14 days\\.$`, '77 transactions in the last 14 days.'],
   [`^${N} of these days may still have more to count\\.$`, '2 of these days may still have more to count.'],
   [`^${N} transactions do not have a time yet\\.$`, '3 transactions do not have a time yet.'],
-  // The chart kit's own two.
-  ['^Average (\\d.*)$', 'Average 3.8 sec'],
+  // The chart kit's own.
   [`^Showing the newest ${N} of ${N} rows; older rows are left out\\.$`, 'Showing the newest 50 of 120 rows; older rows are left out.'],
 ].map(([match, example]) => ({match, example, regex: new RegExp(match, 'u')}));
 // What the platform writes in the reader's own language (axis and tooltip values), which no catalog translates.
@@ -457,7 +458,7 @@ function everyState() {
 }
 
 test('every text the page shows is in the translators\' list or answered by a pattern, in every state and with the tables open', () => {
-  const exact = new Set([...NETWORK_TEXT, ...CHART_TEXT]), used = new Set(), shown = new Set();
+  const exact = new Set([...NETWORK_TEXT, ...CHART_TEXT, PRICE_TITLE]), used = new Set(), shown = new Set();
   assert.equal(new Set(NETWORK_TEXT).size, NETWORK_TEXT.length, 'no string is listed twice');
   for (const pattern of PATTERNS) assert.match(pattern.example, pattern.regex);
   const check = tree => {
@@ -502,7 +503,7 @@ test('a sentence with a number in it is one text, written the reader\'s way; a f
       assert.ok(texts.includes(sentence), sentence + ' is one text; got ' + texts.filter(value => /\d/.test(value)).join(' | '));
     for (const pattern of PATTERNS) for (const value of texts) if (pattern.regex.test(value)) assert.ok(true);
     // Every text with a number in it is whole: none is a loose word left over from a split sentence.
-    for (const value of texts) assert.doesNotMatch(value, /^(?:of|blocks|in the last|Showing|to|longest|Average|Updated|Last updated)$/);
+    for (const value of texts) assert.doesNotMatch(value, /^(?:of|blocks|in the last|Showing|to|longest|Updated|Last updated)$/);
     // Figures stand alone and are not offered to the translator.
     const figure = all(all(tree, cls('network-stat'))[5], cls('home-figure'))[0];
     assert.equal(figure.props.translate, 'no');
@@ -563,7 +564,7 @@ test('five validators: the fourth and fifth are muted and named everywhere, neve
   const lanes = section(tree, 'Blocks by validator');
   assert.deepEqual(all(lanes, cls('chart-lane-key')).map(node => node.props.className.split(' ')[1]), keys);
   assert.deepEqual(all(all(lanes, cls('chart-legend'))[0], cls('chart-key-box')).map(node => node.props.className.split(' ')[1]), ['chart-s1', 'chart-s2', 'chart-s3', 'chart-muted']);
-  assert.match(words(all(lanes, cls('chart-legend'))[0]), /Other40 blocks$/);
+  assert.match(words(all(lanes, cls('chart-legend'))[0]), /Other40%40 blocks$/);
   unmount();
 });
 

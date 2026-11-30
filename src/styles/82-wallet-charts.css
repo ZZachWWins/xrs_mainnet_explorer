@@ -42,6 +42,11 @@
 /* Received from / Sent to: the amount leads; the share is drawn as a thin bar with its
    figure and the number of transfers beside it. */
 .wallet-parties-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;min-width:0}
+/* The daily bars and the small calendar share a row on a wide page; each keeps its own box. */
+.wallet-flow-row{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+@media(min-width:1100px){.wallet-flow-row{grid-template-columns:minmax(0,2fr) minmax(320px,1fr)}}
+/* In the narrow box the table button stays beside the heading; the sentence under it wraps instead. */
+.wallet-flow-row .chart-frame-text{flex-basis:150px}
 .wallet-party-list{margin:10px 0 0;padding:0;list-style:none}
 .wallet-party{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px 16px;padding:12px 0;border-top:1px solid var(--x-border-soft)}
 .wallet-party:first-child{padding-top:2px;border-top:0}
@@ -55,8 +60,8 @@
 .wallet-party-amount{text-align:end}
 .wallet-party-xrs{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif}
 .wallet-party-share{grid-column:1/-1;display:flex;align-items:center;gap:12px;min-width:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
-.wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;border-radius:2px;background:var(--x-chart-grid);overflow:hidden}
-.wallet-party-bar{display:block;height:100%;border-radius:2px;background:var(--chart-ink)}
+.wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;background:var(--x-chart-grid);overflow:hidden}
+.wallet-party-bar{display:block;height:100%;background:var(--chart-ink)}
 .wallet-party-percent{flex:none;min-width:5ch;color:var(--x-text-body);font-weight:600;text-align:end}
 .wallet-party-count{flex:none;min-width:11ch;font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap}
 .wallet-parties-empty{margin:10px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
@@ -73,7 +78,7 @@
 .wallet-day.is-active{stroke:var(--x-text);stroke-width:2}
 .wallet-calendar-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:14px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
 .wallet-calendar-scale{display:inline-flex;gap:3px}
-.wallet-day-key{display:block;width:12px;height:12px;border-radius:3px;background:var(--day-ink)}
+.wallet-day-key{display:block;width:12px;height:12px;background:var(--day-ink)}
 .wallet-calendar-busiest{margin-inline-start:16px;color:var(--x-text-body);font-variant-numeric:tabular-nums}
 
 @media(max-width:899px){

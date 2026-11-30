@@ -75,6 +75,7 @@
     "Auto · dark": "自動 · ダーク",
     "Auto · light": "自動 · ライト",
     "Average": "平均",
+    "Average time to read the newest blocks": "最新ブロックの読み込みにかかる平均時間",
     "Back to Dashboard": "ダッシュボードに戻る",
     "Back to Ledger": "台帳に戻る",
     "Back to Transactions": "トランザクション一覧に戻る",
@@ -1260,10 +1261,6 @@
       "replace": "$1 / $2"
     },
     {
-      "match": "^Average (.+) to read the newest blocks$",
-      "replace": "最新ブロックの読み込みに平均$1"
-    },
-    {
       "match": "^Shortest (.+), longest (.+)$",
       "replace": "最短$1、最長$2"
     },
@@ -1326,10 +1323,6 @@
     {
       "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
       "replace": "$1件のトランザクションは、時刻がまだわかりません。"
-    },
-    {
-      "match": "^Average (\\d.*)$",
-      "replace": "平均$1"
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

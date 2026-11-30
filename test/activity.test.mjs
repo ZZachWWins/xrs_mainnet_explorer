@@ -121,6 +121,25 @@ test('a busy source that says when to come back is asked again then, while the o
   assert.equal(reads.length, 12);
 });
 
+test('a source that keeps saying it is busy slows every read, not only the refused blocks', async () => {
+  // The archive refuses everything for the first 25 seconds and asks for a 10-second wait each time.
+  let clock = 9_000_000, done = false; const started = clock, reads = [], timers = [];
+  const sleep = ms => new Promise(resolve => { timers.push({at: clock + ms, resolve}); });
+  const times = createBlockTimes({now: () => clock, sleep, minIntervalMs: 120, concurrency: 2, attempts: 3, readers: [async slot => {
+    reads.push(clock);
+    if (clock - started < 25_000) throw Object.assign(new Error('busy'), {code: 'UNAVAILABLE', retryAfterMs: 10_000});
+    return 1_795_000_000_000 + slot;
+  }]});
+  const slots = Array.from({length: 40}, (_, i) => i + 1);
+  const work = times.resolve(slots).then(() => { done = true; });
+  while (!done) { await tick(); if (timers.length) { timers.sort((a, b) => a.at - b.at); const next = timers.shift(); clock = Math.max(clock, next.at); next.resolve(); } }
+  await work;
+  // While it is busy the pool is paused for the time it asked: a handful of reads, not one every 120 ms.
+  const whileBusy = reads.filter(at => at - started < 25_000).length;
+  assert.ok(whileBusy <= 12, `read ${whileBusy} times while the source said it was busy`);
+  assert.ok(slots.filter(slot => times.get(slot) !== null).length >= 30, 'most blocks are read once it answers again');
+});
+
 test('a block that could not be read is left alone for a while, unless the caller asks for it again', async () => {
   let clock = 1_000, online = false, reads = 0;
   const times = createBlockTimes({now: () => clock, sleep: async ms => { clock += ms; }, minIntervalMs: 0, attempts: 1, retryMs: 20_000,

@@ -74,6 +74,7 @@
     "Auto · dark",
     "Auto · light",
     "Average",
+    "Average time to read the newest blocks",
     "Back to Dashboard",
     "Back to Ledger",
     "Back to Transactions",
@@ -1345,11 +1346,6 @@
       "replace": "$1 of $2"
     },
     {
-      "match": "^Average (.+) to read the newest blocks$",
-      "example": "Average 230 ms to read the newest blocks",
-      "replace": "Average $1 to read the newest blocks"
-    },
-    {
       "match": "^Shortest (.+), longest (.+)$",
       "example": "Shortest 3 sec, longest 10.4 sec",
       "replace": "Shortest $1, longest $2"
@@ -1428,11 +1424,6 @@
       "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
       "example": "3 transactions do not have a time yet.",
       "replace": "$1 transactions do not have a time yet."
-    },
-    {
-      "match": "^Average (\\d.*)$",
-      "example": "Average 3.8 sec",
-      "replace": "Average $1"
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

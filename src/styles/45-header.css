@@ -91,7 +91,8 @@
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
- .explorer-search select{max-width:106px;padding:0 26px 0 10px}
+ /* Wide enough for the longest "any type" in the languages offered; a shorter one takes only the room it needs. */
+ .explorer-search select{max-width:134px;padding:0 26px 0 10px}
  .explorer-search-type-icon{right:7px}
  .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px 14px}
 }

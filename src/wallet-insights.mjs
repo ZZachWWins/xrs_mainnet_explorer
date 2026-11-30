@@ -352,7 +352,7 @@ function readRange(range) {
  * The result and everything in it is frozen.
  */
 export function walletInsights({rows = [], times = null, wallet = null, balanceRaw = null, earnsRewards = false, now = Date.now,
-  timeZone, range = 30, weekStart = 1} = {}) {
+  timeZone, range = 30, weekStart = 1, coveredFrom = null} = {}) {
   const zone = usableZone(timeZone), clock = clockValue(now), today = dayOf(clock, zone);
   const owner = typeof wallet === 'string' && wallet ? wallet : null;
   const all = readRows(rows, owner, timeLookup(times));
@@ -370,7 +370,12 @@ export function walletInsights({rows = [], times = null, wallet = null, balanceR
   const last = today;
   // 'all' starts on the first dated transaction's day, at most ten years back.
   const oldest = addDays(today, -(MAX_RANGE_DAYS - 1));
-  const first = key === 'all' ? (dated.length && dated[0].day < today ? (dated[0].day < oldest ? oldest : dated[0].day) : today) : addDays(today, -(key - 1));
+  let first = key === 'all' ? (dated.length && dated[0].day < today ? (dated[0].day < oldest ? oldest : dated[0].day) : today) : addDays(today, -(key - 1));
+  // Rows cut to the newest part of a history (`coveredFrom`, the time of the oldest one read) say nothing about
+  // the days before them. The range starts on that oldest row's day, so no chart shows an empty day or a flat
+  // balance for a time nobody looked at. That first day holds only the rows that were read.
+  const cover = msValue(coveredFrom);
+  if (cover !== null) { const covered = dayOf(Math.min(cover, clock), zone); if (covered > first) first = covered; }
   const rangeStart = dayStart(first, zone);
   const inRange = row => row.time !== null && row.day >= first && row.day <= last;
   const ranged = dated.filter(inRange);
@@ -417,14 +422,14 @@ export function walletInsights({rows = [], times = null, wallet = null, balanceR
     range: {key, first, last, days: dayCount, start: rangeStart, end: clock},
     counts, totals: {inRaw: rawText(totalIn), outRaw: rawText(totalOut), netRaw: rawText(totalIn - totalOut)},
     activity, daily: dailyOut,
-    balance: balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock}),
+    balance: balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock, cover}),
     counterparties: {received: partiesOf(ranged.filter(row => row.payment && row.change > 0n), 'from'),
       sent: partiesOf(ranged.filter(row => row.payment && row.change < 0n), 'to')},
     calendar: calendarOf({first, last, byDay, weekStart}),
   });
 }
 
-function balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock}) {
+function balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock, cover = null}) {
   const sentTransactions = all.filter(row => row.signed).length, allowance = BigInt(sentTransactions) * FEE_ALLOWANCE_RAW;
   const current = typeof balanceRaw === 'string' && RAW.test(balanceRaw) ? BigInt(balanceRaw)
     : Number.isSafeInteger(balanceRaw) && balanceRaw >= 0 ? BigInt(balanceRaw) : null;
@@ -448,7 +453,8 @@ function balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock}) 
     if (moves[i].time < rangeStart) { before = after[i]; continue; }
     points.push({time: moves[i].time, balanceRaw: rawText(shown(after[i])), changeRaw: rawText(moves[i].change), signature: moves[i].signature});
   }
-  points.unshift({time: rangeStart, balanceRaw: rawText(shown(before)), changeRaw: '0', signature: null});
+  // The balance at the start of the range is known only when every move since then was read.
+  if (cover === null || cover <= rangeStart) points.unshift({time: rangeStart, balanceRaw: rawText(shown(before)), changeRaw: '0', signature: null});
   return {status, reason, ...base, currentRaw: rawText(current), openingRaw: rawText(opening), heldAtZero, points};
 }
 

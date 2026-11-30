@@ -99,14 +99,17 @@ test('keys move point by point, jump to the ends and clear', () => {
   assert.equal(keyStep('ArrowRight', -1, 0), null);
 });
 
-test('paths: a line, its area, and a bar with a round top and a square foot', () => {
+test('paths: a line, its area, and a bar with small top corners and a square foot', () => {
   assert.equal(linePath([]), '');
   assert.equal(linePath([[0, 10], [5.04, 4], [10, 0]]), 'M0,10L5,4L10,0');
   assert.equal(areaPath([[0, 10], [10, 0]], 20), 'M0,20L0,10L10,0L10,20Z');
   assert.equal(areaPath([[0, 10]], 20), '');
   assert.equal(barPath(10, 20, 24, 80), 'M10,100V24A4,4 0 0 1 14,20H30A4,4 0 0 1 34,24V100Z');
   assert.equal(barPath(0, 0, 4, 0), '');
-  assert.equal(barPath(0, 99, 2, 1), 'M0,100V100A1,1 0 0 1 1,99H1A1,1 0 0 1 2,100V100Z');
+  // A narrow or shallow bar is square: a corner half its width would draw a round cap.
+  assert.equal(barPath(0, 99, 2, 1), 'M0,100V99H2V100Z');
+  assert.equal(barPath(0, 50, 11, 50), 'M0,100V50H11V100Z');
+  assert.equal(barPath(0, 98, 24, 2), 'M0,100V98H24V100Z');
 });
 
 test('a long line is thinned per pixel without losing its peaks', () => {
@@ -203,7 +206,8 @@ test('a line chart: crosshair snaps to the nearest point, keys walk it, tooltip 
   assert.equal(plot.props.tabIndex, 0); assert.equal(plot.props.role, 'group'); assert.equal(plot.props['aria-label'], 'Block time');
   assert.equal(nodes(tree, cls('chart-tip')).length, 0);
   assert.equal(nodes(tree, cls('chart-marker')).length, 1, 'the long gap is marked');
-  assert.match(text(one(tree, cls('chart-ref-label'))), /^Average 4\.4 sec$/);
+  // The average is a line with no text in the plot: nothing is written over the newest points.
+  assert.equal(nodes(tree, cls('chart-ref-line')).length, 1); assert.equal(nodes(tree, cls('chart-ref-label')).length, 0);
   const layout = lineLayout(props.points, {width: 400, yAxis: 'seconds', average: 4.4, offsetMs: utc});
   // Half a pixel short of the midpoint between point 1 and 2 snaps to 1; the drawing is 400 wide, shown at 200.
   plot.props.onPointerMove(pointer((layout.xs[1] + layout.xs[2]) / 4 - 0.25, 200));
@@ -304,18 +308,20 @@ test('a sparkline has a text alternative and no axes', () => {
   assert.equal(nodes(render(kit.Sparkline, {values: [], label: 'x'}), cls('chart-spark-line')).length, 0);
 });
 
-test('a share bar: parts with a legend, labels only where they fit, keyboard tooltip', () => {
+test('a share bar: parts of color alone, each share written in the legend, keyboard tooltip', () => {
   const {kit, render} = harness();
   const props = {shares: [{key: 'a', label: 'Validator A', value: 61}, {key: 'b', label: 'Validator B', value: 39}, {key: 'c', label: 'Validator C', value: 0}],
     width: 400, label: 'Blocks by validator', formatValue: value => value + ' blocks'};
   let tree = render(kit.ShareBar, props);
   assert.equal(nodes(tree, cls('chart-share-part')).length, 2, 'a part at zero draws nothing');
-  assert.deepEqual(nodes(tree, cls('chart-share-text')).map(text), ['61%', '39%']);
-  assert.deepEqual(nodes(tree, cls('chart-legend-item')).map(item => [text(one(item, cls('chart-legend-label'))), text(one(item, cls('chart-legend-value')))]),
-    [['Validator A', '61 blocks'], ['Validator B', '39 blocks'], ['Validator C', '0 blocks']]);
+  // No text is drawn on the colors: the percentage sits beside each name, in the page's own text color.
+  assert.ok(nodes(tree, cls('chart-share-part')).every(part => !(part.children || []).some(Boolean)));
+  assert.deepEqual(nodes(tree, cls('chart-legend-item')).map(item => [text(one(item, cls('chart-legend-label'))), text(one(item, cls('chart-legend-share'))), text(one(item, cls('chart-legend-value')))]),
+    [['Validator A', '61%', '61 blocks'], ['Validator B', '39%', '39 blocks'], ['Validator C', '0%', '0 blocks']]);
+  assert.ok(nodes(tree, cls('chart-legend-share')).every(node => node.props.translate === 'no'));
   assert.deepEqual(nodes(tree, cls('chart-key-box')).map(node => node.props.className), ['chart-key-box chart-s1', 'chart-key-box chart-s2', 'chart-key-box chart-s3']);
   const narrow = render(kit.ShareBar, {...props, shares: [{key: 'a', label: 'A', value: 95}, {key: 'b', label: 'B', value: 5}], width: 200});
-  assert.deepEqual(nodes(narrow, cls('chart-share-text')).map(text), ['95%'], 'no label squeezed into a narrow part');
+  assert.deepEqual(nodes(narrow, cls('chart-legend-share')).map(text), ['95%', '5%'], 'a small part still has its share in words');
   one(tree, cls('chart-plot')).props.onKeyDown(key('End')); tree = render(kit.ShareBar, props);
   assert.equal(text(one(tree, cls('chart-tip-title'))), 'Validator B');
   assert.deepEqual(nodes(tree, cls('chart-tip-value')).map(text), ['39%', '39 blocks']);
@@ -361,12 +367,15 @@ test('every word goes through t(), and numbers are formatted in the given langua
   const frame = render(kit.ChartFrame, {title: 'Block time', ranges: [{key: 'a', label: 'Last 100 blocks'}], range: 'a', table: {caption: 'Rows', columns: [{key: 'a', label: 'Block'}], rows: []}});
   assert.equal(text(one(frame, cls('chart-toggle'))), '«Show table»');
   const line = render(kit.LineChart, {points: blockPoints(), width: 400, yAxis: 'seconds', average: 4.4, label: 'Block time'});
-  // The reference line's label and value are one text: "Average 4,4 Sek." is what a pattern sees.
-  assert.deepEqual(one(line, cls('chart-ref-label')).children, ['«Average 4,4 Sek.»']);
+  // The legend names the average and carries its value beside it.
+  const legend = render(kit.Legend, {items: [{label: 'Seconds between blocks', series: 0, kind: 'line'}, {label: 'Average', value: '4,4 Sek.', kind: 'ref'}]});
+  assert.deepEqual(nodes(legend, cls('chart-legend-label')).map(text), ['«Seconds between blocks»', '«Average»']);
+  assert.equal(one(legend, cls('chart-key-ref')).props.className, 'chart-key-ref');
+  assert.equal(text(one(legend, cls('chart-legend-value'))), '4,4 Sek.');
   assert.equal(one(line, cls('chart-plot')).props['aria-label'], '«Block time»');
   const hint = CHART_TEXT.find(value => value.startsWith('Use the left and right arrow keys'));
-  for (const word of ['Block time', 'Last 100 blocks', 'Range', 'Show table', 'Average 4,4 Sek.', hint]) assert.ok(seen.has(word), word);
-  for (const word of seen) assert.ok(CHART_TEXT.includes(word) || ['Block time', 'Last 100 blocks', 'Rows', 'Block', 'Average 4,4 Sek.'].includes(word), word);
+  for (const word of ['Block time', 'Last 100 blocks', 'Range', 'Show table', 'Average', hint]) assert.ok(seen.has(word), word);
+  for (const word of seen) assert.ok(CHART_TEXT.includes(word) || ['Block time', 'Last 100 blocks', 'Rows', 'Block', 'Seconds between blocks', 'Average'].includes(word), word);
   // The table note in German digits, as one text handed to t().
   const rows = Array.from({length: 1300}, (_, index) => ({key: index, a: String(index)}));
   const table = render(kit.ChartFrame, {title: 'Block time', table: {caption: 'Rows', columns: [{key: 'a', label: 'Block'}], rows}});
@@ -445,7 +454,7 @@ test('a legend item can be keyed with the marker it names, beside a line key', (
   const mark = one(key, node => node.type === 'rect');
   assert.equal(mark.props.className, 'chart-marker chart-s1');
   // The same small square as on the line, never a round dot.
-  assert.deepEqual([mark.props.x, mark.props.y, mark.props.width, mark.props.height, mark.props.rx], [2, 2, 8, 8, 2]);
+  assert.deepEqual([mark.props.x, mark.props.y, mark.props.width, mark.props.height, mark.props.rx], [2, 2, 8, 8, undefined]);
 });
 
 test('no chart draws a round dot: a marked point is a small square and a sparkline is its line alone', () => {
@@ -453,10 +462,13 @@ test('no chart draws a round dot: a marked point is a small square and a sparkli
   const round = node => node.type === 'circle';
   const line = render(kit.LineChart, {points: [{x: 0, y: 3}, {x: 1, y: 12, emphasis: true}, {x: 2, y: 4}], width: 400});
   assert.equal(nodes(line, round).length, 0);
-  assert.deepEqual(nodes(line, cls('chart-marker')).map(node => [node.type, node.props.width, node.props.rx]), [['rect', 8, 2]]);
+  assert.deepEqual(nodes(line, cls('chart-marker')).map(node => [node.type, node.props.width, node.props.rx]), [['rect', 8, undefined]]);
   const spark = render(kit.Sparkline, {values: [3, 4, 3, 5], width: 120});
   assert.equal(nodes(spark, round).length, 0); assert.equal(nodes(spark, cls('chart-marker')).length, 0);
   assert.equal(nodes(spark, cls('chart-spark-line')).length, 1);
+  // No mark is given a corner of its own: a corner on a mark this small would round it into a dot or a capsule.
+  for (const file of ['../src/charts.mjs', '../src/network-views.mjs', '../src/wallet-views.mjs'])
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /\brx:/, file);
   // The page's own drawings hold no circles either.
   for (const file of ['../src/charts.mjs', '../src/network-views.mjs', '../src/wallet-views.mjs'])
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /h\('circle'|"circle"/, file);

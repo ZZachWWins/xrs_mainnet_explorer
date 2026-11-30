@@ -75,6 +75,7 @@
     "Auto · dark": "Otomatis · gelap",
     "Auto · light": "Otomatis · terang",
     "Average": "Rata-rata",
+    "Average time to read the newest blocks": "Waktu rata-rata untuk membaca blok terbaru",
     "Back to Dashboard": "Kembali ke Ringkasan",
     "Back to Ledger": "Kembali ke Transaksi",
     "Back to Transactions": "Kembali ke Transaksi",
@@ -1260,10 +1261,6 @@
       "replace": "$1 dari $2"
     },
     {
-      "match": "^Average (.+) to read the newest blocks$",
-      "replace": "Rata-rata $1 untuk membaca blok terbaru"
-    },
-    {
       "match": "^Shortest (.+), longest (.+)$",
       "replace": "Tersingkat $1, terlama $2"
     },
@@ -1326,10 +1323,6 @@
     {
       "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
       "replace": "$1 transaksi belum memiliki waktu tercatat."
-    },
-    {
-      "match": "^Average (\\d.*)$",
-      "replace": "Rata-rata $1"
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

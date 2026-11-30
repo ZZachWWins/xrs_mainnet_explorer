@@ -75,6 +75,7 @@
     "Auto · dark": "自动 · 深色",
     "Auto · light": "自动 · 浅色",
     "Average": "平均",
+    "Average time to read the newest blocks": "读取最新区块的平均用时",
     "Back to Dashboard": "返回首页",
     "Back to Ledger": "返回交易列表",
     "Back to Transactions": "返回交易列表",
@@ -1260,10 +1261,6 @@
       "replace": "$1 / $2"
     },
     {
-      "match": "^Average (.+) to read the newest blocks$",
-      "replace": "读取最新区块平均用时 $1"
-    },
-    {
       "match": "^Shortest (.+), longest (.+)$",
       "replace": "最短 $1，最长 $2"
     },
@@ -1326,10 +1323,6 @@
     {
       "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
       "replace": "有 $1 笔交易暂无时间。"
-    },
-    {
-      "match": "^Average (\\d.*)$",
-      "replace": "平均 $1"
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

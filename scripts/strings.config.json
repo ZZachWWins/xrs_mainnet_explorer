@@ -108,7 +108,6 @@
     {"match": "^Average over the last (\\d[\\d.,’' ]*) blocks$", "example": "Average over the last 100 blocks", "replace": "Average over the last $1 blocks"},
     {"match": "^In the last (\\d[\\d.,’' ]*) blocks$", "example": "In the last 100 blocks", "replace": "In the last $1 blocks"},
     {"match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$", "example": "2 of 3", "replace": "$1 of $2", "keep": true, "note": "src/network-views.mjs: the Validators producing tile, \"2 of 3\" (a value handed to the tile, which the script cannot see)"},
-    {"match": "^Average (.+) to read the newest blocks$", "example": "Average 230 ms to read the newest blocks", "replace": "Average $1 to read the newest blocks"},
     {"match": "^Shortest (.+), longest (.+)$", "example": "Shortest 3 sec, longest 10.4 sec", "replace": "Shortest $1, longest $2"},
     {"match": "^(\\d[\\d.,’' ]*) in the last (\\d[\\d.,’' ]*) blocks$", "example": "2 in the last 100 blocks", "replace": "$1 in the last $2 blocks"},
     {"match": "^(\\d[\\d.,’' ]*) in the last block$", "example": "2 in the last block", "replace": "$1 in the last block"},
@@ -125,7 +124,6 @@
     {"match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$", "example": "77 transactions in the last 14 days.", "replace": "$1 transactions in the last 14 days."},
     {"match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$", "example": "2 of these days may still have more to count.", "replace": "$1 of these days may still have more to count."},
     {"match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$", "example": "3 transactions do not have a time yet.", "replace": "$1 transactions do not have a time yet."},
-    {"match": "^Average (\\d.*)$", "example": "Average 3.8 sec", "replace": "Average $1", "keep": true, "note": "src/charts.mjs: the reference line's label and value as one text, \"Average 3.8 sec\""},
     {"match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$", "example": "Showing the newest 50 of 120 rows; older rows are left out.", "replace": "Showing the newest $1 of $2 rows; older rows are left out."},
     {"match": "^Loading (.+?)…$", "example": "Loading something else…", "replace": "Loading $1…", "note": "a fallback: every known view name is written out in include"}
   ],

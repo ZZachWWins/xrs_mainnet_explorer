@@ -18,8 +18,9 @@ const SAMPLES = 60, DAYS = 14, DAILY_PAGES = 10, DAY_MS = 86_400_000;
 // The daily chart reads a block's time only to find where one day ends and the next begins: at most
 // this many in one pass. A block whose time could not be read is left alone for half an hour.
 const DAILY_READS = 40, MISSING_MS = 1_800_000;
-// A node clock two minutes ahead of this browser's is still "now"; no block of this chain is from before 2020.
-const FUTURE_MS = 120_000, EARLIEST_MS = 1_577_836_800_000;
+// A reader's own clock is often minutes off, so a block time up to a day ahead of it is still believed:
+// the gaps between blocks do not depend on this clock at all. No block of this chain is from before 2020.
+const FUTURE_MS = DAY_MS, EARLIEST_MS = 1_577_836_800_000;
 
 const ADDRESS = /^[A-Za-z0-9_.:-]{1,128}$/;
 const DIGITS = /^(?:0|[1-9]\d{0,39})$/;
@@ -101,19 +102,39 @@ export function newestRun(blocks) {
  * Each block with `seconds` since the previous produced block and `skipped`, how
  * many block numbers were passed over in between (a validator that missed its turn).
  * Both are null when the previous block is not known or a time is missing. Block times only
- * move forward, so a block dated earlier than one before it cannot be placed: nothing is
- * measured to it, and nothing from it to the block after.
+ * move forward, so a block whose time is out of line with the others cannot be placed (`placed`
+ * is false): nothing is measured to it, and nothing from it to the block after.
  */
 export function blockIntervals(blocks) {
   const all = list(blocks).filter(block => block && Number.isSafeInteger(block.slot));
-  let latest = -Infinity;
-  const inOrder = all.map(block => { const fits = Number.isFinite(block.time) && block.time >= latest; if (fits) latest = block.time; return fits; });
+  const placed = forwardRun(all.map(block => block.time));
   return all.map((block, index) => {
     const previous = index > 0 && block.linked === true ? all[index - 1] : null;
     const ordered = previous && previous.slot < block.slot;
-    const elapsed = ordered && inOrder[index] && inOrder[index - 1] ? (block.time - previous.time) / 1000 : null;
-    return {...block, seconds: elapsed, skipped: ordered ? block.slot - previous.slot - 1 : null};
+    const elapsed = ordered && placed.has(index) && placed.has(index - 1) ? (block.time - previous.time) / 1000 : null;
+    return {...block, placed: placed.has(index), seconds: elapsed, skipped: ordered ? block.slot - previous.slot - 1 : null};
   });
+}
+
+/**
+ * Which of a list of times, in block order, run forward together: the largest set in which no
+ * time is earlier than one before it. The few left out are the odd ones, whether one block is
+ * dated far ahead of its neighbours or far behind. Of two blocks that only disagree with each
+ * other, the earlier one is kept. Returns the set of kept positions.
+ */
+export function forwardRun(times) {
+  const all = list(times), tails = [], tailAt = [], before = new Array(all.length).fill(-1);
+  // Read from the newest back, so that a tie is settled in favour of the earlier block.
+  for (let index = all.length - 1; index >= 0; index--) {
+    if (!Number.isFinite(all[index])) continue;
+    const value = -all[index];
+    let low = 0, high = tails.length;
+    while (low < high) { const middle = (low + high) >> 1; if (tails[middle] <= value) low = middle + 1; else high = middle; }
+    tails[low] = value; tailAt[low] = index; before[index] = low > 0 ? tailAt[low - 1] : -1;
+  }
+  const kept = new Set();
+  for (let index = tails.length ? tailAt[tails.length - 1] : -1; index >= 0; index = before[index]) kept.add(index);
+  return kept;
 }
 
 /** Block time in seconds over the given intervals: average, median, last, shortest, longest. */

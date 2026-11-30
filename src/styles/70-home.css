@@ -46,6 +46,8 @@
 @supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}
 .home-stat-value .fiat{font:inherit;letter-spacing:inherit}
 .home-stat-sub{min-height:22px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+/* In a narrow box the line under a figure wraps rather than being cut: longer in some languages than in English. */
+@media(max-width:640px){.home-stat-sub{overflow:visible;white-space:normal;text-overflow:clip;text-wrap:balance}}
 .home-unit{color:var(--x-text-dim);font:600 14px/1 Inter,system-ui,sans-serif;letter-spacing:0}
 .home-missing{color:var(--x-text-faint)}
 /* A figure from an older price keeps showing as it is; its title says how old. */

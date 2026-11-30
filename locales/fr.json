@@ -75,6 +75,7 @@
   "Auto · dark": "Auto · sombre",
   "Auto · light": "Auto · clair",
   "Average": "Moyenne",
+  "Average time to read the newest blocks": "Temps moyen pour lire les derniers blocs",
   "Back to Dashboard": "Retour à l’aperçu",
   "Back to Ledger": "Retour aux transactions",
   "Back to Transactions": "Retour aux transactions",
@@ -1260,10 +1261,6 @@
    "replace": "$1 sur $2"
   },
   {
-   "match": "^Average (.+) to read the newest blocks$",
-   "replace": "En moyenne $1 pour lire les derniers blocs"
-  },
-  {
    "match": "^Shortest (.+), longest (.+)$",
    "replace": "Minimum : $1, maximum : $2"
   },
@@ -1326,10 +1323,6 @@
   {
    "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
    "replace": "Transactions sans date pour l’instant : $1."
-  },
-  {
-   "match": "^Average (\\d.*)$",
-   "replace": "Moyenne : $1"
   },
   {
    "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

@@ -236,7 +236,7 @@ test('while the history and block times are read the view says how far it is, th
     assert.deepEqual(titles(reading), [], 'no chart is drawn from a half-read history');
     release();
     const tree = await ui.ready();
-    assert.deepEqual(titles(tree), ['Balance', 'XRS in and out', 'Received from', 'Sent to', 'Activity by day']);
+    assert.deepEqual(titles(tree), ['Balance', 'XRS in and out', 'Activity by day', 'Received from', 'Sent to']);
     assert.deepEqual(ui.asked.feeds, [WALLET]); assert.deepEqual(ui.asked.accounts, [WALLET]);
     assert.equal(ui.asked.timers.length, 0, 'nothing is left waiting once every block time is known');
   } finally { ui.dispose(); }
@@ -249,7 +249,7 @@ test('the figures, the balance line and the lists match the wallet’s own trans
     // A young wallet opens on all of its history.
     assert.equal(button(tree, 'All').props['aria-pressed'], true);
     assert.deepEqual(find(tree, withClass('wallet-figures'))[0].children.map(clean),
-      ['Transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4', 'Longest streak 2 days Nov 26 – Nov 27']);
+      ['Lifetime transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4', 'Longest streak 2 days Nov 26 – Nov 27']);
     // The balance box is there because the transfers account for the balance; its table ends on the current balance.
     const expected = walletInsights({rows: HISTORY, times: slot => TIMES.get(slot), wallet: WALLET, balanceRaw: BALANCE, now: NOW, timeZone: 'UTC', range: 'all'});
     assert.equal(expected.balance.status, 'ready'); assert.equal(expected.balance.points.at(-1).balanceRaw, BALANCE);
@@ -317,7 +317,7 @@ test('the range scopes the figures, the bars and the lists', async () => {
     let tree = await ui.ready();
     assert.deepEqual(['7 days', '30 days', '90 days', 'All'].map(label => button(tree, label).props['aria-pressed']), [false, false, false, true]);
     assert.equal(find(tree, withClass('chart-bar-slot')).length, 21, 'one bar slot per day since the first transaction');
-    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 6 3 received · 3 sent$/);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Lifetime transactions 6 3 received · 3 sent$/);
     assert.match(clean(find(find(tree, withClass('wallet-parties'))[0], withClass('wallet-party'))[0]), /104 XRS .* 3 transfers$/);
     button(tree, '7 days').props.onClick();
     tree = await ui.ready(2);
@@ -338,7 +338,7 @@ test('the balance box is left out whenever the transfers cannot account for the 
     const ui = chartsView({account});
     try {
       const tree = await ui.ready();
-      assert.deepEqual(titles(tree), ['XRS in and out', 'Received from', 'Sent to', 'Activity by day']);
+      assert.deepEqual(titles(tree), ['XRS in and out', 'Activity by day', 'Received from', 'Sent to']);
       assert.equal(find(tree, withClass('wallet-balance')).length, 0);
       assert.doesNotMatch(clean(tree), /not available|unavailable|could not/i, 'no empty frame and no apology');
     } finally { ui.dispose(); }
@@ -365,7 +365,7 @@ test('a block time that cannot be read is said in words, tried again later, and 
     tree = await ui.ready();
     assert.equal(find(tree, withClass('wallet-charts-note')).length, 0);
     assert.equal(titles(tree)[0], 'Balance');
-    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 5 /);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Lifetime transactions 5 /);
   } finally { ui.dispose(); }
 });
 
@@ -462,7 +462,7 @@ test('at most 300 transactions are read when the rows carry no time, and 1,000 w
   const short = chartsView({feed: paged(long(250)), collect: collectActivity, reader: async slot => NOW - (2200 - slot) * 60_000});
   try {
     const tree = await short.ready(12);
-    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 250 /);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Lifetime transactions 250 /);
     assert.equal(find(tree, withClass('wallet-charts-note')).length, 0);
   } finally { short.dispose(); }
 });
@@ -760,4 +760,31 @@ test('the charts stylesheet draws no pill, no stripe and no literal color', () =
   assert.doesNotMatch(css, /text-transform:\s*uppercase/);
   const built = readFileSync(new URL('../dist/experience.css', import.meta.url), 'utf8');
   for (const rule of ['.wallet-charts{', '.wallet-party{', '.wallet-day{']) assert.ok(built.includes(rule), 'missing from the built stylesheet: ' + rule);
+});
+
+test('a history cut to its newest part draws only the days it covers, and leaves out what only a whole history can say', async () => {
+  // 1,200 transfers, one every two hours: the newest 300 reach back 25 days, and the wallet is 100 days old.
+  const rows = Array.from({length: 1200}, (_, i) => ({...row(1200 - i, 5000 - i, i % 3 ? 'out' : 'in', 1), timestamp: null}));
+  const known = new Map(rows.map((item, i) => [item.slot, NOW - i * 2 * 3_600_000]));
+  const ui = chartsView({feed: paged(rows), collect: collectActivity, times: known, account: {balance: xrs(5000)}});
+  try {
+    let tree = await ui.ready(40);
+    assert.deepEqual(find(tree, withClass('wallet-charts-note'))[0].children.map(clean), ['These charts use the newest 300 transactions.']);
+    // Nothing that needs the whole history is claimed: no lifetime label, no age, no streak.
+    assert.deepEqual(find(find(tree, withClass('wallet-figures'))[0], node => node.type === 'dt').map(clean), ['Transactions']);
+    // Ninety days are asked for; the charts reach back only as far as the rows that were read.
+    button(tree, '90 days').props.onClick();
+    tree = await ui.ready(4);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children.find(Boolean)), /^Transactions 300 /);
+    const insights = walletInsights({rows: rows.slice(0, 300), times: slot => known.get(slot) ?? null, wallet: WALLET, balanceRaw: xrs(5000), now: NOW, timeZone: 'UTC',
+      range: 90, coveredFrom: known.get(rows[299].slot)});
+    assert.equal(insights.range.days, 26, 'the range starts on the day of the oldest row read');
+    assert.ok(insights.daily.every(day => day.count > 0), 'no empty day is drawn for a time nobody read');
+    // The balance line starts at the first transfer read: there is no made-up point at the start of the range.
+    assert.ok(insights.balance.points.every(point => point.signature !== null));
+    assert.ok(insights.calendar.weeks.flat().filter(day => day.inRange).length <= 26);
+    // The same rows as a whole history behave as before.
+    const whole = walletInsights({rows: rows.slice(0, 300), times: slot => known.get(slot) ?? null, wallet: WALLET, balanceRaw: xrs(5000), now: NOW, timeZone: 'UTC', range: 90});
+    assert.equal(whole.range.days, 90); assert.equal(whole.balance.points[0].signature, null);
+  } finally { ui.dispose(); }
 });

@@ -75,6 +75,7 @@
     "Auto · dark": "자동 · 다크",
     "Auto · light": "자동 · 라이트",
     "Average": "평균",
+    "Average time to read the newest blocks": "최신 블록을 읽는 데 걸리는 평균 시간",
     "Back to Dashboard": "대시보드로 돌아가기",
     "Back to Ledger": "트랜잭션 목록으로",
     "Back to Transactions": "트랜잭션 목록으로",
@@ -1260,10 +1261,6 @@
       "replace": "$1 / $2"
     },
     {
-      "match": "^Average (.+) to read the newest blocks$",
-      "replace": "최신 블록을 읽는 데 평균 $1"
-    },
-    {
       "match": "^Shortest (.+), longest (.+)$",
       "replace": "최단 $1, 최장 $2"
     },
@@ -1326,10 +1323,6 @@
     {
       "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
       "replace": "트랜잭션 $1건은 아직 시각이 없어요."
-    },
-    {
-      "match": "^Average (\\d.*)$",
-      "replace": "평균 $1"
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

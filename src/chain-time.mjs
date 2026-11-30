@@ -88,7 +88,7 @@ export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs =
   maxEntries = 5000, retryMs = 20_000, maxWaitMs = 15_000, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   storage = null, storageKey = 'xeris:explorer:block-times:v1', persistAfterMs = 3_600_000, maxStored = 3000} = {}) {
   const known = new Map(), pending = new Map(), failed = new Map();
-  let nextStart = 0, pausedUntil = 0, penalty = 0, dirty = false;
+  let nextStart = 0, pausedUntil = 0, penalty = 0, refusals = 0, dirty = false;
   const valid = slot => Number.isSafeInteger(slot) && slot > 0;
   // Definitive answers: this source does not hold the block. Asking again would not change it.
   const ABSENT = new Set(['NOT_INDEXED', 'RECORD_UNAVAILABLE', 'RECORD_MISMATCH']);
@@ -171,11 +171,15 @@ export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs =
           await turn();
           if (!active()) return;
           const result = await attempt(slot, force || tries.has(slot));
-          if (result.value !== null) { penalty = 0; changed = true; if (active() && ++reported % 4 === 0) onProgress(); continue; }
+          if (result.value !== null) { penalty = 0; refusals = 0; changed = true; if (active() && ++reported % 4 === 0) onProgress(); continue; }
           if (!result.transient) continue;
           tries.set(slot, (tries.get(slot) || 0) + 1);
-          if (result.waitMs > 0) notBefore.set(slot, now() + result.waitMs + 250);
-          else {
+          if (result.waitMs > 0) {
+            notBefore.set(slot, now() + result.waitMs + 250);
+            // One refusal holds back only its own block. A second in a row means the source itself is busy,
+            // so every caller waits the time it asked for rather than reading on at full pace.
+            if (++refusals >= 2) pausedUntil = Math.max(pausedUntil, now() + result.waitMs);
+          } else {
             penalty = Math.min(maxBackoffMs, penalty ? penalty * 2 : backoffMs);
             pausedUntil = Math.max(pausedUntil, now() + penalty);
           }

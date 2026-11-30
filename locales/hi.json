@@ -75,6 +75,7 @@
   "Auto · dark": "ऑटो · डार्क",
   "Auto · light": "ऑटो · लाइट",
   "Average": "औसत",
+  "Average time to read the newest blocks": "नए ब्लॉक पढ़ने में लगने वाला औसत समय",
   "Back to Dashboard": "डैशबोर्ड पर वापस",
   "Back to Ledger": "बहीखाते पर वापस",
   "Back to Transactions": "ट्रांज़ैक्शन पर वापस",
@@ -1260,10 +1261,6 @@
    "replace": "$2 में से $1"
   },
   {
-   "match": "^Average (.+) to read the newest blocks$",
-   "replace": "नए ब्लॉक पढ़ने में औसतन $1"
-  },
-  {
    "match": "^Shortest (.+), longest (.+)$",
    "replace": "सबसे कम $1, सबसे ज़्यादा $2"
   },
@@ -1326,10 +1323,6 @@
   {
    "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
    "replace": "$1 ट्रांज़ैक्शन का समय अभी उपलब्ध नहीं है।"
-  },
-  {
-   "match": "^Average (\\d.*)$",
-   "replace": "औसत $1"
   },
   {
    "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

@@ -75,6 +75,7 @@
   "Auto · dark": "Авто · тёмная",
   "Auto · light": "Авто · светлая",
   "Average": "Среднее",
+  "Average time to read the newest blocks": "Среднее время получения новых блоков",
   "Back to Dashboard": "Назад к обзору",
   "Back to Ledger": "Назад к транзакциям",
   "Back to Transactions": "Назад к транзакциям",
@@ -1260,10 +1261,6 @@
    "replace": "$1 из $2"
   },
   {
-   "match": "^Average (.+) to read the newest blocks$",
-   "replace": "В среднем $1 на получение новых блоков"
-  },
-  {
    "match": "^Shortest (.+), longest (.+)$",
    "replace": "Минимум: $1, максимум: $2"
   },
@@ -1326,10 +1323,6 @@
   {
    "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
    "replace": "Транзакций, время которых пока неизвестно: $1."
-  },
-  {
-   "match": "^Average (\\d.*)$",
-   "replace": "Среднее: $1"
   },
   {
    "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

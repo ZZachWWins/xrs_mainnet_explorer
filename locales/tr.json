@@ -75,6 +75,7 @@
     "Auto · dark": "Otomatik · koyu",
     "Auto · light": "Otomatik · açık",
     "Average": "Ortalama",
+    "Average time to read the newest blocks": "En yeni blokları okumanın ortalama süresi",
     "Back to Dashboard": "Ana panele dön",
     "Back to Ledger": "İşlemlere dön",
     "Back to Transactions": "İşlemlere dön",
@@ -1260,10 +1261,6 @@
       "replace": "$1 / $2"
     },
     {
-      "match": "^Average (.+) to read the newest blocks$",
-      "replace": "En yeni blokları okumak ortalama $1 sürüyor"
-    },
-    {
       "match": "^Shortest (.+), longest (.+)$",
       "replace": "En kısa $1, en uzun $2"
     },
@@ -1326,10 +1323,6 @@
     {
       "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
       "replace": "$1 işlemin henüz zaman bilgisi yok."
-    },
-    {
-      "match": "^Average (\\d.*)$",
-      "replace": "Ortalama $1"
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",

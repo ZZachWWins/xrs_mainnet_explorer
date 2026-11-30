@@ -4,7 +4,7 @@ import {NETWORKS} from '../src/network.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
 import {RANGES, telemetryBlock, mergeBlocks, newestRun, blockIntervals, blockTimeSummary, transactionRate, producerCounts,
   validatorActivity, dailyBuckets, dailyTransactions, dayKey, readerTimeZone, backoffDelay, createTelemetry,
-  plausibleTime, nextDayReads, readDayCounts, writeDayCounts} from '../src/telemetry.mjs';
+  plausibleTime, forwardRun, nextDayReads, readDayCounts, writeDayCounts} from '../src/telemetry.mjs';
 
 const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
 const row = (slot, time, extra = {}) => ({slot, hash: 'h' + slot, proposer: 'validatorA', tx_count: 0, poh_timestamp: time, ...extra});
@@ -701,8 +701,10 @@ test('a page of blocks is never written to storage, and a failed one neither ret
 
 test('a block dated 1970 or in the future has no time, and nothing is measured to or from a block out of order', () => {
   assert.equal(plausibleTime(T0, T0), T0);
-  assert.equal(plausibleTime(T0 + 119_000, T0), T0 + 119_000, 'a node clock a little ahead is still now');
-  assert.equal(plausibleTime(T0 + 121_000, T0), null);
+  // A reader's clock is often minutes slow, which makes a new block look minutes ahead: it keeps its time.
+  assert.equal(plausibleTime(T0 + 180_000, T0), T0 + 180_000);
+  assert.equal(plausibleTime(T0 + 86_400_000, T0), T0 + 86_400_000);
+  assert.equal(plausibleTime(T0 + 86_400_001, T0), null, 'more than a day ahead is not a block time');
   assert.equal(plausibleTime(5_000_000, T0), null);
   assert.equal(plausibleTime(NaN, T0), null);
   assert.equal(plausibleTime(5_000_000), 5_000_000, 'without a clock only the shape is checked');
@@ -715,6 +717,29 @@ test('a block dated 1970 or in the future has no time, and nothing is measured t
   const list = mergeBlocks([], [row(1, T0), row(2, T0 + 3000), row(3, T0 - 86_400_000), row(4, T0 + 9000), row(5, T0 + 12_000)]);
   assert.deepEqual(blockIntervals(list).map(item => item.seconds), [null, 3, null, null, 3]);
   assert.equal(blockTimeSummary(blockIntervals(list)).longest, 3, 'no wait of a day is invented');
+  // A block dated well ahead of its neighbours is the odd one: the blocks after it keep their gaps.
+  const ahead = mergeBlocks([], [0, 2, 4, 100, 8, 10, 12, 14].map((seconds, index) => row(index + 1, T0 + seconds * 1000)));
+  const measured = blockIntervals(ahead);
+  assert.deepEqual(measured.map(item => item.seconds), [null, 2, 2, null, null, 2, 2, 2]);
+  assert.deepEqual(measured.map(item => item.placed), [true, true, true, false, true, true, true, true]);
+  assert.equal(blockTimeSummary(measured).longest, 2);
+  // Of two blocks that only disagree with each other, the earlier one is believed; equal times are in order.
+  assert.deepEqual([...forwardRun([0, 2, 1, 4])].sort(), [0, 1, 3]);
+  assert.deepEqual([...forwardRun([5, 5, NaN, 6])].sort(), [0, 1, 3]);
+  assert.deepEqual([...forwardRun([])], []);
+});
+
+test('a reader whose clock is minutes slow still gets block times, gaps and marks', async () => {
+  const {clock, chain, store} = setup();
+  // Every block the node serves looks three minutes ahead of this browser's clock.
+  for (const block of chain.blocks) block.poh_timestamp += 180_000;
+  store.start();
+  await clock.advance(1000);
+  const view = store.snapshot();
+  assert.ok(view.blocks.list.length > 0);
+  assert.ok(view.blocks.list.every(block => Number.isFinite(block.time)), 'no block lost its time');
+  assert.ok(Number.isFinite(view.blockTime.average));
+  store.stop();
 });
 
 test('one block from next year in the node\'s answer does not stretch the block time or the rate', async () => {

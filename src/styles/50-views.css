@@ -148,3 +148,10 @@
  .tx-headline{isolation:isolate}
  .tx-headline a::after{z-index:-1}
 }
+
+/* The older pages' back link and their "raw state" disclosure are a single line of text: on a touch
+   screen each gets room to be pressed. */
+@media(pointer:coarse),(max-width:640px){
+  #explorer-content a.text-text-dim.mb-6{display:inline-flex;align-items:center;min-height:44px}
+  #explorer-content details>summary.text-text-dim{padding-block:12px}
+}

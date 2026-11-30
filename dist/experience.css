@@ -610,7 +610,8 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
- .explorer-search select{max-width:106px;padding:0 26px 0 10px}
+ /* Wide enough for the longest "any type" in the languages offered; a shorter one takes only the room it needs. */
+ .explorer-search select{max-width:134px;padding:0 26px 0 10px}
  .explorer-search-type-icon{right:7px}
  .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px 14px}
 }
@@ -779,6 +780,13 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  .tx-headline a::after{z-index:-1}
 }
 
+/* The older pages' back link and their "raw state" disclosure are a single line of text: on a touch
+   screen each gets room to be pressed. */
+@media(pointer:coarse),(max-width:640px){
+  #explorer-content a.text-text-dim.mb-6{display:inline-flex;align-items:center;min-height:44px}
+  #explorer-content details>summary.text-text-dim{padding-block:12px}
+}
+
 /* Values in the reader's currency and name tags that ui_money.py adds to the
    recovered compiled views. Every colour is a design token, so the light and dark
    themes stay in step. Where there is no value the amount stands alone and still
@@ -874,6 +882,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}
 .home-stat-value .fiat{font:inherit;letter-spacing:inherit}
 .home-stat-sub{min-height:22px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+/* In a narrow box the line under a figure wraps rather than being cut: longer in some languages than in English. */
+@media(max-width:640px){.home-stat-sub{overflow:visible;white-space:normal;text-overflow:clip;text-wrap:balance}}
 .home-unit{color:var(--x-text-dim);font:600 14px/1 Inter,system-ui,sans-serif;letter-spacing:0}
 .home-missing{color:var(--x-text-faint)}
 /* A figure from an older price keeps showing as it is; its title says how old. */
@@ -1069,8 +1079,6 @@ html[data-theme="light"]{
 .chart-spark-line{fill:none;stroke:var(--x-chart-muted);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .chart-marker{fill:var(--chart-ink);stroke:var(--x-chart-surface);stroke-width:2}
 .chart-ref-line{stroke:var(--x-chart-ref);stroke-width:1;shape-rendering:crispEdges}
-/* The average's label keeps a ring of card color, so it stays readable where the line crosses it. */
-.chart-ref-label{fill:var(--x-text-body);font:500 12px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--x-chart-surface);stroke-width:4px;stroke-linejoin:round}
 .chart-tick-mark,.chart-lane-key{fill:var(--chart-ink)}
 .chart-tick-mark.is-active{stroke:var(--x-chart-surface);stroke-width:2}
 .chart-crosshair{stroke:var(--x-chart-crosshair);stroke-width:1;shape-rendering:crispEdges;pointer-events:none}
@@ -1081,12 +1089,13 @@ html[data-theme="light"]{
 
 /* One horizontal bar split into shares, with 2px of card between the parts. */
 .chart-share-bar{display:flex;gap:2px;height:28px}
-.chart-share-part{display:flex;align-items:center;min-width:0;padding:0 8px;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
+/* On a touch screen the bar keeps its height and gains room above and below to be pressed. */
+@media(pointer:coarse){.chart-share .chart-plot{padding-block:8px}}
+.chart-share-part{min-width:0;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
 /* The part being read is lifted by a ring of card color and its own ink. */
 .chart-share-part.is-active{box-shadow:0 0 0 2px var(--x-chart-surface),0 0 0 4px var(--chart-ink)}
 /* The share bar's tooltip opens above it, so it never covers the legend it explains. */
 .chart-share .chart-tip{top:auto;bottom:calc(100% + 8px)}
-.chart-share-text{color:var(--chart-on);font:600 13px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* The tooltip: the value is the strong part, the name after it is quieter. */
 .chart-tip{position:absolute;top:8px;z-index:2;box-sizing:border-box;min-width:120px;max-width:min(280px,70%);padding:8px 12px;border:1px solid var(--x-chart-tip-edge);
@@ -1095,13 +1104,16 @@ html[data-theme="light"]{
 .chart-tip-row{display:flex;align-items:baseline;gap:8px;min-width:0}
 .chart-tip-value{color:var(--x-text);font:600 14px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .chart-tip-label{min-width:0;color:var(--x-text-dim);overflow-wrap:anywhere}
-.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;border-radius:1px;background:var(--chart-ink);transform:translateY(-4px)}
-.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--chart-ink)}
+.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;background:var(--chart-ink);transform:translateY(-4px)}
+/* The key of a reference line, such as an average: the same thin neutral rule the plot draws. */
+.chart-key-ref{flex:none;display:inline-block;width:12px;height:1px;background:var(--x-chart-ref);transform:translateY(-4px)}
+.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;background:var(--chart-ink)}
 .chart-key-mark{flex:none;display:block;overflow:visible}
 
 .chart-legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:12px 0 0;padding:0;list-style:none}
 .chart-legend-item{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--x-text-body);font:500 14px/1.4 Inter,system-ui,sans-serif}
 .chart-legend-value{color:var(--x-text-dim);font-weight:400;font-variant-numeric:tabular-nums}
+.chart-legend-share{color:var(--x-text);font-weight:600;font-variant-numeric:tabular-nums}
 
 .chart-spark{min-width:0}
 .chart-empty{display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:var(--x-radius-small,4px);background:var(--x-bg-inset)}
@@ -1205,8 +1217,9 @@ html[data-theme="light"]{
 .network-money{display:inline-flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
 .network-money .fiat-secondary{color:var(--x-text-dim);font-size:13px}
 .network-meter-row{display:grid;grid-template-columns:minmax(72px,140px) 3.5em 3em;align-items:center;gap:12px}
-.network-meter{display:block;height:8px;overflow:hidden;border-radius:var(--x-radius-small,4px);background:var(--x-chart-grid)}
-.network-meter-fill{display:block;height:100%;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
+/* A thin bar is square at both ends: a corner as large as half its height would draw a round cap. */
+.network-meter{display:block;height:8px;overflow:hidden;background:var(--x-chart-grid)}
+.network-meter-fill{display:block;height:100%;background:var(--chart-ink)}
 .network-meter-row>.network-num{text-align:end}
 .network-meter-share{color:var(--x-text-dim);font-size:14px;text-align:end}
 .network-table .is-idle{color:var(--x-text-dim)}
@@ -1216,6 +1229,8 @@ html[data-theme="light"]{
 .network-figures-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 24px;margin:4px 0 0}
 .network-figures-grid.is-two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:640px}
 .network-figure{min-width:0}
+/* Figures in one row share their rows, so a label that wraps moves the whole row's values down together. */
+@supports(grid-template-rows:subgrid){.network-figure{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0}.network-figure dt{align-self:end}}
 .network-figure dt{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif}
 .network-figure-value{min-height:32px;margin:4px 0 0;overflow-wrap:anywhere;color:var(--x-text);font:700 22px/32px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .network-figure-value .fiat{font:inherit;letter-spacing:inherit}
@@ -1240,6 +1255,8 @@ html[data-theme="light"]{
   #root .network-table .is-numeric,.network-table .is-numeric{text-align:start}
   .network-table td[data-label]::before{content:attr(data-label);display:block;margin:0 0 2px;color:var(--x-text-dim);font:400 13px/1.4 Inter,system-ui,sans-serif}
   .network-table td.is-wide{grid-column:1/-1}
+  /* The last cell already says "Producing" or "No blocks in this range": its heading above it would only repeat it. */
+  .network-table td.is-producing[data-label]::before,.network-table td.is-idle[data-label]::before{display:none}
   .network-money{align-items:flex-start}
   #root .network-table td .network-link{min-height:0}
 }
@@ -1317,6 +1334,11 @@ html[data-theme="light"]{
 /* Received from / Sent to: the amount leads; the share is drawn as a thin bar with its
    figure and the number of transfers beside it. */
 .wallet-parties-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;min-width:0}
+/* The daily bars and the small calendar share a row on a wide page; each keeps its own box. */
+.wallet-flow-row{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+@media(min-width:1100px){.wallet-flow-row{grid-template-columns:minmax(0,2fr) minmax(320px,1fr)}}
+/* In the narrow box the table button stays beside the heading; the sentence under it wraps instead. */
+.wallet-flow-row .chart-frame-text{flex-basis:150px}
 .wallet-party-list{margin:10px 0 0;padding:0;list-style:none}
 .wallet-party{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px 16px;padding:12px 0;border-top:1px solid var(--x-border-soft)}
 .wallet-party:first-child{padding-top:2px;border-top:0}
@@ -1330,8 +1352,8 @@ html[data-theme="light"]{
 .wallet-party-amount{text-align:end}
 .wallet-party-xrs{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif}
 .wallet-party-share{grid-column:1/-1;display:flex;align-items:center;gap:12px;min-width:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
-.wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;border-radius:2px;background:var(--x-chart-grid);overflow:hidden}
-.wallet-party-bar{display:block;height:100%;border-radius:2px;background:var(--chart-ink)}
+.wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;background:var(--x-chart-grid);overflow:hidden}
+.wallet-party-bar{display:block;height:100%;background:var(--chart-ink)}
 .wallet-party-percent{flex:none;min-width:5ch;color:var(--x-text-body);font-weight:600;text-align:end}
 .wallet-party-count{flex:none;min-width:11ch;font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap}
 .wallet-parties-empty{margin:10px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
@@ -1348,7 +1370,7 @@ html[data-theme="light"]{
 .wallet-day.is-active{stroke:var(--x-text);stroke-width:2}
 .wallet-calendar-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:14px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
 .wallet-calendar-scale{display:inline-flex;gap:3px}
-.wallet-day-key{display:block;width:12px;height:12px;border-radius:3px;background:var(--day-ink)}
+.wallet-day-key{display:block;width:12px;height:12px;background:var(--day-ink)}
 .wallet-calendar-busiest{margin-inline-start:16px;color:var(--x-text-body);font-variant-numeric:tabular-nums}
 
 @media(max-width:899px){

@@ -70,7 +70,7 @@ export function bucketDays(daily, maxBars = MAX_BARS) {
 /** A bar hanging from its baseline: square where it meets the axis, round at the data end. */
 export function hangingBarPath(x, y, width, height, radius = 4) {
   if (![x, y, width, height].every(finite) || width <= 0 || height <= 0) return '';
-  const r = clamp(Math.min(radius, width / 2, height), 0, 4), bottom = y + height, right = x + width;
+  const r = width >= 12 && height >= 4 ? clamp(Math.min(radius, height), 0, 4) : 0, bottom = y + height, right = x + width;
   if (r <= 0) return `M${px(x)},${px(y)}V${px(bottom)}H${px(right)}V${px(y)}Z`;
   return `M${px(x)},${px(y)}V${px(bottom - r)}A${px(r)},${px(r)} 0 0 0 ${px(x + r)},${px(bottom)}H${px(right - r)}` +
     `A${px(r)},${px(r)} 0 0 0 ${px(right)},${px(bottom - r)}V${px(y)}Z`;
@@ -196,7 +196,7 @@ export function calendarStep(key, active, cells) {
  * with a number or a date in it ("6 days", "Since Nov 26, 2026") is one text on the page and is
  * answered by a pattern in the catalog; only its form for exactly one is listed here.
  */
-export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '90 days', 'All', 'Transactions', 'Active for', 'Days active', 'Longest streak',
+export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '90 days', 'All', 'Transactions', 'Lifetime transactions', 'Active for', 'Days active', 'Longest streak',
   '1 day', 'Balance', 'XRS balance after each transfer.', 'Change', 'Balance over time',
   'Balance after each transfer, newest first', 'Time', 'Change (XRS)', 'Balance (XRS)', 'Start of this range',
   'XRS in and out', 'Received above the line and sent below it, for each day.', 'Each bar covers more than one day.', 'Received', 'Sent', 'Net',
@@ -423,7 +423,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
           ...layout.months.map(month => h('text', {key: 'm' + month.day, className: 'chart-tick', x: month.x, y: 12}, utcDay(month.day, {month: 'short'}))),
           ...weekdays.map(day => h('text', {key: 'w' + day.row, className: 'chart-tick', x: 0, y: layout.top + day.row * reach + layout.size / 2, dy: '0.32em'}, day.text)),
           ...cells.map((item, index) => h('rect', {key: item.day, className: 'wallet-day is-level-' + item.level + (index === at ? ' is-active' : ''),
-            x: item.x, y: item.y, width: item.size, height: item.size, rx: 3}))),
+            x: item.x, y: item.y, width: item.size, height: item.size}))),
         at >= 0 ? tooltip(title, rows, cell.x + layout.size / 2, drawing.width) : null,
         h('span', {className: 'chart-sr', 'aria-live': 'polite'}, at >= 0 ? spoken(title, rows) : '')),
       h('span', {id: hintId, className: 'chart-sr'}, say('Use the arrow keys to move between days. Press Escape to clear.')),
@@ -517,12 +517,19 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     const clock = React.useMemo(() => now(), [key, settled, stamp]);
     const timeOf = slot => attempt(() => times.get(slot));
     // The first look at the whole history decides the opening range; a reader's own choice then stands.
-    const overall = React.useMemo(() => settled ? walletInsights({rows: current.rows, times: timeOf, wallet: address, now: clock, timeZone, range: 'all'}) : null, [key, settled, stamp]);
+    // A history cut to its newest part covers only the time since its oldest row; the charts must not go further back.
+    const coveredFrom = React.useMemo(() => {
+      if (!settled || !current.capped) return null;
+      let oldest = Infinity;
+      for (const row of current.rows) { const time = timeOf(row?.slot); if (Number.isFinite(time) && time < oldest) oldest = time; }
+      return Number.isFinite(oldest) ? oldest : null;
+    }, [key, settled, stamp]);
+    const overall = React.useMemo(() => settled ? walletInsights({rows: current.rows, times: timeOf, wallet: address, now: clock, timeZone, range: 'all', coveredFrom}) : null, [key, settled, stamp, coveredFrom]);
     const range = choice.key === key && choice.range !== null ? choice.range : overall ? defaultRange(overall.activity.firstTime, clock) : 'all';
     const insights = React.useMemo(() => settled ? walletInsights({rows: current.rows, times: timeOf, wallet: address, balanceRaw: held.balanceRaw,
-      earnsRewards: held.earnsRewards, now: clock, timeZone, range}) : null, [key, settled, stamp, range, held.balanceRaw, held.earnsRewards]);
+      earnsRewards: held.earnsRewards, now: clock, timeZone, range, coveredFrom}) : null, [key, settled, stamp, range, held.balanceRaw, held.earnsRewards, coveredFrom]);
     const calendar = React.useMemo(() => settled ? walletInsights({rows: current.rows, times: timeOf, wallet: address, now: clock, timeZone, range: CALENDAR_DAYS,
-      weekStart: firstDayOfWeek(lang())}).calendar : null, [key, settled, stamp]);
+      weekStart: firstDayOfWeek(lang()), coveredFrom}).calendar : null, [key, settled, stamp, coveredFrom]);
 
     if (current.status === 'error') return h('div', {className: 'wallet-charts'}, h('section', {className: 'history-state', role: 'alert'},
       h('h3', null, say('Charts could not be loaded')), h('p', null, say('The network could not be reached.')),
@@ -548,24 +555,28 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
             onClick: () => setChoice({key, range: value})}, say(label))))),
         notes.length ? h('p', {className: 'wallet-charts-note', role: 'status'}, ...notes.flatMap((text, index) => [index ? ' ' : null, h('span', {key: index}, text)])) : null),
       h('dl', {className: 'history-metrics activity-summary wallet-figures'},
-        fact('Transactions', figure(whole(counts.transactions)), say(`${whole(counts.received)} received · ${whole(counts.sent)} sent`)),
-        // How long the wallet has been active is only known from its whole history.
+        // On the whole history, with every transaction counted, this is the wallet's lifetime count and says so.
+        fact(range === 'all' && !current.capped && !counts.undated ? 'Lifetime transactions' : 'Transactions', figure(whole(counts.transactions)),
+          say(`${whole(counts.received)} received · ${whole(counts.sent)} sent`)),
+        // How long the wallet has been active, on how many days and its longest run are only known from its whole history.
         current.capped ? null : fact('Active for', activity.firstTime === null ? '—' : daysText(activity.activeForDays),
           // The word and the date are one text; the exact time is in the title, the same for every reader.
           activity.firstTime === null ? null : h('span', {title: formatUTC(activity.firstTime)}, say(`Since ${dayName(activity.firstTime)}`))),
-        fact('Days active', figure(whole(activity.activeDays))),
-        fact('Longest streak', daysText(activity.longestRun.days), activity.longestRun.days > 1
+        current.capped ? null : fact('Days active', figure(whole(activity.activeDays))),
+        current.capped ? null : fact('Longest streak', daysText(activity.longestRun.days), activity.longestRun.days > 1
           ? figure(`${shortDay(attempt(() => Date.parse(activity.longestRun.first + 'T12:00:00Z'), 0))} – ${shortDay(attempt(() => Date.parse(activity.longestRun.last + 'T12:00:00Z'), 0))}`) : null)),
       insights.balance.status === 'ready' && insights.balance.points.length ? h(charts.ChartFrame, {title: 'Balance', level: 3, className: 'wallet-frame', summary: 'XRS balance after each transfer.', table: balanceTable(insights)},
         h(BalanceChart, {insights})) : null,
-      h(charts.ChartFrame, {title: 'XRS in and out', level: 3, className: 'wallet-frame', table: moved ? flowTable(groups) : null,
-        summary: groups.some(group => group.days > 1) ? 'Each bar covers more than one day.' : 'Received above the line and sent below it, for each day.'},
-        moved ? h(FlowChart, {groups}) : h('p', {className: 'wallet-parties-empty'}, say('No transactions in this range.'))),
+      // The calendar is a small drawing: on a wide page it sits beside the daily bars rather than alone in a wide box.
+      h('div', {className: 'wallet-flow-row'},
+        h(charts.ChartFrame, {title: 'XRS in and out', level: 3, className: 'wallet-frame', table: moved ? flowTable(groups) : null,
+          summary: groups.some(group => group.days > 1) ? 'Each bar covers more than one day.' : 'Received above the line and sent below it, for each day.'},
+          moved ? h(FlowChart, {groups}) : h('p', {className: 'wallet-parties-empty'}, say('No transactions in this range.'))),
+        h(charts.ChartFrame, {title: 'Activity by day', level: 3, className: 'wallet-frame', summary: 'Transactions on each day over the last three months.', table: calendarTable(calendar)},
+          h(CalendarChart, {calendar}))),
       h('div', {className: 'wallet-parties-row'},
         parties('Received from', insights.counterparties.received, 'Nothing received in this range.', 0),
-        parties('Sent to', insights.counterparties.sent, 'Nothing sent in this range.', 1)),
-      h(charts.ChartFrame, {title: 'Activity by day', level: 3, className: 'wallet-frame', summary: 'Transactions on each day over the last three months.', table: calendarTable(calendar)},
-        h(CalendarChart, {calendar})));
+        parties('Sent to', insights.counterparties.sent, 'Nothing sent in this range.', 1)));
   }
 
   return Object.freeze({WalletCharts});

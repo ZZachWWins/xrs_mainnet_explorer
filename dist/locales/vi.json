@@ -75,6 +75,7 @@
   "Auto · dark": "Tự động · tối",
   "Auto · light": "Tự động · sáng",
   "Average": "Trung bình",
+  "Average time to read the newest blocks": "Thời gian trung bình để đọc các khối mới nhất",
   "Back to Dashboard": "Về trang tổng quan",
   "Back to Ledger": "Quay lại Giao dịch",
   "Back to Transactions": "Quay lại Giao dịch",
@@ -1260,10 +1261,6 @@
    "replace": "$1/$2"
   },
   {
-   "match": "^Average (.+) to read the newest blocks$",
-   "replace": "Trung bình mất $1 để đọc các khối mới nhất"
-  },
-  {
    "match": "^Shortest (.+), longest (.+)$",
    "replace": "Ngắn nhất $1, dài nhất $2"
   },
@@ -1326,10 +1323,6 @@
   {
    "match": "^(\\d[\\d.,’' ]*) transactions do not have a time yet\\.$",
    "replace": "$1 giao dịch chưa có thời gian."
-  },
-  {
-   "match": "^Average (\\d.*)$",
-   "replace": "Trung bình $1"
   },
   {
    "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
