@@ -86,7 +86,7 @@ function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){
   const h=v.createElement;
   return h("div",{className:"home-stat"},
     h("dt",{className:"home-stat-label"+(hint?" has-hint":"")},label,hint?h(XerisKit.Hint,{id:hint}):null),
-    h("dd",{className:"home-stat-value",title:title||void 0},
+    h("dd",{className:"home-stat-value",title:title||(!loading&&value==null?"Not available right now":void 0)},
       loading?h("span",{className:"home-skeleton"},h("span",{className:"home-sr"},"Loading…")):
       value==null?[h("span",{key:"mark",className:"home-missing","aria-hidden":"true"},"—"),h("span",{key:"text",className:"home-sr"},"Not available right now")]:
       h("span",{className:"home-figure"+(unit?" has-unit":""),style:{"--home-chars":XerisHomeWidth(text==null?value:text)}},

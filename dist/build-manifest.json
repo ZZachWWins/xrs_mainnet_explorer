@@ -4,7 +4,7 @@
   "default_network": "mainnet",
   "read_only": true,
   "source_sha256": "89bf6570f6418a00dba59b2b4f6b5a141076e8b5bd95316bd103c14ee7e3df47",
-  "patched_ui_sha256": "3e9f7f768ced5bc8689d4a7993ca6d494a757259192b737ae303738ed12b03b7",
+  "patched_ui_sha256": "80ed474e6df0d9a747683b28d43e6d44098bcdbdad2c7a5559dee78f38810842",
   "asserted_ui_corrections": 244,
   "network_state": "URL query; no persisted data or cross-network fallback",
   "patch_modules": [
@@ -18,7 +18,7 @@
     "accounts.mjs": "2ebd4e4a688ce2b65df45bf53625ded9166053bd9a6a8754ad750bea03668931",
     "activity.mjs": "7db9b31972acde0b62b580e2373c1e16d0bff468af789969a7bd8e09586f5de6",
     "assets/explorer-ui.css": "8b0584ef629031c6d226e5a064967b9da8f82045ed72baabdae933a8e35b8f47",
-    "assets/explorer-ui.js": "3e9f7f768ced5bc8689d4a7993ca6d494a757259192b737ae303738ed12b03b7",
+    "assets/explorer-ui.js": "80ed474e6df0d9a747683b28d43e6d44098bcdbdad2c7a5559dee78f38810842",
     "bootstrap.mjs": "1f906bc2a707e142bcc5e7763e43b4115246d0d297d28131443f05f6df7578ff",
     "chain-time.mjs": "6005b457c6558d19c66112e40b5602beecb3ca9b01946d3302e3e509180a1ae1",
     "charts.mjs": "6dbf19f93b185d4549ca68cd2322a4acfe113c2e715a59cf974dbe2182ce7aad",
