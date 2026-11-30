@@ -343,6 +343,18 @@ test('symbols for amounts: the archive first, then exact reads at most 3 at a ti
   assert.deepEqual([...partial.keys()].sort(), [registry.ids[0], registry.ids[1]]);
   assert.equal((await quiet.api.tokenMeta([registry.ids[3]], {archive: async () => ({notReady: {through: 1, tip: 2}})})).size, 1);
 });
+test('symbols for amounts ask the archive 25 IDs at a time, as its meta route takes', async () => {
+  const {api, calls} = nodeAPI('mainnet', (path, query) => fakeRegistry(40).list(query));
+  const asked = [];
+  const archive = async wanted => {
+    asked.push(wanted.length);
+    if (wanted.length > 25) throw new Error('refused: at most 25 IDs');
+    return {data: wanted.map(id => ({token_id: id, symbol: 'A', name: 'Archived', decimals: 6, read_at_slot: 9}))};
+  };
+  const ids = Array.from({length: 30}, (_, i) => 'tok_' + String(i).padStart(7, '0'));
+  const found = await api.tokenMeta(ids, {archive});
+  assert.deepEqual(asked, [25, 5]); assert.equal(found.size, 30); assert.equal(calls.length, 0);
+});
 test('symbols for amounts on Testnet: 2 at a time and at most 5 tokens a call', async () => {
   let open = 0, most = 0;
   const reads = [];

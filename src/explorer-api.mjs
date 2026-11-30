@@ -392,6 +392,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   }
   // Symbols and decimals seen in this visit. A token's symbol and decimals do not change.
   const metaSeen = new Map();
+  const ARCHIVE_META_MAX = 25;
   const shortText = value => value == null || typeof value === 'string' && value.length <= 256;
   const metaOf = row => plainObject(row) && isTokenId(row.token_id) && Number.isInteger(row.decimals) && row.decimals >= 0 &&
     row.decimals <= 18 && shortText(row.symbol) && shortText(row.name)
@@ -419,10 +420,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       found.set(meta.token_id, meta); metaSeen.set(meta.token_id, meta);
     };
     if (missing.length && typeof archive === 'function') {
-      try {
-        const answer = await archive(missing);
-        if (Array.isArray(answer?.data)) answer.data.forEach(row => keep(metaOf(row)));
-      } catch { /* The archive is optional; the node answers instead. */ }
+      // The archive's meta route takes at most 25 IDs: one read per 25, one after another.
+      for (let at = 0; at < missing.length; at += ARCHIVE_META_MAX) {
+        try {
+          const answer = await archive(missing.slice(at, at + ARCHIVE_META_MAX));
+          if (Array.isArray(answer?.data)) answer.data.forEach(row => keep(metaOf(row)));
+        } catch { /* The archive is optional; the node answers instead. */ }
+      }
       missing = missing.filter(id => !found.has(id));
     }
     if (network === 'testnet') missing = missing.slice(0, 5);
