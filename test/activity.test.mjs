@@ -699,6 +699,26 @@ test('a page of 25 token rows reads each token once, writes whole tokens and nam
   } finally { ui.dispose(); }
 });
 
+test('a symbol two tokens on one page share is followed by each token’s ID; a symbol of its own is not', async () => {
+  const metas = {pepe_a: {symbol: 'PEPE', decimals: 9}, pepe_b: {symbol: 'pepe', decimals: 9}, moon_one: {symbol: 'MOON', decimals: 9}};
+  const ids = Object.keys(metas);
+  const records = ids.map((token, i) => {
+    const tx = archived(i + 1, 990 - i, {type: 'token_transfer', from: OTHER, to: WALLET, amount: '5000000000'});
+    tx.instructions[0].decoded.token_id = token;
+    return tx;
+  });
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async wanted => new Map(wanted.map(id => [id, {token_id: id, name: 'Name ' + id, ...metas[id]}]))};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient(records), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const rows = find(await ui.ready(), n => n.type === 'tr').slice(1);
+    const amounts = rows.map(row => text(find(row, n => n.props?.['data-label'] === 'Amount')[0]).replace(/\s+/g, ' ').trim());
+    assert.deepEqual(amounts, ['+5 PEPE pepe_a', '+5 pepe pepe_b', '+5 MOON']);
+  } finally { ui.dispose(); }
+});
+
 test('a token amount is signed only when it changed the wallet’s own balance that way', async () => {
   const step = (n, decoded) => ({signature: signature(n), slot: 990 - n, signer: decoded.from || WALLET, status: 'confirmed', wire_base64: 'AA==',
     instructions: [{index: 0, decoded: {token_id: 'lp_mvmnt_764612', amount_raw: '12500000000', ...decoded}}]});
