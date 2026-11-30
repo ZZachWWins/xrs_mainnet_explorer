@@ -5,8 +5,9 @@
 
 /* "All wallets | Watching": the same kind of control as a wallet's List | Charts switch,
    two ordinary choices side by side, the current one filled and ticked. They are links,
-   because each is a page of its own. */
-.wallets-switch{display:flex;flex-wrap:wrap;margin:-8px 0 24px}
+   because each is a page of its own. The two touch, with no gap between them, also on phones
+   where the frame gives every nav a gap. */
+.wallets-switch,#root nav.wallets-switch{display:flex;flex-wrap:wrap;gap:0;margin:-8px 0 24px}
 .history-view a.wallets-switch-choice{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;box-sizing:border-box;
   margin:0;padding:8px 16px;border:1px solid var(--x-border);border-radius:0;background:var(--x-bg-inset);color:var(--x-text-body);
   font:500 14px/1.3 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
@@ -32,12 +33,13 @@
 
 /* Balances line up on the decimal separator: the whole part is right-aligned and the fraction
    sits in a box wide enough for a separator and four digits. The balance and its value are
-   drawn with the same weight, so neither reads as the lesser figure. */
+   drawn with the same weight, so neither reads as the lesser figure. The figure style sits on
+   the inner figure, never on the cell, so a phone card's labels above them stay alike. */
 .wallets-table th.history-number,.wallets-table td.history-number{text-align:right}
 .wallets-amount{display:inline-flex;justify-content:flex-end;align-items:baseline;white-space:nowrap}
-.wallets-amount,.wallets-cell-value{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.wallets-amount,.wallets-value{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 .wallets-fraction{display:inline-block;min-width:5ch;text-align:start}
-.wallets-cell-value .fiat{color:inherit;font:inherit}
+.wallets-value .fiat{color:inherit;font:inherit}
 .wallets-missing{color:var(--x-text-faint)}
 .wallets-cell-age{color:var(--x-text-body);font-size:14px}
 
@@ -60,7 +62,7 @@
 .wallets-state h2+p{margin-top:4px}
 
 @media(max-width:767px){
-  .wallets-switch{margin:-4px 0 20px}
+  .wallets-switch,#root nav.wallets-switch{gap:0;margin:-4px 0 20px}
   .wallets-phone-sort{display:grid;gap:6px;width:100%;color:var(--x-text-dim);font:400 12px/1.4 Inter,system-ui,sans-serif}
   .wallets-phone-sort select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--x-border);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);
     color:var(--x-text);font:400 15px/1.4 Inter,system-ui,sans-serif}
