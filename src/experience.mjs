@@ -55,10 +55,14 @@ export async function startExperience({api, network, document = globalThis.docum
     loadPrice: () => api.accountPrice(), loadRates: () => rates ? rates.load() : null, storage, locale, document})) : null;
   const theme = themeModule?.createTheme && globalThis.XerisThemeCore
     ? attempt(() => themeModule.createTheme({storage, document, location, locale})) : null;
-  const labels = labelsModule?.createLabels ? attempt(() => labelsModule.createLabels({api})) : null;
+  // Name tags are a nicety: their reads are quiet, and skip the large token registry.
+  const tagSources = {validators: () => api.validators({optional: true}), pools: () => api.pools({optional: true})};
+  const labels = labelsModule?.createLabels ? attempt(() => labelsModule.createLabels({api: tagSources})) : null;
   attempt(() => { money?.start(); void money?.refresh(); });
   attempt(() => theme?.start());
   attempt(() => { void labels?.load(); });
+  // Tags refresh themselves when the reader comes back to the tab (the module honours its own time-to-live).
+  attempt(() => document?.addEventListener?.('visibilitychange', () => { if (!document.hidden) void labels?.load(); }));
   attempt(() => { if (i18n && document?.body) i18n.observe(document.body); });
   // The XRS price sits at the very top of every page and follows the chosen currency.
   attempt(() => {
