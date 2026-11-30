@@ -243,20 +243,23 @@ say: tokens (token_registry), pools (pool_registry, token_pool) and launches
 3 seconds and 256 KiB each, with no proxy and no redirects: up to 12 reads of
 single tokens or contracts the chain has just named (token_queue), 15 pages of
 the token, pool and contract lists (10, 3 and 2), and 3 launches still open.
-Reads one share does not use pass to the next. One token is read by asking
-for the token after a cursor just below its ID: the ID with its last
-character lowered by one byte, then the highest character (U+10FFFF) 32
-times, sent percent-encoded as UTF-8, as the site does. If the first row is
-another ID that sorts before it, one wider read of 100 rows from the same
-cursor looks past it. A token is recorded as one the node does not have
-(token_absent) only when a row after it, or the end of the list, shows it;
-otherwise it stays in token_queue and is asked for again. It is not asked for
-again until the chain names it again later. The list sweep goes on past IDs
-written with any characters (spaces, other alphabets, '~'): any well-formed
-ID of up to 256 UTF-16 units without control characters is a cursor, sent on
-percent-encoded. Such IDs are still not kept as tokens unless they are
-printable ASCII, and then marked odd_id. A list page too big to read is asked again 10 rows at a time,
-then 1; a single row too big is recorded in token_unreadable and passed over.
+Reads one share does not use pass to the next; no share takes reads from
+another, so a read the single-token share cannot afford waits for the next
+refresh. One token is read by asking for the token after a cursor just below
+its ID: the ID with its last character lowered by one byte, then the highest
+character (U+10FFFF) 32 times, sent percent-encoded as UTF-8, as the site
+does. If the first row is another ID that sorts before it, one wider read of
+100 rows from the same cursor looks past it. A token is recorded as one the
+node does not have (token_absent) only when a row after it shows it, or the
+end of the list: fewer than 100 rows with the node's next_after empty.
+Otherwise it stays in token_queue and is asked for again. A token in
+token_absent is not asked for again until the chain names it again later. The
+list sweep goes on past IDs written with any characters (spaces, other
+alphabets, '~'): any well-formed ID of up to 256 UTF-16 units without control
+characters is a cursor, sent on percent-encoded. Such IDs are still not kept
+as tokens unless they are printable ASCII, and then marked odd_id. A list page
+too big to read is asked again 10 rows at a time, then 1; a single row too big
+is recorded in token_unreadable and passed over.
 A whole pass over the three lists takes one refresh at today's size and about
 one to two hours at 64,000 tokens. The mirror is served once one pass has
 finished. A revision change never clears it; rows read above a reorganisation
