@@ -846,3 +846,32 @@ test('while the token module has not loaded, or never loads, a raw amount shows 
   } finally { ui.dispose(); }
 });
 
+test('while the file reads token symbols, its status line counts the history already loaded', async () => {
+  const records = [archived(1, 990, {type: 'token_transfer', amount: '5'})];
+  records[0].instructions[0].decoded.token_id = 'slow_token';
+  let release, calls = 0;
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async () => { calls++; await new Promise(resolve => { release = resolve; }); throw Error('not now'); }};
+  const blobs = [], original = {document: globalThis.document, create: URL.createObjectURL, revoke: URL.revokeObjectURL};
+  globalThis.document = {createElement: () => ({click() {}, remove() {}}), body: {appendChild() {}}};
+  URL.createObjectURL = blob => { blobs.push(blob); return 'blob:test/' + blobs.length; };
+  URL.revokeObjectURL = () => {};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient(records), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    // The page's own read of the token is still waiting; the file waits for that same read.
+    let tree = await ui.ready();
+    const saving = find(tree, n => n.type === 'button' && /Download CSV/.test(text(n)))[0].props.onClick();
+    await settle(); tree = await ui.ready();
+    assert.equal(calls, 1, 'the token is read once');
+    const status = find(tree, n => n.props?.className === 'activity-export-status')[0];
+    assert.equal(text(status).replace(/\s+/g, ' ').trim(), 'Loading the full history: 1 transaction so far');
+    release(); await saving; await ui.ready();
+    assert.equal(blobs.length, 1);
+  } finally {
+    ui.dispose(); await settle();
+    if (original.document === undefined) delete globalThis.document; else globalThis.document = original.document;
+    URL.createObjectURL = original.create; URL.revokeObjectURL = original.revoke;
+  }
+});

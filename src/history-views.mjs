@@ -705,7 +705,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         // The token columns: each token's symbol and decimals, read once (the API reads at most 100 tokens a call).
         const tokens=tokenIdsOf(data.rows).slice(0,100);
         if(tokens.length){
-          report({status:'working',step:'tokens'});
+          report({status:'working',step:'tokens',loaded:data.rows.length});
           await loadAmounts().then(()=>metaReader.read(tokens)).catch(()=>{});
           if(!alive.current)return;
         }
@@ -735,6 +735,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const saving=download.feed!==feed||download.status==='idle'?null
       :download.status==='working'?h('p',{className:'activity-export-status',role:'status'},spinner(),
         h('span',null,download.step==='times'?`Reading block times: ${numeric(download.done)} of ${numeric(download.total)}`
+          :download.loaded===1?'Loading the full history: 1 transaction so far'
           :download.loaded?`Loading the full history: ${numeric(download.loaded)} transactions so far`:'Loading the full history…'))
       :download.status==='done'?h('p',{className:'activity-export-status is-done',role:'status'},h('span',null,...sentences(
         download.count===1?'Saved 1 transaction as a CSV file.':`Saved ${numeric(download.count)} transactions as a CSV file.`,
