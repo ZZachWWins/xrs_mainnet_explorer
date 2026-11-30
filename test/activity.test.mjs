@@ -352,7 +352,11 @@ test('the wallet page lists every transaction with its date and time, direction 
       const badge = find(row, n => String(n.props.className).startsWith('history-outcome'))[0];
       assert.equal(text(badge), transactionStatus(status).label); assert.ok(!badge.props.className.includes('is-positive'));
     }
-    assert.match(text(tree), /Received \/ sent\s+1 \/ 3/); assert.match(text(tree), /First activity\s+Nov 20, 2026/);
+    // The page writes dates in the reader's own zone, so the expected date is written the same way: in the far
+    // west (Pacific/Pago_Pago) 08:00 UTC on Nov 20 is still the evening of Nov 19.
+    const spaced = value => value.replace(/\s+/g, ' ');
+    assert.match(text(tree), /Received \/ sent\s+1 \/ 3/);
+    assert.ok(spaced(text(tree)).includes(`First activity ${spaced(formatDateTime(Date.UTC(2026, 10, 20, 8, 0, 0)))} `), spaced(text(tree)));
   } finally { ui.dispose(); }
 });
 

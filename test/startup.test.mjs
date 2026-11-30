@@ -363,7 +363,11 @@ test('the startup heading names known views only, never text from the address', 
 });
 
 test('a slow optional module holds the bundle for a brief moment only', async t => {
-  const ui = page(t, {bundle: renderingBundle(), experienceImport: path => path === './money.mjs' ? new Promise(() => {}) : Promise.resolve({})}); if (!ui) return;
+  // The brief wait is the one an English page gets. The reader's choice is stored here, because without one
+  // the page asks the browser, and under Node that is the machine's own language (LANG=de_DE gives German).
+  const store = new Map([['xeris:explorer:language', 'en']]);
+  const storage = {getItem: name => store.get(name) ?? null, setItem: (name, value) => store.set(name, value), removeItem: name => store.delete(name)};
+  const ui = page(t, {storage, bundle: renderingBundle(), experienceImport: path => path === './money.mjs' ? new Promise(() => {}) : Promise.resolve({})}); if (!ui) return;
   await ui.started; await ui.clock.advance(250);
   assert.deepEqual(ui.bundles, []);
   await ui.clock.advance(60);
