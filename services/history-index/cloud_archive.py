@@ -11,7 +11,7 @@ from collections import deque
 import datetime
 import hashlib
 import http.client
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
@@ -44,6 +44,16 @@ OPERATION_SECONDS = 300
 HASH = re.compile(r'^[0-9a-f]{64}$')
 ACCOUNT_QUERY_SECONDS = 2
 ACCOUNT_QUERY_VM_STEPS = 5_000_000
+# Requests answered at once, each on its own thread with its own read-only SQLite
+# snapshot. The unit allows 16 tasks (TasksMax); the refresh worker, its receipt
+# child and the accept loop need some of them. A request beyond the cap is answered
+# 503 with Retry-After straight away, so a slow route never queues the others.
+MAX_REQUESTS = 8
+# How long one connection may take to send its request and take its answer.
+REQUEST_SECONDS = 3
+# How long the accept loop spends answering a refused connection.
+REFUSE_SECONDS = 0.05
+RETRY_SECONDS = 2
 ACCOUNT = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
 SIGNATURE = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{64,88}$')
 RECEIPT_BATCH = 4
@@ -1034,20 +1044,76 @@ class CloudArchive:
             return 503, {'error': 'Archive request unavailable'}
 
 
-def serve(archive):
-    def worker():
-        while True:
-            try:
-                archive.refresh()
-            except Exception:
-                print('Archive refresh unavailable; existing history retained as stale.', flush=True)
-            time.sleep(REFRESH_SECONDS)
-    threading.Thread(target=worker, daemon=True).start()
+def answer(status, value):
+    """The bytes and headers of one reply; every 503 asks the reader to wait and retry."""
+    raw = h.canonical(value).encode()
+    if len(raw) > MAX_RESPONSE:
+        status, raw = 503, b'{"error":"Response exceeds public bound"}'
+    headers = {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
+               'Cache-Control': 'no-store', 'X-Xeris-Network': 'mainnet',
+               'X-Xeris-Chain-Id': h.CHAIN, 'Connection': 'close'}
+    if status == 503:
+        headers['Retry-After'] = str(RETRY_SECONDS)
+    return status, headers, raw
 
+
+class BoundedServer(ThreadingHTTPServer):
+    """One thread per request, never more than `slots` at once.
+
+    Safe because every request opens and closes its own read-only SQLite snapshot,
+    and the refresh worker writes on its own thread under its own lock.
+    """
+    daemon_threads = True
+    # Nothing waits for request threads on close; each ends with its socket timeout.
+    block_on_close = False
+
+    def __init__(self, address, handler, slots=MAX_REQUESTS):
+        self.slots = threading.BoundedSemaphore(slots)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.refuse(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            # No thread started, so nothing else would give the slot back.
+            self.slots.release()
+            self.shutdown_request(request)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def refuse(self, request):
+        """Answer 503 on the accept loop itself, spending at most a few milliseconds."""
+        _status, headers, raw = answer(503, {'error': 'Archive busy'})
+        head = 'HTTP/1.0 503 Service Unavailable\r\n' + ''.join(
+            f'{key}: {value}\r\n' for key, value in headers.items()) + '\r\n'
+        try:
+            request.settimeout(REFUSE_SECONDS)
+            # Read what has arrived of the request first: closing a socket with unread
+            # bytes resets it, and the reader would then lose the answer.
+            try:
+                request.recv(65536)
+            except OSError:
+                pass
+            request.sendall(head.encode('ascii') + raw)
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
+
+def make_server(archive, address=('127.0.0.1', 56003), slots=MAX_REQUESTS):
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
-            self.connection.settimeout(3)
+            self.connection.settimeout(REQUEST_SECONDS)
 
         def log_message(self, *_args):
             pass
@@ -1059,20 +1125,27 @@ def serve(archive):
             self.reply(*archive.dispatch(self.path, 'POST'))
 
         def reply(self, status, value):
-            raw = h.canonical(value).encode()
-            if len(raw) > MAX_RESPONSE:
-                status, raw = 503, b'{"error":"Response exceeds public bound"}'
+            status, headers, raw = answer(status, value)
             self.send_response(status)
-            for key, val in {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
-                             'Cache-Control': 'no-store', 'X-Xeris-Network': 'mainnet',
-                             'X-Xeris-Chain-Id': h.CHAIN, 'Connection': 'close'}.items():
+            for key, val in headers.items():
                 self.send_header(key, val)
             self.end_headers()
             self.wfile.write(raw)
             self.close_connection = True
 
-    server = HTTPServer(('127.0.0.1', 56003), Handler)
-    server.serve_forever(poll_interval=0.5)
+    return BoundedServer(address, Handler, slots)
+
+
+def serve(archive):
+    def worker():
+        while True:
+            try:
+                archive.refresh()
+            except Exception:
+                print('Archive refresh unavailable; existing history retained as stale.', flush=True)
+            time.sleep(REFRESH_SECONDS)
+    threading.Thread(target=worker, daemon=True).start()
+    make_server(archive).serve_forever(poll_interval=0.5)
 
 
 if __name__ == '__main__':

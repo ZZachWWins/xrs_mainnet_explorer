@@ -1,0 +1,146 @@
+"""Bounded threaded HTTP serving: many requests at once, and a hard cap."""
+import http.client
+import json
+import socket
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+import cloud_archive as cloud
+import test_cloud_archive_independent as fixtures
+
+
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = fixtures.IndependentCloudArchiveTests('runTest')
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.fixture.start()
+        self.service = self.fixture.service
+
+    def serve(self, archive, slots=cloud.MAX_REQUESTS):
+        server = cloud.make_server(archive, ('127.0.0.1', 0), slots)
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread.start()
+
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join(5)
+        self.addCleanup(stop)
+        return server.server_address[1]
+
+    @staticmethod
+    def get(port, path, timeout=10):
+        connection = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+        try:
+            connection.request('GET', path)
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), json.loads(response.read())
+        finally:
+            connection.close()
+
+    def test_real_routes_answer_through_the_socket_with_their_headers(self):
+        port = self.serve(self.service)
+        status, headers, body = self.get(port, '/history/coverage')
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['X-Xeris-Network'], 'mainnet')
+        self.assertEqual(headers['X-Xeris-Chain-Id'], 'xeris-mainnet-v4')
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertNotIn('Retry-After', headers)
+        self.assertEqual(body['data']['tip']['slot'], 8)
+        status, headers, _ = self.get(port, '/history/daily/1')
+        self.assertEqual((status, headers['Retry-After']), (503, str(cloud.RETRY_SECONDS)))
+
+    def test_many_requests_are_answered_at_once_on_their_own_snapshots(self):
+        # A slow request no longer holds up the others: with one thread they would
+        # take 16 x 0.3 s; here eight run side by side, each on its own snapshot.
+        active, most, lock = 0, 0, threading.Lock()
+        original = self.service.dispatch
+
+        def slow(target, method='GET'):
+            nonlocal active, most
+            with lock:
+                active += 1
+                most = max(most, active)
+            try:
+                time.sleep(0.3)
+                return original(target, method)
+            finally:
+                with lock:
+                    active -= 1
+        port = self.serve(type('Slow', (), {'dispatch': staticmethod(slow)})(), slots=16)
+        results, started = [], time.monotonic()
+        paths = ['/history/coverage', '/history/blocks', '/history/block/3', '/history/transactions',
+                 '/v2/block/slot/2', '/health', '/history/search?q=4', '/history/accounts'] * 2
+
+        def one(path):
+            results.append((path, self.get(port, path)[0]))
+        threads = [threading.Thread(target=one, args=(path,)) for path in paths]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertEqual(sorted(results), sorted((path, 200) for path in paths))
+        self.assertGreater(most, 4)
+        self.assertLess(time.monotonic() - started, 16 * 0.3 / 2)
+        # The background refresh writes while readers hold their snapshots.
+        self.fixture.records.extend(fixtures.blocks(range(9, 11), self.fixture.records[-1]['hash'],
+                                                    branch=7, transaction_slot=9))
+        self.fixture.ledger.write_bytes(fixtures.serialized(self.fixture.records))
+        writer = threading.Thread(target=self.service.refresh)
+        results.clear()
+        threads = [threading.Thread(target=one, args=(path,)) for path in paths]
+        writer.start()
+        for thread in threads:
+            thread.start()
+        for thread in threads + [writer]:
+            thread.join(10)
+        self.assertEqual(sorted(results), sorted((path, 200) for path in paths))
+        self.assertEqual(self.get(port, '/history/coverage')[2]['data']['tip']['slot'], 10)
+
+    def test_a_request_beyond_the_cap_is_refused_at_once_and_the_slots_come_back(self):
+        release, entered = threading.Event(), threading.Semaphore(0)
+        original = self.service.dispatch
+
+        def held(target, method='GET'):
+            if target == '/hold':
+                entered.release()
+                release.wait(10)
+                return 200, {'held': True}
+            return original(target, method)
+        port = self.serve(type('Held', (), {'dispatch': staticmethod(held)})(), slots=2)
+        holders = [threading.Thread(target=self.get, args=(port, '/hold')) for _ in range(2)]
+        for thread in holders:
+            thread.start()
+        for _ in holders:
+            self.assertTrue(entered.acquire(timeout=5))
+        for _ in range(5):
+            started = time.monotonic()
+            status, headers, body = self.get(port, '/history/coverage')
+            self.assertEqual((status, body), (503, {'error': 'Archive busy'}))
+            self.assertEqual(headers['Retry-After'], str(cloud.RETRY_SECONDS))
+            self.assertEqual(headers['X-Xeris-Network'], 'mainnet')
+            self.assertEqual(headers['X-Xeris-Chain-Id'], 'xeris-mainnet-v4')
+            self.assertLess(time.monotonic() - started, 1)
+        release.set()
+        for thread in holders:
+            thread.join(5)
+        # Every slot is given back, whether its request succeeded or failed.
+        for path in ('/history/coverage', '/history/nothing', '/history/coverage', '/history/coverage'):
+            self.assertIn(self.get(port, path)[0], (200, 404))
+
+    def test_a_silent_connection_holds_its_slot_only_until_the_request_timeout(self):
+        with patch.object(cloud, 'REQUEST_SECONDS', 0.3):
+            port = self.serve(self.service, slots=1)
+            silent = socket.create_connection(('127.0.0.1', port))
+            self.addCleanup(silent.close)
+            time.sleep(0.1)
+            self.assertEqual(self.get(port, '/history/coverage')[0], 503)
+            time.sleep(0.6)
+            self.assertEqual(self.get(port, '/history/coverage')[0], 200)
+
+
+if __name__ == '__main__':
+    unittest.main()
