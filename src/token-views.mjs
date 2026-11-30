@@ -553,7 +553,8 @@ export function createTokenViews(React, tools = {}) {
     const [holders, launch, pools, stats] = await Promise.all([
       settled(() => api.holdersPage(id, {limit: PAGE_SIZE, after, optional: true})),
       contract ? settled(() => api.launch(contract, {optional: true})) : Promise.resolve({ok: true, value: null}),
-      settled(() => api.page('pools', {limit: 100, optional: true})),
+      // The same first page of 25 as the Pools list (and its shared copy), so the pools found and their tokens stay at 25 at most.
+      settled(() => api.page('pools', {limit: PAGE_SIZE, optional: true})),
       settled(() => api.stats({optional: true})),
     ]);
     // The pools found: those on the first page of pools that hold the token, and the launch's own pool.

@@ -107,7 +107,10 @@ function fakeApi({count = 5000, extra = [], holders = {}, launches = {}, pools =
     },
     async page(kind, {limit = 25, after = null} = {}) {
       note('page', kind, {limit, after});
-      if (kind === 'pools') return {rows: pools, next: null, total: pools.length, cut: false, stopped: false};
+      if (kind === 'pools') {
+        const from = after === null ? 0 : pools.findIndex(pool => pool.pool_id === after) + 1, rows = pools.slice(from, from + limit);
+        return {rows, next: from + rows.length < pools.length ? rows.at(-1).pool_id : null, total: pools.length, cut: false, stopped: false};
+      }
       if (kind !== 'tokens') return {rows: [], next: null, total: 0};
       const from = after === null ? 0 : list.firstAfter(after), rows = [];
       for (let index = from; index < Math.min(list.total, from + limit); index++) rows.push(list.rowAt(index));
@@ -435,6 +438,25 @@ test('a launch token: facts with the Xeris list row first, the summary, the laun
   assert.deepEqual(terms(all(tree, cls('market-facts'))[0]).slice(0, 4), ['xeris-list', 'total-supply', 'supply-limit', 'decimals']);
   // A fixed number of reads, whatever the size of the registry.
   assert.deepEqual(api.calls.map(call => call[0]).sort(), ['holdersPage', 'launch', 'page', 'poolState', 'stats', 'token', 'token', 'tokenMeta']);
+  unmount();
+});
+
+test('the wXRS page reads the first 25 pools, as the Pools list does, however many launches pair with it', async () => {
+  const many = Array.from({length: 120}, (_, index) => {
+    const tokenId = 'lp_l' + String(index).padStart(4, '0');
+    return {row: {token_id: tokenId, name: 'Launch ' + index, symbol: 'L' + index, decimals: 9, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, created_slot: 9},
+      pool: {pool_id: tokenId + '_xrs_pool', token_a: tokenId, token_b: 'xrs_native', reserve_a: '1000', reserve_b: '2000', fee_bps: 30, is_active: true}};
+  });
+  const api = fakeApi({count: 5, extra: many.map(item => item.row), pools: many.map(item => item.pool)});
+  const {tree, unmount} = await settle('token', {params: {id: 'xrs_native'}, api});
+  const pages = api.calls.filter(call => call[0] === 'page' && call[1] === 'pools');
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0][2].limit, PAGE_SIZE);
+  const metas = api.calls.filter(call => call[0] === 'tokenMeta');
+  assert.ok(metas.every(call => call[1].length <= PAGE_SIZE), 'symbols for at most 25 other tokens');
+  assert.ok(api.count('token') <= 1 + PAGE_SIZE + 1, 'a fixed number of token reads, not one per launch');
+  const table = all(tree, cls('market-pool-table'))[0];
+  assert.ok(all(table, node => node.type === 'tr').slice(1).length <= PAGE_SIZE);
   unmount();
 });
 
