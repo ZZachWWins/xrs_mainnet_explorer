@@ -167,9 +167,13 @@ test('a store that fails, hangs or holds a broken month never makes the run thro
   const store = memoryStore();
   store.data.set(monthKey('2026-12'), {text: '{"schema_version":1,"samples":"broken"}', etag: 'e0'});
   const broken = harness({store});
-  assert.equal((await broken.run()).status, 'store_failed');
+  // A broken month is named apart from a store failure, so the log says which document to delete.
+  assert.deepEqual(await broken.run(), {status: 'month_unreadable', month: '2026-12', slot: 192000});
   assert.equal(store.data.get(monthKey('2026-12')).text, '{"schema_version":1,"samples":"broken"}');
+  store.data.set(monthKey('2026-12'), {text: '{"schema_version":', etag: 'e1'});
+  assert.equal((await broken.run()).status, 'month_unreadable');
   assert.equal(writes(store), 0);
+  assert.deepEqual(broken.lines, ['market-record: month_unreadable slot 192000 month 2026-12', 'market-record: month_unreadable slot 192000 month 2026-12']);
 });
 
 test('two recorders that run together both keep their sample', async () => {

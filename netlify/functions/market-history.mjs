@@ -4,13 +4,16 @@
 // range, oldest first. Blobs being slow or unreadable never makes it fail: it then
 // answers from the seed alone and says so. Only the method, path and range are read.
 import SEED from '../../data/price-seed.json' with {type: 'json'};
-import {CHAIN_ID, MARKET_STORE, POOL_ID, checkSeed, loadMonth, monthOf, nextMonth, previousMonth, samePrice, servedRecorded, servedSeed}
-  from '../../src/market-samples.mjs';
+import {CHAIN_ID, MARKET_STORE, MAX_MONTH_BYTES, POOL_ID, boundedText, checkSeed, monthKey, monthOf, nextMonth, previousMonth, readMonth, samePrice,
+  servedRecorded, servedSeed} from '../../src/market-samples.mjs';
 
 const PATHS = ['/.netlify/functions/market-history'];
 const DAY_MS = 86_400_000;
 const RANGES = {'7d': 7 * DAY_MS, '30d': 30 * DAY_MS, '90d': 90 * DAY_MS, all: null};
-const MAX_SAMPLES = 2000, MAX_MONTHS = 120, READERS = 4;
+const MAX_SAMPLES = 2000, MAX_MONTHS = 120;
+// The recorder stores a heartbeat in every UTC hour it runs, five minutes apart at most,
+// so two recorded samples further apart than this mean it was not running in between.
+export const GAP_MS = 70 * 60_000;
 class RequestError extends Error { constructor(status) { super('Unsupported price history request'); this.status = status; } }
 
 function check(request) {
@@ -48,22 +51,34 @@ export function thin(samples, limit = MAX_SAMPLES) {
   if (samples.length <= limit) return {samples, thinned: false};
   const last = samples.length - 1;
   const changes = samples.filter((sample, index) => sample.kind === 'change' || index === 0 || index === last);
-  if (changes.length >= limit) return {samples: changes.slice(-limit), thinned: true};
+  if (changes.length >= limit) return {samples: carryGaps(samples, new Set(changes.slice(-limit))), thinned: true};
   const heartbeats = samples.filter((sample, index) => !(sample.kind === 'change' || index === 0 || index === last));
-  const room = limit - changes.length, keep = new Set();
+  const room = limit - changes.length, keep = new Set(changes);
   heartbeats.forEach((sample, index) => { if (Math.floor((index + 1) * room / heartbeats.length) > Math.floor(index * room / heartbeats.length)) keep.add(sample); });
-  return {samples: samples.filter((sample, index) => sample.kind === 'change' || index === 0 || index === last || keep.has(sample)), thinned: true};
+  return {samples: carryGaps(samples, keep), thinned: true};
+}
+// A gap before a sample that is left out is still a gap before the next one kept.
+function carryGaps(samples, keep) {
+  const kept = [];
+  let gap = false;
+  for (const sample of samples) {
+    if (!keep.has(sample)) { gap ||= sample.gap_before === true; continue; }
+    kept.push(gap && sample.gap_before === false ? {...sample, gap_before: true} : sample);
+    gap = false;
+  }
+  return kept;
 }
 
 export function createMarketHistoryFunction({openStore = defaultStore, now = Date.now, seed = SEED, freshMs = 60_000, storeTimeoutMs = 2500,
-  pauseMs = 60_000} = {}) {
+  pauseMs = 60_000, log = line => console.log(line)} = {}) {
   // The seed is replayed once when the function starts; one that does not replay is not served.
   const feeBps = checkSeed(seed);
   const seeded = seed.entries.map(entry => servedSeed(entry, feeBps));
   const seededThroughMs = seed.checked.observed_at_ms, firstMonth = monthOf(seededThroughMs);
-  // Kept for the life of this function instance: the last good answer per range, one shared read per range, and a pause after a failure.
-  const remembered = new Map(), pending = new Map();
-  let pausedUntil = 0, store = null;
+  // Kept for the life of this function instance, each per range: the last good answer, one shared read, and a pause after a
+  // failure. The pause is per range so that a slow read of every month for 'all' never takes the recorded samples from 7d.
+  const remembered = new Map(), pending = new Map(), pausedUntil = new Map(), skipped = new Set();
+  let store = null;
 
   function months(from, to) {
     // The month before the range is read too: its last sample may be the price in force when the range begins.
@@ -73,12 +88,32 @@ export function createMarketHistoryFunction({openStore = defaultStore, now = Dat
     for (const last = monthOf(to); month <= last; month = nextMonth(month)) wanted.push(month);
     return wanted.slice(-MAX_MONTHS);
   }
+  // A month that the store returns but that fails its checks is left out, as if nothing were recorded that month, and
+  // said once in the log; only the store itself failing or not answering in time fails the whole read.
+  async function storedMonth(opened, month) {
+    const raw = await opened.get(monthKey(month), {type: 'stream'});
+    if (raw === null || raw === undefined) return null;
+    const text = await boundedText(raw, MAX_MONTH_BYTES);
+    try { return readMonth(JSON.parse(text), month); }
+    catch (error) {
+      if (!skipped.has(month)) {
+        skipped.add(month);
+        try { log(`market-history: skipped month ${month} (${error instanceof SyntaxError ? 'not JSON' : error.message})`); } catch { /* logging is best effort */ }
+      }
+      return null;
+    }
+  }
   async function recorded(from, to) {
-    store ||= await openStore();
-    const wanted = months(from, to), found = [];
-    for (let at = 0; at < wanted.length; at += READERS)
-      found.push(...await Promise.all(wanted.slice(at, at + READERS).map(month => loadMonth(store, month))));
-    return found.filter(Boolean);
+    const opened = store ||= await openStore();
+    // Every month is asked for at once, so a long range takes no longer than a short one.
+    return (await Promise.all(months(from, to).map(month => storedMonth(opened, month)))).filter(Boolean);
+  }
+  // The seed holds every change up to seededThroughMs; after that, the recorder watched for GAP_MS after each sample it stored.
+  function unwatched(previous, sample) {
+    if (!previous || sample.time_ms <= seededThroughMs) return false;
+    let watchedUntil = previous.source === 'recorded' ? previous.time_ms + GAP_MS : previous.time_ms;
+    if (previous.time_ms <= seededThroughMs) watchedUntil = Math.max(watchedUntil, seededThroughMs);
+    return sample.time_ms > watchedUntil;
   }
   const startOf = (range, toMs) => RANGES[range] === null ? seeded[0].time_ms : toMs - RANGES[range];
   // documents is null when the stored months could not be read: the answer is then the seed alone.
@@ -88,11 +123,13 @@ export function createMarketHistoryFunction({openStore = defaultStore, now = Dat
     const merged = [...seeded, ...stored].sort((a, b) => a.time_ms - b.time_ms || a.slot - b.slot);
     // A step is a change only when it differs from the step before it, across seed and records alike;
     // a sample whose block is older than the one before it is from a lagging read and is left out.
+    // gap_before marks a sample with a stretch before it that nobody watched: the price may have changed at any time in it.
     const steps = [];
     for (const sample of merged) {
       const previous = steps.at(-1);
       if (previous && sample.slot < previous.slot) continue;
-      steps.push(sample.source === 'seed' ? sample : {...sample, kind: !previous || !samePrice(previous, sample) ? 'change' : 'heartbeat'});
+      steps.push({...sample, kind: sample.source === 'seed' || !previous || !samePrice(previous, sample) ? 'change' : 'heartbeat',
+        gap_before: unwatched(previous, sample)});
     }
     let start = 0;
     for (let index = 0; index < steps.length && steps[index].time_ms <= fromMs; index++) start = index;
@@ -108,7 +145,7 @@ export function createMarketHistoryFunction({openStore = defaultStore, now = Dat
     const toMs = now();
     try {
       // A clock that steps backwards cannot stretch the pause.
-      const left = pausedUntil - now();
+      const left = (pausedUntil.get(range) ?? 0) - now();
       if (left > 0 && left <= pauseMs) throw new Error('The store is paused');
       if (!pending.has(range)) pending.set(range, deadline(() => recorded(startOf(range, toMs), toMs), storeTimeoutMs)
         .finally(() => pending.delete(range)));
@@ -118,7 +155,7 @@ export function createMarketHistoryFunction({openStore = defaultStore, now = Dat
       remembered.set(range, {at: toMs, body});
       return respond(200, body, true);
     } catch {
-      if (pausedUntil <= now()) pausedUntil = now() + pauseMs;
+      if ((pausedUntil.get(range) ?? 0) <= now()) pausedUntil.set(range, now() + pauseMs);
       store = null;
       return respond(200, build(range, toMs, null), false);
     }

@@ -11,10 +11,10 @@ const T1 = Date.UTC(2026, 10, 24, 1, 19, 44), T2 = Date.UTC(2026, 11, 1), T3 = D
 const SIGNATURE = '2ouM1ZotTQb9iKk9oS5PUnpNWZPsVGRbUuUDvbrQmwD3LbVb3KxuNonmLqNTgnkqe1J3deDNA1HuTPJY8Lih5uD3';
 const seedSample = (time, a, b, overrides = {}) => ({time_ms: time, kind: 'change', source: 'seed', slot: 27201, block_hash: null, signature: SIGNATURE,
   event: 'pool_created', price_numerator: b, price_denominator: a, reserve_a: a, reserve_b: b, total_lp_shares: null, fee_bps: 30,
-  circulating_raw: null, market_cap_quote_raw: null, ...overrides});
+  circulating_raw: null, market_cap_quote_raw: null, gap_before: false, ...overrides});
 const recordedSample = (time, a, b, overrides = {}) => ({time_ms: time, kind: 'heartbeat', source: 'recorded', slot: 200000, block_hash: 'c'.repeat(64),
   signature: null, event: null, price_numerator: b, price_denominator: a, reserve_a: a, reserve_b: b, total_lp_shares: '9302619198', fee_bps: 30,
-  circulating_raw: '201916255106164013', market_cap_quote_raw: '2874080584321', ...overrides});
+  circulating_raw: '201916255106164013', market_cap_quote_raw: '2874080584321', gap_before: false, ...overrides});
 // $15 per XRS until T2 (15 xUSDC raw per 1,000 XRS raw... per raw unit: 15/1000 micro), then $20 from T3.
 const SAMPLES = [seedSample(T1, '1000', '15'), recordedSample(T2, '1000', '15', {slot: 200001}), recordedSample(T3, '1000', '20', {kind: 'change', slot: 200002})];
 const document = (overrides = {}) => ({chain_id: 'xeris-mainnet-v4', pool_id: 'xrs-xusdc-mainnet-v1', range: 'all', from_ms: T1, to_ms: NOW,
@@ -24,9 +24,10 @@ test('every field of a sample is checked, and a good one becomes a frozen record
   const record = readPriceSample(SAMPLES[2]);
   assert.deepEqual(record, {timeMs: T3, kind: 'change', source: 'recorded', slot: 200002, blockHash: 'c'.repeat(64), signature: null, event: null,
     numerator: '20', denominator: '1000', reserveA: '1000', reserveB: '20', totalLpShares: '9302619198', feeBps: 30,
-    circulatingRaw: '201916255106164013', marketCapQuoteRaw: '2874080584321'});
+    circulatingRaw: '201916255106164013', marketCapQuoteRaw: '2874080584321', gapBefore: false});
   assert.ok(Object.isFrozen(record));
   assert.equal(readPriceSample(SAMPLES[0]).event, 'pool_created');
+  assert.equal(readPriceSample({...SAMPLES[2], gap_before: true}).gapBefore, true);
   const bad = {
     time_ms: [null, '1796018386017', 1.5, 0, Date.UTC(2019, 0, 1), Date.UTC(2101, 0, 1)],
     kind: [null, 'swap', ''],
@@ -43,11 +44,13 @@ test('every field of a sample is checked, and a good one becomes a frozen record
     fee_bps: [10_000, -1, 1.5, '30'],
     circulating_raw: [201916255106164013, '1e5', ''],
     market_cap_quote_raw: [1, 'x'],
+    gap_before: [null, 0, 'true', undefined],
   };
   for (const [key, values] of Object.entries(bad))
     for (const value of values) assert.throws(() => readPriceSample({...SAMPLES[2], [key]: value}), /Invalid price sample/, `${key}: ${value}`);
   // A replayed step must name its transaction and no block; a recorded one the reverse.
-  for (const change of [{signature: null}, {event: null}, {event: 'liquidity_removed'}, {block_hash: 'c'.repeat(64)}, {kind: 'heartbeat'}, {signature: 'not-base58-0OIl'}])
+  for (const change of [{signature: null}, {event: null}, {event: 'liquidity_removed'}, {block_hash: 'c'.repeat(64)}, {kind: 'heartbeat'}, {signature: 'not-base58-0OIl'},
+    {gap_before: true}])
     assert.throws(() => readPriceSample({...SAMPLES[0], ...change}), /Invalid price sample/, JSON.stringify(change));
   const {fee_bps, ...missing} = SAMPLES[2];
   assert.throws(() => readPriceSample(missing));
@@ -91,6 +94,25 @@ test('priceAt gives the price in force: nothing before the first step, the step 
   // Two steps in one block share a time: the later one is in force.
   const same = [{timeMs: T1, numerator: '1', denominator: '2'}, {timeMs: T1, numerator: '3', denominator: '4'}];
   assert.deepEqual(priceAt(same, T1), {numerator: '3', denominator: '4'});
+});
+
+test('inside a stretch nobody watched, the price is unknown unless it is the same on both sides', () => {
+  // Recorded at $15 on T2, then nothing until T3, when the price was $20: the swap came somewhere between.
+  const gap = [SAMPLES[0], SAMPLES[1], {...SAMPLES[2], gap_before: true}];
+  const samples = readPriceHistory(document({samples: gap}), 'all', NOW).samples;
+  assert.equal(samples[2].gapBefore, true);
+  assert.deepEqual(priceAt(samples, T2 - 1), {numerator: '15', denominator: '1000'});
+  for (const time of [T2, T2 + DAY, T3 - 1]) {
+    assert.equal(priceAt(samples, time), null, String(time));
+    assert.equal(usdMicrosAt(samples, '1000000000', time), null);
+  }
+  assert.deepEqual(priceAt(samples, T3), {numerator: '20', denominator: '1000'});
+  assert.equal(usdMicrosAt(samples, '1000000000', T3), 20_000_000n);
+  // The same price on both sides (written with other reserves, as after a deposit) is still known.
+  const flat = readPriceHistory(document({samples: [SAMPLES[0], SAMPLES[1], recordedSample(T3, '2000', '30', {slot: 200002, gap_before: true})]}), 'all', NOW).samples;
+  assert.deepEqual(priceAt(flat, T3 - 1), {numerator: '15', denominator: '1000'});
+  // A sample after a watched stretch changes nothing before it.
+  assert.deepEqual(priceAt(readPriceHistory(document(), 'all', NOW).samples, T3 - 1), {numerator: '15', denominator: '1000'});
 });
 
 test('usdMicrosAt values an amount at the price of its time, exactly, half rounding up', () => {
@@ -151,6 +173,29 @@ test('load asks the same-origin function for one range and keeps a good answer f
   const fresh = createPriceHistory({fetchImpl: source.fetchImpl, now: () => clock.now, storage});
   assert.ok(await fresh.load('all'));
   assert.equal(source.calls.length, 3);
+});
+
+test('storage keeps only short answers, and only while they are fresh', async () => {
+  const storage = memoryStorage(), clock = {now: NOW}, key = range => 'xeris:explorer:price-history:v1:' + range;
+  // About 2,000 samples, as a long range has after a few months of heartbeats: well past what storage may hold.
+  const long = document({range: '90d', from_ms: T2, samples: Array.from({length: MAX_PRICE_SAMPLES}, (_, index) => recordedSample(T2 + index, '1000', '15'))});
+  const source = server(url => reply(url.endsWith('=90d') ? long : url.endsWith('=7d') ? document({range: '7d', from_ms: T2}) : document()));
+  const history = createPriceHistory({fetchImpl: source.fetchImpl, now: () => clock.now, storage});
+  assert.ok(JSON.stringify(long).length > 200_000);
+  // An older long copy, as an earlier version kept, is removed rather than left behind.
+  storage.values.set(key('90d'), JSON.stringify({version: 1, at: NOW, value: long}));
+  assert.equal((await history.load('90d')).samples.length, MAX_PRICE_SAMPLES);
+  assert.equal(storage.values.has(key('90d')), false);
+  await history.load('all');
+  assert.ok(storage.values.has(key('all')));
+  // A later write clears other ranges' copies once they are stale, and leaves fresh ones.
+  clock.now += 30_000;
+  await history.load('7d');
+  assert.deepEqual([...storage.values.keys()].sort(), [key('7d'), key('all')]);
+  clock.now += 70_000;
+  storage.values.set(key('30d'), 'not json');
+  await createPriceHistory({fetchImpl: source.fetchImpl, now: () => clock.now, storage}).load('all');
+  assert.deepEqual([...storage.values.keys()], [key('all')]);
 });
 
 test('load resolves to null on any failure and never rejects', async () => {

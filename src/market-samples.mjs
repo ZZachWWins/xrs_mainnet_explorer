@@ -223,8 +223,10 @@ export async function appendSample(store, sample, {attempts = 4} = {}) {
     let document = null, etag = null;
     if (current !== null && current !== undefined) {
       if (typeof current.etag !== 'string' || !current.etag) throw new Error('Stored price month has no ETag');
-      // A month that does not pass its checks is left exactly as it is, never rewritten.
-      document = readMonth(JSON.parse(await boundedText(current.data, MAX_MONTH_BYTES)), month);
+      // A month that does not pass its checks is left exactly as it is, never rewritten. It is
+      // reported apart from a store failure, so the log says which document needs the owner.
+      const text = await boundedText(current.data, MAX_MONTH_BYTES);
+      try { document = readMonth(JSON.parse(text), month); } catch { return {status: 'month_unreadable', month}; }
       etag = current.etag;
     }
     let samples = document?.samples ?? [], since = document?.recording_since_ms;

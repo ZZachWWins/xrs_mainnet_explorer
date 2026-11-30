@@ -120,7 +120,7 @@ test('anything but one known range on the function\'s own path is refused', asyn
   assert.equal(blobs.calls.length, 0);
 });
 
-test('when Blobs fails, hangs or holds a broken month the answer comes from the seed alone, at once, and says so', async () => {
+test('when Blobs fails or hangs the answer comes from the seed alone, at once, and says so', async () => {
   const seedOnly = async (openStore, timing = {}) => {
     const handler = createMarketHistoryFunction({openStore, now: () => NOW, storeTimeoutMs: 30, ...timing});
     const started = Date.now();
@@ -134,13 +134,110 @@ test('when Blobs fails, hangs or holds a broken month the answer comes from the 
   await seedOnly(async () => { throw new Error('MissingBlobsEnvironmentError'); });
   await seedOnly(async () => ({get: async () => { throw new Error('502'); }}));
   await seedOnly(async () => ({get: () => new Promise(() => {})}));
-  await seedOnly(async () => store({'2026-12': {...monthDocument('2026-12', [sample(Date.UTC(2026, 11, 2))]), chain_id: 'other'}}));
-  await seedOnly(async () => store({'2026-12': monthDocument('2026-12', [sample(Date.UTC(2026, 11, 2)), sample(Date.UTC(2026, 11, 1))])}));
-  // After a failure the store is left alone for a minute, so later visitors are not kept waiting.
+  // After a failure the store is left alone for a minute for that range, so later visitors are not kept waiting.
   let opened = 0;
   const handler = await seedOnly(async () => { opened++; throw new Error('down'); });
-  await get(handler, '?range=7d');
+  await served(await get(handler, '?range=all'), {good: false});
   assert.equal(opened, 1);
+});
+
+test('a slow read for one range never takes the recorded samples from another', async () => {
+  // Months answer only after 40 ms: too slow for a 30 ms deadline the first time, as on a cold instance.
+  const blobs = store(recordedMonths()), clock = {now: NOW};
+  let delay = 40;
+  const slow = {...blobs, get: async key => { await new Promise(resolve => setTimeout(resolve, delay)); return blobs.get(key); }};
+  const handler = createMarketHistoryFunction({openStore: async () => slow, now: () => clock.now, storeTimeoutMs: 30});
+  assert.equal((await served(await get(handler, '?range=all'), {good: false})).recorded, 'unavailable');
+  delay = 5;
+  const week = await served(await get(handler, '?range=7d'));
+  assert.equal(week.recorded, 'included');
+  assert.equal(week.samples.length, 7 * 24 + 1);
+  // The range that timed out waits out its own pause.
+  assert.equal((await served(await get(handler, '?range=all'), {good: false})).recorded, 'unavailable');
+  clock.now += 61_000;
+  assert.equal((await served(await get(handler, '?range=all'))).recorded, 'included');
+  // Every month is asked for at once: 26 months take one round, not seven.
+  const many = {};
+  for (let month = '2026-11', count = 0; count < 26; month = month.endsWith('-12') ? `${Number(month.slice(0, 4)) + 1}-01` : month.slice(0, 5) + String(Number(month.slice(5)) + 1).padStart(2, '0'), count++)
+    many[month] = monthDocument(month, [sample(Date.parse(month + '-02T00:00:00Z'))]);
+  let open = 0, most = 0;
+  const wide = store(many);
+  const counted = {get: async key => { most = Math.max(most, ++open); await new Promise(resolve => setTimeout(resolve, 5)); open--; return wide.get(key); }};
+  const later = Date.UTC(2028, 11, 20);
+  const all = await served(await get(createMarketHistoryFunction({openStore: async () => counted, now: () => later}), '?range=all'));
+  assert.equal(all.recorded, 'included');
+  assert.equal(most, 26);
+});
+
+test('a month that fails its checks is left out on its own, said once in the log, and the rest is served', async () => {
+  const lines = [];
+  const months = recordedMonths();
+  const broken = [
+    {...months['2026-12'], chain_id: 'other'},
+    {...months['2026-12'], schema_version: 2},
+    monthDocument('2026-12', [sample(Date.UTC(2026, 11, 2)), sample(Date.UTC(2026, 11, 1))]),
+  ];
+  for (const document of broken) {
+    const handler = createMarketHistoryFunction({openStore: async () => store({...months, '2026-12': document}), now: () => NOW, log: line => lines.push(line)});
+    const body = await served(await get(handler, '?range=all'));
+    assert.equal(body.recorded, 'included');
+    assert.equal(body.recording_since_ms, Date.UTC(2026, 10, 30, 12, 1));
+    assert.ok(body.samples.every(row => row.time_ms < Date.UTC(2026, 11, 1)));
+    assert.ok(body.samples.some(row => row.source === 'recorded'));
+    readPriceHistory(body, 'all', NOW);
+    // Asked again, after the minute, it is not logged again.
+    await get(handler, '?range=30d');
+  }
+  assert.deepEqual(lines, Array(3).fill('market-history: skipped month 2026-12 (Invalid stored price month)').map((line, index) =>
+    index === 2 ? 'market-history: skipped month 2026-12 (Stored price samples out of order)' : line));
+  // A month that is not even JSON is left out the same way.
+  const text = store(months);
+  text.data.set(monthKey('2026-12'), '{"schema_version":');
+  const logged = [];
+  const body = await served(await get(createMarketHistoryFunction({openStore: async () => text, now: () => NOW, log: line => logged.push(line)}), '?range=all'));
+  assert.equal(body.recorded, 'included');
+  assert.deepEqual(logged, ['market-history: skipped month 2026-12 (not JSON)']);
+});
+
+test('a sample after a stretch nobody watched says so, and the reader then gives no price inside it', async () => {
+  const months = recordedMonths();
+  // The recorder stopped from 5 December 09:01 to 6 December 10:01, and the swap came in that stretch.
+  const december = months['2026-12'].samples.filter(row => row.observed_at_ms <= Date.UTC(2026, 11, 5, 9, 1) || row.observed_at_ms >= Date.UTC(2026, 11, 6, 10, 1));
+  for (const row of december) {
+    const swapped = row.observed_at_ms >= Date.UTC(2026, 11, 6, 10);
+    Object.assign(row, swapped ? {reserve_a: SWAPPED.a, reserve_b: SWAPPED.b, price_numerator: SWAPPED.b, price_denominator: SWAPPED.a} : {},
+      {kind: 'heartbeat'});
+  }
+  december.find(row => row.reserve_a === SWAPPED.a).kind = 'change';
+  const handler = createMarketHistoryFunction({openStore: async () => store({...months, '2026-12': {...months['2026-12'], samples: december}}), now: () => NOW});
+  const body = await served(await get(handler, '?range=all'));
+  const gaps = body.samples.filter(row => row.gap_before);
+  // One before the first recorded sample (nothing watched between the seed's end and the first run), one after the outage.
+  assert.deepEqual(gaps.map(row => row.time_ms), [Date.UTC(2026, 10, 30, 12, 1), Date.UTC(2026, 11, 6, 10, 1)]);
+  assert.ok(body.samples.filter(row => row.source === 'seed').every(row => row.gap_before === false));
+  const {samples} = readPriceHistory(body, 'all', NOW);
+  const {priceAt} = await import('../src/price-history.mjs');
+  // The price before the seed's end and right after the first run is known; inside the outage, where it changed, it is not.
+  assert.deepEqual(priceAt(samples, Date.UTC(2026, 11, 5, 9, 30)), null);
+  assert.deepEqual(priceAt(samples, Date.UTC(2026, 11, 5, 9, 0)), {numerator: LAST.reserve_b, denominator: LAST.reserve_a});
+  assert.deepEqual(priceAt(samples, SEED.checked.observed_at_ms + 1), {numerator: LAST.reserve_b, denominator: LAST.reserve_a});
+  assert.deepEqual(priceAt(samples, Date.UTC(2026, 11, 6, 10, 1)), {numerator: SWAPPED.b, denominator: SWAPPED.a});
+  // Heartbeats 70 minutes apart or less are a watched stretch.
+  const steady = createMarketHistoryFunction({openStore: async () => store({'2026-12': monthDocument('2026-12',
+    [sample(Date.UTC(2026, 11, 1, 0)), sample(Date.UTC(2026, 11, 1, 1, 10)), sample(Date.UTC(2026, 11, 1, 2, 20, 1))])}), now: () => NOW});
+  assert.deepEqual((await served(await get(steady, '?range=all'))).samples.slice(-3).map(row => row.gap_before), [true, false, true]);
+});
+
+test('thinning never drops a gap: it moves to the next sample kept', () => {
+  const rows = Array.from({length: 30}, (_, index) => ({time_ms: index, kind: index % 10 === 0 ? 'change' : 'heartbeat', gap_before: index === 13}));
+  const {samples} = thin(rows, 6);
+  assert.equal(samples.length, 6);
+  const marked = samples.filter(row => row.gap_before).map(row => row.time_ms);
+  assert.equal(marked.length, 1);
+  assert.ok(marked[0] >= 13 && marked[0] <= 20);
+  assert.equal(rows[20].gap_before, false);
+  const changesOnly = thin(Array.from({length: 10}, (_, index) => ({time_ms: index, kind: 'change', gap_before: index === 2})), 5).samples;
+  assert.deepEqual(changesOnly.map(row => [row.time_ms, row.gap_before]), [[5, true], [6, false], [7, false], [8, false], [9, false]]);
 });
 
 test('a good answer is kept in memory for a minute and shared by requests that arrive together', async () => {

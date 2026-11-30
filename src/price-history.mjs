@@ -2,8 +2,9 @@
 // rebuilt it before recording began. The price is the XRS/xUSDC pool's spot price
 // (reserve_b / reserve_a, in xUSDC raw units per raw XRS), and it changes only when
 // someone swaps or changes the pool's liquidity, so a history is a short list of
-// steps: the price of a sample holds until the next one. Every field the server
-// sends is checked here again; anything wrong means no history, never a guess.
+// steps: the price of a sample holds until the next one, unless nobody was watching
+// in between. Every field the server sends is checked here again; anything wrong
+// means no history, never a guess.
 import {usdMicrosFromRaw} from './money.mjs';
 
 // The function is asked at its own address, like the rates and history functions.
@@ -11,7 +12,9 @@ export const PRICE_HISTORY_PATH = '/.netlify/functions/market-history';
 export const PRICE_RANGES = Object.freeze(['7d', '30d', '90d', 'all']);
 export const MAX_PRICE_SAMPLES = 2000;
 const CHAIN_ID = 'xeris-mainnet-v4', POOL_ID = 'xrs-xusdc-mainnet-v1';
-const MAX_BYTES = 2 * 1024 * 1024, MAX_STORED_CHARS = 1_000_000, KEEP_MS = 60_000;
+// Only a short answer (in practice 7d or 30d) is kept in storage: the CDN keeps every answer
+// for the same minute, and a long one would crowd out what other modules keep there.
+const MAX_BYTES = 2 * 1024 * 1024, MAX_STORED_CHARS = 200_000, KEEP_MS = 60_000;
 const U64_MAX = 18_446_744_073_709_551_615n;
 const DIGITS = /^(0|[1-9][0-9]{0,19})$/, BIG_DIGITS = /^(0|[1-9][0-9]{0,39})$/;
 const HASH = /^[a-f0-9]{64}$/, SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
@@ -19,7 +22,7 @@ const HASH = /^[a-f0-9]{64}$/, SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 const EARLIEST_MS = Date.UTC(2020, 0, 1), LATEST_MS = Date.UTC(2100, 0, 1);
 const KINDS = ['change', 'heartbeat'], SOURCES = ['seed', 'recorded'], EVENTS = ['pool_created', 'liquidity_added', 'swap'];
 const SAMPLE_KEYS = ['time_ms', 'kind', 'source', 'slot', 'block_hash', 'signature', 'event', 'price_numerator', 'price_denominator',
-  'reserve_a', 'reserve_b', 'total_lp_shares', 'fee_bps', 'circulating_raw', 'market_cap_quote_raw'];
+  'reserve_a', 'reserve_b', 'total_lp_shares', 'fee_bps', 'circulating_raw', 'market_cap_quote_raw', 'gap_before'];
 const DOCUMENT_KEYS = ['chain_id', 'pool_id', 'range', 'from_ms', 'to_ms', 'recording_since_ms', 'seeded_through_ms', 'recorded',
   'thinned', 'xrs_decimals', 'quote_decimals', 'samples'];
 
@@ -40,6 +43,8 @@ export function readPriceSample(raw) {
       !nullOr(raw.total_lp_shares, amount) || !nullOr(raw.fee_bps, fee => Number.isInteger(fee) && fee >= 0 && fee < 10_000) ||
       !nullOr(raw.circulating_raw, text => typeof text === 'string' && BIG_DIGITS.test(text)) ||
       !nullOr(raw.market_cap_quote_raw, text => typeof text === 'string' && BIG_DIGITS.test(text)) ||
+      // Only a recorded sample can follow a stretch nobody watched: the seed holds every change up to its end.
+      typeof raw.gap_before !== 'boolean' || raw.gap_before && raw.source !== 'recorded' ||
       // A replayed step names the transaction that made it; a recorded one names the block the node answered for.
       (raw.source === 'seed'
         ? raw.kind !== 'change' || typeof raw.signature !== 'string' || !SIGNATURE.test(raw.signature) || !EVENTS.includes(raw.event) || raw.block_hash !== null
@@ -48,7 +53,7 @@ export function readPriceSample(raw) {
   return Object.freeze({timeMs: raw.time_ms, kind: raw.kind, source: raw.source, slot: raw.slot, blockHash: raw.block_hash,
     signature: raw.signature, event: raw.event, numerator: raw.price_numerator, denominator: raw.price_denominator,
     reserveA: raw.reserve_a, reserveB: raw.reserve_b, totalLpShares: raw.total_lp_shares, feeBps: raw.fee_bps,
-    circulatingRaw: raw.circulating_raw, marketCapQuoteRaw: raw.market_cap_quote_raw});
+    circulatingRaw: raw.circulating_raw, marketCapQuoteRaw: raw.market_cap_quote_raw, gapBefore: raw.gap_before});
 }
 
 /**
@@ -83,16 +88,22 @@ function lastAtOrBefore(samples, timeMs) {
   return found;
 }
 
+const priced = sample => positive(sample?.numerator) && positive(sample?.denominator);
+const sameRatio = (a, b) => BigInt(a.numerator) * BigInt(b.denominator) === BigInt(b.numerator) * BigInt(a.denominator);
+
 /**
  * The price in force at timeMs: {numerator, denominator} in xUSDC raw units per raw
- * XRS, from the last sample at or before that time. Null before the first sample or
- * for anything that is not a list of samples and a time.
+ * XRS, from the last sample at or before that time. Null before the first sample, for
+ * anything that is not a list of samples and a time, and for a time in a stretch
+ * nobody watched (the next sample has gapBefore) when the price differs on either
+ * side of it, since the change could have come at any moment in that stretch.
  */
 export function priceAt(samples, timeMs) {
   if (!Array.isArray(samples) || !Number.isFinite(timeMs)) return null;
-  const sample = samples[lastAtOrBefore(samples, timeMs)];
-  return sample && positive(sample.numerator) && positive(sample.denominator)
-    ? Object.freeze({numerator: sample.numerator, denominator: sample.denominator}) : null;
+  const index = lastAtOrBefore(samples, timeMs), sample = samples[index], next = samples[index + 1];
+  if (!priced(sample)) return null;
+  if (next?.gapBefore === true && !(priced(next) && sameRatio(sample, next))) return null;
+  return Object.freeze({numerator: sample.numerator, denominator: sample.denominator});
 }
 
 /** Millionths of a dollar a raw XRS amount was worth at timeMs, as BigInt (half rounds up); else null. */
@@ -104,7 +115,7 @@ export function usdMicrosAt(samples, rawXrs, timeMs) {
 /**
  * load(range) resolves to the checked history for that range, or to null when it
  * cannot be read or does not pass every check. It never rejects. A good answer is
- * reused for a minute, in memory and across page loads through storage.
+ * reused for a minute, in memory and, when it is short, across page loads through storage.
  */
 export function createPriceHistory({fetchImpl = globalThis.fetch, now = Date.now, storage = null, timeoutMs = 8000,
   storageKey = 'xeris:explorer:price-history:v1'} = {}) {
@@ -127,13 +138,27 @@ export function createPriceHistory({fetchImpl = globalThis.fetch, now = Date.now
       return null;
     }
   }
+  // Storage holds at most one copy per range, each small and only while it is fresh: an answer
+  // too long to keep removes the older copy, and every write clears other ranges' stale ones.
   function remember(range, value, history) {
     const at = now();
     kept.set(range, {at, history});
     try {
       const text = JSON.stringify({version: 1, at, value});
       if (text.length <= MAX_STORED_CHARS) storage?.setItem?.(keyFor(range), text);
+      else storage?.removeItem?.(keyFor(range));
     } catch { /* storage is optional */ }
+    for (const other of PRICE_RANGES) {
+      if (other === range) continue;
+      try {
+        const raw = storage?.getItem?.(keyFor(other));
+        if (raw === null || raw === undefined) continue;
+        const entry = typeof raw === 'string' && raw.length <= MAX_STORED_CHARS ? JSON.parse(raw) : null;
+        if (!Number.isSafeInteger(entry?.at) || !fresh(entry)) storage?.removeItem?.(keyFor(other));
+      } catch {
+        try { storage?.removeItem?.(keyFor(other)); } catch { /* storage is optional */ }
+      }
+    }
   }
   async function read(range) {
     const controller = new AbortController();
