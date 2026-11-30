@@ -181,7 +181,7 @@ const ICONS = Object.freeze({
   error: 'M10 2.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 0 0 0-14.5ZM10 6.3v4.4M10 13.35v.1',
 });
 
-export function createNavigation(React, Link, useLocation, useNavigate, {network = 'testnet'} = {}) {
+export function createNavigation(React, Link, useLocation, useNavigate, {network = 'mainnet'} = {}) {
   const h = React.createElement, mainnet = network === 'mainnet';
   const links = SECTIONS.filter(([to]) => mainnet || to !== BLOCKS);
   const icon = (name, className) => h('svg', {className, viewBox: '0 0 20 20', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,

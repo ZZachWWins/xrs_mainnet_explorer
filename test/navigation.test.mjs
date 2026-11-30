@@ -14,7 +14,8 @@ test('ambiguous, oversized, unsafe and malformed search terms remain in the form
 
 import {createNavigation,activeSection,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
 import {readFile} from 'node:fs/promises';
-function navigationHarness(pathname='/',network) {
+// Tests of the shared header run on Testnet unless they name a network; null leaves it unnamed.
+function navigationHarness(pathname='/',network='testnet') {
   const state=[],refs=[],effects=[],pending=[];let stateAt=0,refAt=0,effectAt=0;
   const location={pathname},navigations=[];
   const React={
@@ -111,6 +112,8 @@ test('sections use plain words in reading order, and Mainnet names its block arc
   const shared=[['/balances','Wallets'],['/tokens','Tokens'],['/pools','Pools'],['/validators','Validators'],['/contracts','Contracts'],['/stats','Network']];
   assert.deepEqual(sections('testnet'),[['/','Overview'],['/transactions','Transactions'],...shared]);
   assert.deepEqual(sections(),sections('testnet'));
+  // A header that is not told its network is the explorer's default one, Mainnet.
+  assert.deepEqual(sections(null),sections('mainnet'));
   assert.deepEqual(sections('mainnet'),[['/','Overview'],['/transactions','Transactions'],['/history/blocks','Blocks'],...shared]);
 });
 

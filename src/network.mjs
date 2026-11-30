@@ -1,5 +1,6 @@
 // Public configuration. No wallet, signer, secret, arbitrary endpoint, or fallback.
-export const DEFAULT_NETWORK = 'testnet';
+// The network a visitor lands on when the address names none.
+export const DEFAULT_NETWORK = 'mainnet';
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({name: 'Mainnet Beta', origin: 'https://mainnetrpc.xerisweb.com', chainId: 'xeris-mainnet-v4', checkpointSlot: 27201,
     checkpointHash: '0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3'}),

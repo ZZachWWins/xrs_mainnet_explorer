@@ -9,6 +9,13 @@ test('the single configurable default drives otherwise-unqualified links', () =>
   assert.equal(selectedNetwork('https://example.com/block/27201'), DEFAULT_NETWORK);
   assert.equal(selectedNetwork('https://example.com/?network=mainnet'), 'mainnet');
 });
+test('a visitor who names no network starts on Mainnet', () => {
+  assert.equal(DEFAULT_NETWORK, 'mainnet');
+  for (const address of ['https://example.com/', 'https://example.com/account/abc', 'https://example.com/tx/abc?page=2#top'])
+    assert.equal(selectedNetwork(address), 'mainnet');
+  // Testnet is still one click away and keeps its own links.
+  assert.equal(selectedNetwork('https://example.com/?network=testnet'), 'testnet');
+});
 test('unknown and duplicate network selections fail closed', () => {
   for (const query of ['network=', 'network=other', 'network=mainnet&network=testnet', 'network=MAINNET']) {
     assert.throws(() => selectedNetwork('https://example.com/?' + query));
