@@ -1,5 +1,5 @@
 // Exchange rates for showing dollar values in the reader's own currency. The
-// browser only ever asks its own origin (/api/rates). The answer is checked field
+// browser only ever asks its own origin (the rates function). The answer is checked field
 // by field before use, and the last good answer is kept so a short outage does not
 // blank converted values. A kept answer is always marked stale, never passed off
 // as current.
@@ -73,7 +73,10 @@ export function validateRates(body, codes = RATE_CODES) {
  * load() resolves to the current rates, to the last good rates marked stale when
  * the request fails, or to null when there is nothing recent enough. It never rejects.
  */
-export function createRatesClient({fetchImpl = globalThis.fetch, storage = null, now = Date.now, path = '/api/rates', timeoutMs = 6000,
+// The function is asked at its own address, which the host always serves, like the history
+// archive's. A friendlier address that depends on a rewrite rule can be missing on a deployment.
+export const RATES_PATH = '/.netlify/functions/rates';
+export function createRatesClient({fetchImpl = globalThis.fetch, storage = null, now = Date.now, path = RATES_PATH, timeoutMs = 6000,
   storageKey = 'xeris:explorer:rates:v1', maxStaleMs = 7 * DAY_MS} = {}) {
   // Same-origin only: a plain absolute path with no host, query, fragment or dot segment.
   if (typeof path !== 'string' || path.length > 128 || !/^(?:\/[A-Za-z0-9._-]+)+$/.test(path) || /\/\.{1,2}(?:\/|$)/.test(path))

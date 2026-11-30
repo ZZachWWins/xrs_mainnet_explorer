@@ -314,7 +314,8 @@ test('the client asks only its own origin, sends no credentials and returns chec
   const client = createRatesClient({fetchImpl: async (path, init) => { calls.push({path, init}); return reply({...DOCUMENT, rates: {...RATES, XAU: '0.00024', GBP: '9e-1'}}); }, storage, now: () => NOON + 5000});
   const rates = await client.load();
   assert.deepEqual(rates, {...NORMAL, rates: {EUR: '0.91183', JPY: '159.46', IDR: '18344', BTC: '0.000016625'}});
-  assert.equal(calls.length, 1); assert.equal(calls[0].path, '/api/rates');
+  // The function's own address: it does not depend on a rewrite rule being in place on the host.
+  assert.equal(calls.length, 1); assert.equal(calls[0].path, '/.netlify/functions/rates');
   assert.deepEqual({...calls[0].init, signal: null}, {method: 'GET', headers: {accept: 'application/json'}, credentials: 'omit', redirect: 'error', cache: 'no-store', signal: null});
   assert.ok(calls[0].init.signal instanceof AbortSignal); assert.equal(calls[0].init.signal.aborted, false);
   // What is kept for later is only what passed the check.
