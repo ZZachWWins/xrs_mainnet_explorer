@@ -18,11 +18,16 @@ This repository contains no signing keys, live journal, operator service secrets
 - **14 languages.** English, Spanish, Portuguese, French, German, Italian, Turkish, Russian, Chinese (Simplified), Japanese, Korean, Hindi, Indonesian and Vietnamese. On a first visit the page opens in the language the reader's browser is set to, and a choice made in the explorer is remembered. Addresses and hashes are never translated.
 - **Numbers the reader's way.** Amounts, counts and block numbers are grouped and punctuated as the reader's language and region write them (`28.853.866,04` in German, `2,88,53,866.04` in Indian English and Hindi), and short figures use that language's own words (`201,89 Mio.`). Every digit is kept; nothing is rounded by being shown. Downloads, copied values and links keep one exact form.
 - **Wallet charts.** Beside a wallet's transaction list, a Charts view shows its balance over time, XRS in and out per day, the wallets it receives from and sends to most, and a calendar of the days it was active. The charts use the wallet's newest 1,000 transactions, or its newest 300 while archive rows carry no block time (see Operations), and say so when a history is longer.
+- **Tokens, pools and contracts.** `/tokens` lists every token with how much of it exists and what that is worth. A token's page shows its supply, its decimals, where it is held and the pool it is traded in. `/pools` shows each pool's price, what it holds and its fee. A pool's page adds the XRS price over time (7, 30 or 90 days, or all of it) and a table of every change to what the pool holds, each linked to its transaction. `/contracts` lists the programs stored on the chain, with their kind and owner in plain words.
+- **Validators.** `/validators` lists every validator with its stake, its share of the stake, its lifetime blocks proposed and its latest block. Each validator has its own page: the same figures, a timeline of the blocks it produced among the newest 1,000, a table of its latest blocks, and blocks per day once the archive publishes its daily summary (see [History archive](#history-archive)). The node reports only a validator's address, stake and blocks proposed, so nothing else is claimed about it.
+- **Wallets and a watchlist.** `/balances` lists every wallet with its XRS balance and its value, largest first, 25 to a page; Balance and First recorded can be sorted from their headings. A wallet page has a Watch button, and `/watchlist` (the "Watching" choice on the Wallets page) lists the wallets a reader follows with their live balance and value. The watchlist is kept in that reader's browser only, one list per network, at most 100 wallets; there is no account and nothing is sent anywhere. An address that is mistyped, cut off or not an address gets one plain "No wallet found" page with what to check.
+- **Blocks and transactions.** The Transactions and Blocks lists, one transaction and one block share one page design: a title that names the page or the record, the full identifier with a copy button, one plain sentence saying what happened or when the block was produced, and the facts below it. On phones each row becomes a short card.
+- **Pages that name themselves.** The browser tab names the page ("Transactions", "Block 186,363", "Wallet 8TfDYQ…gAr8Tj") ahead of the site's name, in the reader's language, so tabs, bookmarks and history entries can be told apart.
 - **Lifetime counts.** A count that covers the whole life of the chain, a wallet or a validator says so: "Lifetime transactions" with "On Xeris Mainnet Beta" under it, "Lifetime blocks proposed".
 - **Network page.** Live figures and charts of how the chain is running: block time, blocks produced by each validator, transactions per day, validators and supply.
 - **Plain-language transactions.** Each transaction is described in one plain sentence, built only from what its record states.
-- **Help for terms.** Words such as block, slot and fee have a short definition next to them.
-- **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. An ordinary wallet is never given a name or owner.
+- **Help for terms.** A small "?" beside a word such as block, slot, fee, liquidity, stake or total supply opens a short, plain explanation. There are about 80 of them, on every page, in every language, all written in `src/glossary.mjs`.
+- **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. Any other address is named only if the owner lists it in the names directory (see [Names directory](#names-directory)); the explorer never guesses a name or an owner.
 - **Guided search.** The header search recognises the shape of what was typed (block number, address, signature, hash, pasted explorer link) and says where it will go. It never queries the network to guess.
 - **Link previews.** A link to any page, shared in a chat app or a social network or shown in search results, names what it points to ("Wallet 8TfDYQe6…Ar8Tj", "Block 186,363") with a one-line description and the explorer's card picture. See [Link previews](#link-previews).
 - **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency and language controls; the appearance choice is in the footer only.
@@ -42,10 +47,15 @@ This repository contains no signing keys, live journal, operator service secrets
 | Charts | `src/charts.mjs` (the chart kit), `src/styles/80-charts.css` |
 | Network page | `src/telemetry.mjs` (what is read and how often), `src/network-views.mjs`, `src/styles/81-network.css` |
 | Wallet charts | `src/wallet-insights.mjs` (the statistics), `src/wallet-views.mjs`, `src/styles/82-wallet-charts.css` |
+| Shared page headings | `src/page-kit.mjs` (page title, record title with back link and copy button), `src/styles/26-page-kit.css` |
+| Tokens, pools and contracts | `src/market-views.mjs`, `src/styles/84-market.css` |
+| Validators | `src/validator-views.mjs`, `src/styles/85-validators.css` |
+| Wallets list and watchlist | `src/wallets-views.mjs`, `src/watchlist.mjs` (the store, in the reader's browser), `src/styles/86-wallets.css`; the wallet page itself is patched in `ui_money.py` and `ui_reliability.py` |
 | Transaction sentences | `src/plain.mjs` |
 | Help for terms | `src/glossary.mjs` |
-| Name tags | `src/labels.mjs` |
-| Header and search | `src/navigation.mjs` |
+| Name tags and the names directory | `src/labels.mjs`, `data/names.json` (checked and published by `build.py`) |
+| Header, search and browser tab names | `src/navigation.mjs` |
+| Typefaces | `static/fonts/` (Inter and Plus Jakarta Sans, with their licences), published as `/fonts/` |
 | Footer and outside links | `src/footer.mjs`, `src/site-links.mjs` |
 | Link previews | `src/link-preview.mjs`, `netlify/edge-functions/link-preview.js`, `scripts/og-card.html`, `scripts/build-og-card.mjs`, `static/og.png` |
 | Loading, recovery and view reads | `src/view-loaders.mjs`, `src/connection-recovery.mjs` |
@@ -70,11 +80,11 @@ The supplied UI was a compiled Vite deployment without its editable React source
 
 1. Copies the vendor bundle and replaces its data layer with `src/explorer-api.mjs`.
 2. Applies asserted patches to the compiled views, in this order: base repairs in `build.py`, then `ui_reliability.py`, then `ui_money.py` (values in the reader's currency, help marks, name tags), `ui_home.py` (the overview page), `ui_text.py` (headings that translate as one sentence) and `ui_numbers.py` (every figure the compiled views draw goes through the number writer; its replacement table is `ui_numbers.json`). Every patch checks that its anchor occurs exactly once, so a changed bundle stops the build with a named error instead of silently skipping a fix.
-3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`. Page modules (the Network page and the wallet charts) are published too but loaded only when their page or tab is opened; if one cannot load, the compiled Network page or the plain transaction list is shown instead.
+3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`. Page modules (the Network page, the wallet charts, tokens and pools, validators, the wallets list) are published too but loaded only when their page or tab is opened; if one cannot load, the compiled page it replaces, or the plain transaction list, is shown instead.
 4. Copies the optional experience layer. `src/experience.mjs` loads money, themes, languages, help, name tags and the footer one by one. The explorer works without any of them; a missing or failed module only removes its own feature.
 5. Concatenates `src/styles/*.css` in file-name order into `dist/experience.css`. `00-tokens.css` comes first, so both themes share one palette; `90-shape.css` must stay last. `src/explorer.css` is published as its own file.
 6. Copies `locales/*.json` (except `source.json`, which is a build input only).
-7. Publishes `static/og.png` as `/og.png` (the link-preview picture) and writes `/robots.txt`, which lets every crawler read every page.
+7. Publishes `static/og.png` as `/og.png` (the link-preview picture), the typefaces in `static/fonts/` as `/fonts/` (the page asks no other company for its fonts) and the checked names directory as `/names.json`, and writes `/robots.txt`, which lets every crawler read every page.
 8. Writes `dist/index.html` and `dist/build-manifest.json`, which records SHA-256 hashes of the source UI, the patched UI and every built file.
 
 `dist/` is committed. Rebuild and commit it with every source change.
@@ -198,7 +208,7 @@ NODE_PATH=$(npm root -g) node scripts/build-og-card.mjs
 python3 build.py
 ```
 
-The script needs Playwright and the network (for the site's fonts), and writes nothing unless the fonts and logo loaded and everything fits.
+The script needs Playwright. It draws with the site's own typefaces in `static/fonts/`, so it needs no network, and it writes nothing unless the fonts and logo loaded and everything fits.
 
 To check a preview after deploying:
 
@@ -210,7 +220,7 @@ Then paste a page address into the **Sharing Debugger** that Facebook offers (it
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections to its own origin only.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections, scripts, styles and fonts from its own origin only; the two typefaces are served from `/fonts/`, so opening the explorer asks no other company for anything.
 
 The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Every response tells the browser `Cache-Control: no-store` and carries an explicit network header; a few hot first-page reads may be shared by Netlify's CDN for a few seconds (see Operations). Failed reads never fall back to another chain or fabricate an empty successful response.
 
@@ -233,6 +243,34 @@ Other limits that remain explicit:
 - Circulating supply is read only from the Mainnet `/market/supply` schema-v2 `unlocked_on_chain_v2` feed. A missing or stale feed shows unavailable. Testnet circulating supply is unavailable.
 - Raw integers above JavaScript's exact-number range stay strings. Amounts and fees are formatted from exact raw integers, and values in other currencies use exact integer arithmetic, rounded once.
 - The inherited swap calculator is left out because its quote route is not available on the public Mainnet endpoint.
+
+## Names directory
+
+You can give a public name to an address you vouch for, such as your exchange, bridge, team or treasury wallets. The name then appears beside that address wherever the explorer shows a name tag: the wallet page, the parties of a transaction, the validators list. The explorer never guesses a name. Names come only from the chain's own lists (validators, pools, the system program) and from this file.
+
+**Where:** `data/names.json`. Edit it by hand. A change goes live with the next deploy: the build checks the file and publishes it as `/names.json`.
+
+```json
+{
+  "version": 1,
+  "names": [
+    {"address": "<base58 address>", "name": "Treasury", "kind": "treasury", "note": "Holds the funds the team set aside."}
+  ]
+}
+```
+
+- `address`: a Xeris address (32 bytes in base58). The system program address cannot be used.
+- `name`: up to 32 characters: letters (accented ones too), digits, spaces and `. & ' -`. It starts with a letter or a digit and has at least one letter.
+- `kind`: one of `team`, `treasury`, `exchange`, `bridge`, `partner`, `other`.
+- `note` (optional): one plain sentence of up to 160 characters. It shows when someone hovers over the name.
+
+The build stops and says what is wrong if a rule is broken:
+
+- The file has only `version` (which must be 1) and `names`; an entry has only `address`, `name`, `kind` and `note`; no key appears twice.
+- Each address appears once and no two entries share a name, whatever the letter case. At most 2,000 entries.
+- A name cannot look like the explorer's own words or like another kind of record: "Validator", "Pool", "System program", "Wallet", "Token", "Xeris" and the like are refused, and so is any name containing a word such as validator, pool, program, system, token, contract, block or transaction.
+
+Hovering over a name shows "Named by Xeris", then the note if there is one, then the address. Where the chain already tags the address (a validator, say), the chain's tag stays and your name is added beside it ("Validator · Xeris Foundation"). The file ships with an empty list. Add only addresses you actually vouch for.
 
 ## History archive
 
@@ -276,8 +314,9 @@ In the preview there is no Blobs store: the reader answers from the seed alone, 
 ## Operations
 
 - **Block times.** `services/history-index/cloud_archive.py` adds `block_time_ms` to every transaction row it serves. Redeploy the cloud archive service for archive rows to arrive with their block times. Until then, the browser looks up one block per distinct block, paced, to show each row's time. The site works with either version of the service.
-- **First recorded times on the wallets list.** The list shows a "First recorded" column, and offers it as a sort order, only when the archive service answers `/history/accounts`. A deployed service that does not answer that route (HTTP 503) leaves the column out; the list is then in address order. Redeploying the current `services/history-index` brings the column back.
+- **First recorded times on the wallets list.** The list shows a "First recorded" column, and offers it as a sort order, only when the archive service answers `/history/accounts`. A deployed service that does not answer that route (HTTP 503) leaves the column out. The current service keeps one first-recorded row per address as it refreshes, so the route is one cheap read; for a few minutes after a redeploy it answers 503 while it builds those rows, and the column appears by itself once it is done. Redeploying the current `services/history-index` brings the column back (steps in `services/history-index/CLOUD-OPERATIONS.txt`).
 - **Daily summary.** The archive service keeps one row per UTC day (blocks, producers, transactions by outcome and kind, XRS moved, token transfers, active and new signers) and serves it at `/history/daily`; the browser reads it with `history.daily()`, which resolves to null until the service, its reverse proxy and the site all have the route. After redeploying the service it builds the summary over about ten refreshes; the steps, the proxy line and how to go back are in `services/history-index/CLOUD-OPERATIONS.txt`.
+- **Archive under load.** The archive service answers up to 8 requests at once, each on its own thread and each with a time limit. When all 8 are taken it answers at once with HTTP 503 and `Retry-After: 2`, which the site passes on and the browser honours, so one slow or stalled request can no longer hold up everyone else.
 - **Rate limits.** The public node rate-limits bursts with HTTP 429, and the archive answers a few reads in a burst with HTTP 503 and `Retry-After`. Block-time reads are paced, at most two at a time. A block whose source asked for a wait is read again after that wait while the other blocks carry on; other failures back off and are retried. Settled block times are remembered in the browser. Errors keep `Retry-After` from the node. When testing against the public node, load one page at a time and use `PREVIEW_CACHE_SECONDS` in the preview.
 - **Shared answers for the hottest reads.** Every open page polls the same few node reads, so `src/proxy.mjs` lets Netlify's CDN answer them for a few seconds and many visitors share one read of the node. Only a `GET` that answered 200 is shared, and only at these addresses (either network):
 
