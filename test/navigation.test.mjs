@@ -683,7 +683,8 @@ test('names, names with spaces, a leading $ and any script go to the Tokens name
     assert.equal(path,'/tokens?q='+encodeURIComponent(q),value);assert.match(path,NAME_SEARCH_PATH);
     assert.equal(new URL(path,ORIGIN).searchParams.get('q'),q,value);
     // The Token type sends the same text there too; Contract and Pool never do.
-    if(!/^[A-Za-z0-9_-]+$/.test(value.trim()))assert.equal(searchDestination(value,'token'),path,value);
+    // (Text that is a plain ID once full-width letters are read as plain ones opens that token ID instead.)
+    if(!/^[A-Za-z0-9_-]+$/.test(value.normalize('NFKC').trim()))assert.equal(searchDestination(value,'token'),path,value);
     for(const scope of ['contract','pool','account','tx','block']) {
       let opened=null;try{opened=searchDestination(value,scope);}catch{opened=null;}
       assert.ok(opened===null||!opened.startsWith('/tokens'),`${scope}: ${value}`);
@@ -736,6 +737,24 @@ test('"_", "-" and spaces alone are no name, with or without a "$": they keep th
   assert.throws(()=>searchDestination('_ _'),{code:'id-characters'});
   // One letter or digit among them is enough.
   assert.equal(searchDestination('$_a'),'/tokens?q=_a');assert.equal(searchDestination('- 1 -'),'/tokens?q=-%201%20-');
+});
+
+// What an IME's full-width mode types: the same characters at another code point.
+const fullWidth=value=>value.replace(/[!-~]/g,c=>String.fromCharCode(c.charCodeAt(0)+0xFEE0));
+test('full-width block numbers, addresses, signatures and token IDs open their own pages, not the name search',()=>{
+  assert.equal(fullWidth('27201'),'２７２０１');
+  for(const [value,path,kind] of [[fullWidth('27201'),'/block/27201','block'],[fullWidth(ADDRESS),'/account/'+ADDRESS,'account'],
+    [fullWidth(SIGNATURE),'/tx/'+SIGNATURE,'tx'],[fullWidth('lp_mvmnt_764612'),'/token/lp_mvmnt_764612','token'],
+    [`\u3000${fullWidth('27201')}\u3000`,'/block/27201','block']]) {
+    assert.equal(searchDestination(value),path,value);
+    const hint=searchHint(value);assert.equal(hint.ready,true,value);assert.equal(hint.kind,kind,value);assert.notEqual(hint.message,NAME_HINT,value);
+  }
+  assert.equal(searchDestination(fullWidth('27201'),'token'),'/token/27201');
+  // A full-width address with a typo keeps the typo's error instead of being offered as a name.
+  assert.throws(()=>searchDestination(fullWidth(ADDRESS.slice(0,43)+'0')),{code:'lookalike'});
+  assert.throws(()=>searchDestination(fullWidth(SIGNATURE.slice(0,60))),{code:'between'});
+  // Full-width words are still names.
+  assert.equal(searchDestination(fullWidth('PEPE')),'/tokens?q=PEPE');assert.equal(searchDestination(fullWidth('Wrapped XRS')),'/tokens?q=Wrapped%20XRS');
 });
 
 // The name-search rule's shared cases (design 1.1), written down once for the site and the archive.

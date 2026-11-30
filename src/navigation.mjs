@@ -94,8 +94,16 @@ const NAME_SCOPES = Object.freeze(['auto', 'token']);
  * is {ok: true, kind: 'name', path, q} and, for short partial text, also keeps the partial code.
  */
 function route(value, scope = 'auto', options = {}) {
-  const result = inspect(value, scope, options);
+  let result = inspect(value, scope, options);
   if (result.ok || !NAME_SCOPES.includes(scope)) return result;
+  // Full-width text, as a Japanese, Chinese or Korean keyboard types it, is read the way the name search
+  // reads it (NFKC): "２７２０１" opens block 27201 and a full-width address its wallet, and a full-width
+  // address with a typo keeps that typo's error instead of being offered as a name.
+  const text = typeof value === 'string' ? value.trim() : '', plain = text.normalize('NFKC');
+  if (plain !== text) {
+    result = inspect(plain, scope, options);
+    if (result.ok) return result;
+  }
   const partial = result.code === 'partial' && result.length < NAME_PARTIAL;
   if (!partial && !NAME_CODES.includes(result.code)) return result;
   // The rule refuses ":" and "/", so a pasted link is never searched as a name.
