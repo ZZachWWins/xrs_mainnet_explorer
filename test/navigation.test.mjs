@@ -59,6 +59,13 @@ test('a keyboard page change, or one that took the focused control with it, focu
     // A mouse click on a link that stays on the page keeps focus where it is.
     one(tree,node=>node.type==='Link'&&node.props.to==='/pools').props.onClick(click(1));harness.location.pathname='/pools';tree=harness.render();assert.equal(calls.length,1);
     one(tree,node=>node.type==='Link'&&node.props.to==='/contracts').props.onClick(click(0,{metaKey:true}));harness.location.pathname='/contracts';harness.render();assert.equal(calls.length,1);
+    // On a phone the sections sit in a menu that closes when one is chosen. The tapped link is hidden with the
+    // menu, so a tap there (or a screen reader's double tap) hands focus to the new page as the keyboard does.
+    one(tree,node=>node.props.className==='explorer-menu').props.onClick();tree=harness.render();
+    one(tree,node=>node.type==='Link'&&node.props.to==='/stats').props.onClick(click(1));harness.location.pathname='/stats';tree=harness.render();assert.equal(calls.length,2);
+    // The same tap with the menu closed (the desktop row of links) leaves focus on the link, as before.
+    one(tree,node=>node.type==='Link'&&node.props.to==='/tokens').props.onClick(click(1));harness.location.pathname='/tokens';tree=harness.render();assert.equal(calls.length,2);
+    calls.length=1;
     // A link inside the old page was followed and went with it: focus is nowhere, so it moves to the new content.
     active=body;harness.location.pathname='/account/owner';harness.render();assert.equal(calls.length,2);
     active={isConnected:false};harness.location.pathname='/tx/signature';harness.render();assert.equal(calls.length,3);

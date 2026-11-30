@@ -302,8 +302,11 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       target.addEventListener('keydown',focusSearch);return()=>target.removeEventListener('keydown',focusSearch);
     },[]);
     function markNavigation(event, to) {
-      keyboardNavigation.current = !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
-        && event.button === 0 && event.detail === 0 && location.pathname !== to;
+      const plain = !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+        && event.button === 0 && location.pathname !== to;
+      // A page chosen with the keyboard, or from the open phone menu (which closes and takes the pressed
+      // link with it, however it was pressed), hands focus to the new page's content.
+      keyboardNavigation.current = plain && (event.detail === 0 || open);
     }
     function closeMenu(event) {
       if (event.key !== 'Escape') return;
