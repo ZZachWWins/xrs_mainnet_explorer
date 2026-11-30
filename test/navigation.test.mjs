@@ -325,14 +325,15 @@ function referenceDestination(value,scope='auto',{history=false}={}) {
   return `/${scope}/${encodeURIComponent(scope==='block'?String(BigInt(text)):text)}`;
 }
 // The name-search rule of the design, written out on its own: only "Any type" or "Token"; letters of any script, digits, spaces,
-// "_" and "-" after one leading "$"; 1 to 64 characters; and never base58 text that could be an address typed with a typo.
+// "_" and "-" after one leading "$"; 1 to 64 characters with at least one letter or digit; and never base58 text that could be an
+// address typed with a typo.
 function referenceNameSearch(value,scope) {
   if(scope!=='auto'&&scope!=='token')return null;
   const raw=value.trim();
   if(scope==='auto'&&/^[1-9A-HJ-NP-Za-km-z]+$/.test(raw)&&raw.length>=20)return null;
   if(scope==='auto'&&/^[A-Za-z0-9]+$/.test(raw)&&raw.length>=32)return null;
   let q=value.normalize('NFKC').trim();if(q.startsWith('$'))q=q.slice(1).trim();
-  return /^[\p{L}\p{N} _-]{1,64}$/u.test(q)?'/tokens?q='+encodeURIComponent(q):null;
+  return /^[\p{L}\p{N} _-]{1,64}$/u.test(q)&&/[\p{L}\p{N}]/u.test(q)?'/tokens?q='+encodeURIComponent(q):null;
 }
 test('typed identifiers are accepted or declined exactly as the original rules decide',()=>{
   const alphabet=['1','9','0','A','O','I','l','z','a','f','F','_','-',' ','.','…','/','%','é'];
@@ -721,6 +722,41 @@ test('address typos and text a name search cannot take keep their errors',()=>{
   assert.throws(()=>searchDestination(HASH),{code:'hash-unavailable'});
   // With Contract or Pool chosen, a name is an error as before.
   for(const scope of ['contract','pool'])assert.throws(()=>searchDestination('Wrapped XRS',scope),{code:'id-characters'});
+});
+
+test('"_", "-" and spaces alone are no name, with or without a "$": they keep their errors',()=>{
+  for(const value of ['$_','$-','_ _','$ _ -','$__','- -']) {
+    for(const scope of ['auto','token']) {
+      let opened=null;try{opened=searchDestination(value,scope);}catch{opened=null;}
+      assert.ok(opened===null||!opened.startsWith('/tokens'),`${scope}: ${value} -> ${opened}`);
+      assert.notEqual(searchHint(value,scope)?.message,NAME_HINT,`${scope}: ${value}`);
+    }
+  }
+  assert.throws(()=>searchDestination('$_'),{code:'id-characters'});
+  assert.throws(()=>searchDestination('_ _'),{code:'id-characters'});
+  // One letter or digit among them is enough.
+  assert.equal(searchDestination('$_a'),'/tokens?q=_a');assert.equal(searchDestination('- 1 -'),'/tokens?q=-%201%20-');
+});
+
+// The name-search rule's shared cases (design 1.1), written down once for the site and the archive.
+const SHARED_CASES=new URL('../services/history-index/token_search.json',import.meta.url);
+test('the header follows every shared case of the name-search rule',async t=>{
+  let vectors;try{({vectors}=JSON.parse(readFileSync(SHARED_CASES,'utf8')));}catch{t.skip('services/history-index/token_search.json is not on this branch yet');return;}
+  const {searchText}=await import('../src/token-ids.mjs');
+  // Errors the header keeps even when the text could also be a name: an address typed with a typo, and a block hash.
+  const KEPT=['lookalike','between','tx-long','partial','hash-unavailable'];
+  for(const {in:value,out} of vectors) {
+    let path=null,code=null;try{path=searchDestination(value);}catch(error){code=error.code;}
+    const check=()=>{
+      if(out===null)assert.ok(path===null||!path.startsWith('/tokens'),JSON.stringify(value)+' -> '+path);
+      else if(path===null)assert.ok(KEPT.includes(code),JSON.stringify(value)+' -> '+code);
+      // Text that is an identifier opens its page; anything else searched as a name is searched as exactly "out".
+      else if(path.startsWith('/tokens'))assert.equal(path,'/tokens?q='+encodeURIComponent(out),JSON.stringify(value));
+    };
+    // The header takes the rule from src/token-ids.mjs: a case that file does not follow yet is reported, not failed.
+    if(searchText(value)===out)await t.test(JSON.stringify(value),check);
+    else await t.test(JSON.stringify(value),{todo:'src/token-ids.mjs searchText does not follow this case yet'},check);
+  }
 });
 
 test('short partial text keeps its words and count, and a second line says Enter looks for a name',()=>{

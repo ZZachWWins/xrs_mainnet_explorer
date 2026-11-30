@@ -100,7 +100,8 @@ function route(value, scope = 'auto', options = {}) {
   if (!partial && !NAME_CODES.includes(result.code)) return result;
   // The rule refuses ":" and "/", so a pasted link is never searched as a name.
   const q = searchText(typeof value === 'string' ? value : '');
-  if (q === null) return result;
+  // At least one letter or digit, as the rule's step 5 says: "_", "-" and spaces alone ("$_", "_ _") are no name.
+  if (q === null || !/[\p{L}\p{N}]/u.test(q)) return result;
   return {ok: true, kind: 'name', scope, detected: scope === 'auto', linked: false, q, path: `/tokens?q=${encodeURIComponent(q)}`,
     ...(partial ? {partial: true, length: result.length} : {})};
 }
