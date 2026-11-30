@@ -1672,6 +1672,111 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   #root .validators-blocks td.is-numeric{grid-row:1;grid-column:2}
 }
 
+/* The wallets list and the watchlist (src/wallets-views.mjs), the Watch button on a wallet's
+   page, and the wallet page's own top (ui_money.py). The tables are the maintained lists'
+   tables (history-table in explorer.css); this sheet only adds what a list of wallets needs.
+   Every color is a design token, every corner a shape token. */
+
+/* "All wallets | Watching": the same kind of control as a wallet's List | Charts switch,
+   two ordinary choices side by side, the current one filled and ticked. They are links,
+   because each is a page of its own. */
+.wallets-switch{display:flex;flex-wrap:wrap;margin:-8px 0 24px}
+.history-view a.wallets-switch-choice{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;box-sizing:border-box;
+  margin:0;padding:8px 16px;border:1px solid var(--x-border);border-radius:0;background:var(--x-bg-inset);color:var(--x-text-body);
+  font:500 14px/1.3 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.history-view a.wallets-switch-choice+a.wallets-switch-choice{margin-inline-start:-1px}
+.history-view a.wallets-switch-choice:first-child{border-start-start-radius:var(--x-radius,6px);border-end-start-radius:var(--x-radius,6px)}
+.history-view a.wallets-switch-choice:last-child{border-start-end-radius:var(--x-radius,6px);border-end-end-radius:var(--x-radius,6px)}
+.history-view a.wallets-switch-choice:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.history-view a.wallets-switch-choice:focus-visible{z-index:2;outline:2px solid var(--x-focus);outline-offset:2px}
+.history-view a.wallets-switch-choice[aria-current="page"]{z-index:1;border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand);font-weight:700}
+.history-view a.wallets-switch-choice[aria-current="page"]::before{content:"";flex:none;width:5px;height:10px;margin-block-start:-3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+
+/* The line above the table: how many wallets, and on phones the order. */
+.wallets-toolbar{align-items:center}
+.wallets-phone-sort{display:none}
+
+/* The wallet: its shortened address is a link (accent, underlined, as on every list), the small
+   copy control right after it, and any name tag after that. */
+.wallets-identity{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0}
+.wallets-table .history-identifier-row.is-compact{justify-content:flex-start;gap:4px}
+.history-view a.wallets-link{font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.wallets-identity .name-tag{flex:0 0 auto;margin-left:0}
+.history-view .wallets-table .history-copy{width:36px;min-width:36px;min-height:36px}
+
+/* Balances line up on the decimal separator: the whole part is right-aligned and the fraction
+   sits in a box wide enough for a separator and four digits. The balance and its value are
+   drawn with the same weight, so neither reads as the lesser figure. */
+.wallets-table th.history-number,.wallets-table td.history-number{text-align:right}
+.wallets-amount{display:inline-flex;justify-content:flex-end;align-items:baseline;white-space:nowrap}
+.wallets-amount,.wallets-cell-value{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.wallets-fraction{display:inline-block;min-width:5ch;text-align:start}
+.wallets-cell-value .fiat{color:inherit;font:inherit}
+.wallets-missing{color:var(--x-text-faint)}
+.wallets-cell-age{color:var(--x-text-body);font-size:14px}
+
+/* A heading a reader can sort by: plain heading text that is a real button, with an arrow
+   after it. A faint double arrow marks the headings that can sort; the current one shows its way. */
+.history-view .wallets-sort{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:-8px 0;padding:0;border:0;border-radius:var(--x-radius-small,4px);
+  background:none;color:inherit;font:inherit;letter-spacing:inherit;cursor:pointer}
+.history-view .wallets-sort:hover{background:none;color:var(--x-text)}
+.history-view .wallets-sort:active{transform:none}
+.history-view .wallets-sort:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.history-view .wallets-sort.is-active{color:var(--x-text);font-weight:600}
+.wallets-sort-mark{display:inline-block;min-width:1ch;color:var(--x-text-faint);font-weight:400}
+.wallets-sort.is-active .wallets-sort-mark{color:var(--x-text)}
+
+/* The watchlist's own control on each row: a quiet button, not the page's main action. */
+.wallets-cell-action{text-align:right}
+.history-view .wallets-stop{min-height:36px;padding:6px 12px;border:1px solid var(--x-border);background:transparent;color:var(--x-text-body);font-weight:500}
+.history-view .wallets-stop:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.wallets-state p{margin:0;color:var(--x-text-body);line-height:1.6}
+.wallets-state h2+p{margin-top:4px}
+
+@media(max-width:767px){
+  .wallets-switch{margin:-4px 0 20px}
+  .wallets-phone-sort{display:grid;gap:6px;width:100%;color:var(--x-text-dim);font:400 12px/1.4 Inter,system-ui,sans-serif}
+  .wallets-phone-sort select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--x-border);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);
+    color:var(--x-text);font:400 15px/1.4 Inter,system-ui,sans-serif}
+  .wallets-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wallets-table td.wallets-cell-wallet,.wallets-table td.wallets-cell-age,.wallets-table td.wallets-cell-action{grid-column:1/-1}
+  .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:auto}
+  .wallets-table th.history-number,.wallets-table td.history-number,.wallets-cell-action{text-align:start}
+  .wallets-amount{justify-content:flex-start}
+  .wallets-fraction{min-width:0}
+  .history-view .wallets-table .history-copy{width:44px;min-width:44px;min-height:44px}
+  .history-view .wallets-stop{width:100%;min-height:44px}
+}
+@media(max-width:380px){
+  .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:1/-1}
+}
+
+/* Watch / Watching on a wallet's page: an ordinary button with a plain word and an outline star.
+   Pressed, it is filled like any chosen control. */
+.watch-toggle-wrap{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.watch-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:8px 14px;border:1px solid var(--x-border);
+  border-radius:var(--x-radius,6px);background:var(--x-bg-inset);color:var(--x-text-body);font:500 14px/1.3 Inter,system-ui,sans-serif;cursor:pointer;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.watch-toggle:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.watch-toggle:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.watch-toggle[aria-pressed="true"]{border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand);font-weight:600}
+.watch-toggle-icon{flex:none;width:18px;height:18px}
+.watch-toggle-note{color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.watch-toggle-note:empty{display:none}
+
+/* Wallet page: the stake card has a heading like the balance card beside it, and starts at the top. */
+#root .wallet-facts>h2{margin:0 0 4px}
+
+/* An address that is no wallet: one calm box with what was asked for, what to check and the ways on. */
+.wallet-missing{max-width:760px}
+.wallet-missing p{margin:0 0 10px;color:var(--x-text-body);font:400 16px/1.6 Inter,system-ui,sans-serif}
+#root .wallet-missing h2{margin:0 0 12px;color:var(--x-text);font:700 20px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
+.wallet-missing p.wallet-missing-address{margin:0 0 14px;padding:8px 10px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-inset);
+  color:var(--x-text);font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wallet-missing-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+@media(prefers-reduced-motion:reduce){.history-view a.wallets-switch-choice,.watch-toggle{transition:none}}
+@media print{.wallets-switch,.wallets-phone-sort,.watch-toggle-wrap,.wallets-cell-action{display:none}}
+
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
    small corners; boxes that hold content (a figure, a panel, a record) are rounded
    boxes; only true circles (icons, dots, spinners) are round. This file loads last

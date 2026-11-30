@@ -379,6 +379,7 @@ if (network) {
       module[page.create](React, {Link, useNavigate, useParams, useLocation, api, history: historyClient, blockTimes, kit: kitFor(React), network,
         storage: timeStorage, importModule})), {loading: 'Loading…', className: 'history-view'});
   }
+  window.XerisExplorerWatch = React => withDeadline(importModule('./wallets-views.mjs'), NETWORK_PAGE_WAIT_MS, timers).then(module => module.createWatchButton(React, {storage: timeStorage, network, events: window}));
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {

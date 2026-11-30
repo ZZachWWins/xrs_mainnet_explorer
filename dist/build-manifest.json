@@ -4,8 +4,8 @@
   "default_network": "mainnet",
   "read_only": true,
   "source_sha256": "89bf6570f6418a00dba59b2b4f6b5a141076e8b5bd95316bd103c14ee7e3df47",
-  "patched_ui_sha256": "80ed474e6df0d9a747683b28d43e6d44098bcdbdad2c7a5559dee78f38810842",
-  "asserted_ui_corrections": 244,
+  "patched_ui_sha256": "960d4ed0ab0ba2637414af030987127c839786f6fdba4b833704420e9d0f18a1",
+  "asserted_ui_corrections": 248,
   "network_state": "URL query; no persisted data or cross-network fallback",
   "patch_modules": [
     "ui_reliability",
@@ -18,13 +18,13 @@
     "accounts.mjs": "2ebd4e4a688ce2b65df45bf53625ded9166053bd9a6a8754ad750bea03668931",
     "activity.mjs": "7db9b31972acde0b62b580e2373c1e16d0bff468af789969a7bd8e09586f5de6",
     "assets/explorer-ui.css": "8b0584ef629031c6d226e5a064967b9da8f82045ed72baabdae933a8e35b8f47",
-    "assets/explorer-ui.js": "80ed474e6df0d9a747683b28d43e6d44098bcdbdad2c7a5559dee78f38810842",
-    "bootstrap.mjs": "1f906bc2a707e142bcc5e7763e43b4115246d0d297d28131443f05f6df7578ff",
+    "assets/explorer-ui.js": "960d4ed0ab0ba2637414af030987127c839786f6fdba4b833704420e9d0f18a1",
+    "bootstrap.mjs": "645037bc6efd477f9468b738349f86613075106f0b5e2d1d384f2a2693f1d71b",
     "chain-time.mjs": "6005b457c6558d19c66112e40b5602beecb3ca9b01946d3302e3e509180a1ae1",
     "charts.mjs": "6dbf19f93b185d4549ca68cd2322a4acfe113c2e715a59cf974dbe2182ce7aad",
     "connection-recovery.mjs": "e0e42a04fd28671e433aa55289ce7696433fae6852ba32702c83d296d4f311b3",
     "currencies.mjs": "8e15adefd19d44e0be2201336d74df8066776be893c63368ae37b163781fbfa7",
-    "experience.css": "cbcaf052c530269566dcf59533bd6e026ce8728a6bd3d87cf59ecb1a13b54376",
+    "experience.css": "ca04d53632513f8e6da6e820d563862aee8422513a9ad0d018b23e9779b6337c",
     "experience.mjs": "ad83912537040af43744881dec57469f04e07fae28d5d7951131bdd6b681b666",
     "explorer-api.mjs": "d102aa5c7569010eab9d7ec8cc679218bc3d1a14f0fbfd3df595cc90f138c49d",
     "explorer.css": "bd5475ca7dcaaf7f5547f21d41327e6b06abecb73e768fc9b0a6d2c68f578fb8",
@@ -87,6 +87,7 @@
     "view-loaders.mjs": "07d5fb7bedf8fafe487a8f1d46d51dadb286e0898bcd523fb97005aeedaa59f2",
     "wallet-insights.mjs": "1d70ec42d682e34cfee050ac1173b22695dd367ae3e7a4cd4942f93a06d0dad7",
     "wallet-views.mjs": "db7cc0f1223c3a94f21f8c67e67dc17031af9a03deb9fa6fd330222d0a6b1d18",
-    "wallets-views.mjs": "69e79c85160e8b00d211e3ac9c8e35aefd15be329478a3c27071c27aae32b0c9"
+    "wallets-views.mjs": "193833c24e780eedd44980a0f2002ac6e4b18df9b4c212f9be9f6ead4a0a8af1",
+    "watchlist.mjs": "622e65dd5a7ccb7884f8e79020d16c86beb0550451170b34612d9cf5bb7c1af3"
   }
 }
