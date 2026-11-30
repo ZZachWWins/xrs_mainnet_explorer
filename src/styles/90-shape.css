@@ -12,3 +12,5 @@
 .history-outcome.is-negative{color:var(--x-negative);border:0;background:none}
 .history-outcome.is-pending,.history-status.is-delayed{color:var(--x-warning)}
 .history-outcome.is-neutral{color:var(--x-text-dim)}
+/* No decorative dots: the network line is plain text. */
+#network-status::before{content:none}
