@@ -132,6 +132,7 @@ export const VALIDATOR_TEXT = Object.freeze([
   'Its latest blocks', 'Its latest blocks, newest first', 'Blocks per day', 'Blocks this validator produced on each day', 'Blocks per day, newest first',
   'Date', 'Blocks', 'Counted', 'All counted', 'Still counting', 'Not a validator',
   'This address is not one of the validators on this network.', 'This is not a Xeris address.', 'Open the validators list',
+  'Blocks could not be loaded',
 ]);
 
 /**
@@ -240,12 +241,18 @@ export function createValidatorViews(React, tools = {}) {
     if (snapshot.validators.list?.length) return 'ready';
     return snapshot.validators.status === 'unavailable' ? 'error' : snapshot.validators.status === 'ready' ? 'ready' : 'loading';
   };
+  // The newest blocks are a second read. When it was refused and nothing is held, the parts drawn from
+  // it say so and offer to try again, instead of waiting for blocks that are not coming.
+  const blocksFailed = snapshot => snapshot?.blocks?.status === 'unavailable' && !(Array.isArray(snapshot.blocks.list) && snapshot.blocks.list.length);
 
   // ---- States ------------------------------------------------------------------------
   const Loading = () => h('div', {className: 'view-loading', role: 'status'},
     h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), h('span', null, 'Loading…'));
   const Failed = ({retry}) => h('section', {className: 'history-state', role: 'alert'},
     h('h2', null, 'Validators could not be loaded'), h('p', null, 'The network could not be reached.'),
+    h('button', {type: 'button', onClick: retry}, 'Try again'));
+  const BlocksFailed = ({retry}) => h('section', {className: 'history-state validators-blocks-failed', role: 'alert'},
+    h('h2', null, 'Blocks could not be loaded'), h('p', null, 'The network could not be reached.'),
     h('button', {type: 'button', onClick: retry}, 'Try again'));
   function Freshness({feed}) {
     if (!feed || feed.status === 'loading' || !finite(feed.updatedAt)) return null;
@@ -273,14 +280,15 @@ export function createValidatorViews(React, tools = {}) {
   // On phones each row is a card and the table's headings are hidden, so each cell carries its own
   // label. The first card keeps the two explanation bubbles the headings have on wider screens.
   const cellLabel = (label, hint) => h('span', {className: 'validators-label' + (hint ? ' has-hint' : '')}, hint ? h(K.Term, {id: hint}, label) : label);
-  function LatestCell({row, window}) {
+  function LatestCell({row, window, failed = false}) {
     if (row.latest) return h('span', {className: 'validators-stack'},
       row.latest.time !== null ? h(Ago, {at: row.latest.time}) : null,
       h(Link, {to: '/block/' + row.latest.slot, className: 'validators-link validators-quiet'}, `Block ${count(row.latest.slot)}`));
+    if (!window && failed) return missing();
     if (!window) return h('span', {className: 'validators-quiet'}, 'Loading…');
     return h('span', {className: 'validators-quiet'}, window === 1 ? 'None in the last block' : `None in the last ${count(window)} blocks`);
   }
-  function ListTable({made}) {
+  function ListTable({made, failed = false}) {
     const head = (label, className = '') => h('th', {scope: 'col', className}, label);
     return h('div', {className: 'history-table-wrap validators-table-wrap', tabIndex: 0, role: 'region', 'aria-label': 'Validators table'},
       h('table', {className: 'history-table validators-table'},
@@ -302,7 +310,7 @@ export function createValidatorViews(React, tools = {}) {
             h('td', {'data-label': 'Lifetime blocks proposed', className: 'is-numeric'}, cellLabel('Lifetime blocks proposed', first ? 'blocks-proposed' : null),
               h('span', {className: 'validators-stack'}, count(row.blocksProposed) ? num(count(row.blocksProposed)) : missing(),
                 percent(row.lifetimeShare) ? h('span', {className: 'validators-quiet'}, `${percent(row.lifetimeShare)} of all blocks`) : null)),
-            h('td', {'data-label': 'Latest block', className: 'validators-latest'}, cellLabel('Latest block'), h(LatestCell, {row, window: made.window})));
+            h('td', {'data-label': 'Latest block', className: 'validators-latest'}, cellLabel('Latest block'), h(LatestCell, {row, window: made.window, failed})));
         }))));
   }
   function ListPage({data, retry}) {
@@ -312,7 +320,8 @@ export function createValidatorViews(React, tools = {}) {
       h(PageHeader, {title: 'Validators', hint: 'validator', lede: 'Every validator on Xeris, the XRS it has staked and the blocks it has produced.',
         aside: state === 'ready' ? h(Freshness, {feed: snapshot.validators}) : null}),
       state === 'loading' ? h(Loading) : state === 'error' ? h(Failed, {retry})
-      : h(React.Fragment, null, h(ListFigures, {made}), h(ListTable, {made})));
+      : h(React.Fragment, null, h(ListFigures, {made}), h(ListTable, {made, failed: blocksFailed(snapshot)}),
+        blocksFailed(snapshot) ? h(BlocksFailed, {retry}) : null));
   }
 
   // ---- One validator ------------------------------------------------------------------------
@@ -403,8 +412,9 @@ export function createValidatorViews(React, tools = {}) {
   }
   function NotValidator({address}) {
     const shaped = isAddress(address);
+    // A text that is not an address already has "Not a validator" as the page's title.
     return h('section', {className: 'history-state validators-absent', role: 'status'},
-      h('h2', null, 'Not a validator'),
+      shaped ? h('h2', null, 'Not a validator') : null,
       h('p', null, shaped ? 'This address is not one of the validators on this network.' : 'This is not a Xeris address.'),
       h('div', {className: 'history-record-actions'},
         shaped ? h(Link, {to: '/account/' + address, className: 'history-primary-action'}, 'Open as a wallet') : null,
@@ -417,14 +427,16 @@ export function createValidatorViews(React, tools = {}) {
     const wallet = shaped ? h(Link, {to: '/account/' + address, className: 'history-primary-action validators-wallet'}, 'Open as a wallet') : null;
     return h('main', {className: 'history-view validators-view validator-record', 'aria-busy': state === 'loading'},
       // An address that turns out not to be a validator is not called one: its heading says only what it is.
-      h(RecordHeader, {back: {to: '/validators', label: 'Back to Validators'}, ...(made && !row || !shaped ? {icon: 'wallet', title: 'Address'} : {icon: 'validator', title: 'Validator'}),
+      // A text that is not an address at all is not called an address either.
+      h(RecordHeader, {back: {to: '/validators', label: 'Back to Validators'},
+        ...(!shaped ? {icon: 'validator', title: 'Not a validator'} : made && !row ? {icon: 'wallet', title: 'Address'} : {icon: 'validator', title: 'Validator'}),
         id: shaped ? address : null,
         copyLabel: 'Copy address', tag: shaped ? nameTag(address) : null, aside: row ? wallet : null}),
       state === 'loading' ? h(Loading) : state === 'error' ? h(Failed, {retry})
       : !row ? h(NotValidator, {address})
       : h(React.Fragment, null,
         h(RecordFigures, {row, made}),
-        h(Produced, {snapshot, address, narrow, navigate}),
+        blocksFailed(snapshot) ? h(BlocksFailed, {retry}) : h(Produced, {snapshot, address, narrow, navigate}),
         h(LatestBlocks, {snapshot, address}),
         h(PerDay, {answer, address})));
   }

@@ -284,6 +284,9 @@ test('an address that is not a validator gets a calm state with the way to its w
   const shown = odd.draw();
   assert.equal(odd.telemetry.made.length, 0);
   assert.match(words(shown), /This is not a Xeris address\./);
+  assert.equal(words(all(shown, cls('record-title'))[0]), 'Not a validator', 'a text that is not an address is not called an address');
+  assert.equal(all(shown, node => node.type === 'h2').length, 0, 'the title is not repeated below it');
+  assert.equal(all(shown, cls('record-id')).length, 0);
   assert.deepEqual(all(all(shown, cls('validators-absent'))[0], node => node.type === 'a').map(node => node.props.href), ['/validators']);
 });
 
@@ -308,6 +311,32 @@ test('Blocks per day appears only when the archive serves its daily summary', as
   assert.match(words(testnet.tree), /On Xeris Testnet/);
 });
 
+test('when only the newest blocks could not be read, those parts offer to try again instead of loading forever', async () => {
+  const refused = () => { const view = snapshot(); view.blocks = {...view.blocks, status: 'unavailable', updatedAt: null, window: 0, held: 0, latest: null, list: []}; return view; };
+  const record = await ready({route: 'validator', address: B, view: refused()});
+  assert.doesNotMatch(words(record.tree), /Loading…/);
+  assert.equal(all(record.tree, cls('validators-chart')).length, 0);
+  const alert = all(record.tree, cls('validators-blocks-failed'))[0];
+  assert.equal(alert.props.role, 'alert');
+  assert.deepEqual(alert.children.map(words), ['Blocks could not be loaded', 'The network could not be reached.', 'Try again']);
+  const figures = all(record.tree, cls('validators-stat')).map(words);
+  assert.equal(figures.length, 6, 'the validator’s own figures still show');
+  assert.equal(figures[0], 'Stake1,000 XRS$1000000000000');
+  all(alert, node => node.type === 'button')[0].props.onClick();
+  record.draw(); await flush(); await flush(); record.draw();
+  assert.equal(record.telemetry.made.length, 2, 'Try again starts a fresh store');
+
+  const list = await ready({view: refused()});
+  assert.doesNotMatch(words(list.tree), /Loading…/);
+  assert.equal(all(list.tree, node => node.type === 'tbody').length, 1, 'the table still shows');
+  assert.equal(all(list.tree, cls('validators-blocks-failed')).length, 1, 'one notice, not one per row');
+  // Still being read: the cells wait calmly.
+  const pending = snapshot(); pending.blocks = {...pending.blocks, status: 'loading', list: []};
+  const waiting = await ready({view: pending});
+  assert.equal(all(waiting.tree, cls('validators-blocks-failed')).length, 0);
+  assert.match(words(waiting.tree), /Loading…/);
+});
+
 // ---- Wording and styles --------------------------------------------------------------
 
 test('wording is plain, sentence case and names things the way the rest of the site does', () => {
@@ -327,6 +356,11 @@ test('the validators styles use the design tokens, the three corners and no stri
     assert.match(corner.trim(), /^var\(--x-radius(?:-small|-card)?(?:,\d+px)?\)$/);
   assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end):\s*[2-9]/);
   assert.doesNotMatch(css, /50%|999px/);
+  // On a phone a figure box is half the screen wide: its value wraps rather than being cut with an ellipsis.
+  const phone = css.slice(css.indexOf('@media(max-width:767px)'));
+  assert.match(phone, /\.validators-stats \.home-stat-value\{[^}]*overflow:visible[^}]*white-space:normal/);
+  // The row heading (a th) has the same line under it as the cells beside it.
+  assert.match(css, /#root \.validators-table tbody th\{border-bottom-color:var\(--explorer-hairline\)!important\}/);
   const build = readFileSync(new URL('../build.py', import.meta.url), 'utf8');
   assert.match(/PAGE_MODULES = \(([^)]*)\)/.exec(build)[1], /'validator-views\.mjs'/);
 });
