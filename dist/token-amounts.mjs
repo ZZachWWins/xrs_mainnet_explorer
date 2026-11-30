@@ -1,0 +1,226 @@
+// Token amounts in lists and sentences: "12.5 MVMNT" instead of "12500000000 raw units".
+//
+// A token amount is whole tokens, at most 4 decimals and rounded down (the full figure goes in
+// its title), followed by the token's symbol, which links to the token. The symbol is chain
+// text: anyone can choose it. So whenever it could be mistaken for another token's (a symbol
+// shared with another token, a token whose name the owner hides, a copy of a network token, or
+// one that uses the words of a Xeris mark), the token's shortened ID follows it. When the
+// symbol and decimals cannot be read, the amount stays in raw units with the token ID beside it.
+//
+// Nothing here draws or reads by itself: the views draw what these functions return, and
+// createTokenMetaReader() reads symbols and decimals through the explorer API's own tokenMeta(),
+// at most once per token for the whole visit.
+import {fold} from './token-fold.mjs';
+import * as siteList from './verified-tokens.mjs';
+
+/** Decimals shown for a token amount in a list or sentence; the full figure goes in its title. */
+export const AMOUNT_PLACES = 4;
+/** The most characters of a symbol that are shown; a longer one is cut with "…". */
+export const SYMBOL_MAX = 20;
+/** IDs longer than this are shortened in the middle: their head, "…", their last 8 characters. */
+export const ID_SHOWN_MAX = 28;
+
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const RAW = /^(?:0|[1-9]\d{0,19})$/;
+const U64_MAX = 18_446_744_073_709_551_615n;
+const NETWORKS = new Set(['mainnet', 'testnet']);
+// The network's own tokens whose amounts have a value in money, and the decimals that value needs.
+const VALUED = Object.freeze({xrs_native: {decimals: 9, worth: 'xrs'}, xeris_usdc: {decimals: 6, worth: 'usd'}});
+
+const isId = value => typeof value === 'string' && ID.test(value);
+
+/** Raw units as digit text, when they are a whole u64 (digit text or a safe integer); else null. */
+export function unitsOf(value) {
+  const text = typeof value === 'string' ? value : Number.isSafeInteger(value) && value >= 0 ? String(value) : null;
+  if (text === null || !RAW.test(text)) return null;
+  return BigInt(text) <= U64_MAX ? text : null;
+}
+
+/** Chain text, safe to show: no control or invisible characters, one line, cut to `max` characters with "…". */
+export function chainText(value, max = SYMBOL_MAX) {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/[\p{C}]/gu, '').replace(/[\p{Z}\s]+/gu, ' ').trim();
+  const chars = Array.from(text);
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
+}
+
+/** "lp_mvmnt_764612" as it is; an ID past 28 characters as its head, "…" and its last 8 characters. */
+export function shortTokenId(id) {
+  if (typeof id !== 'string') return '';
+  return id.length > ID_SHOWN_MAX ? id.slice(0, ID_SHOWN_MAX - 9) + '…' + id.slice(-8) : id;
+}
+
+const group = digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const goodDecimals = value => Number.isInteger(value) && value >= 0 && value <= 18;
+
+/**
+ * Whole tokens from raw units: {shown, full, cut}. `shown` has at most `places` decimals, rounded down,
+ * and is "<0.0001" for an amount above 0 that rounds down to nothing; `full` is the exact figure; both use
+ * English grouping, which the views put into the reader's own. Null when the units or decimals are not usable.
+ */
+export function wholeTokens(unitsRaw, decimals, {places = AMOUNT_PLACES} = {}) {
+  const units = unitsOf(unitsRaw);
+  if (units === null || !goodDecimals(decimals) || !Number.isInteger(places) || places < 0 || places > 18) return null;
+  const padded = units.padStart(decimals + 1, '0');
+  const whole = group(decimals ? padded.slice(0, -decimals) : padded);
+  const fraction = decimals ? padded.slice(-decimals).replace(/0+$/, '') : '';
+  const full = whole + (fraction ? '.' + fraction : '');
+  const kept = fraction.slice(0, places).replace(/0+$/, '');
+  let shown = whole + (kept ? '.' + kept : '');
+  if (shown === '0' && units !== '0') shown = places ? '<0.' + '0'.repeat(places - 1) + '1' : '<1';
+  return {shown, full, cut: shown !== full};
+}
+
+/** The exact whole-token figure with no grouping ("19581.2"), for a spreadsheet; null when not usable. */
+export function plainTokens(unitsRaw, decimals) {
+  const figure = wholeTokens(unitsRaw, decimals, {places: 18});
+  return figure ? figure.full.replaceAll(',', '') : null;
+}
+
+/** "1,000,000 raw units", or "1 raw unit": the fallback when a token's symbol and decimals cannot be read. */
+export function rawUnitsText(unitsRaw) {
+  const units = unitsOf(unitsRaw);
+  if (units === null) return null;
+  return units === '1' ? '1 raw unit' : `${group(units)} raw units`;
+}
+
+/** Symbol, name and decimals from a meta answer for this token, or null when it cannot be used. */
+export function usableMeta(meta, tokenId) {
+  if (!meta || typeof meta !== 'object' || !isId(tokenId) || meta.token_id !== tokenId || !goodDecimals(meta.decimals)) return null;
+  return meta;
+}
+
+/**
+ * The folded symbols that two or more different tokens among `metas` share. A symbol in this set is
+ * followed by its token's ID wherever it is named on the page.
+ */
+export function sharedSymbols(metas) {
+  const seen = new Map();
+  for (const meta of metas || []) {
+    if (!meta || !isId(meta.token_id)) continue;
+    const folded = fold(chainText(meta.symbol));
+    if (!folded) continue;
+    if (!seen.has(folded)) seen.set(folded, new Set());
+    seen.get(folded).add(meta.token_id);
+  }
+  return new Set([...seen].filter(([, ids]) => ids.size > 1).map(([folded]) => folded));
+}
+
+/**
+ * How a token is named beside an amount: {symbol, showId, hidden}. `symbol` is null when it is not shown
+ * (a hidden token, or a token with no readable symbol): the ID stands in its place. `showId` is true when the
+ * shortened ID must follow the symbol: a symbol shared with another token on the page (`shared`) or with a
+ * token on the Xeris list, a copy of a network token's name or symbol (the reserved set), or the words of a
+ * Xeris mark. The network's own tokens and the owner's checked ones are named by their symbol alone.
+ * `list` is the Xeris list to judge by (src/verified-tokens.mjs, or createVerifiedTokens() of another list).
+ */
+export function tokenLabel(meta, network, {shared = null, list = siteList} = {}) {
+  const id = meta?.token_id;
+  const symbol = chainText(meta?.symbol);
+  // On a network the list does not know, the ID is always shown: a symbol is never trusted on its own.
+  if (!NETWORKS.has(network)) return {symbol: symbol || null, showId: true, hidden: false};
+  try {
+    if (list.hidden(network, id)) return {symbol: null, showId: true, hidden: true};
+    if (!symbol) return {symbol: null, showId: true, hidden: false};
+    if (list.entryOf(network, id)) return {symbol, showId: false, hidden: false};
+    const row = {token_id: id, symbol: meta.symbol, name: meta.name};
+    const folded = fold(symbol);
+    const copied = Boolean(list.networkLookalikeOf(row, network)) || list.markWords(row, network) ||
+      list.listed(network).some(entry => entry.token_id !== id && fold(entry.symbol) === folded) ||
+      Boolean(shared && typeof shared.has === 'function' && shared.has(folded));
+    return {symbol, showId: copied, hidden: false};
+  } catch {
+    // When the list cannot be asked, the ID is always shown: a symbol is never trusted on its own.
+    return {symbol: symbol || null, showId: true, hidden: false};
+  }
+}
+
+/**
+ * One amount of one token, ready to draw. With a usable meta:
+ * {kind: 'tokens', units, token, decimals, number, full, cut, symbol, showId, hidden, idText, worth, text}
+ * where `number` is the whole-token figure shown ("12.5"), `full` the exact one for its title, `idText` the
+ * shortened ID, `worth` 'xrs' or 'usd' when the amount has a value in money (wXRS and xUSDC on Mainnet;
+ * every other token's value needs its pool, which a list does not read) and `text` the whole amount in words
+ * ("12.5 MVMNT", "100 XRS fake_xrs"). Without one: {kind: 'raw', units, token, number, idText, text}
+ * ("1,000,000 raw units"). Null when the units are not a whole u64.
+ */
+export function tokenAmount(unitsRaw, tokenId, meta, {network = 'mainnet', places = AMOUNT_PLACES, shared = null, list = siteList} = {}) {
+  const units = unitsOf(unitsRaw);
+  if (units === null) return null;
+  const token = isId(tokenId) ? tokenId : null, idText = token ? shortTokenId(token) : '';
+  const known = token ? usableMeta(meta, token) : null, figure = known ? wholeTokens(units, known.decimals, {places}) : null;
+  if (!figure) return Object.freeze({kind: 'raw', units, token, number: group(units), idText, text: rawUnitsText(units)});
+  const label = tokenLabel(known, network, {shared, list});
+  const valued = network === 'mainnet' && Object.hasOwn(VALUED, token) && VALUED[token].decimals === known.decimals ? VALUED[token].worth : null;
+  const name = label.symbol ?? idText;
+  const text = `${figure.shown} ${name}${label.symbol !== null && label.showId ? ' ' + idText : ''}`;
+  return Object.freeze({kind: 'tokens', units, token, decimals: known.decimals, number: figure.shown, full: figure.full, cut: figure.cut,
+    symbol: label.symbol, showId: label.showId, hidden: label.hidden, idText, worth: valued, text});
+}
+
+/** "12.5 MVMNT" (with the ID after a symbol that needs it), or null when the meta cannot be used. */
+export function tokenAmountText(unitsRaw, meta, {places = AMOUNT_PLACES, network = 'mainnet', shared = null, list = siteList} = {}) {
+  const amount = tokenAmount(unitsRaw, meta?.token_id, meta, {places, network, shared, list});
+  return amount?.kind === 'tokens' ? amount.text : null;
+}
+
+/**
+ * The amount part of a sentence before the token's symbol and decimals are known: it says the raw units
+ * and carries `units` and `token`, so a view can write it as whole tokens once they are read.
+ */
+export function amountPart(units, tokenId) {
+  const exact = unitsOf(units);
+  if (exact === null) return null;
+  return {type: 'amount', value: rawUnitsText(exact), raw: null, native: false, units: exact, token: isId(tokenId) ? tokenId : null};
+}
+
+/**
+ * The token columns of one row of a transaction file (token_symbol, token_decimals, amount_tokens in
+ * history-views.mjs CSV_TOKEN_COLUMNS): [symbol, decimals, exact whole tokens]. Empty cells when
+ * the row has no token amount or its meta could not be read; the symbol is left empty for a hidden token.
+ */
+export function csvTokenCells(unitsRaw, tokenId, meta, {network = 'mainnet', list = siteList} = {}) {
+  const units = unitsOf(unitsRaw), known = units !== null && isId(tokenId) ? usableMeta(meta, tokenId) : null;
+  if (!known) return ['', '', ''];
+  const label = tokenLabel(known, network, {list});
+  return [label.hidden ? '' : label.symbol ?? '', String(known.decimals), plainTokens(units, known.decimals) ?? ''];
+}
+
+/**
+ * The seam for the archive's one-read meta route (/history/tokens/meta, stage 3). Until it is wired, symbols
+ * and decimals come from exact node reads. To wire it, return `ids => history.tokenMeta(ids)` here (an answer
+ * with `data`: [{token_id, symbol, name, decimals, read_at_slot}]); explorer-api's tokenMeta() then asks the
+ * archive first, 25 IDs a read, and the node only for what the archive did not give.
+ */
+export function archiveMetaRoute(history) {
+  void history;
+  return null;
+}
+
+/**
+ * Reads symbols and decimals for the tokens on a page, through `api.tokenMeta()` (its own cache is shared, so
+ * a token read by another page of this visit is not read again). Each token is asked for at most once at a
+ * time, and a token that could not be read is not asked again for `retryMs`.
+ * Returns {read(ids) -> Promise<Map<id, meta>>, known(id) -> meta|null}. read() never rejects.
+ */
+export function createTokenMetaReader(api, {archive = null, now = Date.now, retryMs = 30_000} = {}) {
+  const found = new Map(), pending = new Map(), missed = new Map();
+  const options = typeof archive === 'function' ? {archive} : {};
+  const waiting = id => missed.has(id) && now() - missed.get(id) < retryMs;
+  async function read(ids) {
+    const wanted = [...new Set(Array.isArray(ids) ? ids.filter(isId) : [])];
+    const fresh = wanted.filter(id => !found.has(id) && !pending.has(id) && !waiting(id));
+    if (fresh.length && typeof api?.tokenMeta === 'function') {
+      const task = Promise.resolve().then(() => api.tokenMeta(fresh, options)).then(answer => {
+        for (const id of fresh) {
+          const meta = answer instanceof Map ? usableMeta(answer.get(id), id) : null;
+          if (meta) { found.set(id, Object.freeze({...meta})); missed.delete(id); } else missed.set(id, now());
+        }
+      }, () => { for (const id of fresh) missed.set(id, now()); }).finally(() => { for (const id of fresh) pending.delete(id); });
+      for (const id of fresh) pending.set(id, task);
+    }
+    await Promise.all(wanted.map(id => pending.get(id)).filter(Boolean));
+    return new Map(wanted.filter(id => found.has(id)).map(id => [id, found.get(id)]));
+  }
+  return Object.freeze({read, known: id => found.get(id) ?? null});
+}

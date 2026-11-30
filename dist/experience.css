@@ -1578,6 +1578,62 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .market-raw[open]{padding-bottom:22px}
 .history-view .market-raw pre{margin:0;color:var(--x-text-body)}
 
+/* The Tokens list: one plain GET form, the line above each table, and the pager's links. */
+.market-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px;margin:0 0 28px}
+.market-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.market-field-text{flex:1 1 280px;max-width:480px}
+.market-field-label{color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif}
+.market-form input,.market-form select{box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);
+  background:var(--x-bg-elevated);color:var(--x-text);font:400 16px/1.3 Inter,system-ui,sans-serif}
+.market-form input{width:100%}
+.market-form input::placeholder{color:var(--x-text-dim)}
+.market-form select{min-width:220px}
+.history-view .market-form-send{min-width:96px}
+.market-form-order{flex:1 0 100%;margin:0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.market-section+.market-section{margin-top:40px}
+.market-hints{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 12px;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.market-more{margin:14px 0 0;font:500 15px/1.5 Inter,system-ui,sans-serif}
+.market-pager .history-pagination-controls{align-items:center}
+.history-view a.market-pager-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 16px;border:1px solid var(--x-border-strong);
+  border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);color:var(--x-text);font:600 14px/1.2 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap}
+.history-view a.market-pager-link:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.market-pager-stop{margin:0;color:var(--x-text-dim);text-align:center}
+
+/* Rows of the token table: the symbol strong, the name quiet, the Xeris list words plain. */
+.market-token-name{display:block}
+.market-not{display:block;margin-top:4px;color:var(--x-text-body);font:400 14px/1.45 Inter,system-ui,sans-serif}
+.market-list-cell{color:var(--x-text);font:500 14px/1.45 Inter,system-ui,sans-serif}
+.history-view a.market-id-link{text-decoration:none}
+.history-view a.market-id-link:hover{text-decoration:underline}
+.market-id.is-odd{white-space:pre-wrap}
+
+/* One token: the plain facts, the summary, the price block, the launch and the maker's words. */
+.market-record-symbol{margin-inline-start:.3em}
+.market-token-subtitle{margin:-8px 0 20px;color:var(--x-text-body);font:500 16px/1.5 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-notes{display:grid;gap:8px;margin:0 0 24px}
+.market-note{margin:0;color:var(--x-text);font:400 15px/1.6 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-summary-text{margin:0;color:var(--x-text);font:400 17px/1.7 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-summary-text .market-amount{white-space:normal}
+.market-strong{font-weight:700}
+.market-quiet-line{margin:12px 0 0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.market-quiet-inline{color:var(--x-text-dim);font-weight:400}
+.market-read-at{margin-top:16px}
+.market-id-row{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+.market-price{gap:2px;font-weight:600}
+.market-price .market-quiet-inline{font-size:14px}
+.market-price-money{color:var(--x-text)}
+.no-price{color:var(--x-text-body);font-weight:500}
+.market-column{display:grid;gap:24px;min-width:0}
+.history-view .market-card-title{margin:0 0 10px;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
+.market-lines{margin:0;padding:0;list-style:none}
+.market-lines li{padding:12px 0;border-top:1px solid var(--x-border-soft);color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-lines li:first-child{border-top:0;padding-top:4px}
+.market-wrote{margin:20px 0 0}
+.history-view .market-subtitle{margin:0 0 8px;color:var(--x-text);font:600 16px/1.4 Inter,system-ui,sans-serif}
+.market-description{margin:0 0 10px;color:var(--x-text-dim);font:400 15px/1.6 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-pair{display:inline}
+.market-pair-id{font-size:13px}
+
 @media(max-width:1023px){
   .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
@@ -1596,6 +1652,16 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   .market-table .market-stack{align-items:flex-start}
   .market-table .market-amount{white-space:normal;overflow-wrap:anywhere}
   .market-raw{padding:0 16px}
+  /* The form stacks; the Xeris list cell takes no room when a token is not on the list. */
+  .market-form{align-items:stretch;gap:12px}
+  .market-field,.market-field-text{flex:1 1 100%;max-width:none}
+  .market-form select{width:100%;min-width:0}
+  .history-view .market-form-send{width:100%}
+  .market-table .market-list-cell:empty{display:none}
+  .market-summary-text{font-size:16px}
+  .market-column{gap:16px}
+  .market-id-row{justify-content:flex-start}
+  .history-view a.market-pager-link{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.market-card,.market-raw{transition:none}}
 @media print{.market-raw{display:none}}

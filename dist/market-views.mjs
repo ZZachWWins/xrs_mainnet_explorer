@@ -1,5 +1,7 @@
 // Tokens, pools and contracts: the tokens list, one token, the pools list, the contracts list
-// and one contract (a pool's own page is its contract's page). Every figure is what the node
+// and one contract (a pool's own page is its contract's page). The Tokens list and a token's
+// page live in token-views.mjs. Every list reads one page of 25 and never the whole list, so a
+// page opens as fast with a million tokens or pools as with two. Every figure is what the node
 // reports, written in whole tokens with each token's own decimals, worked out digit by digit
 // with BigInt, and every XRS or xUSDC amount shows its worth in the reader's currency through
 // the kit. A pool's page also draws the XRS price over time and what happened in the pool,
@@ -9,6 +11,8 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {formatDateTime} from './chain-time.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
+import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, TOKEN_TEXT} from './token-views.mjs';
+export {clean, shareFraction, percentText, feeFraction};
 
 /** The pool the explorer's XRS price comes from, and the only one with a recorded price history. */
 export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
@@ -16,7 +20,6 @@ export const NATIVE_TOKEN = 'xrs_native', DOLLAR_TOKEN = 'xeris_usdc';
 const XRS_DECIMALS = 9, DOLLAR_DECIMALS = 6, U64_MAX = 18_446_744_073_709_551_615n;
 const RANGES = Object.freeze([['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['all', 'All']]);
 const EVENTS = Object.freeze({pool_created: 'Pool created', liquidity_added: 'Liquidity added', swap: 'Swap'});
-const MAX_HOLDERS_SHOWN = 100;
 
 /** True when the node answered that it does not hold a record, as opposed to not answering (as the history pages tell them apart). */
 const notHeld = error => error?.retryable !== true && (['RECORD_UNAVAILABLE', 'RECORD_MISMATCH', 'INVALID_IDENTIFIER', 'NOT_FOUND'].includes(error?.code) || error?.status === 404);
@@ -32,22 +35,21 @@ export const CONTRACT_KINDS = Object.freeze({
 
 /** Every fixed English string this page can show, for the page translator's catalog. */
 export const MARKET_TEXT = Object.freeze([
-  'Tokens', 'Pools', 'Contracts', 'Back to Tokens', 'Back to Pools', 'Back to Contracts',
-  'Every token on Xeris and how much of each exists right now.',
-  'Each pool holds two tokens that people swap between, and what it holds sets its price.',
+  'Pools', 'Contracts', 'Back to Pools', 'Back to Contracts', 'All pools', 'Pool pages', 'Contract pages', 'Contracts, 25 per page', 'Pools, 25 per page',
+  'Pools hold two tokens so people can swap one for the other. The price comes from what is in them.',
   'Programs stored on the chain, such as liquidity pools, and who owns them.',
-  'Token', 'Token ID', 'Total supply', 'Decimals', 'Holders', 'Name', 'Supply limit', 'Traded in', 'Value',
   'Price', 'XRS price', 'Liquidity', 'Pool fee', 'View pool', 'Contract', 'Kind', 'Owner', 'Status', 'Active', 'Inactive', 'Network',
   'Tokens', 'Share of supply', 'Created in', 'At the start of the chain', 'Registered keys', 'Registered addresses',
-  'Pool', 'Details', 'Address', 'Balance', 'Share', 'Price over time', 'The price of 1 XRS in this pool after each change.',
+  'Pool', 'Details', 'Price over time', 'The price of 1 XRS in this pool after each change.',
   'Price after each change, newest first', 'Pool history', 'What happened', 'Time', 'Reserves after', 'Price after', 'Transaction',
   'Every change to what this pool holds, newest first.', 'Reserves changed', 'Pool created', 'Liquidity added', 'Swap',
-  'Contract state as the node reports it', 'This range could not be loaded.', 'Copy token ID', 'Copy contract ID',
-  'Loading…', 'Try again', 'The network could not be reached.', 'Tokens could not be loaded', 'This token could not be loaded',
-  'Pools could not be loaded', 'Contracts could not be loaded', 'This contract could not be loaded', 'Token not found', 'Contract not found',
-  'No tokens yet', 'No pools yet', 'No contracts yet', 'Liquidity pool', 'Post-quantum key registry', 'Time lock', 'Escrow',
-  'Vesting', 'Shared wallet', 'Contract', 'Range', '7 days', '30 days', '90 days', 'All',
+  'Contract state as the node reports it', 'This range could not be loaded.', 'Copy contract ID',
+  'Loading…', 'Try again', 'The network could not be reached.',
+  'Pools could not be loaded', 'Contracts could not be loaded', 'This contract could not be loaded', 'Contract not found',
+  'No pools yet', 'No contracts yet', 'Liquidity pool', 'Post-quantum key registry', 'Time lock', 'Escrow',
+  'Vesting', 'Shared wallet', 'Range', '7 days', '30 days', '90 days', 'All',
   'Use the left and right arrow keys to move between points. Press Escape to clear.',
+  ...TOKEN_TEXT,
 ]);
 
 // ---- Exact amounts ----------------------------------------------------------------
@@ -102,27 +104,6 @@ export function poolPriceText(reserveA, decimalsA, reserveB, decimalsB) {
   return ratioText(b * pow10(decimalsA), a * pow10(decimalsB));
 }
 
-/** A share as a fraction from 0 to 1 for the reader's percent: never 100% unless it is all, never 0% unless it is none. */
-export function shareFraction(part, whole) {
-  const p = rawAmount(part), w = rawAmount(whole);
-  if (p === null || w === null || w === 0n || p > w) return null;
-  if (p === w) return 1;
-  const fraction = Number(p * 100_000_000n / w) / 100_000_000;
-  return p > 0n ? Math.min(0.9999, Math.max(1e-9, fraction)) : 0;
-}
-
-/** A pool fee of `bps` hundredths of a percent as a fraction (30 → 0.003). Null for anything that is not a fee. */
-export const feeFraction = bps => Number.isInteger(bps) && bps >= 0 && bps < 10_000 ? bps / 10_000 : null;
-
-/** The reader's way of writing a percent ("0.3%", "0,3 %"), up to two places; "<0.01%" for a sliver. */
-export function percentText(fraction, locale = numberLocale()) {
-  if (typeof fraction !== 'number' || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) return '—';
-  try {
-    const format = new Intl.NumberFormat(locale, {style: 'percent', maximumFractionDigits: 2});
-    return fraction > 0 && fraction < 0.0001 ? '<' + format.format(0.0001) : format.format(fraction);
-  } catch { return '—'; }
-}
-
 /** The plain name of a contract kind as the node names it ("Swap" → "Liquidity pool"). */
 export function contractKind(type) {
   if (typeof type !== 'string' || !type.trim() || type.length > 64) return {name: 'Contract', known: true};
@@ -131,14 +112,6 @@ export function contractKind(type) {
   // "TimeLockV2" → "Time lock v2": the node's own words, split and in sentence case.
   const words = clean(type, 64).replace(/[_-]+/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim().toLowerCase();
   return words ? {name: words[0].toUpperCase() + words.slice(1), known: false} : {name: 'Contract', known: true};
-}
-
-/** Text that came from the chain, safe to show: no control or invisible characters, one line, cut to `max` characters. */
-export function clean(value, max = 40) {
-  if (typeof value !== 'string') return '';
-  const text = value.replace(/[\p{C}]/gu, '').replace(/[\p{Z}\s]+/gu, ' ').trim();
-  const chars = Array.from(text);
-  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
 }
 
 /** A token's short name as the chain writes it ("xUSDC"), else its ID. */
@@ -280,7 +253,7 @@ export function createMarketViews(React, tools = {}) {
 
   // ---- Reading -----------------------------------------------------------------------
 
-  /** Runs `read` for `key` and again on retry: {status: 'loading'|'ready'|'error', value}. */
+  /** Runs `read` for `key` and again on retry: {status: 'loading'|'ready'|'error', value, error}. */
   function useRead(read, key) {
     const [state, setState] = React.useState({status: 'loading', key, value: null});
     const [turn, setTurn] = React.useState(0);
@@ -289,7 +262,7 @@ export function createMarketViews(React, tools = {}) {
       setState({status: 'loading', key, value: null});
       Promise.resolve().then(read).then(
         value => { if (alive) setState({status: 'ready', key, value}); },
-        () => { if (alive) setState({status: 'error', key, value: null}); });
+        error => { if (alive) setState({status: 'error', key, value: null, error}); });
       return () => { alive = false; };
     }, [key, turn]);
     // A new address shows its own loading line at once, not the last page's record.
@@ -302,119 +275,21 @@ export function createMarketViews(React, tools = {}) {
   const decimalsOf = (tokens, id) => { const value = tokens.get(id)?.decimals; return goodDecimals(value) ? value : null; };
 
   const loading = () => h('div', {className: 'view-loading', role: 'status'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), h('span', null, 'Loading…'));
-  const failed = (title, retry) => h('section', {className: 'history-state', role: 'alert'}, h('h2', null, title),
+  const failed = (title, retry, error = null) => error?.code === 'TOO_MANY'
+    ? h('section', {className: 'history-state'}, h('h2', null, 'Too many to list here. Open a token or pool by its ID.'))
+    : h('section', {className: 'history-state', role: 'alert'}, h('h2', null, title),
     h('p', null, 'The network could not be reached.'), h('button', {type: 'button', onClick: retry}, 'Try again'));
   const empty = title => h('section', {className: 'history-state'}, h('h2', null, title));
   const page = (view, ...children) => h('main', {className: 'history-view market-view market-' + view}, ...children);
 
-  // ---- Tokens ------------------------------------------------------------------------
+  // ---- Tokens and one token (token-views.mjs) -------------------------------------------
 
-  function TokensView() {
-    useMoney();
-    const navigate = useNavigate();
-    const [state, retry] = useRead(() => api.tokens(), 'tokens');
-    const rows = state.status === 'ready' ? list(state.value) || [] : [];
-    const open = id => event => {
-      // A click on the row opens the token, as its link does; a click on the link itself is left to the link.
-      if (typeof navigate !== 'function' || event?.target?.closest?.('a, button')) return;
-      attempt(() => navigate(`/token/${encodeURIComponent(id)}`));
-    };
-    return page('tokens',
-      h(PageHeader, {title: 'Tokens', hint: 'token', lede: 'Every token on Xeris and how much of each exists right now.'}),
-      state.status === 'loading' ? loading() : state.status === 'error' ? failed('Tokens could not be loaded', retry) : !rows.length ? empty('No tokens yet') :
-        h('div', {className: 'history-table-wrap market-table-wrap'},
-          h('table', {className: 'history-table market-table market-tokens'},
-            h('caption', {className: 'sr-only'}, 'Tokens'),
-            h('thead', null, h('tr', null,
-              h('th', {scope: 'col'}, 'Token'),
-              h('th', {scope: 'col'}, term('token-id', 'Token ID')),
-              h('th', {scope: 'col', className: 'is-numeric'}, term('total-supply', 'Total supply')),
-              h('th', {scope: 'col', className: 'is-numeric'}, 'Decimals'))),
-            h('tbody', null, ...rows.filter(row => typeof row.token_id === 'string').map(row => {
-              const id = row.token_id, decimals = goodDecimals(row.decimals) ? row.decimals : null, symbol = symbolOf(row);
-              const name = clean(row.name, 40);
-              return h('tr', {key: id, className: 'market-row-link', onClick: open(id)},
-                h('td', {'data-label': 'Token', className: 'market-token-cell'},
-                  link(`/token/${encodeURIComponent(id)}`, h('span', {translate: 'no'}, symbol), {className: 'market-token-link'}),
-                  name && name !== symbol ? h('span', {className: 'market-quiet', translate: 'no'}, name) : null),
-                h('td', {'data-label': 'Token ID'}, h('code', {className: 'market-id', translate: 'no'}, id)),
-                h('td', {'data-label': 'Total supply', className: 'is-numeric'},
-                  decimals === null ? '—' : amount(row.current_supply, decimals, symbol),
-                  worth(id, row.current_supply, decimals, {className: 'fiat-secondary market-worth'})),
-                h('td', {'data-label': 'Decimals', className: 'is-numeric'}, decimals === null ? '—' : figure(localCount(decimals))));
-            })))));
-  }
-
-  // ---- One token ---------------------------------------------------------------------
-
-  function TokenView() {
-    const money = useMoney();
-    const id = String(useParams()?.id ?? '');
-    const [state, retry] = useRead(async () => {
-      const [token, tokens, holders, pools] = await Promise.all([api.token(id), settled(api.tokens()), settled(api.holders(id)), settled(api.pools({optional: true}))]);
-      return {token: token && typeof token === 'object' ? token : null, tokens: tokenMap(tokens.value),
-        holders: holders.ok ? list(holders.value) : null, pools: pools.ok ? (list(pools.value) || []).map(pool => poolShape(pool)).filter(Boolean) : []};
-    }, 'token:' + id);
-    const back = {to: '/tokens', label: 'Back to Tokens'};
-    if (state.status !== 'ready') return page('token', h(RecordHeader, {back, icon: 'token', title: 'Token', id, copyLabel: 'Copy token ID'}),
-      state.status === 'loading' ? loading() : failed('This token could not be loaded', retry));
-    const {token, tokens, holders, pools} = state.value;
-    if (!token) return page('token', h(RecordHeader, {back, icon: 'token', title: 'Token', id, copyLabel: 'Copy token ID'}), empty('Token not found'));
-    const symbol = symbolOf(token, id), name = clean(token.name, 40), decimals = goodDecimals(token.decimals) ? token.decimals : null;
-    const supply = rawAmount(token.current_supply);
-    // Where the supply sits: the pools that hold this token, and how much of it.
-    const holding = pools.filter(pool => pool.token_a === id || pool.token_b === id)
-      .map(pool => ({pool, held: pool.token_a === id ? pool.reserveA : pool.reserveB})).sort((a, b) => a.held > b.held ? -1 : a.held < b.held ? 1 : 0);
-    const inPools = holding.reduce((total, entry) => total + entry.held, 0n);
-    const poolLink = (entry, text) => link(`/contract/${encodeURIComponent(entry.pool.id)}`, text, {className: 'market-sentence-link'});
-    let holdersValue;
-    if (holders === null) holdersValue = figure('—');
-    else if (holders.length) holdersValue = figure(localCount(holders.length));
-    else if (holding.length && supply !== null && supply > 0n && inPools === supply && holding.length === 1)
-      holdersValue = poolLink(holding[0], `All of it is held in the ${pairName(holding[0].pool, tokens)} pool.`);
-    else if (holding.length && supply !== null && supply > 0n && holding[0].held > 0n)
-      holdersValue = poolLink(holding[0], `${percent(shareFraction(holding[0].held, supply))} of it is held in the ${pairName(holding[0].pool, tokens)} pool.`);
-    else holdersValue = figure(localCount(0));
-    const unitPrice = unitPriceText(money, id, decimals, symbol);
-    return page('token',
-      h(RecordHeader, {back, icon: 'token', title: `Token ${symbol}`, id, copyLabel: 'Copy token ID'}),
-      h('div', {className: 'market-cards'},
-        h('section', {className: 'market-card market-lead', 'aria-label': 'Total supply'},
-          h('h2', {className: 'market-label'}, term('total-supply', 'Total supply')),
-          h('p', {className: 'market-figure'}, decimals === null ? figure('—') : amount(supply, decimals, symbol)),
-          priceable(id, decimals) ? h('p', {className: 'market-figure-worth'}, worth(id, supply, decimals, {className: 'market-worth-large'})) : null,
-          unitPrice ? h('p', {className: 'market-rate', translate: 'no'}, unitPrice) : null),
-        h('section', {className: 'market-card', 'aria-label': 'Details'},
-          h('dl', {className: 'market-facts'},
-            name && name !== symbol ? fact('Name', h('span', {translate: 'no'}, name)) : null,
-            fact(term('decimals', 'Decimals'), decimals === null ? figure('—') : figure(localCount(decimals))),
-            fact(term('holders', 'Holders'), holdersValue),
-            rawAmount(token.max_supply) !== null && decimals !== null ? fact('Supply limit', amount(token.max_supply, decimals, symbol)) : null,
-            holding.length ? fact('Traded in', h('span', {className: 'market-stack'}, ...holding.map(entry =>
-              h('span', {key: entry.pool.id}, poolLink(entry, `${pairName(entry.pool, tokens)} pool`))))) : null))),
-      holders && holders.length ? holdersTable(holders, {id, symbol, decimals, supply}) : null);
-  }
+  const tokenViews = createTokenViews(React, tools);
+  const {PoolTable, Pager, cursorPaging, exactToken, pairPart, pairName: pairOf, sideName, translated} = tokenViews.parts;
+  const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
     return h('div', {key: key ?? (typeof label === 'string' ? label : undefined), className: 'market-fact'}, h('dt', null, label), h('dd', null, value));
-  }
-
-  function holdersTable(holders, {id, symbol, decimals, supply}) {
-    const rows = holders.map(row => ({address: typeof row.address === 'string' ? row.address : typeof row.owner === 'string' ? row.owner : null,
-      balance: rawAmount(row.balance ?? row.amount)})).filter(row => row.address && /^[A-Za-z0-9_-]{1,128}$/.test(row.address)).slice(0, MAX_HOLDERS_SHOWN);
-    return h('section', {className: 'market-section'},
-      h('h2', {className: 'market-section-title'}, term('holders', 'Holders')),
-      h('div', {className: 'history-table-wrap market-table-wrap'},
-        h('table', {className: 'history-table market-table market-holders'},
-          h('caption', {className: 'sr-only'}, 'Holders'),
-          h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Address'), h('th', {scope: 'col', className: 'is-numeric'}, 'Balance'),
-            h('th', {scope: 'col', className: 'is-numeric'}, 'Share of supply'))),
-          h('tbody', null, ...rows.map(row => h('tr', {key: row.address},
-            h('td', {'data-label': 'Address'}, link(`/account/${row.address}`, h('span', {translate: 'no', title: row.address}, shortIdentifier(row.address)), {className: 'market-address'}),
-              nameTag(row.address)),
-            h('td', {'data-label': 'Balance', className: 'is-numeric'}, row.balance === null || decimals === null ? '—' : amount(row.balance, decimals, symbol),
-              worth(id, row.balance, decimals, {className: 'fiat-secondary market-worth'})),
-            h('td', {'data-label': 'Share of supply', className: 'is-numeric'}, figure(percent(shareFraction(row.balance, supply))))))))));
   }
 
   // ---- Pools -------------------------------------------------------------------------
@@ -423,7 +298,7 @@ export function createMarketViews(React, tools = {}) {
   function poolFigures(pool, tokens, money, {places = null, headingLevel = 'h3'} = {}) {
     const a = tokens.get(pool.token_a), b = tokens.get(pool.token_b);
     const decimalsA = decimalsOf(tokens, pool.token_a), decimalsB = decimalsOf(tokens, pool.token_b);
-    const symbolA = symbolOf(a, pool.token_a), symbolB = symbolOf(b, pool.token_b);
+    const symbolA = sideName(pool.token_a, tokens), symbolB = sideName(pool.token_b, tokens);
     const ratio = decimalsA === null || decimalsB === null ? null : poolPriceText(pool.reserveA, decimalsA, pool.reserveB, decimalsB);
     const poolSays = ratio === null ? null : `1 ${symbolA} = ${localText(ratio)} ${symbolB}`;
     // The XRS price pool is priced the way the rest of the site prices XRS; the total is both sides at its own price.
@@ -447,26 +322,56 @@ export function createMarketViews(React, tools = {}) {
     ];
   }
 
+  /** Symbols and decimals of the tokens of some pools: one read each that is not known yet, at most 3 at a time; empty when it fails. */
+  const metaFor = async ids => {
+    const wanted = [...new Set(ids)], read = await settled(api.tokenMeta(wanted));
+    const found = read.ok && read.value instanceof Map ? new Map(read.value) : new Map();
+    // A few the lookup missed get the exact read that looks past IDs sorting in front of them.
+    for (const id of wanted.filter(id => !found.has(id)).slice(0, 4)) {
+      const row = await settled(exactToken(id, {optional: true}));
+      if (row.ok && row.value) found.set(id, row.value);
+    }
+    return found;
+  };
+  const queryOf = () => tokensQuery(attempt(() => useLocation()?.search, '') ?? '');
+
+  /** The XRS / xUSDC price pool's own box (Mainnet, first page), then every pool, 25 per page. */
   function PoolsView() {
     const money = useMoney();
+    const {after} = queryOf();
     const [state, retry] = useRead(async () => {
-      const [pools, tokens] = await Promise.all([api.pools(), api.tokens()]);
-      return {pools: (list(pools) || []).map(pool => poolShape(pool)).filter(Boolean), tokens: tokenMap(tokens)};
-    }, 'pools');
-    const body = state.status === 'loading' ? loading() : state.status === 'error' ? failed('Pools could not be loaded', retry)
-      : !state.value.pools.length ? empty('No pools yet') : h('div', {className: 'market-pools'}, ...state.value.pools.map(pool => {
-        const to = `/contract/${encodeURIComponent(pool.id)}`, name = pairName(pool, state.value.tokens);
-        return h('article', {key: pool.id, className: 'market-card market-pool', 'aria-label': name},
-          h('div', {className: 'market-pool-head'},
-            h('div', {className: 'market-pool-name'},
-              h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no'}, name), {state: {from: 'pools'}})),
-              h('code', {className: 'market-id', translate: 'no'}, pool.id)),
-            link(to, 'View pool', {className: 'market-action', state: {from: 'pools'}})),
-          h('div', {className: 'market-boxes'}, ...poolFigures(pool, state.value.tokens, money, {places: 2})));
-      }));
+      const [result, price] = await Promise.all([api.page('pools', {limit: 25, after}),
+        after === null && network === 'mainnet' ? settled(api.poolState(PRICE_POOL, {optional: true})) : Promise.resolve(null)]);
+      const pools = (list(result?.rows) || []).map(record => poolRow(record)).filter(Boolean);
+      const pricePool = price?.ok && price.value ? poolShape(price.value, PRICE_POOL) : null;
+      const meta = await metaFor([...pools.flatMap(pool => [pool.token_a, pool.token_b]), ...(pricePool ? [pricePool.token_a, pricePool.token_b] : [])]);
+      return {result, pools, pricePool, meta};
+    }, 'pools:' + (after ?? ''));
+    const ready = state.status === 'ready' ? state.value : null;
+    const paging = ready ? cursorPaging('pools', {after, result: ready.result, path: '/pools'}) : null;
+    const total = Number.isSafeInteger(ready?.result?.total) ? ready.result.total : null;
+    const card = ready?.pricePool ? (() => {
+      const pool = ready.pricePool, to = `/contract/${encodeURIComponent(pool.id)}`, name = pairName(pool, ready.meta);
+      return h('article', {className: 'market-card market-pool', 'aria-label': name},
+        h('div', {className: 'market-pool-head'},
+          h('div', {className: 'market-pool-name'},
+            h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no'}, name), {state: {from: 'pools'}})),
+            h('code', {className: 'market-id', translate: 'no'}, pool.id)),
+          link(to, 'View pool', {className: 'market-action', state: {from: 'pools'}})),
+        h('div', {className: 'market-boxes'}, ...poolFigures(pool, ready.meta, money, {places: 2})));
+    })() : null;
     return page('pools',
-      h(PageHeader, {title: 'Pools', hint: 'pool', lede: 'Each pool holds two tokens that people swap between, and what it holds sets its price.'}),
-      body);
+      h(PageHeader, {title: 'Pools', hint: 'pool', lede: 'Pools hold two tokens so people can swap one for the other. The price comes from what is in them.'}),
+      state.status === 'loading' ? loading() : state.status === 'error' ? failed('Pools could not be loaded', retry, state.error) : h(React.Fragment ?? 'div', null,
+        card,
+        h('section', {className: 'market-section', 'aria-labelledby': 'market-all-pools'},
+          h('h2', {className: 'market-section-title', id: 'market-all-pools'}, 'All pools'),
+          !ready.pools.length && after === null ? empty('No pools yet') : h(React.Fragment ?? 'div', null,
+            h('div', {className: 'market-hints'},
+              paging.pageNumber !== null ? h('span', null, `Page: ${localCount(paging.pageNumber)}`) : null,
+              total !== null ? h('span', null, `Pools: ${localCount(total)}`) : null),
+            h(PoolTable, {pools: ready.pools, meta: ready.meta}),
+            h(Pager, {label: 'Pool pages', ...paging})))));
   }
 
   // ---- Contracts ---------------------------------------------------------------------
@@ -482,31 +387,46 @@ export function createMarketViews(React, tools = {}) {
   const kindText = type => { const kind = contractKind(type); return h('span', kind.known ? {} : {translate: 'no'}, kind.name); };
   const typeOf = contract => contract?.raw_contract_type ?? contract?.type ?? contract?.contract_type;
 
+  /**
+   * Every contract, 25 per page. A pool on this page is named by its pair when the first page of pools (the same 25
+   * the Pools list reads) holds it; the whole list of pools is never read.
+   */
   function ContractsView() {
+    const {after} = queryOf();
     const [state, retry] = useRead(async () => {
-      const [contracts, pools, tokens] = await Promise.all([api.contracts(), settled(api.pools({optional: true})), settled(api.tokens())]);
-      return {contracts: list(contracts) || [], pools: new Map((list(pools.value) || []).map(pool => poolShape(pool)).filter(Boolean).map(pool => [pool.id, pool])),
-        tokens: tokenMap(tokens.value)};
-    }, 'contracts');
-    const rows = state.status === 'ready' ? state.value.contracts.filter(row => typeof (row.contract_id ?? row.id) === 'string') : [];
+      const [result, pools] = await Promise.all([api.page('contracts', {limit: 25, after}), settled(api.page('pools', {limit: 25, optional: true}))]);
+      const contracts = (list(result?.rows) || []).filter(row => typeof (row.contract_id ?? row.id) === 'string');
+      const here = new Set(contracts.map(row => row.contract_id ?? row.id));
+      const named = new Map((list(pools.ok ? pools.value?.rows : null) || []).map(pool => poolShape(pool)).filter(pool => pool && here.has(pool.id)).map(pool => [pool.id, pool]));
+      const tokens = named.size ? await metaFor([...named.values()].flatMap(pool => [pool.token_a, pool.token_b])) : new Map();
+      return {result, contracts, pools: named, tokens};
+    }, 'contracts:' + (after ?? ''));
+    const ready = state.status === 'ready' ? state.value : null;
+    const rows = ready ? ready.contracts : [];
+    const paging = ready ? cursorPaging('contracts', {after, result: ready.result, path: '/contracts'}) : null;
     return page('contracts',
       h(PageHeader, {title: 'Contracts', hint: 'contract', lede: 'Programs stored on the chain, such as liquidity pools, and who owns them.'}),
-      state.status === 'loading' ? loading() : state.status === 'error' ? failed('Contracts could not be loaded', retry) : !rows.length ? empty('No contracts yet') :
-        h('div', {className: 'history-table-wrap market-table-wrap'},
-          h('table', {className: 'history-table market-table market-contracts'},
-            h('caption', {className: 'sr-only'}, 'Contracts'),
-            h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Contract'), h('th', {scope: 'col'}, 'Kind'),
-              h('th', {scope: 'col'}, term('contract-owner', 'Owner')), h('th', {scope: 'col'}, 'Status'))),
-            h('tbody', null, ...rows.map(row => {
-              const id = row.contract_id ?? row.id, pool = state.value.pools.get(id);
-              return h('tr', {key: id},
-                h('td', {'data-label': 'Contract', className: 'market-token-cell'},
-                  link(`/contract/${encodeURIComponent(id)}`, h('code', {translate: 'no'}, id), {className: 'market-contract-link', state: {from: 'contracts'}}),
-                  pool ? h('span', {className: 'market-quiet'}, `${pairName(pool, state.value.tokens)} pool`) : null),
-                h('td', {'data-label': 'Kind'}, kindText(typeOf(row))),
-                h('td', {'data-label': 'Owner'}, owner(row.owner)),
-                h('td', {'data-label': 'Status'}, status(row.is_active)));
-            })))));
+      state.status === 'loading' ? loading() : state.status === 'error' ? failed('Contracts could not be loaded', retry, state.error) : !rows.length && after === null ? empty('No contracts yet') :
+        h(React.Fragment ?? 'div', null,
+          paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints'}, h('span', null, `Page: ${localCount(paging.pageNumber)}`)) : null,
+          h('div', {className: 'history-table-wrap market-table-wrap'},
+            h('table', {className: 'history-table market-table market-contracts'},
+              h('caption', {className: 'sr-only'}, 'Contracts, 25 per page'),
+              h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Contract'), h('th', {scope: 'col'}, 'Kind'),
+                h('th', {scope: 'col'}, term('contract-owner', 'Owner')), h('th', {scope: 'col'}, 'Status'))),
+              h('tbody', null, ...rows.map(row => {
+                const id = row.contract_id ?? row.id, pool = ready.pools.get(id);
+                const readable = /^[A-Za-z0-9_-]{1,128}$/.test(id);
+                return h('tr', {key: id},
+                  h('td', {'data-label': 'Contract', className: 'market-token-cell'},
+                    readable ? link(`/contract/${encodeURIComponent(id)}`, h('code', {translate: 'no', title: id}, id), {className: 'market-contract-link', state: {from: 'contracts'}})
+                      : h('code', {className: 'market-id is-odd', translate: 'no'}, id),
+                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairOf(pool, ready.tokens)) : null),
+                  h('td', {'data-label': 'Kind'}, kindText(typeOf(row))),
+                  h('td', {'data-label': 'Owner'}, owner(row.owner)),
+                  h('td', {'data-label': 'Status'}, status(row.is_active)));
+              })))),
+          h(Pager, {label: 'Contract pages', ...paging})));
   }
 
   // ---- One contract ------------------------------------------------------------------
@@ -520,8 +440,10 @@ export function createMarketViews(React, tools = {}) {
       const answer = await Promise.resolve().then(() => api.contract(id)).catch(error => { if (notHeld(error)) return null; throw error; });
       const contract = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : null;
       const swap = contract?.contract_type === 'swap' ? poolShape(contract, id) : null;
-      const tokens = swap ? await settled(api.tokens()) : {value: null};
-      return {contract, swap: swap ? {...swap, active: typeof contract.is_active === 'boolean' ? contract.is_active : null} : null, tokens: tokenMap(tokens.value)};
+      // The pool's two tokens, each by the exact one-read lookup: their symbols, decimals and supply.
+      const tokens = swap ? await Promise.all([swap.token_a, swap.token_b].map(token => settled(exactToken(token, {optional: true})))) : [];
+      return {contract, swap: swap ? {...swap, active: typeof contract.is_active === 'boolean' ? contract.is_active : null} : null,
+        tokens: tokenMap(tokens.filter(read => read.ok).map(read => read.value))};
     }, 'contract:' + id);
     const ready = state.status === 'ready' ? state.value : null;
     const swap = ready?.swap ?? null;
@@ -533,16 +455,18 @@ export function createMarketViews(React, tools = {}) {
       state.status === 'loading' ? loading() : failed('This contract could not be loaded', retry));
     if (!ready.contract) return page('contract', h(RecordHeader, {back, icon: 'contract', title: 'Contract', id, copyLabel: 'Copy contract ID'}), empty('Contract not found'));
     const {contract, tokens} = ready, kind = contractKind(typeOf(contract));
-    const title = swap ? `${pairName(swap, tokens)} pool` : kind.name;
+    // A pool is named by its pair: a hidden token by its ID, and a copied, shared or mark-word symbol with its ID after it.
+    // The pair fills its own place in the words, so a translation moves "pool" and never the symbols.
+    const title = swap ? translated('{pair} pool', {pair: pairOf(swap, tokens)}) : kind.name;
     const created = Number.isSafeInteger(contract.created_slot) && contract.created_slot >= 0 ? contract.created_slot : null;
     const details = [
       fact('Kind', swap ? term('pool', 'Liquidity pool') : kindText(typeOf(contract)), 'kind'),
       fact(term('contract-owner', 'Owner'), owner(contract.owner), 'owner'),
       swap ? fact('Tokens', h('span', {className: 'market-stack'}, ...[swap.token_a, swap.token_b].map(token =>
-        h('span', {key: token}, link(`/token/${encodeURIComponent(token)}`, h('span', {translate: 'no'}, symbolOf(tokens.get(token), token)))))), 'tokens') : null,
+        h('span', {key: token}, link(`/token/${encodeURIComponent(token)}`, pairPart(token, tokens), {'aria-label': token})))), 'tokens') : null,
       swap ? fact('Share of supply', h('span', {className: 'market-stack'}, ...[[swap.token_a, swap.reserveA], [swap.token_b, swap.reserveB]].map(([token, held]) => {
         const share = shareFraction(held, tokens.get(token)?.current_supply);
-        return h('span', {key: token, className: 'market-share'}, h('span', {translate: 'no'}, symbolOf(tokens.get(token), token)), ' ', figure(percent(share)));
+        return h('span', {key: token, className: 'market-share'}, pairPart(token, tokens), ' ', figure(percent(share)));
       })), 'share') : null,
       created !== null ? fact('Created in', created > 0 ? blockLink(created) : 'At the start of the chain', 'created') : null,
       fact('Status', status(contract.is_active), 'status'),
@@ -746,7 +670,7 @@ export function createMarketViews(React, tools = {}) {
       h('span', {id: hintRef.current, className: 'chart-sr'}, say('Use the left and right arrow keys to move between points. Press Escape to clear.')));
   }
 
-  const VIEWS = Object.freeze({tokens: TokensView, token: TokenView, pools: PoolsView, contracts: ContractsView, contract: ContractView});
+  const VIEWS = Object.freeze({tokens: tokenPages.TokensView, token: tokenPages.TokenView, pools: PoolsView, contracts: ContractsView, contract: ContractView});
   return function MarketRoute({view, Fallback = null} = {}) {
     const View = typeof view === 'string' && Object.hasOwn(VIEWS, view) && api ? VIEWS[view] : null;
     if (!View) return Fallback ? h(Fallback) : null;
