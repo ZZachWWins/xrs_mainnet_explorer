@@ -244,8 +244,8 @@
   "Enter a wallet address, transaction signature or block number.": "वॉलेट का पता, ट्रांज़ैक्शन सिग्नेचर या ब्लॉक नंबर डालें।",
   "Enter the block number instead.": "इसकी जगह ब्लॉक नंबर डालें।",
   "Escrow": "एस्क्रो",
-  "Estimated from the XRS/xUSDC pool price.": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान।",
-  "Estimated from the XRS/xUSDC pool price. It may be out of date.": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान। यह पुराना हो सकता है।",
+  "Estimated from the XRS / xUSDC pool.": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान।",
+  "Estimated from the XRS / xUSDC pool. It may be out of date.": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान। यह पुराना हो सकता है।",
   "Estimated values are not available right now.": "अनुमानित मूल्य अभी उपलब्ध नहीं हैं।",
   "Ether": "ईथर",
   "Euro": "यूरो",
@@ -759,13 +759,13 @@
   "The address that signed a transaction and so approved it.": "वह पता जिसने ट्रांज़ैक्शन को साइन करके उसे मंज़ूरी दी।",
   "The address the chain records as this contract's owner.": "वह पता जिसे चेन इस कॉन्ट्रैक्ट के मालिक के रूप में दर्ज करती है।",
   "The addresses the live node lists as holding some of this token.": "वे पते जिनके पास, लाइव नोड की सूची के अनुसार, यह टोकन कुछ मात्रा में है।",
-  "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "इसमें रखे दोनों एसेट की मात्रा से इसकी कीमत तय होती है। इस एक्सप्लोरर पर XRS की कीमत XRS/xUSDC पूल से आती है।",
+  "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "इसमें रखे दोनों एसेट की मात्रा से इसकी कीमत तय होती है। इस एक्सप्लोरर पर XRS की कीमत XRS/xUSDC पूल से आती है।",
   "The archive covers Mainnet. Choose Mainnet to browse its full history.": "आर्काइव में सिर्फ़ Mainnet का रिकॉर्ड है। उसका पूरा इतिहास देखने के लिए Mainnet चुनें।",
   "The built-in program on Xeris that carries out plain XRS transfers.": "Xeris का बिल्ट-इन प्रोग्राम, जो XRS के सीधे ट्रांसफ़र करता है।",
   "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "टोकन के पेज पर दिखी गिनती उस सूची के पतों की संख्या है। पूल में रखी यूनिट पूल के रिज़र्व में गिनी जाती हैं, इसीलिए किसी टोकन की सप्लाई होते हुए भी 0 होल्डर हो सकते हैं।",
   "The earliest transaction on record that involves this address.": "रिकॉर्ड में इस पते से जुड़ा सबसे पहला ट्रांज़ैक्शन।",
   "The explorer could not be loaded": "एक्सप्लोरर लोड नहीं हो सका",
-  "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "एक्सप्लोरर XRS की कीमत XRS/xUSDC पूल से लेता है और 1 xUSDC को 1 अमेरिकी डॉलर के बराबर दिखाता है।",
+  "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "एक्सप्लोरर XRS की कीमत XRS/xUSDC पूल से लेता है और 1 xUSDC को 1 अमेरिकी डॉलर के बराबर दिखाता है।",
   "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "एक्सप्लोरर दिखाता है कि ट्रांसफ़र हुआ, और रिकॉर्ड में नाम हों तो यह भी कि किसने हिस्सा लिया, पर राशि नहीं दिखाता।",
   "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "Mainnet के हर ब्लॉक और ट्रांज़ैक्शन की एक्सप्लोरर की अपनी कॉपी, जिसे नेटवर्क के रिकॉर्ड से मिलाकर जांचा गया है।",
   "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "यह आंकड़ा नेटवर्क के सप्लाई फ़ीड से आता है। मार्केट कैप इसी मात्रा को XRS की कीमत से गुणा करने पर मिलता है।",
@@ -783,7 +783,7 @@
   "The network has not confirmed this transaction yet.": "नेटवर्क ने अभी इस ट्रांज़ैक्शन को कन्फ़र्म नहीं किया है।",
   "The newest transactions are not in the archive yet.": "सबसे नए ट्रांज़ैक्शन अभी आर्काइव में नहीं हैं।",
   "The part of every swap through this pool that is taken as a fee.": "इस पूल से होने वाले हर स्वैप का वह हिस्सा, जो शुल्क के रूप में लिया जाता है।",
-  "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "कीमत ऑन-चेन XRS/xUSDC पूल से आती है, जिसमें 1 xUSDC को $1 माना गया है। बाकी मुद्राओं में मूल्य, डॉलर से रोज़ की रेफ़रेंस दर के हिसाब से निकाला जाता है।",
+  "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "कीमत ऑन-चेन XRS/xUSDC पूल से आती है, जिसमें 1 xUSDC को $1 माना गया है। बाकी मुद्राओं में मूल्य, डॉलर से रोज़ की रेफ़रेंस दर के हिसाब से निकाला जाता है।",
   "The price of 1 XRS in this pool after each change.": "हर बदलाव के बाद इस पूल में 1 XRS की कीमत।",
   "The public code for a wallet or account on Xeris, used to send and receive.": "Xeris पर किसी वॉलेट या अकाउंट का सार्वजनिक कोड, जो भेजने और पाने के काम आता है।",
   "The range of blocks the archive holds, with any gaps it knows about.": "आर्काइव में मौजूद ब्लॉक की रेंज, और वे गैप जिनकी उसे जानकारी है।",
@@ -1040,7 +1040,7 @@
   "What is XRS?": "XRS क्या है?",
   "What is xUSDC?": "xUSDC क्या है?",
   "What kind of action a transaction is, such as a payment, a contract call or staking.": "ट्रांज़ैक्शन किस तरह का काम है, जैसे भुगतान, कॉन्ट्रैक्ट कॉल या स्टेकिंग।",
-  "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Xeris पर XRS/xUSDC पूल के हिसाब से अभी एक XRS की कीमत कितनी है।",
+  "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Xeris पर XRS/xUSDC पूल के हिसाब से अभी एक XRS की कीमत कितनी है।",
   "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "जब यहां 3 में से 3 दिखे, तो हर वैलिडेटर ने हिस्सा लिया। जब ब्लॉक बनाने वालों की संख्या कुल से कम हो, तो इसी पेज की वैलिडेटर तालिका उनके नाम बताती है जिन्होंने इनमें से कोई ब्लॉक नहीं बनाया।",
   "Whether a transaction did what it asked for.": "क्या ट्रांज़ैक्शन ने वह किया जो उसमें मांगा गया था।",
   "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "आप Xeris की कौन-सी चेन देख रहे हैं: Mainnet Beta, जहां असली XRS चलते हैं, या Testnet, जो अभ्यास के लिए है।",
@@ -1104,47 +1104,47 @@
  },
  "patterns": [
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, पिछला अपडेट $1. यह पुराना हो सकता है। $2 के लिए $3 की रेफ़रेंस दर ली गई है, जो पुरानी हो सकती है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, $1 अपडेट हुआ। $2 के लिए $3 की रेफ़रेंस दर ली गई है, जो पुरानी हो सकती है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान। $1 के लिए $2 की रेफ़रेंस दर ली गई है, जो पुरानी हो सकती है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, पिछला अपडेट $1. यह पुराना हो सकता है। $2 के लिए $3 की रेफ़रेंस दर ली गई है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, $1 अपडेट हुआ। $2 के लिए $3 की रेफ़रेंस दर ली गई है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान। $1 के लिए $2 की रेफ़रेंस दर ली गई है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, पिछला अपडेट $1. यह पुराना हो सकता है। अभी $2 की दर उपलब्ध नहीं है, इसलिए अमेरिकी डॉलर में दिखाया गया है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, $1 अपडेट हुआ। अभी $2 की दर उपलब्ध नहीं है, इसलिए अमेरिकी डॉलर में दिखाया गया है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान। अभी $1 की दर उपलब्ध नहीं है, इसलिए अमेरिकी डॉलर में दिखाया गया है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, पिछला अपडेट $1. यह पुराना हो सकता है।"
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
    "replace": "XRS/xUSDC पूल की कीमत के आधार पर अनुमान, $1 अपडेट हुआ।"
   },
   {

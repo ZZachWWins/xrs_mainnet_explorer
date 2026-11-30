@@ -244,8 +244,8 @@
     "Enter a wallet address, transaction signature or block number.": "Para buscar, hace falta una dirección de billetera, una firma de transacción o un número de bloque.",
     "Enter the block number instead.": "En su lugar, se puede escribir el número de bloque.",
     "Escrow": "Depósito en garantía",
-    "Estimated from the XRS/xUSDC pool price.": "Valor estimado según el precio del pool XRS/xUSDC.",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.": "Valor estimado según el precio del pool XRS/xUSDC. Puede estar desactualizado.",
+    "Estimated from the XRS / xUSDC pool.": "Valor estimado según el precio del pool XRS/xUSDC.",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.": "Valor estimado según el precio del pool XRS/xUSDC. Puede estar desactualizado.",
     "Estimated values are not available right now.": "Los valores estimados no están disponibles en este momento.",
     "Ether": "Ether",
     "Euro": "Euro",
@@ -759,13 +759,13 @@
     "The address that signed a transaction and so approved it.": "La dirección que firmó una transacción y, con ello, la aprobó.",
     "The address the chain records as this contract's owner.": "La dirección que la cadena registra como propietaria de este contrato.",
     "The addresses the live node lists as holding some of this token.": "Las direcciones que, según el nodo en vivo, tienen alguna cantidad de este token.",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "Las cantidades de los dos activos que guarda determinan su precio. El precio de XRS en este explorador viene del pool XRS/xUSDC.",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Las cantidades de los dos activos que guarda determinan su precio. El precio de XRS en este explorador viene del pool XRS/xUSDC.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "El archivo cubre Mainnet. Para ver su historial completo, hay que elegir Mainnet.",
     "The built-in program on Xeris that carries out plain XRS transfers.": "El programa integrado de Xeris que realiza las transferencias simples de XRS.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "El recuento en la página de un token es el número de direcciones de esa lista. Las unidades que están en un pool se cuentan en las reservas del pool, y por eso un token puede tener suministro y 0 titulares.",
     "The earliest transaction on record that involves this address.": "La transacción más antigua registrada en la que participa esta dirección.",
     "The explorer could not be loaded": "No se pudo cargar el explorador",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "El explorador lee el precio de XRS del pool XRS/xUSDC y muestra 1 xUSDC como 1 dólar estadounidense.",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "El explorador lee el precio de XRS del pool XRS/xUSDC y muestra 1 xUSDC como 1 dólar estadounidense.",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "El explorador muestra que ocurrió, y quién participó cuando el registro lo indica, pero no la cantidad.",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "La copia propia del explorador de cada bloque y transacción de Mainnet, comprobada con los registros de la red.",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "La cifra viene de los datos de suministro de la red. La capitalización de mercado es esta cantidad multiplicada por el precio de XRS.",
@@ -783,7 +783,7 @@
     "The network has not confirmed this transaction yet.": "La red aún no ha confirmado esta transacción.",
     "The newest transactions are not in the archive yet.": "Las transacciones más recientes aún no están en el archivo histórico.",
     "The part of every swap through this pool that is taken as a fee.": "La parte de cada intercambio en este pool que se cobra como comisión.",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "El precio viene del pool XRS/xUSDC de la cadena, con 1 xUSDC mostrado como US$1. Las demás monedas se convierten desde dólares con un tipo de cambio de referencia diario.",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "El precio viene del pool XRS/xUSDC de la cadena, con 1 xUSDC mostrado como US$1. Las demás monedas se convierten desde dólares con un tipo de cambio de referencia diario.",
     "The price of 1 XRS in this pool after each change.": "El precio de 1 XRS en este pool después de cada cambio.",
     "The public code for a wallet or account on Xeris, used to send and receive.": "El código público de una billetera o cuenta en Xeris, que se usa para enviar y recibir.",
     "The range of blocks the archive holds, with any gaps it knows about.": "El rango de bloques que guarda el archivo, con los huecos que tenga identificados.",
@@ -1040,7 +1040,7 @@
     "What is XRS?": "¿Qué es XRS?",
     "What is xUSDC?": "¿Qué es xUSDC?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "Qué tipo de acción es una transacción, como un pago, una llamada a contrato o staking.",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Lo que vale un XRS ahora mismo, según el pool XRS/xUSDC de Xeris.",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Lo que vale un XRS ahora mismo, según el pool XRS/xUSDC de Xeris.",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Cuando indica 3 de 3, participaron todos los validadores. Cuando el primer número es menor, la tabla Validadores de la misma página nombra a los que no produjeron ninguno de estos bloques.",
     "Whether a transaction did what it asked for.": "Si una transacción hizo lo que pedía.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Qué cadena de Xeris se está viendo: Mainnet Beta, donde se mueve XRS real, o Testnet, una de práctica.",
@@ -1104,47 +1104,47 @@
   },
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado por última vez $1. Puede estar desactualizado. Para $2 se usa el tipo de cambio de referencia del $3, que puede estar desactualizado."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado $1. Para $2 se usa el tipo de cambio de referencia del $3, que puede estar desactualizado."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC. Para $1 se usa el tipo de cambio de referencia del $2, que puede estar desactualizado."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado por última vez $1. Puede estar desactualizado. Para $2 se usa el tipo de cambio de referencia del $3."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado $1. Para $2 se usa el tipo de cambio de referencia del $3."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC. Para $1 se usa el tipo de cambio de referencia del $2."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado por última vez $1. Puede estar desactualizado. Se muestra en dólares estadounidenses porque ahora mismo no hay tipo de cambio disponible para $2."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado $1. Se muestra en dólares estadounidenses porque ahora mismo no hay tipo de cambio disponible para $2."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC. Se muestra en dólares estadounidenses porque ahora mismo no hay tipo de cambio disponible para $1."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado por última vez $1. Puede estar desactualizado."
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
       "replace": "Valor estimado según el precio del pool XRS/xUSDC, actualizado $1."
     },
     {

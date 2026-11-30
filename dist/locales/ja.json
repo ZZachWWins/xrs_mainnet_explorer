@@ -244,8 +244,8 @@
     "Enter a wallet address, transaction signature or block number.": "ウォレットアドレス、トランザクション署名、またはブロック番号を入力してください。",
     "Enter the block number instead.": "代わりにブロック番号を入力してください。",
     "Escrow": "エスクロー",
-    "Estimated from the XRS/xUSDC pool price.": "XRS/xUSDCプールの価格をもとにした推定値です。",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.": "XRS/xUSDCプールの価格をもとにした推定値です。最新でない可能性があります。",
+    "Estimated from the XRS / xUSDC pool.": "XRS/xUSDCプールの価格をもとにした推定値です。",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.": "XRS/xUSDCプールの価格をもとにした推定値です。最新でない可能性があります。",
     "Estimated values are not available right now.": "推定値は現在ご利用いただけません。",
     "Ether": "イーサリアム",
     "Euro": "ユーロ",
@@ -759,13 +759,13 @@
     "The address that signed a transaction and so approved it.": "トランザクションに署名し、それを承認したアドレスです。",
     "The address the chain records as this contract's owner.": "チェーン上でこのコントラクトの所有者として記録されているアドレスです。",
     "The addresses the live node lists as holding some of this token.": "このトークンを保有しているとして、ライブノードが一覧にしているアドレスです。",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "保有する2種類の資産の量によって価格が決まります。このエクスプローラーのXRS価格は、XRS/xUSDCプールから取得しています。",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "保有する2種類の資産の量によって価格が決まります。このエクスプローラーのXRS価格は、XRS/xUSDCプールから取得しています。",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "アーカイブの対象はMainnetです。全履歴を見るにはMainnetを選んでください。",
     "The built-in program on Xeris that carries out plain XRS transfers.": "通常のXRS送金を処理する、Xerisに組み込まれたプログラムです。",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "トークンのページに表示される数は、この一覧にあるアドレスの数です。プールにある分はプールのリザーブとして数えられるため、供給量があっても保有者が0になることがあります。",
     "The earliest transaction on record that involves this address.": "このアドレスが関わった、記録上もっとも古いトランザクションです。",
     "The explorer could not be loaded": "エクスプローラーを読み込めませんでした",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "エクスプローラーはXRS/xUSDCプールからXRSの価格を取得し、1 xUSDCを1米ドルとして表示しています。",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "エクスプローラーはXRS/xUSDCプールからXRSの価格を取得し、1 xUSDCを1米ドルとして表示しています。",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "エクスプローラーには、送金があったことと、記録に載っていれば関わったアドレスが表示されますが、金額は表示されません。",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "エクスプローラーが独自に保存している、Mainnetのすべてのブロックとトランザクションのコピーで、ネットワークの記録と照合しています。",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "この数値はネットワークの供給量データから取得しています。時価総額は、この量にXRSの価格を掛けたものです。",
@@ -783,7 +783,7 @@
     "The network has not confirmed this transaction yet.": "このトランザクションはまだネットワークで承認されていません。",
     "The newest transactions are not in the archive yet.": "最新のトランザクションはまだアーカイブに含まれていません。",
     "The part of every swap through this pool that is taken as a fee.": "このプールでのスワップごとに、手数料として差し引かれる部分です。",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "価格はオンチェーンのXRS/xUSDCプールから取得し、1 xUSDCを1ドルとして表示しています。ほかの通貨は、毎日の参照レートでドルから換算しています。",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "価格はオンチェーンのXRS/xUSDCプールから取得し、1 xUSDCを1ドルとして表示しています。ほかの通貨は、毎日の参照レートでドルから換算しています。",
     "The price of 1 XRS in this pool after each change.": "変動ごとの、このプールでの1 XRSの価格です。",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Xeris上のウォレットやアカウントを示す公開コードで、送金や受け取りに使います。",
     "The range of blocks the archive holds, with any gaps it knows about.": "アーカイブが保持しているブロックの範囲と、把握している未収録の範囲です。",
@@ -1040,7 +1040,7 @@
     "What is XRS?": "XRSとは？",
     "What is xUSDC?": "xUSDCとは？",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "支払い、コントラクト呼び出し、ステーキングなど、トランザクションがどんな種類の操作かを示します。",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "1 XRSの現在の価値で、Xeris上のXRS/xUSDCプールから取得しています。",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "1 XRSの現在の価値で、Xeris上のXRS/xUSDCプールから取得しています。",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "「3 / 3」と表示されていれば、すべてのバリデーターが参加しています。最初の数字のほうが小さい場合は、同じページの「バリデーター」表に、これらのブロックを1つも生成しなかったバリデーターが表示されます。",
     "Whether a transaction did what it asked for.": "トランザクションが依頼した処理を実行できたかどうかを示します。",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "表示しているXerisチェーンが、本物のXRSが動くMainnet Betaか、練習用のTestnetかを示します。",
@@ -1104,47 +1104,47 @@
   },
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（最終更新：$1）。最新でない可能性があります。$2は$3時点の参照レートを使用しており、最新でない可能性があります。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（更新：$1）。$2は$3時点の参照レートを使用しており、最新でない可能性があります。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です。$1は$2時点の参照レートを使用しており、最新でない可能性があります。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（最終更新：$1）。最新でない可能性があります。$2は$3時点の参照レートを使用しています。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（更新：$1）。$2は$3時点の参照レートを使用しています。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です。$1は$2時点の参照レートを使用しています。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（最終更新：$1）。最新でない可能性があります。現在$2のレートを取得できないため、米ドルで表示しています。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（更新：$1）。現在$2のレートを取得できないため、米ドルで表示しています。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です。現在$1のレートを取得できないため、米ドルで表示しています。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（最終更新：$1）。最新でない可能性があります。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
       "replace": "XRS/xUSDCプールの価格をもとにした推定値です（更新：$1）。"
     },
     {

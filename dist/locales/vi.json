@@ -244,8 +244,8 @@
   "Enter a wallet address, transaction signature or block number.": "Hãy nhập địa chỉ ví, chữ ký giao dịch hoặc số khối.",
   "Enter the block number instead.": "Thay vào đó, hãy nhập số khối.",
   "Escrow": "Ký quỹ",
-  "Estimated from the XRS/xUSDC pool price.": "Ước tính theo giá của pool XRS/xUSDC.",
-  "Estimated from the XRS/xUSDC pool price. It may be out of date.": "Ước tính theo giá của pool XRS/xUSDC. Giá này có thể đã cũ.",
+  "Estimated from the XRS / xUSDC pool.": "Ước tính theo giá của pool XRS/xUSDC.",
+  "Estimated from the XRS / xUSDC pool. It may be out of date.": "Ước tính theo giá của pool XRS/xUSDC. Giá này có thể đã cũ.",
   "Estimated values are not available right now.": "Hiện chưa có giá trị ước tính.",
   "Ether": "Ether",
   "Euro": "Euro",
@@ -759,13 +759,13 @@
   "The address that signed a transaction and so approved it.": "Địa chỉ đã ký giao dịch, tức là đã chấp thuận giao dịch đó.",
   "The address the chain records as this contract's owner.": "Địa chỉ được chuỗi ghi nhận là chủ sở hữu của hợp đồng này.",
   "The addresses the live node lists as holding some of this token.": "Các địa chỉ mà node trực tiếp liệt kê là đang giữ một phần token này.",
-  "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "Lượng hai tài sản mà pool nắm giữ quyết định giá của pool. Giá XRS trên trình khám phá này được lấy từ pool XRS/xUSDC.",
+  "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Lượng hai tài sản mà pool nắm giữ quyết định giá của pool. Giá XRS trên trình khám phá này được lấy từ pool XRS/xUSDC.",
   "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Kho lưu trữ chỉ dành cho Mainnet. Hãy chọn Mainnet để xem toàn bộ lịch sử.",
   "The built-in program on Xeris that carries out plain XRS transfers.": "Chương trình có sẵn trên Xeris dùng để thực hiện các giao dịch chuyển XRS thông thường.",
   "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Con số trên trang token là số địa chỉ trong danh sách đó. Lượng token nằm trong pool được tính vào dự trữ của pool, vì vậy một token có thể có nguồn cung nhưng 0 người nắm giữ.",
   "The earliest transaction on record that involves this address.": "Giao dịch sớm nhất được ghi nhận có liên quan đến địa chỉ này.",
   "The explorer could not be loaded": "Không thể tải trình khám phá",
-  "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Trình khám phá lấy giá XRS từ pool XRS/xUSDC và coi 1 xUSDC bằng 1 đô la Mỹ.",
+  "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "Trình khám phá lấy giá XRS từ pool XRS/xUSDC và coi 1 xUSDC bằng 1 đô la Mỹ.",
   "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "Trình khám phá cho thấy giao dịch này đã diễn ra, và ai tham gia nếu bản ghi có nêu tên, nhưng không hiện số lượng.",
   "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "Bản sao riêng của trình khám phá chứa mọi khối và giao dịch trên Mainnet, được đối chiếu với dữ liệu của mạng.",
   "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "Con số này lấy từ nguồn dữ liệu về nguồn cung của mạng. Vốn hóa thị trường bằng lượng này nhân với giá XRS.",
@@ -783,7 +783,7 @@
   "The network has not confirmed this transaction yet.": "Mạng chưa xác nhận giao dịch này.",
   "The newest transactions are not in the archive yet.": "Các giao dịch mới nhất chưa có trong kho lưu trữ.",
   "The part of every swap through this pool that is taken as a fee.": "Phần trích từ mỗi lần hoán đổi qua pool này để làm phí.",
-  "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Giá được lấy từ pool XRS/xUSDC trên chuỗi, với 1 xUSDC được tính là $1. Các loại tiền khác được quy đổi từ đô la theo tỷ giá tham khảo hằng ngày.",
+  "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "Giá được lấy từ pool XRS/xUSDC trên chuỗi, với 1 xUSDC được tính là $1. Các loại tiền khác được quy đổi từ đô la theo tỷ giá tham khảo hằng ngày.",
   "The price of 1 XRS in this pool after each change.": "Giá của 1 XRS trong pool này sau mỗi thay đổi.",
   "The public code for a wallet or account on Xeris, used to send and receive.": "Dãy mã công khai của một ví hoặc tài khoản trên Xeris, dùng để gửi và nhận.",
   "The range of blocks the archive holds, with any gaps it knows about.": "Khoảng các khối mà kho lưu trữ đang giữ, kèm theo những khoảng trống đã biết.",
@@ -1040,7 +1040,7 @@
   "What is XRS?": "XRS là gì?",
   "What is xUSDC?": "xUSDC là gì?",
   "What kind of action a transaction is, such as a payment, a contract call or staking.": "Loại hành động của một giao dịch, ví dụ thanh toán, gọi hợp đồng hoặc staking.",
-  "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Giá trị hiện tại của một XRS, lấy từ pool XRS/xUSDC trên Xeris.",
+  "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Giá trị hiện tại của một XRS, lấy từ pool XRS/xUSDC trên Xeris.",
   "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Khi hiện 3 trong số 3, mọi validator đều đã tham gia. Khi số đầu thấp hơn, bảng Validator trên cùng trang sẽ nêu tên các validator không tạo khối nào trong số này.",
   "Whether a transaction did what it asked for.": "Cho biết giao dịch có làm được điều nó yêu cầu hay không.",
   "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Chuỗi Xeris mà bạn đang xem: Mainnet Beta, nơi XRS thật được chuyển, hoặc Testnet, chuỗi dùng để thực hành.",
@@ -1104,47 +1104,47 @@
  },
  "patterns": [
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật lần cuối $1. Giá này có thể đã cũ. $2 dùng tỷ giá tham khảo ngày $3, tỷ giá này có thể đã cũ."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật $1. $2 dùng tỷ giá tham khảo ngày $3, tỷ giá này có thể đã cũ."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC. $1 dùng tỷ giá tham khảo ngày $2, tỷ giá này có thể đã cũ."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật lần cuối $1. Giá này có thể đã cũ. $2 dùng tỷ giá tham khảo ngày $3."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật $1. $2 dùng tỷ giá tham khảo ngày $3."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC. $1 dùng tỷ giá tham khảo ngày $2."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật lần cuối $1. Giá này có thể đã cũ. Hiển thị bằng đô la Mỹ vì hiện chưa có tỷ giá $2."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật $1. Hiển thị bằng đô la Mỹ vì hiện chưa có tỷ giá $2."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC. Hiển thị bằng đô la Mỹ vì hiện chưa có tỷ giá $1."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật lần cuối $1. Giá này có thể đã cũ."
   },
   {
-   "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+   "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
    "replace": "Ước tính theo giá của pool XRS/xUSDC, cập nhật $1."
   },
   {

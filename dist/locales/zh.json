@@ -244,8 +244,8 @@
     "Enter a wallet address, transaction signature or block number.": "请输入钱包地址、交易签名或区块号。",
     "Enter the block number instead.": "请改为输入区块号。",
     "Escrow": "托管",
-    "Estimated from the XRS/xUSDC pool price.": "根据 XRS/xUSDC 资金池价格估算。",
-    "Estimated from the XRS/xUSDC pool price. It may be out of date.": "根据 XRS/xUSDC 资金池价格估算，可能已过时。",
+    "Estimated from the XRS / xUSDC pool.": "根据 XRS/xUSDC 资金池价格估算。",
+    "Estimated from the XRS / xUSDC pool. It may be out of date.": "根据 XRS/xUSDC 资金池价格估算，可能已过时。",
     "Estimated values are not available right now.": "暂时无法提供估算价值。",
     "Ether": "以太币",
     "Euro": "欧元",
@@ -759,13 +759,13 @@
     "The address that signed a transaction and so approved it.": "为交易签名、从而批准这笔交易的地址。",
     "The address the chain records as this contract's owner.": "链上记录为这个合约所有者的地址。",
     "The addresses the live node lists as holding some of this token.": "实时节点列出的、持有这种代币的地址。",
-    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS/xUSDC pool.": "资金池中两种资产的数量决定了它的价格。本区块浏览器上的 XRS 价格来自 XRS/xUSDC 资金池。",
+    "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "资金池中两种资产的数量决定了它的价格。本区块浏览器上的 XRS 价格来自 XRS/xUSDC 资金池。",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "存档涵盖的是 Mainnet。请选择 Mainnet 以浏览完整历史。",
     "The built-in program on Xeris that carries out plain XRS transfers.": "Xeris 内置的程序，用来执行普通的 XRS 转账。",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "代币页面上的数字就是这份列表中的地址数量。资金池中持有的部分计入资金池的储备，所以一种代币可能有供应量，却显示 0 个持有者。",
     "The earliest transaction on record that involves this address.": "记录中涉及此地址的最早一笔交易。",
     "The explorer could not be loaded": "无法加载区块浏览器",
-    "The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.": "区块浏览器从 XRS/xUSDC 资金池读取 XRS 价格，并把 1 xUSDC 按 1 美元显示。",
+    "The explorer reads the XRS price from the XRS / xUSDC pool and shows 1 xUSDC as 1 US dollar.": "区块浏览器从 XRS/xUSDC 资金池读取 XRS 价格，并把 1 xUSDC 按 1 美元显示。",
     "The explorer shows that it happened, and who took part when the record names them, but not the amount.": "区块浏览器会显示这笔转账发生过，记录中写明参与者时也会显示参与者，但不会显示金额。",
     "The explorer's own copy of every Mainnet block and transaction, checked against the network's records.": "区块浏览器自己保存的一份 Mainnet 全部区块和交易的副本，并已与网络的记录核对。",
     "The figure comes from the network's supply feed. Market cap is this amount multiplied by the XRS price.": "该数值来自网络的供应量数据源。市值等于这个数量乘以 XRS 价格。",
@@ -783,7 +783,7 @@
     "The network has not confirmed this transaction yet.": "网络尚未确认这笔交易。",
     "The newest transactions are not in the archive yet.": "最新的交易尚未写入存档。",
     "The part of every swap through this pool that is taken as a fee.": "每次通过这个资金池兑换时，作为手续费收取的那一部分。",
-    "The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "价格来自链上的 XRS/xUSDC 资金池，其中 1 xUSDC 按 $1 显示。其他货币按每日参考汇率由美元换算而来。",
+    "The price comes from the on-chain XRS / xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.": "价格来自链上的 XRS/xUSDC 资金池，其中 1 xUSDC 按 $1 显示。其他货币按每日参考汇率由美元换算而来。",
     "The price of 1 XRS in this pool after each change.": "每次变动后，此资金池中 1 XRS 的价格。",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Xeris 上钱包或账户的公开代码，用于收款和转账。",
     "The range of blocks the archive holds, with any gaps it knows about.": "存档所涵盖的区块范围，以及已知的缺口。",
@@ -1040,7 +1040,7 @@
     "What is XRS?": "什么是 XRS？",
     "What is xUSDC?": "什么是 xUSDC？",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "一笔交易属于哪一类操作，例如付款、合约调用或质押。",
-    "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "1 XRS 当前的价值，读取自 Xeris 上的 XRS/xUSDC 资金池。",
+    "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "1 XRS 当前的价值，读取自 Xeris 上的 XRS/xUSDC 资金池。",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "显示 3 / 3 时，表示每个验证者都参与了。如果前一个数字更小，同一页面上的“验证者”表格会列出在这些区块中一个都没有产出的验证者。",
     "Whether a transaction did what it asked for.": "一笔交易是否完成了它所请求的操作。",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "您正在查看的是哪条 Xeris 链：Mainnet Beta 上流转的是真实的 XRS，Testnet 则是用于练习的链。",
@@ -1104,47 +1104,47 @@
   },
   "patterns": [
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（上次更新：$1），可能已过时。$2 按参考汇率换算（汇率日期：$3），该汇率可能已过时。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（最近更新：$1）。$2 按参考汇率换算（汇率日期：$3），该汇率可能已过时。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算。$1 按参考汇率换算（汇率日期：$2），该汇率可能已过时。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（上次更新：$1），可能已过时。$2 按参考汇率换算（汇率日期：$3）。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（最近更新：$1）。$2 按参考汇率换算（汇率日期：$3）。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. (\\S+) uses the reference rate of (.+?)\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算。$1 按参考汇率换算（汇率日期：$2）。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（上次更新：$1），可能已过时。目前没有 $2 汇率，因此以美元显示。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（最近更新：$1）。目前没有 $2 汇率，因此以美元显示。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算。目前没有 $1 汇率，因此以美元显示。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, last updated (.+?)\\. It may be out of date\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（上次更新：$1），可能已过时。"
     },
     {
-      "match": "^Estimated from the XRS/xUSDC pool price, updated (.+?)\\.$",
+      "match": "^Estimated from the XRS / xUSDC pool, updated (.+?)\\.$",
       "replace": "根据 XRS/xUSDC 资金池价格估算（最近更新：$1）。"
     },
     {
