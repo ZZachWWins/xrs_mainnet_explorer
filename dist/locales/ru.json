@@ -367,7 +367,7 @@
   "Method": "Метод",
   "Mexican Peso": "Мексиканское песо",
   "Minting adds to the token's supply. Any amount on the row is in raw units.": "Выпуск увеличивает предложение токена — его общее количество. Сумма в строке указана в минимальных единицах.",
-  "Missed turns before it": "Пропущенных очередей перед ним",
+  "Missed turns before it": "Пропусков очереди перед ним",
   "Missing public response": "Сервер не прислал ответ",
   "More": "Больше",
   "More currencies": "Другие валюты",
@@ -1141,7 +1141,7 @@
   },
   {
    "match": "^These charts use the newest (\\d[\\d.,’' ]*) transactions\\.$",
-   "replace": "Графики построены по $1 последним транзакциям."
+   "replace": "Графики построены только по самым новым транзакциям (всего $1)."
   },
   {
    "match": "^Saved (\\d[\\d.,’' ]*) transactions as a CSV file\\.$",

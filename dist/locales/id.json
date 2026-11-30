@@ -341,7 +341,7 @@
     "Loading wallets…": "Memuat dompet…",
     "Loading…": "Memuat…",
     "Locked": "Terkunci",
-    "Longest streak": "Rentetan terpanjang",
+    "Longest streak": "Hari beruntun terlama",
     "Look up any block, transaction, wallet or token on the Xeris network.": "Cari blok, transaksi, dompet, atau token apa pun di jaringan Xeris.",
     "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Cari dompet, transaksi, atau blok apa pun lewat pencarian di atas, dan ikuti perkembangan jaringan secara langsung.",
     "Looking for a token, contract or pool? Choose its type first.": "Mencari token, kontrak, atau pool? Pilih jenisnya dulu.",
@@ -1333,7 +1333,7 @@
     },
     {
       "match": "^Showing the newest (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) rows; older rows are left out\\.$",
-      "replace": "Menampilkan $1 dari $2 baris terbaru; baris yang lebih lama tidak ditampilkan."
+      "replace": "Menampilkan $1 baris terbaru dari $2 baris; baris yang lebih lama tidak ditampilkan."
     },
     {
       "match": "^Loading (.+?)…$",

@@ -1121,7 +1121,7 @@
     },
     {
       "match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$",
-      "replace": "$1 recibidas · $2 enviadas"
+      "replace": "Recibidas: $1 · Enviadas: $2"
     },
     {
       "match": "^(\\d[\\d.,’' ]*) days$",

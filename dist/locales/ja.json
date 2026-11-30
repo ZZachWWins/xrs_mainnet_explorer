@@ -120,7 +120,7 @@
     "Browse verified transactions": "検証済みのトランザクションを見る",
     "Built on the CertiK-audited Xeris L1 core.": "CertiKの監査を受けたXeris L1コアで構築されています。",
     "Burning lowers the token's supply. Any amount on the row is in raw units.": "焼却するとトークンの供給量が減ります。この行の数量はすべて最小単位で表示されます。",
-    "Busiest day: 1 transaction": "最多の日：1件",
+    "Busiest day: 1 transaction": "最も多かった日：1件",
     "Canadian Dollar": "カナダ・ドル",
     "Change": "増減",
     "Change (XRS)": "増減（XRS）",
@@ -220,7 +220,7 @@
     "Failed": "失敗",
     "Fee": "手数料",
     "Fee Tier": "手数料率",
-    "Fewer": "少",
+    "Fewer": "少ない",
     "Filtered transaction pages": "絞り込み後のトランザクションのページ",
     "First": "最初",
     "First activity": "最初のアクティビティ",
@@ -369,7 +369,7 @@
     "Minting adds to the token's supply. Any amount on the row is in raw units.": "発行するとトークンの供給量が増えます。この行の数量はすべて最小単位で表示されます。",
     "Missed turns before it": "直前に逃した順番",
     "Missing public response": "公開レスポンスがありません",
-    "More": "多",
+    "More": "多い",
     "More currencies": "その他の通貨",
     "Moroccan Dirham": "モロッコ・ディルハム",
     "Much longer than usual": "通常よりかなり長い",
@@ -735,8 +735,8 @@
     "Transactions on each day": "日ごとのトランザクション",
     "Transactions on each day over the last three months.": "過去3か月間の日ごとのトランザクション。",
     "Transactions on each of the last 14 days": "過去14日間の日ごとのトランザクション",
-    "Transactions per day": "1日あたりのトランザクション",
-    "Transactions per day, newest first": "1日あたりのトランザクション（新しい順）",
+    "Transactions per day": "日ごとのトランザクション",
+    "Transactions per day, newest first": "日ごとのトランザクション（新しい順）",
     "Transactions per second": "1秒あたりのトランザクション",
     "Transactions table": "トランザクション一覧の表",
     "Transactions, newest first": "トランザクション（新しい順）",
@@ -1137,7 +1137,7 @@
     },
     {
       "match": "^Busiest day: (\\d[\\d.,’' ]*) transactions$",
-      "replace": "最多の日：$1件"
+      "replace": "最も多かった日：$1件"
     },
     {
       "match": "^These charts use the newest (\\d[\\d.,’' ]*) transactions\\.$",

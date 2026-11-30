@@ -120,7 +120,7 @@
   "Browse verified transactions": "Xem các giao dịch đã xác minh",
   "Built on the CertiK-audited Xeris L1 core.": "Xây dựng trên lõi Xeris L1 đã được CertiK kiểm toán.",
   "Burning lowers the token's supply. Any amount on the row is in raw units.": "Việc đốt làm giảm nguồn cung của token. Mọi số lượng trên dòng đều tính theo đơn vị nhỏ nhất.",
-  "Busiest day: 1 transaction": "Ngày nhiều nhất: 1 giao dịch",
+  "Busiest day: 1 transaction": "Ngày bận rộn nhất: 1 giao dịch",
   "Canadian Dollar": "Đô la Canada",
   "Change": "Thay đổi",
   "Change (XRS)": "Thay đổi (XRS)",
@@ -376,8 +376,8 @@
   "MultiSig": "MultiSig",
   "N/A": "Không có",
   "Native transfer": "Chuyển XRS",
-  "Net": "Ròng",
-  "Net (XRS)": "Ròng (XRS)",
+  "Net": "Chênh lệch",
+  "Net (XRS)": "Chênh lệch (XRS)",
   "Network": "Mạng",
   "Network analytics": "Thống kê mạng",
   "Network chain binding failed": "Xác minh chuỗi của mạng không thành công",
@@ -1137,7 +1137,7 @@
   },
   {
    "match": "^Busiest day: (\\d[\\d.,’' ]*) transactions$",
-   "replace": "Ngày nhiều nhất: $1 giao dịch"
+   "replace": "Ngày bận rộn nhất: $1 giao dịch"
   },
   {
    "match": "^These charts use the newest (\\d[\\d.,’' ]*) transactions\\.$",

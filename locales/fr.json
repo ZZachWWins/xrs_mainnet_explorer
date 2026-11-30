@@ -120,7 +120,7 @@
   "Browse verified transactions": "Parcourir les transactions vérifiées",
   "Built on the CertiK-audited Xeris L1 core.": "Repose sur le cœur Xeris L1, audité par CertiK.",
   "Burning lowers the token's supply. Any amount on the row is in raw units.": "La destruction (« burn ») réduit l’offre du token. Tout montant affiché sur la ligne est en unités brutes.",
-  "Busiest day: 1 transaction": "Jour le plus actif : 1 transaction",
+  "Busiest day: 1 transaction": "Jour le plus actif : 1 transaction",
   "Canadian Dollar": "Dollar canadien",
   "Change": "Variation",
   "Change (XRS)": "Variation (XRS)",
@@ -295,7 +295,7 @@
   "Learn about the Xeris network": "Découvrir le réseau Xeris",
   "Lifetime blocks": "Blocs depuis le début",
   "Lifetime blocks proposed": "Blocs proposés depuis le début",
-  "Lifetime blocks proposed: —": "Blocs proposés depuis le début : —",
+  "Lifetime blocks proposed: —": "Blocs proposés depuis le début : —",
   "Lifetime transactions": "Transactions depuis le lancement",
   "Light": "Clair",
   "Liquidity": "Liquidité",
@@ -326,7 +326,7 @@
   "Loading statistics…": "Chargement des statistiques…",
   "Loading the archive…": "Chargement de l’archive…",
   "Loading the explorer…": "Chargement de l’explorateur…",
-  "Loading the full history: 1 transaction so far": "Chargement de l’historique complet (transactions chargées : 1)",
+  "Loading the full history: 1 transaction so far": "Chargement de l’historique complet (transactions chargées : 1)",
   "Loading the full history…": "Chargement de l’historique complet…",
   "Loading the latest blocks…": "Chargement des derniers blocs…",
   "Loading the network page…": "Chargement de la page du réseau…",
@@ -826,7 +826,7 @@
   "What is Holders?": "Qui sont les détenteurs ?",
   "What is Included?": "Que signifie « Incluse » ?",
   "What is Instruction?": "Qu’est-ce qu’une instruction ?",
-  "What is Lifetime blocks proposed?": "Que signifie « Blocs proposés depuis le début » ?",
+  "What is Lifetime blocks proposed?": "Que signifie « Blocs proposés depuis le début » ?",
   "What is Live node?": "Qu’est-ce que le nœud en direct ?",
   "What is Market cap?": "Qu’est-ce que la capitalisation ?",
   "What is Native transfer?": "Qu’est-ce qu’un transfert de XRS ?",
@@ -1137,7 +1137,7 @@
   },
   {
    "match": "^Busiest day: (\\d[\\d.,’' ]*) transactions$",
-   "replace": "Jour le plus actif : $1 transactions"
+   "replace": "Jour le plus actif : $1 transactions"
   },
   {
    "match": "^These charts use the newest (\\d[\\d.,’' ]*) transactions\\.$",
@@ -1229,7 +1229,7 @@
   },
   {
    "match": "^Lifetime blocks proposed: (\\d[\\d.,’' ]*)$",
-   "replace": "Blocs proposés depuis le début : $1"
+   "replace": "Blocs proposés depuis le début : $1"
   },
   {
    "match": "^Approvals: (\\d+) / (\\d+)$",

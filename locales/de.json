@@ -44,7 +44,7 @@
   "A transaction's time is the time of its block. Times appear in your own time zone with the zone named, and the age shown beside them, such as 5 mins ago, is rounded.": "Die Zeit einer Transaktion ist die Zeit ihres Blocks. Zeiten werden in Ihrer eigenen Zeitzone mit Angabe der Zone angezeigt. Das Alter daneben, etwa „vor 5 Min.“, ist gerundet.",
   "About the Xeris network": "Über das Xeris-Netzwerk",
   "Active decentralized exchange markets on Xeris Swap.": "Aktive Märkte der dezentralen Börse Xeris Swap.",
-  "Active for": "Aktiv seit",
+  "Active for": "Aktivitätsdauer",
   "Activity by day": "Aktivität pro Tag",
   "Activity newer than the latest archived block is read from the live node until the archive catches up.": "Aktivität, die neuer ist als der letzte archivierte Block, wird vom Live-Node gelesen, bis das Archiv aufgeholt hat.",
   "Address": "Adresse",
