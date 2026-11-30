@@ -54,7 +54,9 @@ test('a status is words and color: no dot and no box around the label', () => {
 
 test('a direction word and a lone figure are plain text, not boxed chips', () => {
   const shape = readFileSync(new URL('styles/90-shape.css', root), 'utf8');
-  assert.match(shape, /\.activity-direction,[^{]*\{[^}]*padding:0;border:0;[^}]*background:none\}/);
+  assert.match(shape, /\.activity-direction,[^{]*\{[^}]*padding:0;border:0;[^}]*background:none[;}]/);
+  // Set like the text around it: the same size, no widened letters.
+  assert.match(shape, /\.activity-direction,[^{]*\{[^}]*font-size:14px;line-height:1\.5;letter-spacing:normal\}/);
   assert.match(shape, /#root span\.w-fit\.rounded\.text-xs\.font-bold\{padding:0;[^}]*background:none/);
   // The compiled fee figure is the only element these classes select.
   const bundle = readFileSync(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');

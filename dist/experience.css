@@ -536,7 +536,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
   font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
-.explorer-search-shortcut{margin:0 10px 0 2px;border-color:var(--x-border-soft);background:var(--x-bg-elevated);color:var(--x-text-dim)}
+.explorer-search-shortcut{width:auto;margin:0 10px 0 2px;border:0;background:none;color:var(--x-text-dim)}
 .explorer-search:focus-within .explorer-search-shortcut{display:none}
 .explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
@@ -855,8 +855,9 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-stats.is-mainnet{grid-template-columns:repeat(4,minmax(0,1fr))}
 .home-stat{display:flex;flex-direction:column;box-sizing:border-box;min-width:0;margin-top:var(--home-gap);padding:20px 24px 22px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);
   background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
-@supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
-.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word}
+/* The box's one column is held to the box, so a long word in a label wraps instead of pushing the box wider. */
+@supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
+.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:anywhere;hyphens:auto}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
    stays beside the last word and is never left alone on a second line. */
 .home-stat-label.has-hint{padding-inline-end:24px}
@@ -1016,5 +1017,5 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .name-tag{padding:0;border:0;background:none;font-weight:500;max-width:none}
 .name-tag.is-validator{color:var(--x-text-dim)}
 /* A direction word or a lone figure is plain text in its color, not a boxed chip. */
-.activity-direction,.activity-direction.is-in,.activity-direction.is-out,.activity-direction.is-other{display:inline;min-width:0;padding:0;border:0;border-radius:0;background:none}
+.activity-direction,.activity-direction.is-in,.activity-direction.is-out,.activity-direction.is-other{display:inline;min-width:0;padding:0;border:0;border-radius:0;background:none;font-size:14px;line-height:1.5;letter-spacing:normal}
 #root span.w-fit.rounded.text-xs.font-bold{padding:0;border-radius:0;background:none;font-size:14px;line-height:1.5}

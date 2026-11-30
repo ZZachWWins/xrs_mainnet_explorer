@@ -249,3 +249,5 @@ html[data-theme="light"] :is(.accounts-refresh,.accounts-pagination button,.hist
 html[data-theme="light"] .history-copy:hover{background:var(--x-brand-hover)!important;color:var(--x-on-brand)}
 html[data-theme="light"] .history-view button:disabled{opacity:1;background:var(--x-bg-inset);border-color:var(--x-border);color:var(--x-text-faint)}
 html[data-theme="light"] .archive-blocks li{border-bottom-color:var(--x-border-soft)}
+/* On a phone the validators table keeps its stake on screen: the address is cut short there (the link still opens the full address). */
+@media screen and (max-width:640px){#root td.group-hover\:text-brand-vibrant a[href^="/account/"]{display:inline-block;max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}}

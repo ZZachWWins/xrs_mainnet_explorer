@@ -194,22 +194,24 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
   };
   const touchKeyboard = () => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches === true; } catch { return false; } };
   // On a phone the full hint would be cut off mid-word, so the field shows a shorter one there.
-  let narrowMedia;
-  const narrowScreen = () => {
-    if (narrowMedia === undefined) { try { narrowMedia = globalThis.matchMedia?.('(max-width: 520px)') || null; } catch { narrowMedia = null; } }
-    return narrowMedia;
+  // The narrowest phones have room for one word only.
+  const media = {};
+  const screenUpTo = width => {
+    if (media[width] === undefined) { try { media[width] = globalThis.matchMedia?.(`(max-width: ${width}px)`) || null; } catch { media[width] = null; } }
+    return media[width];
   };
+  const hintFor = () => screenUpTo(380)?.matches === true ? LABELS.search : screenUpTo(520)?.matches === true ? LABELS.fieldShort : LABELS.field;
   return function Navigation() {
     const location = useLocation(), navigate = useNavigate();
     const [open, setOpen] = React.useState(false), [query, setQuery] = React.useState(''),
       [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
-    const [narrow, setNarrow] = React.useState(narrowScreen()?.matches === true);
+    const [fieldHint, setFieldHint] = React.useState(hintFor());
     React.useEffect(() => {
-      const media = narrowScreen();
-      if (!media?.addEventListener) return undefined;
-      const follow = () => setNarrow(media.matches === true);
-      follow();media.addEventListener('change', follow);return () => media.removeEventListener('change', follow);
+      const watched = [screenUpTo(380), screenUpTo(520)].filter(query => query?.addEventListener);
+      const follow = () => setFieldHint(hintFor());
+      follow();for (const query of watched) query.addEventListener('change', follow);
+      return () => { for (const query of watched) query.removeEventListener('change', follow); };
     }, []);
     const section = activeSection(location.pathname, {blocks: mainnet});
     React.useEffect(() => {
@@ -278,7 +280,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         h('div',{className:'explorer-search-field'},
           h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
             icon('search','explorer-search-icon'),
-            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:narrow?LABELS.fieldShort:LABELS.field,value:query,maxLength:512,
+            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:fieldHint,value:query,maxLength:512,
               onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),

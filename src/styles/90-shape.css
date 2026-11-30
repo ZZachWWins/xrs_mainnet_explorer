@@ -19,5 +19,5 @@
 .name-tag{padding:0;border:0;background:none;font-weight:500;max-width:none}
 .name-tag.is-validator{color:var(--x-text-dim)}
 /* A direction word or a lone figure is plain text in its color, not a boxed chip. */
-.activity-direction,.activity-direction.is-in,.activity-direction.is-out,.activity-direction.is-other{display:inline;min-width:0;padding:0;border:0;border-radius:0;background:none}
+.activity-direction,.activity-direction.is-in,.activity-direction.is-out,.activity-direction.is-other{display:inline;min-width:0;padding:0;border:0;border-radius:0;background:none;font-size:14px;line-height:1.5;letter-spacing:normal}
 #root span.w-fit.rounded.text-xs.font-bold{padding:0;border-radius:0;background:none;font-size:14px;line-height:1.5}

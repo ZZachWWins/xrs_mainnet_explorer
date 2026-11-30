@@ -296,7 +296,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // An XRS amount with its value after it; anything else as it is.
   const amountNode=value=>value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},value.text),' ',fiat(value.raw,{className:'fiat-secondary'})):value.text;
 
-  const DIRECTIONS={in:['IN','Received by this wallet'],out:['OUT','Sent from this wallet'],self:['SELF','Sent to itself']};
+  const DIRECTIONS={in:['In','Received by this wallet'],out:['Out','Sent from this wallet'],self:['Self','Sent to itself']};
   function Party({value,kind='address',wallet=null}) {
     if(!value)return h('span',{className:'activity-party is-empty'},'—');
     if(value===wallet)return h('span',{className:'activity-party is-self',title:value},'This wallet');

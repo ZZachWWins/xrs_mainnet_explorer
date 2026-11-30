@@ -203,7 +203,7 @@ test('money and status entries say where figures come from, in plain words', () 
   assert.match(text('outcome-included'), /in a block and its result is not known yet/);
   assert.match(text('outcome-partial'), /at least one did not/); assert.match(text('outcome-partial'), /separate instructions/);
   assert.match(text('holders'), /live node/); assert.match(text('pool'), /XRS\/xUSDC pool\.$/);
-  for (const way of ['IN', 'OUT', 'SELF']) assert.match(text('direction'), new RegExp(`\\b${way}\\b`));
+  for (const way of ['In', 'Out', 'Self']) assert.match(text('direction'), new RegExp(`\\b${way}\\b`));
   // A row names the instruction that matters to the page being read, which is not always the
   // first one, so "+1" is explained as a count of the others and not as an order.
   assert.match(text('instruction'), /\+1/); assert.doesNotMatch(text('instruction'), /after the first/);

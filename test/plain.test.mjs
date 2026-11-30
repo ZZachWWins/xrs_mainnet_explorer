@@ -695,3 +695,36 @@ test('every shipped language translates each sentence whole and keeps its places
     assert.ok(said.parts.filter(part => part.type === 'text').every(part => part.translated === true), name);
   }
 });
+
+test('words from a translation are never joined with words that were not translated', () => {
+  // The sentence has no translation but a word inside it does: the English stays reachable for the page translator.
+  const partly = describeActivity(row('native_transfer', {to: C, toKind: 'address'}), {t: source => source === 'XRS' ? 'equis' : source});
+  assert.equal(partly.headline, `${sA} sent equis to ${sC}`);
+  assert.deepEqual(partly.parts.filter(part => part.type === 'text').map(part => [part.value, part.translated === true]), [[' sent ', false], ['equis', true], [' to ', false]]);
+  // The sentence is translated but the phrase inside it is not.
+  const outer = describeActivity(row('token_transfer', {token: TOKEN, ...toC}), {t: source => ({'{from} transferred {what} to {to}': '{from}が{to}に{what}を送った'}[source] ?? source)});
+  assert.deepEqual(outer.parts.filter(part => part.type === 'text').map(part => [part.value, part.translated === true]), [['が', true], ['に', true], ['units of token ', false], ['を送った', true]]);
+  for (const said of [partly, outer]) assert.ok(said.parts.every(part => part.type !== 'text' || part.translated !== true || !/[a-z]{3}/.test(part.value) || part.value === 'equis'));
+});
+
+test('every sentence the transaction page can write is translated whole in every shipped language', () => {
+  // The templates come from running the sentence builder itself over every kind of row, not from the catalog,
+  // so a sentence that was never collected for translation fails here.
+  const kinds = [...new Set([...readFileSync(new URL('../src/plain.mjs', import.meta.url), 'utf8').matchAll(/case '([a-z_]+)'/g)].map(found => found[1])), 'something_else', ''];
+  const rows = [];
+  for (const kind of kinds) for (const from of [A, '']) for (const target of [toC, {to: A, toKind: 'address'}, pool, {to: '', toKind: null}]) for (const token of [TOKEN, null])
+    for (const amount of [xrs(5), {amount: '—', native: false, amountRaw: null}, {amount: '5 raw units', native: false, amountRaw: null}]) for (const type of ['Type', 'Type +2'])
+      rows.push({...base, kind, from, signer: from || A, ...target, token, ...amount, type});
+  const templates = new Set(rows.flatMap(item => sentenceSources(item)).filter(text => /\{[a-z]+\}/.test(text) || /^[A-Za-z]/.test(text) && text !== 'XRS'));
+  assert.ok(templates.size >= 30);
+  const directory = new URL('../locales/', import.meta.url);
+  for (const name of readdirSync(directory).filter(file => file.endsWith('.json') && file !== 'source.json')) {
+    const strings = JSON.parse(readFileSync(new URL(name, directory), 'utf8')).strings, t = text => strings[text] ?? text;
+    for (const template of templates) assert.equal(typeof strings[template], 'string', `${name} has no translation of: ${template}`);
+    for (const item of rows) {
+      const said = describeActivity(item, {t});
+      // A word a language writes the same as English ("tokens") is its translation too.
+      for (const part of said.parts) if (part.type === 'text' && part.value !== 'XRS' && strings[part.value] !== part.value) assert.equal(part.translated, true, `${name}: "${part.value}" in "${said.headline}"`);
+    }
+  }
+});

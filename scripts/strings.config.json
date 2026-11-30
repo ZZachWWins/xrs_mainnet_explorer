@@ -157,6 +157,8 @@
     {"text": "Less than a minute old", "note": "only ever inside 'Source: verified stored snapshot. …'"},
     {"text": "The returned record does not match this page", "note": "thrown after the read; views show their own message"},
     {"text": "Invalid block slot", "note": "thrown before any read; never reaches the notice"},
+    {"text": "Invalid blocks page", "note": "thrown before any read; never reaches the notice"},
+    {"text": "Invalid blocks response", "note": "thrown by a quiet read; the Network page words its own state"},
     {"text": "raw units", "note": "a cell of the CSV download, which is not page text"},
     {"text": "Live", "note": "src/bootstrap.mjs STATUS_WORDS: only ever shown after the network name ('Mainnet Beta · Live'), see expansions"},
     {"text": "Data delayed"},
