@@ -502,7 +502,12 @@ test('a sentence with a number in it is one text, written the reader\'s way; a f
       '2 of 3 validators produced blocks in this range.', '6Y4e…y6XH produced none.', 'Blocks are arriving every 3,8 Sekunden on average.', 'The longest wait was 10 Sekunden.',
       '2 of these days may still have more to count.', '3 transactions do not have a time yet.', '66 blocks', '0 blocks'])
       assert.ok(texts.includes(sentence), sentence + ' is one text; got ' + texts.filter(value => /\d/.test(value)).join(' | '));
-    for (const pattern of PATTERNS) for (const value of texts) if (pattern.regex.test(value)) assert.ok(true);
+    // Written the German way, every sentence with a figure in it is still one the catalog can answer. The axis values
+    // the platform writes in German ("3,8 Sek.", "18. Nov.") are the German forms of LEFT_ALONE and need no pattern.
+    const exact = new Set([...NETWORK_TEXT, ...CHART_TEXT, PRICE_TITLE]), german = [/^\d[\d.,]* (?:Sek|Min|Std)\.$/, /^\d{1,2}\. \p{Lu}\p{Ll}{2,3}\.?$/u];
+    const numbered = texts.filter(value => /\d/.test(value) && !exact.has(value) && ![...LEFT_ALONE, ...german].some(shape => shape.test(value)));
+    assert.ok(numbered.length >= 10, numbered.join(' | '));
+    for (const value of numbered) assert.ok(PATTERNS.some(pattern => pattern.regex.test(value)), 'no pattern answers "' + value + '"');
     // Every text with a number in it is whole: none is a loose word left over from a split sentence.
     for (const value of texts) assert.doesNotMatch(value, /^(?:of|blocks|in the last|Showing|to|longest|Updated|Last updated)$/);
     // Figures stand alone and are not offered to the translator.
