@@ -539,8 +539,14 @@ def reset_replay(db, pool):
 
 
 def swap_output(reserve_in, reserve_out, amount_in, fee_bps):
-    """Constant product with the fee taken from the input, both divisions rounded down."""
-    net = amount_in * (10_000 - fee_bps) // 10_000
+    """Constant product with the fee taken from the input: the fee is rounded down on its
+    own, so a very small input can pay no fee at all, and the output is rounded down.
+
+    This is the rule that lands on the node's reserves for every swap on Mainnet,
+    including the 141-unit swap at block 192,727, where rounding the input after the
+    fee instead would pay 9,835,629 rather than the node's 9,905,883.
+    """
+    net = amount_in - amount_in * fee_bps // 10_000
     return reserve_out * net // (reserve_in + net)
 
 

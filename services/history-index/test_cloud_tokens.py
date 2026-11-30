@@ -643,6 +643,25 @@ class SeedReplayTests(unittest.TestCase):
         self.assertEqual([tuple(r) for r in rows], [(e['event'], e['reserve_a'], e['reserve_b']) for e in seed['entries']])
         self.assertEqual((rows[-1][1], rows[-1][2]), (seed['checked']['reserve_a'], seed['checked']['reserve_b']))
 
+    def test_the_two_later_mainnet_swaps_land_on_the_reserves_the_node_reports(self):
+        # After the seed, Mainnet has two swaps with binary arguments (blocks 192,723 and
+        # 192,727); the node then reported reserves 2466055293455 and 35101886. The second
+        # pays out only if a fee rounded down to nothing is charged on its 141-unit input.
+        seed = json.loads((ROOT.parent.parent / 'data' / 'price-seed.json').read_text())
+        with Synthetic() as index:
+            index.block([raw([deploy(seed['pool_id'], {'token_a': seed['token_a'], 'token_b': seed['token_b'], 'fee_bps': 30,
+                                                       'amount_a': int(seed['checked']['reserve_a']),
+                                                       'amount_b': int(seed['checked']['reserve_b'])})], seed=1)], status='confirmed')
+            index.block([raw([call(seed['pool_id'], 'swap_a_to_b', struct.pack('<QQ', 10_000_000, 140))], seed=2)], status='confirmed')
+            index.block([raw([call(seed['pool_id'], 'swap_b_to_a', struct.pack('<QQ', 141, 9_856_354))], seed=3)], status='confirmed')
+            with history.atomic(index.db):
+                tokens.update_token_wire(index, budget=60)
+            rows = index.db.execute('SELECT kind,reserve_a,reserve_b FROM pool_event WHERE pool_id=? ORDER BY slot',
+                                    (seed['pool_id'],)).fetchall()
+            replay = index.db.execute('SELECT status FROM pool_replay').fetchone()[0]
+        self.assertEqual(replay, 'running')
+        self.assertEqual(tuple(rows[-1]), ('swap', '2466055293455', '35101886'))
+
 
 def raw(instructions, seed=0, signer=7):
     """Wire bytes of a transaction, base64; used without a ledger."""
