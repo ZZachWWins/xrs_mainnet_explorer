@@ -10,7 +10,8 @@ const VIA_DECIMALS = {xrs_native: 9n, xeris_usdc: 6n};
 /**
  * Why a token has no price, in the words the page shows (1.3), keyed by the reason
  * token-value.mjs pickPricePool() gives. "No price found." is the answer whenever the
- * list of pools was not complete, so it never claims that none exists.
+ * list of pools was not complete, or a pool in a complete one could not be judged, so it
+ * never claims that none exists.
  */
 export const NO_PRICE_TEXT = Object.freeze({
   'no-pool': 'No price. It is not traded in a pool with XRS or xUSDC.',
@@ -84,14 +85,16 @@ export function createMoneyViews(React, money) {
   }
 
   /**
-   * "No price found." and its kin, for the reason pickPricePool() gave. "No price found." carries
-   * "Only some pools were checked." in its title. Renders nothing for an unknown reason.
+   * "No price found." and its kin, for the answer pickPricePool() gave: pass its `reason` and its
+   * `complete`. "No price found." carries "Only some pools were checked." in its title only when the
+   * list was not complete; from a complete list (a pool that could not be measured or read) that
+   * would be untrue. Renders nothing for an unknown reason.
    */
-  function NoPrice({reason, className = ''} = {}) {
+  function NoPrice({reason, complete, className = ''} = {}) {
     const words = Object.hasOwn(NO_PRICE_TEXT, reason) ? NO_PRICE_TEXT[reason] : null;
     if (!words) return null;
     return h('span', {className: typeof className === 'string' && className ? 'no-price ' + className : 'no-price',
-      ...(reason === 'not-found' ? {title: SOME_POOLS_CHECKED} : {})}, words);
+      ...(reason === 'not-found' && complete !== true ? {title: SOME_POOLS_CHECKED} : {})}, words);
   }
 
   const views = Object.freeze({useMoney, Fiat, XrsWithFiat, NoPrice});

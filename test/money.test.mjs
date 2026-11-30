@@ -1121,4 +1121,10 @@ test('NoPrice says why a token has no price, and "No price found." says only som
   assert.deepEqual(shown('too-small').children, ['No price. Its pool is too small to give one.']);
   assert.deepEqual(shown('closed').children, ['No price. Its pool is closed.']);
   for (const reason of [undefined, 'toString', '__proto__', 'none']) assert.equal(shown(reason), null);
+  // From a complete list (an xUSDC pool with no XRS price to measure it, or a pool that could not be
+  // read), "No price found." does not say only some pools were checked; from an incomplete one it does.
+  const withList = (reason, complete) => mount(React.createElement(NoPrice, {reason, complete})).tree;
+  assert.deepEqual(withList('not-found', true), {type: 'span', props: {className: 'no-price'}, children: ['No price found.']});
+  assert.equal(withList('not-found', false).props.title, 'Only some pools were checked.');
+  assert.deepEqual(withList('no-pool', true).props, {className: 'no-price'});
 });
