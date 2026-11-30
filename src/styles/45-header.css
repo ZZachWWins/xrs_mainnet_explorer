@@ -80,7 +80,8 @@
  .explorer-navigation.is-open{display:grid}
  .explorer-navigation a{min-height:48px;padding:4px 12px;border-bottom:0;border-radius:var(--x-radius,6px);font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
  .explorer-navigation a:hover{background:var(--x-bg-hover)}
- .explorer-navigation a[aria-current]{padding-left:12px;border-radius:var(--x-radius,6px);background:var(--x-bg-hover);box-shadow:inset 2px 0 0 var(--x-accent)}
+ /* The section you are in is the one filled row, in full-strength words. No stripe or mark is drawn on it. */
+ .explorer-navigation a[aria-current]{padding-left:12px;border-radius:var(--x-radius,6px);background:var(--x-bg-hover);color:var(--x-text);font-weight:600}
  .explorer-navigation a[aria-current]::after{content:none}
 }
 @media(max-width:767px){

@@ -98,3 +98,24 @@ test('content boxes are rounded boxes: one card corner, larger than a control an
   assert.match(base, /#root \.glass-card\{[^}]*border-radius:var\(--x-radius-card,10px\)/);
   assert.match(base, /\.history-record-section,[^{]*\{[^}]*border-radius:var\(--x-radius-card,10px\)/);
 });
+
+test('no box carries an accent stripe down one side', () => {
+  // A colored bar on one edge of a box (a thick one-sided border, or an inset shadow used as one) is not part of this design.
+  const offenders = [];
+  for (const file of files) {
+    for (const {selector, declarations} of rules(readFileSync(new URL(file, root), 'utf8'))) {
+      for (const shadow of declarations.matchAll(/box-shadow\s*:\s*([^;]+)/g))
+        if (/inset\s+-?[1-9]\d*px\s+0(?:px)?\s+0(?:px)?\s/.test(shadow[1] + ' ')) offenders.push(`${file}: ${selector} { box-shadow: ${shadow[1].trim()} }`);
+      for (const side of declarations.matchAll(/border-(?:left|right|inline-start|inline-end)\s*:\s*([^;]+)/g)) {
+        const width = /(\d*\.?\d+)px/.exec(side[1]);
+        if (width && Number(width[1]) > 1) offenders.push(`${file}: ${selector} { one-sided border: ${side[1].trim()} }`);
+      }
+      for (const width of declarations.matchAll(/border-(?:left|right|inline-start|inline-end)-width\s*:\s*(\d*\.?\d+)px/g))
+        if (Number(width[1]) > 1) offenders.push(`${file}: ${selector} { one-sided border width: ${width[1]}px }`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+  // The compiled views have none either.
+  const bundle = readFileSync(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+  assert.deepEqual([...bundle.matchAll(/className:"([^"]*\bborder-[lr]-[2-9][^"]*)"/g)].map(match => match[1]), []);
+});
