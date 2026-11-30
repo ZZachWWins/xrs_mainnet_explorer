@@ -31,23 +31,31 @@
   background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
 /* The box's one column is held to the box, so a long word in a label wraps instead of pushing the box wider. */
 @supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
-.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:anywhere;hyphens:auto}
+/* A label wraps between its words and never inside one ("Circulating / supply", not "sup- / ply"); only a single
+   word longer than the whole box is hyphenated. Japanese and Chinese have no spaces, so there the line breaks between
+   phrases ("累計 / トランザクション"), never inside a word. */
+.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word;text-wrap:balance}
+/* Only a long word ("Marktkapitalisierung") may be hyphenated, and only where it cannot fit whole. */
+.home-stat-label{hyphens:auto;hyphenate-limit-chars:14 6 6}
+:is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1,.home-lede){line-break:strict;word-break:auto-phrase}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
    stays beside the last word and is never left alone on a second line. */
 .home-stat-label.has-hint{padding-inline-end:24px}
 .home-stat-label .glossary-hint{margin-inline-end:-24px}
 .home-stat-value{min-height:36px;margin:6px 0 0;overflow:hidden;container-type:inline-size;color:var(--x-text);font:700 26px/36px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap;text-overflow:ellipsis}
-/* A figure is set at the full size whenever it fits. A long one (a price in bitcoin, a nine-digit count) is
-   sized to the room its cell has, from its own length, and never below 15px: no digit is ever cut off. It
-   keeps the line's height and baseline, so the row does not move. */
-.home-figure{line-height:1}
-.home-figure.has-unit{--home-unit:34px}
-@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}
+/* A figure is set at the full size whenever it fits. Its unit stands beside it, and moves to the line under it
+   when the two do not fit side by side, so the number keeps the size of its neighbours. Only a number too long for
+   its cell on its own (a price in bitcoin, a nine-digit count) is sized to the room, from its drawn width in
+   digits, and never below 15px: no digit is ever cut off. */
+.home-figure{display:inline-flex;flex-wrap:wrap;align-items:baseline;column-gap:.3em;max-width:100%;line-height:1;vertical-align:baseline}
+.home-figure-number{white-space:nowrap}
+.home-figure.has-unit{line-height:36px}
+@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc(100cqw/(var(--home-chars,1)*.62))))}}
 .home-stat-value .fiat{font:inherit;letter-spacing:inherit}
-.home-stat-sub{min-height:22px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
-/* In a narrow box the line under a figure wraps rather than being cut: longer in some languages than in English. */
-@media(max-width:640px){.home-stat-sub{overflow:visible;white-space:normal;text-overflow:clip;text-wrap:balance}}
+/* The line under a figure wraps rather than being cut ("On Xeris Mainnet Beta" is longer in some languages). The
+   boxes in a row share its height, so their figures stay level. */
+.home-stat-sub{min-height:22px;margin:2px 0 0;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:normal;text-wrap:balance}
 .home-unit{color:var(--x-text-dim);font:600 14px/1 Inter,system-ui,sans-serif;letter-spacing:0}
 .home-missing{color:var(--x-text-faint)}
 /* A figure from an older price keeps showing as it is; its title says how old. */
@@ -77,8 +85,8 @@
 #root .home-table tbody tr:last-child{border-bottom:0}
 #root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
 #root .home-table .home-col-count{text-align:right;padding-inline-end:28px}
-/* Where a block's date has to wrap, it breaks after the day and never leaves the time zone alone on a line. */
-#root .home-table tbody td:last-child{text-wrap:balance}
+/* A block's date and its time each stay whole; where the cell is narrow the time takes the line under the date. */
+.home-when{white-space:nowrap}
 /* The same count as a phrase, used where the column has no room (see the narrow layout). */
 .home-count-phrase{display:none}
 /* Links in a row are as tall as the row's 44px target. */
@@ -91,10 +99,13 @@
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
 .home-activity .view-loading{box-sizing:border-box;min-height:413px}
 
-/* The activity rows belong to the shared recent-activity list. The panel places them and sets their type at
-   this page's sizes; six rows stand as tall as the six blocks beside them. */
-.home-activity>:not(.home-list-head){margin:4px 24px 24px}
-.home-activity .recent-activity{gap:7px}
+/* The activity rows belong to the shared recent-activity list. Here they are drawn like the blocks beside them:
+   rows on the panel itself, divided by the same thin rule, with the same side padding and hover. */
+.home-activity>:not(.home-list-head){margin:0 12px 8px}
+.home-activity .recent-activity{gap:0;border-top:1px solid var(--x-border-soft)}
+.home-activity .recent-activity li{min-height:64px;box-sizing:border-box;padding:10px 12px;border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
+.home-activity .recent-activity li:last-child{border-bottom:0}
+.home-activity .recent-activity li:hover{background:var(--x-bg-hover)}
 .home-activity .recent-signature{font-size:14px;line-height:20px}
 .home-activity .recent-value strong{font-size:15px;line-height:20px}
 .home-activity .recent-route,.home-activity .recent-value time,.home-activity .recent-value span{font-size:13px;line-height:18px}
@@ -123,7 +134,8 @@
   #root .home-table .home-col-count{padding-inline-end:16px}
   /* The narrower list keeps a transaction's value and age on one line by standing a little closer to its edge. */
   .home-activity .home-list-head{padding-inline:16px}
-  .home-activity>:not(.home-list-head){margin-inline:16px}
+  .home-activity>:not(.home-list-head){margin-inline:8px}
+  .home-activity .recent-activity li{padding-inline:8px}
 }
 @media(max-width:1023px){
   .home-lists{grid-template-columns:minmax(0,1fr)}
@@ -140,6 +152,12 @@
   .home-stats.is-mainnet{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:639px){
+  /* A Japanese, Chinese or Korean label is often one long word with no space to break at ("累計トランザクション").
+     In a phone's half-width box it is set a size smaller so the word fits on its line whole, and its "?" may
+     take the next line rather than cut the word. */
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label{font-size:13px}
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label.has-hint{padding-inline-end:0}
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label .glossary-hint{margin-inline-end:0}
   #root .home-welcome{margin-bottom:24px}
   .home-lede{font-size:17px}
   .home-stats{--home-gap:12px}
@@ -154,7 +172,8 @@
   #root .home-table tbody td{padding-block:6px}
   #root .home-table .view-loading{min-height:401px}
   .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
-  .home-activity>:not(.home-list-head){margin:4px 16px 16px}
+  .home-activity>:not(.home-list-head){margin:0 6px 6px}
+  .home-activity .recent-activity li{padding-inline:10px}
   /* The value and the time each take a line, so every row is the same height whatever its age reads. */
   .home-activity .recent-meta{flex-direction:column;align-items:flex-end}
   .home-activity .view-loading{min-height:521px}
@@ -167,7 +186,7 @@
   .home-activity .recent-route{white-space:normal}
 }
 @media(prefers-reduced-motion:reduce){
-  .home-more,.home-arrow,.home-next-links a{transition:none}
+  .home-more,.home-arrow,.home-next-links a,.home-activity .recent-activity li{transition:none}
   .home-more:hover .home-arrow,.home-next-links a:hover .home-arrow{transform:none}
 }
 @media print{.home-next,.home-more{display:none}}

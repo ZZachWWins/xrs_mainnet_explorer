@@ -18,12 +18,23 @@ occurs exactly once, raising RuntimeError with a clear label otherwise.
 Layout and colour live in src/styles/70-home.css.
 """
 
-# The only sites the home page links out to. Each description is five words.
-EXTERNAL_LINKS = (
-    ('DEX', 'Swap one token for another', 'https://dex.xerisweb.com'),
-    ('Launchpad', 'Discover and launch new tokens', 'https://launchpad.xerisweb.com'),
-    ('Xeris', 'Learn about the Xeris network', 'https://xerisweb.com'),
-)
+import re
+from pathlib import Path
+
+# The only sites the home page links out to, read from src/site-links.mjs: the one place they live, so
+# the "New to Xeris?" boxes and the footer describe each site in the same words.
+SITE_LINKS = Path(__file__).resolve().parent / 'src' / 'site-links.mjs'
+_SITE_LINK = re.compile(r"\{id: '[a-z]+', label: '([^'\\]+)', description: '([^'\\]+)', href: '(https://[a-z.]+\.com)'\}")
+
+
+def _site_links():
+    links = tuple(_SITE_LINK.findall(SITE_LINKS.read_text(encoding='utf-8')))
+    if len(links) != 3:
+        raise RuntimeError(f'home links: expected the three Xeris sites in {SITE_LINKS.name}, found {len(links)}')
+    return links
+
+
+EXTERNAL_LINKS = _site_links()
 
 # Rows of the latest-blocks table; the list beside it shows a similar height.
 BLOCK_ROWS = 6
@@ -61,7 +72,16 @@ function XerisHomeCount(count){
 // One figure. value null: unavailable, shown as a dash and never as zero. sub null: the second line is
 // kept empty so the cell does not grow when its text arrives; sub undefined: the figure has no second line.
 // A cell never changes height with its state, so nothing below it moves. text is what the figure reads as:
-// its length lets the stylesheet fit a long figure to its cell, so no digit is ever cut off.
+// its width lets the stylesheet fit a long figure to its cell, so no digit is ever cut off.
+// How wide a figure is drawn, in digits: a comma, a point or a space is about half as wide as a digit.
+function XerisHomeWidth(text){
+  let width=0;
+  for(const mark of String(text))width+=/[\s.,'’·:]/.test(mark)?.5:1;
+  return Math.max(1,width);
+}
+// The number keeps its full size. Where the number and its unit do not fit on one line together, the unit
+// moves to the line under the number instead of the number shrinking; only a number too long for the
+// cell on its own is set smaller.
 function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){
   const h=v.createElement;
   return h("div",{className:"home-stat"},
@@ -69,9 +89,22 @@ function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){
     h("dd",{className:"home-stat-value",title:title||void 0},
       loading?h("span",{className:"home-skeleton"},h("span",{className:"home-sr"},"Loading…")):
       value==null?[h("span",{key:"mark",className:"home-missing","aria-hidden":"true"},"—"),h("span",{key:"text",className:"home-sr"},"Not available right now")]:
-      h("span",{className:"home-figure"+(unit?" has-unit":""),style:{"--home-chars":Math.max(1,String(text==null?value:text).length)}},
-        value,unit?" ":null,unit?h("span",{className:"home-unit",translate:"no"},unit):null)),
+      h("span",{className:"home-figure"+(unit?" has-unit":""),style:{"--home-chars":XerisHomeWidth(text==null?value:text)}},
+        h("span",{className:"home-figure-number"},value),unit?h("span",{className:"home-unit",translate:"no"},unit):null)),
     sub===void 0?null:h("dd",{className:"home-stat-sub"},loading?null:sub));
+}
+// A block's date and its time as two pieces that each stay whole, so a line can break only between them:
+// never inside the date ("30 / 日") or the time. The pieces come from the reader's own date format.
+function XerisHomeWhen(value){
+  const views=window.XerisExplorerViews,written=views.formatDateTime(value);
+  const clock=/\d{1,2}[:.]\d{2}[:.]\d{2}/.exec(written);
+  if(!clock)return written;
+  const words=written.slice(0,clock.index).split(/\s+/).filter(Boolean),lead=[];
+  // A word with no digit just before the clock ("PM" in Korean, "下午" in Chinese) belongs to the time.
+  while(words.length&&!/\d/.test(words[words.length-1]))lead.unshift(words.pop());
+  const date=words.join(" ").replace(/[\s,]+$/,""),time=[...lead,written.slice(clock.index)].join(" ");
+  if(!date)return written;
+  return[v.createElement("span",{key:"date",className:"home-when",translate:"no"},date)," ",v.createElement("span",{key:"time",className:"home-when",translate:"no"},time)];
 }
 function XerisHomeWelcome(){
   const h=v.createElement;
@@ -99,7 +132,7 @@ function XerisHomeMarket({stats,status}){
   }
   const supply=stats!=null&&stats.circulating_supply?XerisHomeCompactXrs(stats.circulating_supply):null;
   return[
-    h(XerisHomeStat,{key:"price",label:"XRS price",value:price,text:priceText,loading:loading&&!price}),
+    h(XerisHomeStat,{key:"price",label:"XRS price",hint:"xrs-price",value:price,text:priceText,loading:loading&&!price}),
     h(XerisHomeStat,{key:"cap",label:"Market cap",hint:"market-cap",value:cap,text:capText,loading}),
     h(XerisHomeStat,{key:"supply",label:"Circulating supply",hint:"circulating-supply",value:supply,unit:"XRS",
       title:!supply?void 0:late?"Delayed: the last verified figure is shown.":window.XerisExplorerFormat(stats.circulating_supply,9,9)+" XRS",loading})];
@@ -128,7 +161,7 @@ function XerisHomeFigures({stats,status,blocks,blocksStatus,mainnet}){
       h(XerisHomeStat,{key:"block",label:"Latest block",value:slot,
         sub:age==="—"?null:h("span",{title:views.formatUTC(top.poh_timestamp)},age),loading:slot===null&&(loading||blocksStatus==="loading")}),
       // A count since the first block says so, and names the network it is counted on.
-      h(XerisHomeStat,{key:"transactions",label:"Lifetime transactions",value:transactions,sub:mainnet?"On Xeris Mainnet Beta":"On Xeris Testnet",loading}),
+      h(XerisHomeStat,{key:"transactions",label:"Lifetime transactions",hint:"lifetime-transactions",value:transactions,sub:mainnet?"On Xeris Mainnet Beta":"On Xeris Testnet",loading}),
       h(XerisHomeStat,{key:"wallets",label:"Wallets",value:wallets,loading}),
       h(XerisHomeStat,{key:"validators",label:"Validators",value:validators,loading}),
       mainnet?null:stake));
@@ -232,6 +265,9 @@ def apply(code):
             'producer or hash cell')
         text = one(text, 'a.jsx("td",{className:"py-4 font-bold text-white",children:b.tx_count||0})',
             'a.jsx("td",{className:"home-col-count py-4 "+(b.tx_count?"font-bold text-white":"text-text-dim"),children:b.tx_count||0})', 'quiet empty blocks')
+        # The date and the time each stay whole: a narrow row breaks between them, never inside either.
+        text = one(text, 'children:window.XerisExplorerViews.relativeAge(b.poh_timestamp)}),window.XerisExplorerViews.formatDateTime(b.poh_timestamp)]})',
+            'children:window.XerisExplorerViews.relativeAge(b.poh_timestamp)}),XerisHomeWhen(b.poh_timestamp)]})', 'block date and time pieces')
         # "Live Chain" repeated the slot, transaction and account figures; the figures panel now holds them once.
         text = span(text, 'a.jsxs("div",{className:"space-y-6",children:[a.jsxs("section",{className:"glass-card bg-brand-blue/5 border-brand-blue/20",children:[',
             'a.jsx("h2",{className:"text-sm",children:"Recent Activity"}),',
