@@ -152,10 +152,18 @@ metadata keys, so neither can clear the other.
   tokens or contracts the chain has just named, the next pages of the token, pool and
   contract lists, and launches still open. A revision change never clears the mirror; a
   version change builds a new generation that is served only once it has finished a whole
-  pass.
+  pass. One token is read as the site's `token()` reads it: after `just_below(id)` (the ID
+  with its last character lowered by one byte, then U+10FFFF 32 times), looking past a
+  first row that sorts before it with one read of 100 rows; it goes into `token_absent` only
+  when a row after it or the end of the list shows it. The sweep takes any well-formed
+  cursor of up to 256 UTF-16 units without control characters, so an ID written with other
+  characters never stops it; such rows are still kept only by the odd-ID rule.
 - `token_search`, an FTS5 trigram table over the folded ID, symbol and name, exists only
   where SQLite has the trigram tokenizer; elsewhere coverage says `search_mode: "prefix"`.
   `fold()` follows `token_fold.json`, the rule file the site's `src/token-fold.mjs` shares.
+  The search text `q` is checked by `search_text()`, which follows `token_search.json`, the
+  one rule the site shares for text that may be searched as a token name. Both files are
+  read by the tests; only `token_fold.json` is needed on the host.
 
 Routes, each with the usual `generation` and `coverage` plus `data`, `next`, `truncated`
 and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` and

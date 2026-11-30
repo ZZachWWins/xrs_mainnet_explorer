@@ -10,7 +10,8 @@ INSTALLATION INPUTS (operator-reviewed, not automated by this document)
 
 1. Stage cloud_archive.py, history_index.py, wire.py, receipt_effects.py,
    token_tables.py and token_fold.json in root-owned /opt/xeris/history-index.
-   No dependencies beyond Python stdlib.
+   No dependencies beyond Python stdlib. token_search.json, beside them in the
+   repository, is read by the tests only: the host does not need it.
 2. Install a consistent SQLite BACKUP of the already verified public full-index
    as /var/lib/xeris-explorer-history/index.sqlite3, owned by xeris-archive. Do not copy a live
    SQLite database without its WAL; use SQLite backup. This directory must be
@@ -243,9 +244,18 @@ say: tokens (token_registry), pools (pool_registry, token_pool) and launches
 single tokens or contracts the chain has just named (token_queue), 15 pages of
 the token, pool and contract lists (10, 3 and 2), and 3 launches still open.
 Reads one share does not use pass to the next. One token is read by asking
-for the token after the ID just below it; a token the node does not have is
-remembered (token_absent) and not asked for again until the chain names it
-again later. A list page too big to read is asked again 10 rows at a time,
+for the token after a cursor just below its ID: the ID with its last
+character lowered by one byte, then the highest character (U+10FFFF) 32
+times, sent percent-encoded as UTF-8, as the site does. If the first row is
+another ID that sorts before it, one wider read of 100 rows from the same
+cursor looks past it. A token is recorded as one the node does not have
+(token_absent) only when a row after it, or the end of the list, shows it;
+otherwise it stays in token_queue and is asked for again. It is not asked for
+again until the chain names it again later. The list sweep goes on past IDs
+written with any characters (spaces, other alphabets, '~'): any well-formed
+ID of up to 256 UTF-16 units without control characters is a cursor, sent on
+percent-encoded. Such IDs are still not kept as tokens unless they are
+printable ASCII, and then marked odd_id. A list page too big to read is asked again 10 rows at a time,
 then 1; a single row too big is recorded in token_unreadable and passed over.
 A whole pass over the three lists takes one refresh at today's size and about
 one to two hours at 64,000 tokens. The mirror is served once one pass has
@@ -377,7 +387,8 @@ DEPLOYING THE TOKEN TABLES (owner step O2)
 3. Copy cloud_archive.py, history_index.py, wire.py, receipt_effects.py,
    token_tables.py and token_fold.json into /opt/xeris/history-index, keeping
    a copy of the files they replace. token_tables.py and token_fold.json are
-   new; the unit file is unchanged.
+   new; the unit file is unchanged. token_search.json is not copied: only the
+   tests read it.
 4. Restart the unit and watch the token part of coverage:
      sudo systemctl restart xeris-cloud-archive
      curl -s http://127.0.0.1:56003/history/coverage | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["tokens"])'
