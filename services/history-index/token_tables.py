@@ -32,7 +32,9 @@ TOKENS_MIRROR_VERSION = 1
 # The wire keeper's work per refresh, checked between chunks.
 WIRE_STEP_BLOCKS = 20_000
 WIRE_STEP_TRANSACTIONS = 50_000
-WIRE_STEP_SECONDS = 2
+# With NODE_SECONDS this is what the token tables may add to a refresh. The two together stay
+# under four seconds with room for the chunk in hand when the time is up.
+WIRE_STEP_SECONDS = 1.5
 WIRE_CHUNK_BLOCKS = 1000
 WIRE_CHUNK_TRANSACTIONS = 2000
 # More outcome changes than this at once (an offline receipt import, say) rebuild the

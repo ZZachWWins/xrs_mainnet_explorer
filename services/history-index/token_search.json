@@ -1,0 +1,154 @@
+{
+ "about": "The one rule for text that may be searched as a token name. The site (src/token-ids.mjs searchText) and the archive (services/history-index/token_tables.py) each implement these steps and must give every 'out' below for its 'in' (null: the text cannot be searched). Read by tests only; the archive host does not need this file.",
+ "steps": [
+  "1. Unicode NFKC.",
+  "2. Remove white space from both ends. If the text then starts with '$', remove that one '$' and remove white space from both ends again.",
+  "3. The text must now be 1 to 64 characters (code points) long.",
+  "4. Every character must be a letter (general category L), a digit (N), a space (U+0020), '_' or '-', or a combining mark of category Mn or Mc that comes right after a letter, a digit or another such mark.",
+  "5. At least one character must be a letter or a digit.",
+  "Anything that is not text, or is longer than 1,024 UTF-16 units before step 1, cannot be searched.",
+  "The result is the text after step 2. It is what is sent, compared and used as the address of a shared answer."
+ ],
+ "vectors": [
+  {
+   "in": "PEPE",
+   "out": "PEPE"
+  },
+  {
+   "in": "  $PEPE ",
+   "out": "PEPE"
+  },
+  {
+   "in": "$ PEPE",
+   "out": "PEPE"
+  },
+  {
+   "in": "\uff30\uff25\uff30\uff25",
+   "out": "PEPE"
+  },
+  {
+   "in": "Wrapped XRS",
+   "out": "Wrapped XRS"
+  },
+  {
+   "in": "lp_mvmnt_764612",
+   "out": "lp_mvmnt_764612"
+  },
+  {
+   "in": "xrs-xusdc",
+   "out": "xrs-xusdc"
+  },
+  {
+   "in": "42",
+   "out": "42"
+  },
+  {
+   "in": "\u30da\u30da",
+   "out": "\u30da\u30da"
+  },
+  {
+   "in": "\u0928\u092e\u0938\u094d\u0924\u0947",
+   "out": "\u0928\u092e\u0938\u094d\u0924\u0947"
+  },
+  {
+   "in": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35",
+   "out": "\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35"
+  },
+  {
+   "in": "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd",
+   "out": "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd"
+  },
+  {
+   "in": "a\u0301",
+   "out": "\u00e1"
+  },
+  {
+   "in": "Xeris\u00a0USD",
+   "out": "Xeris USD"
+  },
+  {
+   "in": "\u3000PEPE\u3000",
+   "out": "PEPE"
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "out": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+   "in": "",
+   "out": null
+  },
+  {
+   "in": "   ",
+   "out": null
+  },
+  {
+   "in": "$",
+   "out": null
+  },
+  {
+   "in": "$$PEPE",
+   "out": null
+  },
+  {
+   "in": "---",
+   "out": null
+  },
+  {
+   "in": "_ _",
+   "out": null
+  },
+  {
+   "in": "a/b",
+   "out": null
+  },
+  {
+   "in": "<script>",
+   "out": null
+  },
+  {
+   "in": "a\tb",
+   "out": null
+  },
+  {
+   "in": "a\nb",
+   "out": null
+  },
+  {
+   "in": "\u0301a",
+   "out": null
+  },
+  {
+   "in": "a -\u0301",
+   "out": null
+  },
+  {
+   "in": "a_\u0301",
+   "out": null
+  },
+  {
+   "in": "PEPE\u20dd",
+   "out": null
+  },
+  {
+   "in": "x\u200d",
+   "out": null
+  },
+  {
+   "in": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "out": null
+  },
+  {
+   "in": "50%",
+   "out": null
+  },
+  {
+   "in": "a.b",
+   "out": null
+  },
+  {
+   "in": "\ud83d\ude00",
+   "out": null
+  }
+ ]
+}
