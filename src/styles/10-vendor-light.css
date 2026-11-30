@@ -1,0 +1,127 @@
+/* Light theme for the compiled original interface (the vendored Tailwind build,
+   served as /assets/explorer-ui.css). That stylesheet bakes the dark palette into
+   its utility classes, so this file gives every colour-bearing class its light
+   value from the Xeris tokens. Every rule is scoped to html[data-theme="light"]:
+   nothing written here can reach the dark theme.
+
+   Two kinds of selector, on purpose:
+   - :where(html[data-theme="light"]) .utility   keeps the utility's original
+     specificity. It replaces the vendor value and nothing else, so explorer.css
+     keeps winning wherever it already pins a vendor class (cards, table rules,
+     dim ink) and its tokenised values apply to both themes.
+   - html[data-theme="light"] #root .thing       is used only where light needs
+     something explorer.css does not give: the card shadow, readable button
+     labels, and hover feedback its !important rules would otherwise swallow. */
+
+/* Washes of the accent, derived from the tokens. The plain values are the same
+   colours for browsers without color-mix(). */
+html[data-theme="light"]{
+  --vl-wash-1:rgba(0,25,165,.05);--vl-wash-2:rgba(0,25,165,.09);--vl-wash-3:rgba(0,25,165,.14);--vl-wash-4:rgba(0,25,165,.2);--vl-edge:rgba(0,25,165,.4);
+}
+@supports (color:color-mix(in srgb,red 50%,blue)){
+  html[data-theme="light"]{
+    --vl-wash-1:color-mix(in srgb,var(--x-accent) 5%,transparent);--vl-wash-2:color-mix(in srgb,var(--x-accent) 9%,transparent);
+    --vl-wash-3:color-mix(in srgb,var(--x-accent) 14%,transparent);--vl-wash-4:color-mix(in srgb,var(--x-accent) 20%,transparent);
+    --vl-edge:color-mix(in srgb,var(--x-accent) 40%,transparent);
+  }
+}
+
+/* 1. Page canvas and base elements ------------------------------------------- */
+:where(html[data-theme="light"]) body{background-color:var(--x-bg);color:var(--x-text-body)}
+:where(html[data-theme="light"]) .bg-brand-navy{background-color:var(--x-bg)}
+:where(html[data-theme="light"]) :is(.bg-brand-navy\/80,.bg-brand-navy\/95){background-color:var(--x-bg-elevated)}
+:where(html[data-theme="light"]) :is(h1,h2,h3,h4,h5,h6){color:var(--x-text)}
+:where(html[data-theme="light"]) body ::selection{background-color:var(--vl-wash-4)}
+:where(html[data-theme="light"]) body::selection{background-color:var(--vl-wash-4)}
+:where(html[data-theme="light"]) :is(input,textarea)::placeholder{color:var(--x-text-faint)}
+
+/* 2. Ink ----------------------------------------------------------------------
+   White was the primary ink, slate the supporting ink, periwinkle the accent. */
+:where(html[data-theme="light"]) .text-white{color:var(--x-text)}
+:where(html[data-theme="light"]) .text-text-body{color:var(--x-text-body)}
+:where(html[data-theme="light"]) .text-text-dim{color:var(--x-text-dim)}
+:where(html[data-theme="light"]) :is(.text-brand-vibrant,.text-brand-blue,.text-brand-accent){color:var(--x-accent)}
+:where(html[data-theme="light"]) .text-brand-muted{color:var(--x-text-faint)}
+:where(html[data-theme="light"]) .text-brand-muted\/20{color:var(--x-border)}
+/* Status ink keeps its meaning: green in or healthy, red out or failed, amber waiting. */
+:where(html[data-theme="light"]) .text-green-400{color:var(--x-positive)}
+:where(html[data-theme="light"]) .text-red-400{color:var(--x-negative)}
+:where(html[data-theme="light"]) :is(.text-yellow-400,.text-orange-400){color:var(--x-warning)}
+/* Hover and group states: supporting ink strengthens, plain ink turns to the accent,
+   accent ink brightens. */
+:where(html[data-theme="light"]) .hover\:text-white:hover{color:var(--x-text)}
+html[data-theme="light"] #root .text-text-dim.hover\:text-white:hover{color:var(--x-text)!important}
+:where(html[data-theme="light"]) .hover\:text-brand-accent:hover{color:var(--x-accent)}
+:where(html[data-theme="light"]) .hover\:text-brand-vibrant\/80:hover{color:var(--x-brand-hover)}
+:where(html[data-theme="light"]) .group:hover .group-hover\:text-brand-vibrant,
+:where(html[data-theme="light"]) .group:focus-within .group-focus-within\:text-brand-vibrant{color:var(--x-accent)}
+/* Ink that sits on a solid brand fill stays light. */
+:where(html[data-theme="light"]) :is(.bg-brand-blue,.bg-gradient-to-br):is(.text-white,.hover\:text-white:hover),
+:where(html[data-theme="light"]) :is(.bg-brand-blue,.bg-gradient-to-br) :is(.text-white,.hover\:text-white:hover){color:var(--x-on-brand)}
+
+/* 3. Surfaces -----------------------------------------------------------------
+   Cards are clean white sheets on the tinted canvas, lifted by the soft token
+   shadow; the translucent navy panels inside them become the inset tone. */
+:where(html[data-theme="light"]) .glass-card{background-color:var(--x-bg-elevated);border-color:var(--x-border);box-shadow:var(--x-shadow);-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-theme="light"] #root .glass-card{box-shadow:var(--x-shadow)!important}
+/* The original build names a card surface it never defined; in light it is a card. */
+:where(html[data-theme="light"]) .bg-brand-surface{background-color:var(--x-bg-elevated);box-shadow:var(--x-shadow);-webkit-backdrop-filter:none;backdrop-filter:none}
+:where(html[data-theme="light"]) :is(.bg-brand-deep,.bg-brand-deep\/10,.bg-brand-deep\/20,.bg-brand-deep\/30,.bg-brand-deep\/40,.bg-brand-deep\/50,.bg-brand-dark\/50){background-color:var(--x-bg-inset)}
+/* A panel inside a panel steps back up to white, as the stacked navy tints did. */
+:where(html[data-theme="light"]) [class*="bg-brand-deep"] [class*="bg-brand-deep"]{background-color:var(--x-bg-elevated)}
+:where(html[data-theme="light"]) .bg-brand-muted\/20{background-color:var(--x-border-soft)}
+/* Accent fills and washes. */
+:where(html[data-theme="light"]) .bg-brand-blue{background-color:var(--x-brand)}
+:where(html[data-theme="light"]) .bg-brand-vibrant{background-color:var(--x-accent)}
+:where(html[data-theme="light"]) :is(.bg-brand-blue\/5,.bg-brand-vibrant\/5){background-color:var(--vl-wash-1)}
+:where(html[data-theme="light"]) :is(.bg-brand-vibrant\/10,.bg-brand-accent\/10){background-color:var(--vl-wash-2)}
+:where(html[data-theme="light"]) .bg-brand-vibrant\/20{background-color:var(--vl-wash-3)}
+:where(html[data-theme="light"]) .bg-gradient-to-br.from-brand-vibrant{--tw-gradient-from:var(--x-brand-hover) var(--tw-gradient-from-position);--tw-gradient-to:transparent var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}
+:where(html[data-theme="light"]) .bg-gradient-to-br.to-brand-blue{--tw-gradient-to:var(--x-brand) var(--tw-gradient-to-position)}
+/* Status dots and badges. */
+:where(html[data-theme="light"]) .bg-green-400{background-color:var(--x-positive)}
+:where(html[data-theme="light"]) .bg-red-400{background-color:var(--x-negative)}
+:where(html[data-theme="light"]) .bg-yellow-400{background-color:var(--x-warning)}
+:where(html[data-theme="light"]) .bg-green-400\/10{background-color:var(--x-positive-bg)}
+:where(html[data-theme="light"]) .bg-red-400\/10{background-color:var(--x-negative-bg)}
+/* Loading placeholders need more presence than an inset panel to read on white. */
+:where(html[data-theme="light"]) :is(.animate-pulse,.shimmer):is(.bg-brand-deep\/20,.bg-brand-deep\/30,.bg-brand-deep\/40,.bg-brand-deep\/50){background-color:var(--x-border-soft)}
+:where(html[data-theme="light"]) .shimmer{background-image:linear-gradient(90deg,transparent,var(--vl-wash-2),transparent)}
+:where(html[data-theme="light"]) .scanning-line{background-color:var(--vl-edge);box-shadow:none}
+/* Progress: a visible track with the accent as its fill. */
+:where(html[data-theme="light"]) .rounded-full.overflow-hidden:is(.h-1,.h-1\.5,.h-2).bg-brand-deep\/50{background-color:var(--x-border-soft)}
+/* Hover washes. */
+:where(html[data-theme="light"]) :is(.hover\:bg-white\/5,.hover\:bg-white\/10,.hover\:bg-brand-blue\/10,.hover\:bg-brand-muted\/5):hover{background-color:var(--x-bg-hover)}
+:where(html[data-theme="light"]) .hover\:bg-brand-vibrant\/20:hover{background-color:var(--vl-wash-3)}
+:where(html[data-theme="light"]) .hover\:bg-brand-vibrant\/30:hover{background-color:var(--vl-wash-4)}
+:where(html[data-theme="light"]) .group:hover .group-hover\:bg-brand-vibrant\/10{background-color:var(--vl-wash-2)}
+/* The original glows have no place on a light page. */
+:where(html[data-theme="light"]) [class*="shadow-[0_0_"]{--tw-shadow:0 0 #0000;box-shadow:none}
+
+/* 4. Lines --------------------------------------------------------------------
+   Faint navy hairlines become the soft border; stronger ones the border. */
+:where(html[data-theme="light"]) :is(.border-brand-muted\/5,.border-brand-muted\/10,.border-white\/5){border-color:var(--x-border-soft)}
+:where(html[data-theme="light"]) :is(.border-brand-muted\/20,.border-brand-muted\/30,.border-brand-blue\/20){border-color:var(--x-border)}
+:where(html[data-theme="light"]) .border-brand-vibrant{border-color:var(--x-accent)}
+:where(html[data-theme="light"]) .divide-brand-muted\/10>:not([hidden])~:not([hidden]){border-color:var(--x-border-soft)}
+:where(html[data-theme="light"]) .hover\:border-brand-vibrant:hover{border-color:var(--x-accent)}
+:where(html[data-theme="light"]) :is(.hover\:border-brand-vibrant\/20,.hover\:border-brand-vibrant\/30):hover{border-color:var(--vl-edge)}
+:where(html[data-theme="light"]) .focus\:border-brand-vibrant:focus{border-color:var(--x-focus)}
+
+/* 5. Tables ------------------------------------------------------------------- */
+:where(html[data-theme="light"]) .data-table-header{border-color:var(--x-border);color:var(--x-text-dim)}
+:where(html[data-theme="light"]) .data-table-row{border-color:var(--x-border-soft)}
+:where(html[data-theme="light"]) .data-table-row:hover{background-color:var(--x-bg-hover)}
+
+/* 6. Controls -----------------------------------------------------------------
+   Fields are white with an edge strong enough to find; buttons stay quiet until
+   hovered; the original hid the focus outline on its fields, here it shows. */
+:where(html[data-theme="light"]) :is(input,select,textarea):is(.bg-brand-deep\/50,.bg-brand-deep){background-color:var(--x-bg-elevated);border-color:var(--x-border-strong,var(--x-text-faint));color:var(--x-text)}
+:where(html[data-theme="light"]) .focus\:outline-none:focus-visible{outline-color:var(--x-focus)}
+:where(html[data-theme="light"]) button:is(.bg-brand-deep,.border-brand-muted\/20){background-color:var(--x-bg-elevated);border-color:var(--x-border-strong,var(--x-text-faint))}
+html[data-theme="light"] #root button:is(.bg-brand-deep,.border-brand-muted\/20).text-text-dim{color:var(--x-text-body)!important}
+html[data-theme="light"] #root button:is(.bg-brand-deep,.border-brand-muted\/20):hover:not(:disabled){background-color:var(--x-bg-hover);border-color:var(--x-accent);color:var(--x-accent)!important}
+
+/* 7. Cards you can point at ---------------------------------------------------
+   They answer with their edge, not a glow. */
+html[data-theme="light"] #root .glass-card:is(.cursor-pointer,.hover\:border-brand-vibrant\/30):hover{border-color:var(--vl-edge)!important}
