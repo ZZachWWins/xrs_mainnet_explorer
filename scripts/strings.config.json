@@ -10,7 +10,9 @@
     {"text": "src/rates.mjs", "note": "its error text is never shown"},
     {"text": "src/legacy-tokens.mjs", "note": "server side"},
     {"text": "src/proxy.mjs", "note": "server side"},
-    {"text": "src/archive-publisher.mjs", "note": "server side"}
+    {"text": "src/archive-publisher.mjs", "note": "server side"},
+    {"text": "src/market-samples.mjs", "note": "server side"},
+    {"text": "src/price-history.mjs", "note": "its error text is never shown"}
   ],
 
   "expectedFiles": ["src/i18n.mjs", "src/languages.mjs", "src/footer.mjs", "src/glossary.mjs", "src/plain.mjs", "src/money.mjs", "src/theme.mjs", "src/labels.mjs", "ui_home.py", "ui_money.py", "dist/assets/explorer-ui.js"],

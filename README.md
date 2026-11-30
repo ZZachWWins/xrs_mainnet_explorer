@@ -34,6 +34,7 @@ This repository contains no signing keys, live journal, operator service secrets
 | Live data and the server proxy | `src/explorer-api.mjs`, `src/proxy.mjs`, `netlify/functions/explorer.mjs` |
 | Transaction lists and times | `src/activity.mjs`, `src/chain-time.mjs`, `src/history-client.mjs`, `src/history-views.mjs` |
 | Currencies and values | `src/currencies.mjs`, `src/money.mjs`, `src/money-views.mjs`, `src/rates.mjs`, `netlify/functions/rates.mjs` |
+| XRS price history | `netlify/functions/market-record.mjs`, `netlify/functions/market-history.mjs`, `src/market-samples.mjs`, `src/price-history.mjs`, `data/price-seed.json`, `scripts/build-price-seed.mjs` |
 | Themes | `src/theme-core.js` (runs before first paint), `src/theme.mjs` |
 | Languages | `src/languages.mjs`, `src/i18n.mjs`, `locales/` |
 | Numbers in the reader's writing | `src/numbers.mjs` (the writer), `ui_numbers.py` with `ui_numbers.json` (where the compiled views draw through it) |
@@ -98,7 +99,7 @@ Preview:
 npm run dev
 ```
 
-This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates and history routes. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
+This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history and price history routes. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
 
 ```bash
 PREVIEW_CACHE_SECONDS=120 npm run dev
@@ -166,6 +167,8 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | `/.netlify/functions/history/…` (also `/api/history/…`) | `history.mjs` | Mainnet history archive |
 | `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
+| (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
+| `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
 
 ## Data boundaries
 
@@ -209,6 +212,24 @@ Archive service tests, from the repository root:
 python3 -m unittest discover -s services/history-index -p 'test_*.py'
 node --test services/history-index/*.test.mjs
 ```
+
+## XRS price history
+
+The node reports only the current XRS price, the spot price of the XRS/xUSDC pool (`price_quote_raw_numerator / price_xrs_raw_denominator` on `/market/supply`, which is exactly `reserve_b / reserve_a`). It keeps no history, so the explorer keeps its own. The price changes only when someone swaps or changes the pool's liquidity, so the history is a short list of steps.
+
+**The past** is `data/price-seed.json`: every change from the pool's creation (slot 27201) to when the file was built, rebuilt from the archive by replaying the pool's deployment, swaps and deposits (constant product, 0.30% taken from the input, amounts rounded down). The replay lands on the node's reserves to the unit, and the file records the reserves it was checked against. To rebuild it, start the preview (`npm run dev`) and run `node scripts/build-price-seed.mjs`. It reads the archive through the preview, one request a second, and writes nothing unless the replay ends on the reserves the node reports at that moment.
+
+**The present** is recorded by `netlify/functions/market-record.mjs`, a scheduled function that runs every five minutes (its schedule is in the file). Each run reads `/market/supply` and `/v2/pools` from the Mainnet node through the same proxy code as the browser, checks them with the same rules as the page's price, and stores one sample only when the price or reserves changed, plus one heartbeat in each UTC hour, so that a gap of more than an hour means the recorder was not running. A sample holds the time the node gave, the block slot and hash, the price, both reserves, the pool's shares and fee, and the circulating supply and market cap when they check out. Samples go to the Netlify Blobs store `xeris-explorer-market`, one document per UTC month at `chains/xeris-mainnet-v4/price/<YYYY-MM>.json` (at most 9,000 samples or 4 MiB), written with compare-and-swap so two runs never lose each other's sample. A run never throws and never stores a sample that fails a check; it logs one line, such as `market-record: stored change slot 192000 month 2026-12` or `market-record: unchanged slot 192000 month 2026-12`.
+
+**The reader** is `GET /.netlify/functions/market-history?range=7d|30d|90d|all`. It joins the seed with the stored months and returns the steps for that range, oldest first, at most 2,000 (heartbeats are left out evenly first; changes are kept). The first sample may be older than the range: it is the price in force when the range begins. A whole answer is kept for a minute (`Cache-Control: public, max-age=60`). If Blobs is slow or unreadable it answers from the seed alone, with `"recorded": "unavailable"` and `Cache-Control: no-store`, and leaves Blobs alone for a minute. In the browser, `src/price-history.mjs` reads it, checks every field again, and offers `priceAt` and `usdMicrosAt` for what an amount was worth at a given time. No page uses it yet.
+
+In the preview there is no Blobs store: the reader answers from the seed alone, and the recorder can be run by hand at `http://127.0.0.1:8770/.netlify/functions/market-record`, which reads and checks the node and then reports `store_unavailable`.
+
+**What the owner needs to do:** nothing beyond deploying `main`. Netlify reads the schedule from the function file, and scheduled functions run only on the published production deploy, never on deploy previews or branch deploys. Blobs needs no setup: the site's functions get its store automatically. To check it after a deploy:
+
+1. In the Netlify dashboard, open the site's function logs and choose `market-record`. The function is marked as scheduled with its next run, and each run leaves one `market-record:` line. The first run says `stored change`; later ones mostly say `unchanged`, with a `stored heartbeat` once an hour.
+2. Open `https://explorer.xerisweb.com/.netlify/functions/market-history?range=7d`. After the first run, `"recorded"` is `"included"` and `"recording_since_ms"` is the time of the first sample.
+3. A run that says `invalid_feed`, `node_unavailable` or `store_failed` stored nothing; the next run tries again on its own.
 
 ## Operations
 

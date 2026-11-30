@@ -1,0 +1,139 @@
+// The XRS price over time, for charts and for "what it was worth then". It joins the
+// committed seed (every price change from the pool's creation, rebuilt exactly from the
+// archive) with the months the recorder has stored since, and returns the steps for one
+// range, oldest first. Blobs being slow or unreadable never makes it fail: it then
+// answers from the seed alone and says so. Only the method, path and range are read.
+import SEED from '../../data/price-seed.json' with {type: 'json'};
+import {CHAIN_ID, MARKET_STORE, POOL_ID, checkSeed, loadMonth, monthOf, nextMonth, previousMonth, samePrice, servedRecorded, servedSeed}
+  from '../../src/market-samples.mjs';
+
+const PATHS = ['/.netlify/functions/market-history'];
+const DAY_MS = 86_400_000;
+const RANGES = {'7d': 7 * DAY_MS, '30d': 30 * DAY_MS, '90d': 90 * DAY_MS, all: null};
+const MAX_SAMPLES = 2000, MAX_MONTHS = 120, READERS = 4;
+class RequestError extends Error { constructor(status) { super('Unsupported price history request'); this.status = status; } }
+
+function check(request) {
+  if (request?.method !== 'GET') throw new RequestError(405);
+  if (typeof request.url !== 'string' || request.url.length > 2048 || /[#\\]/.test(request.url)) throw new RequestError(400);
+  let url;
+  try { url = new URL(request.url, 'https://explorer.invalid'); } catch { throw new RequestError(400); }
+  // Exactly one field, range, with one of the four values.
+  const keys = [...url.searchParams.keys()];
+  if (!PATHS.includes(url.pathname) || keys.length !== 1 || keys[0] !== 'range' || !Object.hasOwn(RANGES, url.searchParams.get('range')))
+    throw new RequestError(400);
+  return url.searchParams.get('range');
+}
+function respond(status, body, good) {
+  return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff',
+    // Only a whole answer may be kept, by browsers and the CDN, and only for a minute.
+    'cache-control': good ? 'public, max-age=60' : 'no-store', ...(good ? {'netlify-vary': 'query=range'} : {}), ...(status === 405 ? {allow: 'GET'} : {})}});
+}
+async function deadline(operation, ms) {
+  let timer;
+  try { return await Promise.race([operation(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The store did not answer in time')), ms); })]); }
+  finally { clearTimeout(timer); }
+}
+async function defaultStore() {
+  const {getStore} = await import('@netlify/blobs');
+  return getStore({name: MARKET_STORE});
+}
+
+/**
+ * At most MAX_SAMPLES samples: every change point is kept, and heartbeats are left out
+ * evenly until the rest fit, so the gaps they show stay visible. Should the changes alone
+ * be too many, the newest ones are kept.
+ */
+export function thin(samples, limit = MAX_SAMPLES) {
+  if (samples.length <= limit) return {samples, thinned: false};
+  const last = samples.length - 1;
+  const changes = samples.filter((sample, index) => sample.kind === 'change' || index === 0 || index === last);
+  if (changes.length >= limit) return {samples: changes.slice(-limit), thinned: true};
+  const heartbeats = samples.filter((sample, index) => !(sample.kind === 'change' || index === 0 || index === last));
+  const room = limit - changes.length, keep = new Set();
+  heartbeats.forEach((sample, index) => { if (Math.floor((index + 1) * room / heartbeats.length) > Math.floor(index * room / heartbeats.length)) keep.add(sample); });
+  return {samples: samples.filter((sample, index) => sample.kind === 'change' || index === 0 || index === last || keep.has(sample)), thinned: true};
+}
+
+export function createMarketHistoryFunction({openStore = defaultStore, now = Date.now, seed = SEED, freshMs = 60_000, storeTimeoutMs = 2500,
+  pauseMs = 60_000} = {}) {
+  // The seed is replayed once when the function starts; one that does not replay is not served.
+  const feeBps = checkSeed(seed);
+  const seeded = seed.entries.map(entry => servedSeed(entry, feeBps));
+  const seededThroughMs = seed.checked.observed_at_ms, firstMonth = monthOf(seededThroughMs);
+  // Kept for the life of this function instance: the last good answer per range, one shared read per range, and a pause after a failure.
+  const remembered = new Map(), pending = new Map();
+  let pausedUntil = 0, store = null;
+
+  function months(from, to) {
+    // The month before the range is read too: its last sample may be the price in force when the range begins.
+    let month = previousMonth(monthOf(from));
+    if (month < firstMonth) month = firstMonth;
+    const wanted = [];
+    for (const last = monthOf(to); month <= last; month = nextMonth(month)) wanted.push(month);
+    return wanted.slice(-MAX_MONTHS);
+  }
+  async function recorded(from, to) {
+    store ||= await openStore();
+    const wanted = months(from, to), found = [];
+    for (let at = 0; at < wanted.length; at += READERS)
+      found.push(...await Promise.all(wanted.slice(at, at + READERS).map(month => loadMonth(store, month))));
+    return found.filter(Boolean);
+  }
+  const startOf = (range, toMs) => RANGES[range] === null ? seeded[0].time_ms : toMs - RANGES[range];
+  // documents is null when the stored months could not be read: the answer is then the seed alone.
+  function build(range, toMs, documents) {
+    const fromMs = startOf(range, toMs);
+    const stored = (documents ?? []).flatMap(document => document.samples).filter(sample => sample.observed_at_ms <= toMs).map(servedRecorded);
+    const merged = [...seeded, ...stored].sort((a, b) => a.time_ms - b.time_ms || a.slot - b.slot);
+    // A step is a change only when it differs from the step before it, across seed and records alike;
+    // a sample whose block is older than the one before it is from a lagging read and is left out.
+    const steps = [];
+    for (const sample of merged) {
+      const previous = steps.at(-1);
+      if (previous && sample.slot < previous.slot) continue;
+      steps.push(sample.source === 'seed' ? sample : {...sample, kind: !previous || !samePrice(previous, sample) ? 'change' : 'heartbeat'});
+    }
+    let start = 0;
+    for (let index = 0; index < steps.length && steps[index].time_ms <= fromMs; index++) start = index;
+    const {samples, thinned} = thin(steps.slice(start));
+    const since = documents?.length ? Math.min(...documents.map(document => document.recording_since_ms)) : null;
+    return {chain_id: CHAIN_ID, pool_id: POOL_ID, range, from_ms: fromMs, to_ms: toMs, recording_since_ms: since, seeded_through_ms: seededThroughMs,
+      recorded: documents === null ? 'unavailable' : 'included', thinned, xrs_decimals: 9, quote_decimals: 6, samples};
+  }
+
+  async function answer(range) {
+    const kept = remembered.get(range), age = kept ? now() - kept.at : NaN;
+    if (age >= 0 && age < freshMs) return respond(200, kept.body, true);
+    const toMs = now();
+    try {
+      // A clock that steps backwards cannot stretch the pause.
+      const left = pausedUntil - now();
+      if (left > 0 && left <= pauseMs) throw new Error('The store is paused');
+      if (!pending.has(range)) pending.set(range, deadline(() => recorded(startOf(range, toMs), toMs), storeTimeoutMs)
+        .finally(() => pending.delete(range)));
+      const documents = await pending.get(range);
+      // Stored samples never reach past the recorder's own run, so the answer is built at the time asked.
+      const body = build(range, toMs, documents);
+      remembered.set(range, {at: toMs, body});
+      return respond(200, body, true);
+    } catch {
+      if (pausedUntil <= now()) pausedUntil = now() + pauseMs;
+      store = null;
+      return respond(200, build(range, toMs, null), false);
+    }
+  }
+
+  return async request => {
+    let range;
+    try { range = check(request); }
+    catch (error) {
+      const status = error instanceof RequestError ? error.status : 400;
+      return respond(status, {error: {code: status === 405 ? 'method_not_allowed' : 'invalid_request'}}, false);
+    }
+    try { return await answer(range); }
+    catch { return respond(503, {error: {code: 'price_history_unavailable'}}, false); }
+  };
+}
+
+export default createMarketHistoryFunction();

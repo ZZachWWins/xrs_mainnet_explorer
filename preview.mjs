@@ -42,7 +42,7 @@ export function createPreviewCache({seconds = 0, clock = Date.now, maxEntries = 
 const cacheSeconds = Math.max(0, Math.min(3600, Number(process.env.PREVIEW_CACHE_SECONDS) || 0));
 const upstream = createPreviewCache({seconds: cacheSeconds});
 const settled = async result => ({status: result.status, headers: Object.fromEntries(result.headers), body: Buffer.from(await result.arrayBuffer())});
-let ratesHandler;
+let ratesHandler, marketHistoryHandler, marketRecordHandler;
 const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1:8770');
   try {
@@ -59,6 +59,18 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === '/api/rates' || url.pathname === '/.netlify/functions/rates') {
       ratesHandler ||= (await import('./netlify/functions/rates.mjs')).default;
       const result = await settled(await ratesHandler(new Request(url, {method: request.method})));
+      response.writeHead(result.status, result.headers); response.end(result.body);
+      return;
+    }
+    // The preview has no Blobs store, so the price history answers from the committed seed alone,
+    // and the recorder can be run by hand: it reads and checks the node, then reports that it had nowhere to store.
+    if (url.pathname === '/.netlify/functions/market-history' || url.pathname === '/.netlify/functions/market-record') {
+      if (url.pathname.endsWith('/market-history')) marketHistoryHandler ||= (await import('./netlify/functions/market-history.mjs'))
+        .createMarketHistoryFunction({openStore: async () => { throw new Error('No Blobs store in the preview'); }});
+      else marketRecordHandler ||= (await import('./netlify/functions/market-record.mjs'))
+        .createMarketRecorder({openStore: async () => { throw new Error('No Blobs store in the preview'); }});
+      const handler = url.pathname.endsWith('/market-history') ? marketHistoryHandler : marketRecordHandler;
+      const result = await settled(await handler(new Request(url, {method: request.method})));
       response.writeHead(result.status, result.headers); response.end(result.body);
       return;
     }
