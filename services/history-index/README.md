@@ -173,6 +173,13 @@ and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` an
 | `/history/pool/<id>/prices[?cursor]` | 500 replayed reserves, newest first, and `replay` |
 | `/history/address/<address>/tokens[?cursor]` | 10 tokens by first touch, newest first, and `total` (up to 1,001) |
 
+Search, meta and the token record always answer `next: null` and `truncated: false`. A
+paged answer may be shorter than a page and still have `next`: the receiving-wallets order
+looks at no more than 20,000 tokens a page once the tokens with receiving wallets run out.
+Token rows carry `receivers_confirmed` only while the wire tables are ready; while they are
+rebuilt, newest, maker and search rows leave the key out. Moves rows name their wallets
+`from_addr` and `to_addr`.
+
 Counts that could grow without end stop at 1,001 (meaning "more than 1,000"). A route
 whose tables are not ready answers 503 `not_ready` with `progress` and reads nothing; the
 stored Blobs copy answers 503 for every token route. `/history/coverage` carries
@@ -363,7 +370,9 @@ From the repository root the same suites are
 `node --test services/history-index/*.test.mjs`; `npm test` covers the Function, the
 stored-copy reader and the browser client, including the daily route.
 `test_cloud_tokens.py` covers the token tables and routes, including a 50,000-transaction
-burst and a search over 1,000,000 tokens (about 30 seconds and 400 MB of temporary disk).
+burst, a search over 1,000,000 tokens, a token in 1,000,000 pools, the end of the
+receiving-wallets order over 1,000,000 tokens and a maker with 100,000 launches (about a
+minute and 400 MB of temporary disk).
 
 Tests use temporary synthetic public data/in-memory storage, without connecting to
 nodes or Netlify. They cover wire/Merkle/header integrity, receipt identity,

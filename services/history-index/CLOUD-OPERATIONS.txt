@@ -270,7 +270,14 @@ error.code "not_ready" and a "progress" object (status, complete_through_slot,
 tip_slot, swept_tokens, registry_count), without reading the tables. Each
 answer has the usual generation and coverage plus data, next, truncated and
 snapshot_tip, and says how far it was counted: counted_through_slot (wire)
-and swept_through_slot and cycle_started_slot (mirror). Requests have the
+and swept_through_slot and cycle_started_slot (mirror). Search, meta and the
+token record are single answers: next is always null and truncated false
+(search says "more" when it was cut). A paged answer can be shorter than a
+page with a next cursor: the receiving-wallets order looks at no more than
+20,000 tokens a page once the tokens with receiving wallets run out. Token
+rows carry receivers_confirmed only while the wire tables are ready; while
+they are rebuilt, the newest, maker and search rows leave the key out. Moves
+rows name their wallets from_addr and to_addr. Requests have the
 same bounds as /history/accounts: 2 seconds, 5 million VM instructions, one
 row more than a page, a 4 MiB answer and 8 requests at once. Cursors carry
 their tip like every other route; a reorganisation makes them answer 410.
