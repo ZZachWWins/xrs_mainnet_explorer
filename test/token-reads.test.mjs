@@ -4,6 +4,7 @@
 // Testnet name search.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {NETWORKS} from '../src/network.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
 import {proxyResponse} from '../src/proxy.mjs';
@@ -87,6 +88,26 @@ test('IDs, cursors and searched text each have their own rule', () => {
   assert.equal(searchText('$'.repeat(2) + 'A'), null, 'only one $ is removed');
   for (const bad of ['', '   ', 'pe.pe', '<b>', 'a'.repeat(65), null]) assert.equal(searchText(bad), null);
   assert.equal(searchText('ペ'.repeat(64)), 'ペ'.repeat(64));
+});
+test('searched text follows every case of the one written rule, token_search.json', () => {
+  const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
+  assert.equal(vectors.length, 35);
+  for (const {in: text, out} of vectors) assert.equal(searchText(text), out, JSON.stringify(text));
+  // Over 1,024 UTF-16 units is refused before anything else, even when trimming would leave a name.
+  assert.equal(searchText(' '.repeat(1020) + 'PEPE'), 'PEPE');
+  assert.equal(searchText(' '.repeat(1021) + 'PEPE'), null);
+  assert.equal(searchText('😀'.repeat(512)), null);
+  // Broken text (a lone surrogate) is refused, wherever it stands.
+  for (const broken of ['\ud800PEPE', 'PEPE\udc00', 'PE\ud83dPE', ' PEPE\ud800 ']) assert.equal(searchText(broken), null, JSON.stringify(broken));
+  // White space is Unicode's own list: U+FEFF is not white space and stays (and is refused);
+  // U+0085 and U+2028 are, and go from the ends.
+  assert.equal(searchText('﻿PEPE'), null);
+  assert.equal(searchText('\u0085PEPE '), 'PEPE');
+  // A digit carries marks like a letter; a mark after a space, "_" or "-" does not.
+  assert.equal(searchText('1́'), '1́');
+  assert.equal(searchText('a-ि'), null);
+  // Its searched form is its own searched form.
+  for (const {out} of vectors) if (out !== null) assert.equal(searchText(out), out, out);
 });
 
 test('one Mainnet token is one read, found and not found, in registries of 5,000 and 1,000,000', async () => {
@@ -444,6 +465,11 @@ test('a Testnet name search is one read of the proxy filter; Mainnet has none', 
   assert.deepEqual(calls, ['/v2/tokens?q=PEPE']);
   await api.searchTokens('ペペ');
   assert.equal(calls.at(-1), '/v2/tokens?q=%E3%83%9A%E3%83%9A');
+  // Names written with marks on their letters (Hindi, Thai, Hebrew) are searched as written.
+  for (const name of ['नमस्ते', 'สวัสดี', 'שָׁלוֹם']) {
+    await api.searchTokens(name);
+    assert.equal(calls.at(-1), '/v2/tokens?q=' + encodeURIComponent(name), name);
+  }
   await assert.rejects(api.searchTokens('<b>'), {code: 'INVALID_REQUEST'});
   const mainnet = nodeAPI('mainnet', () => ({}));
   assert.equal(await mainnet.api.searchTokens('PEPE'), null);

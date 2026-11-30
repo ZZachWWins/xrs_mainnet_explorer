@@ -99,6 +99,8 @@ test('the new token reads are shared: one token, a contract, a first page of hol
     ['/networks/mainnet/v2/token/xeris_usdc/holders?limit=25', 10, 'mainnet'], ['/networks/mainnet/v2/token/xeris_usdc/holders', 10, 'mainnet'],
     // A Testnet name search, per searched text.
     ['/networks/testnet/v2/tokens?q=PEPE', 60, 'testnet'], ['/networks/testnet/v2/tokens?q=%E3%83%9A%E3%83%9A', 60, 'testnet'],
+    // A name written with marks on its letters (Hindi).
+    ['/networks/testnet/v2/tokens?q=' + encodeURIComponent('नमस्ते'), 60, 'testnet'],
   ];
   for (const [path, seconds, network] of rules) {
     shared(await ask(path), seconds, network);

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {DEFAULT_NETWORK, NETWORKS, selectedNetwork, networkLink, verifyCheckpoint, parsePublicJSON, rawUnits} from '../src/network.mjs';
 import {routeRequest, proxyResponse, boundedBody} from '../src/proxy.mjs';
+import {searchText} from '../src/token-ids.mjs';
 import {createExplorerAPI, normalizeContract} from '../src/explorer-api.mjs';
 
 test('the single configurable default drives otherwise-unqualified links', () => {
@@ -135,6 +137,19 @@ test('a token name search is Testnet only, and only in its searched form', () =>
     assert.throws(() => routeRequest('/networks/testnet/v2/tokens?q=' + q), q);
   // The other node routes keep the earlier search rule.
   assert.throws(() => routeRequest('/networks/mainnet/v2/search?q=Pepe%20Coin'));
+});
+test('the proxy takes a Testnet name search exactly when the shared rule says it is already in its searched form', () => {
+  const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
+  for (const {in: text, out} of [...vectors, ...vectors.filter(item => item.out !== null).map(item => ({in: item.out, out: item.out}))]) {
+    const path = '/networks/testnet/v2/tokens?' + new URLSearchParams({q: text});
+    if (out === text) assert.equal(routeRequest(path).legacyTokens.q, text, JSON.stringify(text));
+    else assert.throws(() => routeRequest(path), JSON.stringify(text));
+    assert.equal(searchText(text) === text, out === text);
+  }
+  // Names written with marks on their letters reach the registry filter as written.
+  for (const name of ['नमस्ते', 'สวัสดี', 'שָׁלוֹם']) assert.equal(routeRequest('/networks/testnet/v2/tokens?q=' + encodeURIComponent(name)).legacyTokens.q, name);
+  // Broken text and text past 1,024 UTF-16 units never reach it.
+  for (const q of ['%ED%A0%80', 'a'.repeat(1025)]) assert.throws(() => routeRequest('/networks/testnet/v2/tokens?q=' + q), q);
 });
 test('proxy never forwards user cookies/auth and never caches or follows redirects', async () => {
   let call;

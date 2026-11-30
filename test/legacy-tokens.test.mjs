@@ -94,9 +94,24 @@ test('a name search is refused unless its text is already in the searched form',
   for (const q of ['', ' pepe', 'pepe ', '$pepe', 'pe.pe', 'a'.repeat(65), 'ＰＥＰＥ', 'x/y', 5])
     assert.throws(() => projectLegacyTokens(registry([]), {q}), String(q));
   assert.throws(() => projectLegacyTokens(registry([]), {q: 'pepe', tokenId: 'pepe'}));
-  // Text of any script, spaces, _ and - are searched; a text that folds to nothing finds only an exact ID.
-  for (const q of ['ペペ', 'Pepe Coin', 'a_b-c', 'Ünïcode']) assert.doesNotThrow(() => projectLegacyTokens(registry([]), {q}));
-  assert.deepEqual(projectLegacyTokens(registry([named('_', 'A', 'A', 1), named('a', 'B', '_', 2)]), {q: '_'}).data.map(row => row.token_id), ['_']);
+  // Text of any script with its marks, spaces, _ and - are searched; a text with no letter or digit is not.
+  for (const q of ['ペペ', 'Pepe Coin', 'a_b-c', 'Ünïcode', 'नमस्ते']) assert.doesNotThrow(() => projectLegacyTokens(registry([]), {q}));
+  for (const q of ['_', '---', '_ _', '\u0301a', 'a\u20dd']) assert.throws(() => projectLegacyTokens(registry([named('_', 'A', 'A', 1)]), {q}), q);
+});
+test('names written with marks on their letters (Hindi, Thai, Hebrew) are found', () => {
+  const rows = [
+    named('hindi_coin', 'नमस्ते', 'नमस्ते दुनिया', 10), named('hindi_name', 'NAMASTE', 'मेरा नमस्ते टोकन', 11),
+    named('thai_coin', 'สวัสดี', 'เหรียญสวัสดี', 12), named('hebrew_coin', 'שָׁלוֹם', 'מטבע שָׁלוֹם', 13),
+    named('other', 'XRS', 'Nothing', 14),
+  ];
+  const ids = q => projectLegacyTokens(registry(rows), {q}).data.map(row => row.token_id);
+  // The same symbol first, then a name that starts with it, then one that contains it.
+  assert.deepEqual(ids('नमस्ते'), ['hindi_coin', 'hindi_name']);
+  assert.deepEqual(ids('สวัสดี'), ['thai_coin']);
+  assert.deepEqual(ids('שָׁלוֹם'), ['hebrew_coin']);
+  // A word inside a name, with its marks.
+  assert.deepEqual(ids('दुनिया'), ['hindi_coin']);
+  assert.deepEqual(ids('מטבע'), ['hebrew_coin']);
 });
 test('a name search of the whole Testnet registry stays well inside the proxy deadline', () => {
   const rows = Array.from({length: 64_084}, (_, i) => named('token_' + i, 'SYM' + i, 'Token number ' + i, i));
