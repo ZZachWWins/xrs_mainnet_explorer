@@ -23,11 +23,14 @@ VENDOR = ROOT / 'vendor'
 MANIFEST = 'build-manifest.json'
 # The module graph bootstrap.mjs loads before anything else runs.
 CORE_MODULES = ('network.mjs', 'accounts.mjs', 'explorer-api.mjs', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs',
-                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'experience.mjs', 'connection-recovery.mjs')
+                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs')
 # Experience modules are optional at runtime; the ones that exist are published.
 OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs',
                     'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')
-PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text')
+# Modules of one page, published but never preloaded: bootstrap.mjs fetches them when that
+# page opens, so they cannot slow the first paint of any other page.
+PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs')
+PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text', 'ui_numbers')
 # A classic script, so it still runs when the module graph cannot load at all.
 STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the loader turns into a short
 // message with a Refresh button instead of spinning forever. bootstrap.mjs sets
@@ -136,7 +139,7 @@ def build(dist=DIST):
     for filename in ('bootstrap.mjs', 'explorer.css') + CORE_MODULES:
         out.copy(ROOT / 'src' / filename, filename)
     optional = [name for name in OPTIONAL_MODULES if (ROOT / 'src' / name).exists()]
-    for filename in optional:
+    for filename in optional + [name for name in PAGE_MODULES if (ROOT / 'src' / name).exists()]:
         out.copy(ROOT / 'src' / filename, filename)
     out.write_text('startup-guard.js', STARTUP_GUARD)
     # Translation catalogs are published; the English source list is a build input only.
@@ -270,6 +273,9 @@ def build(dist=DIST):
         'path:"/transactions",element:a.jsx(rv,{})': 'path:"/transactions",element:a.jsx(XerisHistoryRoute,{kind:"transactions",Fallback:rv})',
         'path:"/block/:slot",element:a.jsx(sv,{})': 'path:"/block/:slot",element:a.jsx(XerisHistoryRoute,{kind:"block",Fallback:sv})',
         'path:"/tx/:signature",element:a.jsx(av,{})': 'path:"/tx/:signature",element:a.jsx(XerisHistoryRoute,{kind:"transaction",Fallback:av})',
+        # The Network page; the compiled view stays as its fallback. typeof keeps the route table
+        # readable on its own (the route tests evaluate it without the page's constants).
+        'path:"/stats",element:a.jsx(lv,{})': 'path:"/stats",element:a.jsx(typeof XerisNetworkRoute==="function"?XerisNetworkRoute:lv,{Fallback:lv})',
     }
     for before, after in routes.items():
         if code.count(before) != 1: raise RuntimeError('Archive route boundary changed: ' + before)
@@ -280,7 +286,10 @@ def build(dist=DIST):
     anchor = 'a.jsxs(Wh,{children:['
     if code.count(anchor) != 1: raise RuntimeError('Archive router boundary changed')
     code = code.replace(anchor, anchor + extra + ',')
-    code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
+    # Qd is the bundle's useNavigate: a chart mark opens its block the way a link does.
+    if code.count('function Qd(){let{isDataRoute:e}') != 1: raise RuntimeError('Navigation hook boundary changed')
+    code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr),'
+        'XerisNetworkRoute=typeof window.XerisExplorerNetwork==="function"?window.XerisExplorerNetwork(v,A,Qd):({Fallback})=>a.jsx(Fallback,{});function hv(){', 1)
     # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
     # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
     for name in PATCH_MODULES:

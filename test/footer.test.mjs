@@ -174,7 +174,7 @@ test('without #site-footer-content the footer is left exactly as the page shippe
   assert.deepEqual(page.footer.children.map(node => node.id), ['footer-network']);
   assert.equal(page.plain.contains(page.selector), true);
   assert.equal(page.plain.hidden, false);
-  assert.equal(byTag(page.quick(), 'select').length, 3);   // the top bar still gets its fields
+  assert.equal(byTag(page.quick(), 'select').length, 2);   // the top bar still gets its fields
   page.dispose();
 });
 
@@ -189,13 +189,13 @@ test('without the top-bar slot the footer still renders, and without either noth
 });
 
 // ---- the top bar ---------------------------------------------------------------------
-test('the top bar has three labelled fields, in order: Currency, Language, Appearance', () => {
+test('the top bar has two labelled fields, in order: Currency, Language', () => {
   const page = mount(), fields = page.quick().children;
   assert.equal(page.quick().getAttribute('role'), 'group');
   assert.equal(page.quick().getAttribute('aria-label'), 'Preferences');
-  assert.deepEqual(fields.map(node => node.tagName), ['LABEL', 'LABEL', 'LABEL']);
-  assert.deepEqual(fields.map(node => byClass(node, 'site-field-label')[0].textContent), ['Currency', 'Language', 'Appearance']);
-  assert.deepEqual(fields.map(node => byClass(node, 'site-field-value')[0].textContent), ['USD', 'English', 'Auto']);
+  assert.deepEqual(fields.map(node => node.tagName), ['LABEL', 'LABEL']);
+  assert.deepEqual(fields.map(node => byClass(node, 'site-field-label')[0].textContent), ['Currency', 'Language']);
+  assert.deepEqual(fields.map(node => byClass(node, 'site-field-value')[0].textContent), ['USD', 'English']);
   for (const node of fields) {
     // Each field is one label around one real menu: the visible word names the menu.
     const selects = byTag(node, 'select');
@@ -206,8 +206,8 @@ test('the top bar has three labelled fields, in order: Currency, Language, Appea
     assert.equal(byClass(node, 'site-field-value')[0].getAttribute('aria-hidden'), 'true');
     assert.equal(selects[0].hasAttribute('aria-hidden'), false);
   }
-  assert.deepEqual(byTag(field(page, 'appearance'), 'option').map(option => [option.getAttribute('value'), option.textContent]),
-    [['auto', 'Auto (follows sunrise and sunset)'], ['light', 'Light'], ['dark', 'Dark']]);
+  // Appearance is chosen in the footer, so the top bar has no field for it.
+  assert.equal(byId(page.body, 'quick-appearance'), null);
   assert.deepEqual(byTag(field(page, 'language'), 'option').map(option => [option.getAttribute('value'), option.textContent, option.getAttribute('lang')]),
     [['en', 'English', 'en'], ['es', 'Español', 'es'], ['ja', '日本語', 'ja']]);
   // Codes and names in their own language are never sent for translation.
@@ -249,19 +249,21 @@ test('currency: the top bar, the footer and the store stay in step, whichever on
   assert.deepEqual([page.money.currency(), top.value, foot.value, shown()], ['BTC', 'BTC', 'BTC', 'BTC']);
 });
 
-test('appearance: the top-bar menu, the footer choice and the status line follow the theme', () => {
-  const page = mount(), top = byId(page.body, 'quick-appearance'), status = byId(page.body, 'site-footer-appearance-status');
-  const shown = () => byClass(field(page, 'appearance'), 'site-field-value')[0].textContent;
+test('appearance: chosen in the footer only, and its status line follows the theme', () => {
+  const page = mount(), status = byId(page.body, 'site-footer-appearance-status');
+  // The top bar keeps to currency and language; there is no appearance control in it.
+  assert.equal(byId(page.body, 'quick-appearance'), null);
+  assert.deepEqual(byClass(page.bar, 'site-field').map(node => (node.className.match(/is-([a-z]+)/) || [])[1]), ['currency', 'language']);
   const buttons = byClass(page.content(), 'site-choice')[0].children;
   assert.deepEqual(buttons.map(button => [button.getAttribute('data-mode'), button.textContent, button.getAttribute('type')]),
     [['auto', 'Auto', 'button'], ['light', 'Light', 'button'], ['dark', 'Dark', 'button']]);
-  assert.deepEqual([top.value, shown(), pressedMode(page), status.textContent], ['auto', 'Auto', ['auto'], 'Auto · dark until sunrise, about 7:00 AM']);
-  choose(top, 'light');
-  assert.deepEqual([page.theme.mode(), top.value, shown(), pressedMode(page), status.textContent], ['light', 'light', 'Light', ['light'], 'Always light']);
+  assert.deepEqual([pressedMode(page), status.textContent], [['auto'], 'Auto · dark until sunrise, about 7:00 AM']);
+  buttons[1].dispatch('click');
+  assert.deepEqual([page.theme.mode(), pressedMode(page), status.textContent], ['light', ['light'], 'Always light']);
   buttons[2].dispatch('click');
-  assert.deepEqual([page.theme.mode(), top.value, shown(), pressedMode(page), status.textContent], ['dark', 'dark', 'Dark', ['dark'], 'Always dark']);
+  assert.deepEqual([page.theme.mode(), pressedMode(page), status.textContent], ['dark', ['dark'], 'Always dark']);
   page.theme.setMode('auto');   // another tab, or sunrise
-  assert.deepEqual([top.value, shown(), pressedMode(page)], ['auto', 'Auto', ['auto']]);
+  assert.deepEqual(pressedMode(page), ['auto']);
   // The choice is a labelled group with one plain sentence about Auto.
   const group = one(page.content(), node => node.getAttribute('aria-labelledby') === 'site-footer-appearance');
   assert.equal(group.getAttribute('role'), 'group');
@@ -345,7 +347,7 @@ test('the language fields wait for the list of languages and stay hidden without
   const none = mount({languages: []});
   assert.equal(field(none, 'language').hidden, true);
   assert.equal(byId(none.body, 'site-footer-language').parentNode.parentNode.hidden, true);
-  assert.deepEqual(none.quick().children.filter(node => !node.hidden).map(node => byClass(node, 'site-field-label')[0].textContent), ['Currency', 'Appearance']);
+  assert.deepEqual(none.quick().children.filter(node => !node.hidden).map(node => byClass(node, 'site-field-label')[0].textContent), ['Currency']);
   // With no list handed in, the site's own list is loaded.
   const page = createPage();
   mountFooter({document: page.document, network: 'mainnet', i18n: createI18n(), location: {reload() {}}});
@@ -359,13 +361,13 @@ test('each missing store removes only its own control, in the top bar and in the
   const labels = page => page.quick().children.map(node => byClass(node, 'site-field-label')[0].textContent);
   const footerIds = page => [...byTag(page.content(), 'select').map(select => select.id), ...byClass(page.content(), 'site-choice').map(() => 'appearance')];
   const noMoney = mount({money: null});
-  assert.deepEqual(labels(noMoney), ['Language', 'Appearance']);
+  assert.deepEqual(labels(noMoney), ['Language']);
   assert.deepEqual(footerIds(noMoney), ['site-footer-language', 'appearance']);
   const noTheme = mount({theme: null});
   assert.deepEqual(labels(noTheme), ['Currency', 'Language']);
   assert.deepEqual(footerIds(noTheme), ['site-footer-currency', 'site-footer-language']);
   const noLanguage = mount({i18n: null});
-  assert.deepEqual(labels(noLanguage), ['Currency', 'Appearance']);
+  assert.deepEqual(labels(noLanguage), ['Currency']);
   assert.deepEqual(footerIds(noLanguage), ['site-footer-currency', 'appearance']);
   // With no store at all there is nothing to prefer, but the links and the network choice remain.
   const bare = mount({money: null, theme: null, i18n: null});
@@ -376,7 +378,7 @@ test('each missing store removes only its own control, in the top bar and in the
   // A store that throws is treated like one that is not there, and never breaks the others.
   const angry = {get currencies() { throw new Error('no list'); }, currency() { throw new Error('no'); }, subscribe() { throw new Error('no'); }};
   const survived = mount({money: angry});
-  assert.deepEqual(labels(survived), ['Language', 'Appearance']);
+  assert.deepEqual(labels(survived), ['Language']);
 });
 
 // ---- what the footer says -----------------------------------------------------------------

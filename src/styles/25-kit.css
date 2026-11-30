@@ -154,7 +154,6 @@ html #network-freshness:empty{display:none}
   .quick-controls{flex:1 1 100%;margin:0}
   .quick-controls .site-field{flex:1 1 0;min-width:0}
   .quick-controls .site-field.is-language{min-width:auto;max-width:68%}
-  .quick-controls .site-field.is-appearance{display:none}
   /* There is room here for a larger label. */
   .site-field-label{font-size:13px}
 }

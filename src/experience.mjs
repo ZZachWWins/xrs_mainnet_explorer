@@ -3,6 +3,7 @@
 // its own and the explorer keeps working without any of them: a missing or failed
 // module only removes its own feature.
 import {setTimeLocale} from './chain-time.mjs';
+import {setNumberLocale, localNumber, localText, localCount} from './numbers.mjs';
 
 const attempt = create => { try { return create() ?? null; } catch { return null; } };
 const storageOrNull = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -68,6 +69,12 @@ function createLiveKit(React, layer) {
   });
 }
 
+/** Writes the explorer's own figures the reader's way (see numbers.mjs). The compiled views reach it through the page. */
+const NUMBERS = Object.freeze({localNumber, localText, localCount,
+  // For a view that may hold something other than a figure: anything else is handed back untouched.
+  text: value => typeof value === 'string' ? localText(value) : value,
+  count: value => typeof value === 'bigint' || Number.isSafeInteger(value) ? localCount(value)
+    : typeof value === 'number' && Number.isFinite(value) ? localNumber(String(value)) : value});
 const MODULES = ['money', 'money-views', 'rates', 'theme', 'i18n', 'glossary', 'plain', 'labels', 'footer', 'site-links'];
 
 /**
@@ -97,8 +104,9 @@ export function startExperience({api, network, document = globalThis.document, l
   const step = run => value => attempt(() => run(value));
 
   const locale = () => attempt(() => parts.i18n?.locale?.()) || globalThis.navigator?.language || 'en-US';
-  // Dates and ages follow the chosen language; an English reader keeps their own regional format.
-  setTimeLocale(() => { const chosen = attempt(() => parts.i18n?.language?.()); return chosen && chosen !== 'en' ? locale() : (globalThis.navigator?.language?.startsWith('en') ? globalThis.navigator.language : 'en-US'); });
+  // Dates, ages and numbers follow the chosen language; an English reader keeps their own regional format.
+  const readerLocale = () => { const chosen = attempt(() => parts.i18n?.language?.()); return chosen && chosen !== 'en' ? locale() : (globalThis.navigator?.language?.startsWith('en') ? globalThis.navigator.language : 'en-US'); };
+  setTimeLocale(readerLocale); setNumberLocale(readerLocale);
 
   const i18nReady = modules.i18n.then(step(module => {
     const i18n = module?.createI18n ? attempt(() => module.createI18n({storage, document})) : null;
@@ -163,6 +171,6 @@ export function startExperience({api, network, document = globalThis.document, l
     if (!kits.has(React)) kits.set(React, attempt(() => createLiveKit(React, layer)) || fallbackKit());
     return kits.get(React);
   };
-  return Object.freeze({kit, ready, get money() { return parts.money; }, get theme() { return parts.theme; },
+  return Object.freeze({kit, ready, numbers: NUMBERS, get money() { return parts.money; }, get theme() { return parts.theme; },
     get i18n() { return parts.i18n; }, get labels() { return parts.labels; }, get rates() { return rates; }});
 }

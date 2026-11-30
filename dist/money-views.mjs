@@ -1,6 +1,8 @@
 // React pieces for money.mjs: an estimated value that repaints itself when the
 // reader picks another currency or a newer price arrives. The app passes its own
 // React. Everything is rendered as text; nothing here builds markup from data.
+import {localText} from './numbers.mjs';
+
 const made = new WeakMap();
 
 /**
@@ -54,7 +56,7 @@ export function createMoneyViews(React, money) {
   /** An XRS amount with its estimated value after it (or under it, where space is short). */
   function XrsWithFiat({raw, text, className = ''} = {}) {
     return h('span', {className: typeof className === 'string' && className ? 'xrs-with-fiat ' + className : 'xrs-with-fiat'},
-      h('span', {className: 'xrs-amount'}, text), ' ', h(Fiat, {raw, className: 'fiat-secondary'}));
+      h('span', {className: 'xrs-amount'}, typeof text === 'string' ? localText(text) : text), ' ', h(Fiat, {raw, className: 'fiat-secondary'}));
   }
 
   const views = Object.freeze({useMoney, Fiat, XrsWithFiat});

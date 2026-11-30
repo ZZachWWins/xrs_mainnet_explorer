@@ -1,5 +1,6 @@
 // The home page ("/", compiled view tv) as reworked by ui_home.py. These tests read
 // the generated bundle, so run them after "python3 build.py". All data is synthetic.
+import {beforeNumberPatches} from './compiled-numbers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -10,7 +11,8 @@ import {rawUnits, compactUSD} from '../src/network.mjs';
 import * as loaders from '../src/view-loaders.mjs';
 import {fallbackKit} from '../src/experience.mjs';
 
-const bundle = readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+// Read as these patches left it: the number writer's patches (ui_numbers.py, tested in ui-numbers.test.mjs) come after them.
+const bundle = beforeNumberPatches(readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8'));
 const start = bundle.indexOf('function XerisNativeAmount('), end = bundle.indexOf('function hv(){', start);
 assert.ok(start >= 0 && end > start, 'Expected generated explorer component boundaries');
 const componentSource = bundle.slice(start, end);

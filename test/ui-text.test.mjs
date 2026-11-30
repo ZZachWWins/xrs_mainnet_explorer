@@ -1,6 +1,7 @@
 // Headings in the compiled views that read as one translation unit (ui_text.py), and the
 // source catalog that translators work from. The built bundle is read as text; the patch
 // module itself is run on small synthetic bundles, so no test needs the network.
+import {beforeNumberPatches} from './compiled-numbers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -8,7 +9,8 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const bundle = readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+// Read as these patches left it: the number writer's patches (ui_numbers.py, tested in ui-numbers.test.mjs) come after them.
+const bundle = beforeNumberPatches(readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8'));
 const catalog = JSON.parse(readFileSync(new URL('../locales/source.json', import.meta.url), 'utf8'));
 const views = (() => {
   const start = bundle.indexOf('function XerisNativeAmount('), end = bundle.indexOf('function hv(){', start);

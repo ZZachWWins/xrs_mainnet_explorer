@@ -1,4 +1,6 @@
 // Presentation metadata only: first indexed activity is not key creation.
+import {localCount} from './numbers.mjs';
+
 const RAW = /^(0|[1-9][0-9]{0,19})$/;
 const MAX = 18446744073709551615n;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
@@ -66,7 +68,7 @@ export function sortAccounts(entries, ages = [], key = 'age', direction = 'asc')
 }
 export function accountFirstSeen(row) {
   if (!row) return 'Unavailable';
-  if (row.first_seen_timestamp_ms === null && integer(row.first_seen_slot) && row.first_seen_slot > 0) return 'Block ' + row.first_seen_slot.toLocaleString('en-US');
+  if (row.first_seen_timestamp_ms === null && integer(row.first_seen_slot) && row.first_seen_slot > 0) return 'Block ' + localCount(row.first_seen_slot);
   if (!integer(row.first_seen_timestamp_ms) || row.first_seen_timestamp_ms < 1) return 'Unavailable';
   const date = new Date(row.first_seen_timestamp_ms);
   if (!Number.isFinite(date.getTime())) return 'Unavailable';

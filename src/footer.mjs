@@ -61,7 +61,7 @@ export function languageChoices(list) {
 }
 
 /**
- * Renders the footer into #site-footer-content and the three fields into #quick-controls,
+ * Renders the footer into #site-footer-content and the currency and language fields into #quick-controls,
  * and moves the page's own #network-selector into the footer's Network section.
  * Returns a function that undoes all of it: elements, listeners and subscriptions go,
  * and the network buttons return to where the page had them. Never throws.
@@ -263,17 +263,7 @@ export function mountFooter({document = globalThis.document, network, money = nu
         languageFields.push(field);
         return field;
       }));
-      if (theme) fields.push(piece(() => {
-        const value = face();
-        const select = h('select', {id: 'quick-appearance'}, MODES.map(mode => h('option', {value: mode}, MODE_OPTION[mode])));
-        themeViews.push(() => {
-          const mode = currentMode();
-          if (select.value !== mode) select.value = mode;
-          setText(value, MODE_LABEL[mode]);
-        });
-        listen(select, 'change', () => chooseMode(select.value));
-        return quickField('appearance', 'quick-appearance', 'Appearance', value, select);
-      }));
+      // The appearance choice is in the footer only: the top bar keeps to currency and language.
       const shown = fields.filter(Boolean);
       if (shown.length) {
         quick.setAttribute('role', 'group');
