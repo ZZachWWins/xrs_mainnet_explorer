@@ -21,7 +21,7 @@ This repository contains no signing keys, live journal, operator service secrets
 - **Tokens, pools and contracts.** `/tokens` lists every token with how much of it exists and what that is worth. A token's page shows its supply, its decimals, where it is held and the pool it is traded in. `/pools` shows each pool's price, what it holds and its fee. A pool's page adds the XRS price over time (7, 30 or 90 days, or all of it) and a table of every change to what the pool holds, each linked to its transaction. `/contracts` lists the programs stored on the chain, with their kind and owner in plain words.
 - **Validators.** `/validators` lists every validator with its stake, its share of the stake, its lifetime blocks proposed and its latest block. Each validator has its own page: the same figures, a timeline of the blocks it produced among the newest 1,000, a table of its latest blocks, and blocks per day once the archive publishes its daily summary (see [History archive](#history-archive)). The node reports only a validator's address, stake and blocks proposed, so nothing else is claimed about it.
 - **Wallets and a watchlist.** `/balances` lists every wallet with its XRS balance and its value, largest first, 25 to a page; Balance and First recorded can be sorted from their headings. A wallet page has a Watch button, and `/watchlist` (the "Watching" choice on the Wallets page) lists the wallets a reader follows with their live balance and value. The watchlist is kept in that reader's browser only, one list per network, at most 100 wallets; there is no account and nothing is sent anywhere. An address that is mistyped, cut off or not an address gets one plain "No wallet found" page with what to check.
-- **Blocks and transactions.** The Transactions and Blocks lists, one transaction and one block share one page design: a title that names the page or the record, the full identifier with a copy button, one plain sentence saying what happened or when the block was produced, and the facts below it. On phones each row becomes a short card.
+- **Blocks and transactions.** The Transactions and Blocks lists, one transaction and one block share one page design: a title that names the page or the record, the full identifier with a copy button, one plain sentence saying what happened or when the block was produced, and the facts below it. A block or transaction too new for the archive is read from the live node and drawn on the same page, so the newest records look like every other. The Blocks list pages First, Previous, Next and Last like Transactions; its last pages are read block by block. On phones each row becomes a short card.
 - **Pages that name themselves.** The browser tab names the page ("Transactions", "Block 186,363", "Wallet 8TfDYQ…gAr8Tj") ahead of the site's name, in the reader's language, so tabs, bookmarks and history entries can be told apart.
 - **Lifetime counts.** A count that covers the whole life of the chain, a wallet or a validator says so: "Lifetime transactions" with "On Xeris Mainnet Beta" under it, "Lifetime blocks proposed".
 - **Network page.** Live figures and charts of how the chain is running: block time, blocks produced by each validator, transactions per day, validators and supply.
@@ -55,7 +55,7 @@ This repository contains no signing keys, live journal, operator service secrets
 | Help for terms | `src/glossary.mjs` |
 | Name tags and the names directory | `src/labels.mjs`, `data/names.json` (checked and published by `build.py`) |
 | Header, search and browser tab names | `src/navigation.mjs` |
-| Typefaces | `static/fonts/` (Inter and Plus Jakarta Sans, with their licences), published as `/fonts/` |
+| Typefaces | `static/fonts/` (Inter and Plus Jakarta Sans, one file per script: Latin, Latin Extended, Vietnamese, Cyrillic, Greek; with their licences), published as `/fonts/`. `test/fonts-coverage.test.mjs` checks they cover what the explorer writes. Chinese, Japanese, Korean and Hindi use the reader's own system font. |
 | Footer and outside links | `src/footer.mjs`, `src/site-links.mjs` |
 | Link previews | `src/link-preview.mjs`, `netlify/edge-functions/link-preview.js`, `scripts/og-card.html`, `scripts/build-og-card.mjs`, `static/og.png` |
 | Loading, recovery and view reads | `src/view-loaders.mjs`, `src/connection-recovery.mjs` |
@@ -104,7 +104,7 @@ python3 build.py
 npm test
 ```
 
-`npm test` runs `node --test test/*.test.mjs services/history-index/*.test.mjs`. Tests use synthetic public responses only and never contact a node or need the network. `test/committed-dist.test.mjs` builds into a temporary folder and compares it, file by file, with the committed `dist/`; if it names a file, run `python3 build.py` and commit `dist/`. Netlify runs the same suite before every build (see [Deployment](#deployment)).
+`npm test` runs `node --test test/*.test.mjs services/history-index/*.test.mjs`. Tests use synthetic public responses only and never contact a node or need the network, and they do not depend on the machine's language or time zone. `test/committed-dist.test.mjs` builds into a temporary folder and compares it, file by file, with the committed `dist/`; if it names a file, run `python3 build.py` and commit `dist/`. Netlify runs the same suite before every build (see [Deployment](#deployment)).
 
 Preview:
 
