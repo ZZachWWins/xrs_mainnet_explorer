@@ -25,6 +25,8 @@ export function retryAfterMilliseconds(value, now = Date.now()) {
 // answer is shared longer than 30 seconds, so a larger age is held to this limit. Without a
 // readable Age the answer counts as read just now, as every answer did before.
 export const MAX_ANSWER_AGE_MS = 32_000;
+// How long one live supply answer serves every caller, counted from the node's read of it.
+export const SUPPLY_REUSE_MS = 5_000;
 export function answerObservedAt(observed, age, now) {
   const count = (value, pattern) => {
     const text = typeof value === 'string' ? value.trim() : '';
@@ -224,6 +226,22 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     }
     throw new Error('List exceeds the explorer display limit');
   }
+  // The top-bar price and the page each read the supply feed, often a moment apart. The feed is
+  // good for 20 seconds from the node's read, and a shared CDN answer can already be some
+  // seconds into that, so a live answer is reused only while it is younger than a few seconds
+  // by the node's read time and has not expired by this clock. A kept copy is never reused, so
+  // every caller of a failing feed still asks again. The 10 and 15 second polls stay fresh.
+  let lastSupplyRead;
+  const SUPPLY_PATH = '/market/supply';
+  async function supplyRead() {
+    const last = lastSupplyRead, age = last ? now() - last.at : NaN;
+    if (last && !bindingFailure && !stalePaths.has(SUPPLY_PATH) && age >= 0 && age < Math.min(SUPPLY_REUSE_MS, Number(last.feed.expires_at_ms) - now()))
+      return last.feed;
+    const feed = await read(SUPPLY_PATH, {reportError: false, timeoutMs: supplyTimeoutMs});
+    lastSupplyRead = !stalePaths.has(SUPPLY_PATH) && feed && /^[0-9]{1,16}$/.test(feed.expires_at_ms)
+      ? {feed, at: observedAt.get(SUPPLY_PATH) ?? now()} : undefined;
+    return feed;
+  }
   // optional: a background refresh whose failure must not raise a page notice.
   async function stats({optional = false} = {}) {
     const response = await read('/v2/stats', optional ? {reportError: false} : {});
@@ -231,9 +249,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const result = {...response.data, num_validators: response.data.validator_count};
     if (network === 'mainnet') {
       try {
-        const supplyPath = '/market/supply';
-        const feed = await read(supplyPath, {reportError: false, timeoutMs: supplyTimeoutMs});
-        const retainedFeed = stalePaths.has(supplyPath);
+        const feed = await supplyRead();
+        const retainedFeed = stalePaths.has(SUPPLY_PATH);
         const market = feed.market;
         if (feed.schema_version !== '2' || feed.chain_id !== 'xeris-mainnet-v4' || feed.status !== 'ready' ||
             feed.supply?.basis !== 'unlocked_on_chain_v2' || !/^[0-9]+$/.test(feed.supply?.circulating_raw) ||
@@ -288,9 +305,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       : {data:[],basis:'unavailable',truncated:false},
     accountPrice: async () => {
       if (network !== 'mainnet') return null;
-      const path = '/market/supply';
-      const feed = await read(path, {reportError:false,timeoutMs:supplyTimeoutMs});
-      return stalePaths.has(path) ? validateStoredAccountPrice(feed, now()) : validateAccountPrice(feed, now());
+      const feed = await supplyRead();
+      return stalePaths.has(SUPPLY_PATH) ? validateStoredAccountPrice(feed, now()) : validateAccountPrice(feed, now());
     },
     blocks: async () => {
       const response = await read('/v2/blocks?page=1&page_size=10');
