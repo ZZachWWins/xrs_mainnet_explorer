@@ -96,5 +96,8 @@ const server = http.createServer(async (request, response) => {
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
 // Listens only when run directly, so tests can import the cache.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-  server.listen(8770, '127.0.0.1', () => console.log('Explorer preview: http://127.0.0.1:8770'));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // PORT lets a second preview run beside the usual one.
+  const port = /^\d{2,5}$/.test(process.env.PORT || '') ? Number(process.env.PORT) : 8770;
+  server.listen(port, '127.0.0.1', () => console.log(`Explorer preview: http://127.0.0.1:${port}`));
+}
