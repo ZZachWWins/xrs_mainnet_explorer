@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer, validTokenCoverage, tokenSearchText, HistoryError} from '../src/history-client.mjs';
 
@@ -133,6 +134,11 @@ test('identifiers, q, ids and query keys are checked before anything is read', a
     '/api/history/tokens/search', '/api/history/tokens/search?q=', '/api/history/tokens/search?q=a&q=b', '/api/history/tokens/search?q=' + 'a'.repeat(65),
     '/api/history/tokens/search?q=%24MVMNT', '/api/history/tokens/search?q=a%2Fb', '/api/history/tokens/search?q=%20%20', '/api/history/tokens/search?q=MVMNT&cursor=a',
     '/api/history/tokens/search?q=https%3A%2F%2Fexample.com', '/api/history/tokens/search?q=%F0%9F%9A%80',
+    // Not yet in its searched form (full-width letters, an outer space, a mark on nothing): the
+    // browser client never sends these, and taking them would give one search two addresses.
+    '/api/history/tokens/search?q=%EF%BC%B8%EF%BC%B2%EF%BC%B3', '/api/history/tokens/search?q=%20MVMNT',
+    '/api/history/tokens/search?q=MVMNT%E3%80%80', '/api/history/tokens/search?q=%CC%81a', '/api/history/tokens/search?q=---',
+    '/api/history/tokens/search?q=' + encodeURIComponent('a'.repeat(1025)),
     '/api/history/tokens/meta', '/api/history/tokens/meta?ids=', '/api/history/tokens/meta?ids=a,,b', '/api/history/tokens/meta?ids=a,a',
     '/api/history/tokens/meta?ids=' + Array.from({length: 26}, (_, n) => 't' + n).join(','), '/api/history/tokens/meta?ids=a%20b',
     '/api/history/tokens/meta?ids=' + Array.from({length: 9}, (_, n) => String(n).repeat(128)).join(','),
@@ -141,11 +147,13 @@ test('identifiers, q, ids and query keys are checked before anything is read', a
     assert.equal((await call(handle, path)).status, 404, path);
   assert.deepEqual(urls, []);
   assert.deepEqual(adapter.calls, []);
-  // Letters and digits of any script, spaces, "_" and "-" are taken; the archive gets the NFKC form.
-  for (const [q, sent] of [['ペペ', 'ペペ'], ['ＸＲＳ', 'XRS'], ['Wrapped XRS', 'Wrapped+XRS'], ['x_usdc-2', 'x_usdc-2']]) {
+  // Letters and digits of any script with their marks, spaces, "_" and "-" are taken, already in
+  // their searched form; the archive gets them in the one spelling.
+  for (const [q, sent] of [['ペペ', encodeURIComponent('ペペ')], ['XRS', 'XRS'], ['Wrapped XRS', 'Wrapped+XRS'], ['x_usdc-2', 'x_usdc-2'],
+    ['नमस्ते', encodeURIComponent('नमस्ते')], ['שָׁלוֹם', encodeURIComponent('שָׁלוֹם')]]) {
     const before = urls.length;
-    await call(handle, '/api/history/tokens/search?q=' + encodeURIComponent(q));
-    assert.equal(urls[before], CLOUD + '/tokens/search?q=' + (sent === 'ペペ' ? encodeURIComponent(sent) : sent), q);
+    assert.notEqual((await call(handle, '/api/history/tokens/search?q=' + encodeURIComponent(q))).status, 400, q);
+    assert.equal(urls[before], CLOUD + '/tokens/search?q=' + sent, q);
   }
 });
 
@@ -252,7 +260,7 @@ test('the CDN may share the listed first pages for 15 seconds; every other answe
   const {handle} = fn(path => path.startsWith('/tokens/search?q=') ? reply(envelope([], {more: false})) : archive()(path));
   const shared = ['/api/history/tokens/receivers', '/api/history/tokens/newest', '/api/history/token/lp_mvmnt_764612',
     '/api/history/token/lp_mvmnt_764612/moves', '/api/history/tokens/search?q=MVMNT', '/.netlify/functions/history/tokens/search?q=Wrapped+XRS',
-    '/api/history/tokens/search?q=%E3%83%9A%E3%83%9A'];
+    '/api/history/tokens/search?q=%E3%83%9A%E3%83%9A', '/api/history/tokens/search?' + new URLSearchParams({q: 'नमस्ते'})];
   for (const path of shared) {
     const result = await call(handle, path);
     assert.equal(result.status, 200, path);
@@ -266,7 +274,7 @@ test('the CDN may share the listed first pages for 15 seconds; every other answe
     '/api/history/pool/xrs-xusdc-mainnet-v1/prices', `/api/history/address/${ADDRESS}/tokens`, '/api/history/coverage',
     '/api/history/tokens/receivers?cursor=' + first.body.cursor, '/api/history/token/lp_mvmnt_764612/moves?cursor=' + moves.body.cursor,
     // Not yet in its one shared spelling: answered, but not shared, so no second copy of a search is kept.
-    '/api/history/tokens/search?q=%EF%BC%B8%EF%BC%B2%EF%BC%B3', '/api/history/tokens/search?q=Wrapped%20XRS', '/api/history/tokens/search?q=%20MVMNT'];
+    '/api/history/tokens/search?q=Wrapped%20XRS', '/api/history/tokens/search?q=%4DVMNT'];
   for (const path of notShared) {
     const result = await call(handle, path);
     assert.ok([200, 404].includes(result.status), path);
@@ -328,10 +336,45 @@ test('a token record with its registry fields at the top of data is passed on in
 test('the search text rule: one leading $ and outer spaces go only in the browser, then NFKC, 1 to 64 letters or digits', () => {
   assert.equal(tokenSearchText('$MVMNT', {loose: true}), 'MVMNT');
   assert.equal(tokenSearchText('  ＸＲＳ  ', {loose: true}), 'XRS');
-  assert.equal(tokenSearchText('$MVMNT'), null);
-  assert.equal(tokenSearchText('ﾍﾟﾍﾟ'), 'ペペ');
+  assert.equal(tokenSearchText('ﾍﾟﾍﾟ', {loose: true}), 'ペペ');
+  // Not loose (the Function): only text already in its searched form, never changed.
+  for (const notYet of ['$MVMNT', ' MVMNT', 'ﾍﾟﾍﾟ', 'ＸＲＳ', 'á']) assert.equal(tokenSearchText(notYet), null, notYet);
   assert.equal(tokenSearchText('a'.repeat(64)), 'a'.repeat(64));
+  assert.equal(tokenSearchText('ペペ'), 'ペペ');
   for (const refused of ['', ' ', '--', 'a'.repeat(65), 'a/b', 'a.b', '🚀', '\ud800', 'x\u0000', null, 42]) assert.equal(tokenSearchText(refused, {loose: true}), null, String(refused));
+});
+
+test('the archive client and the Function follow the shared name-search cases', async () => {
+  const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
+  assert.equal(vectors.length, 35);
+  const {handle, urls} = fn(path => path.startsWith('/tokens/search?q=') ? reply(envelope([], {more: false})) : archive()(path));
+  for (const {in: text, out} of vectors) {
+    const label = JSON.stringify(text);
+    assert.equal(tokenSearchText(text, {loose: true}), out, label);
+    // The Function takes a text exactly when it is already its own searched form, and shares it
+    // in the one spelling the browser client writes.
+    assert.equal(tokenSearchText(text), out === text ? text : null, label);
+    const before = urls.length;
+    const answer = await call(handle, '/api/history/tokens/search?' + new URLSearchParams({q: text}));
+    if (out === text) {
+      assert.equal(answer.status, 200, label);
+      assert.equal(answer.headers.get('netlify-cdn-cache-control'), 'public, s-maxage=15', label);
+      assert.equal(urls[before], CLOUD + '/tokens/search?' + new URLSearchParams({q: out}), label);
+    } else {
+      assert.equal(answer.status, 400, label);
+      assert.equal(urls.length, before, label);
+    }
+  }
+  // What the browser client sends for each is what the Function takes and shares.
+  const {client, asked} = browser(path => path.startsWith('/tokens/search') ? reply(envelope([], {more: false})) : archive()(path));
+  for (const {in: text, out} of vectors) {
+    const before = asked.length;
+    const answer = await client.tokenSearch(text);
+    if (out === null) { assert.equal(answer, null, JSON.stringify(text)); continue; }
+    assert.deepEqual(answer.data, [], JSON.stringify(text));
+    const path = asked.slice(before).find(item => item.startsWith('/tokens/search'));
+    assert.equal(path, '/tokens/search?' + new URLSearchParams({q: out}), JSON.stringify(text));
+  }
 });
 
 test('names written with marks on their letters (Hindi, Thai, Hebrew) can be searched; a mark on its own cannot', async () => {

@@ -1,3 +1,5 @@
+import {searchText} from './token-ids.mjs';
+
 const CHAIN = 'xeris-mainnet-v4', HASH = /^[a-f0-9]{64}$/, MAX_TEXT = 4_194_304;
 // Kept small: every store on this origin shares one storage quota.
 const CACHE_PREFIX = 'xeris:explorer:history:v1:', CACHE_INDEX = 'xeris:explorer:history-index:v1', CACHE_CHARS = 1_000_000, CACHE_ENTRIES = 40;
@@ -160,20 +162,15 @@ export const TOKEN_KINDS=Object.freeze({
   'address/tokens':{page:10,paged:true,before:'number-id'},
 });
 /**
- * Name-search text as the archive takes it: one leading "$" and outer spaces dropped, then
- * Unicode NFKC; 1 to 64 characters, each a letter or digit of any script, a space, "_" or "-".
- * A letter may carry its marks (vowel signs and points of Devanagari, Thai, Hebrew and other
- * scripts, kinds Mn and Mc, which NFKC leaves separate): a mark counts only right after a
- * letter, a digit or another mark. Returns the normalised text, or null when the archive would refuse it.
+ * Name-search text, by the site's one rule (searchText in token-ids.mjs, written down in
+ * services/history-index/token_search.json). Loose, as the browser takes what a visitor typed:
+ * the searched form of the text, or null when it cannot be searched. Not loose, as the Function
+ * takes a request: the text itself only when it is already in its searched form
+ * (searchText(text) === text), else null, so one search has one address and one shared answer.
  */
 export function tokenSearchText(value,{loose=false}={}){
-  if(typeof value!=='string'||value.length>1024)return null;
-  let text=value;
-  if(loose){text=text.trim();if(text.startsWith('$'))text=text.slice(1).trim();}
-  if(/\p{Cs}/u.test(text))return null;
-  text=text.normalize('NFKC');
-  const size=[...text].length;
-  return size>=1&&size<=64&&/^[\p{L}\p{N} _-][\p{L}\p{Mn}\p{Mc}\p{N} _-]*$/u.test(text)&&!/[ _-][\p{Mn}\p{Mc}]/u.test(text)&&/[\p{L}\p{N}]/u.test(text)?text:null;
+  const text=searchText(value);
+  return loose||text===value?text:null;
 }
 /** The `ids` list of a meta read: 1 to 25 distinct token IDs, at most 1,024 characters joined. */
 export function tokenMetaIds(value){

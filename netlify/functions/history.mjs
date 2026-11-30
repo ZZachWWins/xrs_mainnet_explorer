@@ -59,10 +59,11 @@ function tokenRoute(url,rest){
   for(const key of url.searchParams.keys())need(allowed.includes(key)&&url.searchParams.getAll(key).length===1,'Unknown or repeated query parameter.');
   const result={url,kind,id,token:true,continuation:null,shared:false};
   if(kind==='tokens/search'){
-    const raw=url.searchParams.get('q'),q=tokenSearchText(raw);need(q!==null,'Unsupported search text.');
-    // The archive answers the NFKC form, so only an address already written in that form
-    // (and in the one spelling the browser client writes) is shared: one shared copy per search.
-    result.shared=raw===q&&url.search==='?'+new URLSearchParams({q});
+    // Only text already in its searched form is taken (the site's one rule, searchText in
+    // src/token-ids.mjs, the form the browser client sends), and only the one spelling the
+    // browser client writes is shared: one shared copy per search.
+    const q=tokenSearchText(url.searchParams.get('q'));need(q!==null,'Unsupported search text.');
+    result.shared=url.search==='?'+new URLSearchParams({q});
     url.search='?'+new URLSearchParams({q});
   }
   if(kind==='tokens/meta'){
