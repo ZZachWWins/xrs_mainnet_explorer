@@ -387,14 +387,17 @@ export function createMarketViews(React, tools = {}) {
   const kindText = type => { const kind = contractKind(type); return h('span', kind.known ? {} : {translate: 'no'}, kind.name); };
   const typeOf = contract => contract?.raw_contract_type ?? contract?.type ?? contract?.contract_type;
 
-  /** Every contract, 25 per page. A pool on this page is named by its pair when the first page of pools holds it. */
+  /**
+   * Every contract, 25 per page. A pool on this page is named by its pair when the first page of pools (the same 25
+   * the Pools list reads) holds it; the whole list of pools is never read.
+   */
   function ContractsView() {
     const {after} = queryOf();
     const [state, retry] = useRead(async () => {
-      const [result, pools] = await Promise.all([api.page('contracts', {limit: 25, after}), settled(api.pools({optional: true}))]);
+      const [result, pools] = await Promise.all([api.page('contracts', {limit: 25, after}), settled(api.page('pools', {limit: 25, optional: true}))]);
       const contracts = (list(result?.rows) || []).filter(row => typeof (row.contract_id ?? row.id) === 'string');
       const here = new Set(contracts.map(row => row.contract_id ?? row.id));
-      const named = new Map((list(pools.value) || []).map(pool => poolShape(pool)).filter(pool => pool && here.has(pool.id)).map(pool => [pool.id, pool]));
+      const named = new Map((list(pools.ok ? pools.value?.rows : null) || []).map(pool => poolShape(pool)).filter(pool => pool && here.has(pool.id)).map(pool => [pool.id, pool]));
       const tokens = named.size ? await metaFor([...named.values()].flatMap(pool => [pool.token_a, pool.token_b])) : new Map();
       return {result, contracts, pools: named, tokens};
     }, 'contracts:' + (after ?? ''));

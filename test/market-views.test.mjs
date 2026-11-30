@@ -85,18 +85,18 @@ const REGISTRY = {contract_id: 'xeris_pq_keys', contract_type: 'Recorded contrac
   state: {PqKeys: {total_pq_transactions: 0, total_registered: 3, total_rotations: 0, keys: {[V1]: {active: true, pq_public_key_bytes: [103, 165, 7]}}}}};
 
 // The node reads as explorer-api.mjs gives them: one page, one exact token, symbols by ID, one pool's state.
-// The whole-list reads (tokens(), holders(), contracts()) fail the test if a page ever calls them.
+// The whole-list reads (tokens(), holders(), contracts(), pools()) fail the test if a page ever calls them.
 const pageOf = (rows, total = rows.length) => ({rows, next: null, total, cut: false, stopped: false});
 function fakeApi(overrides = {}) {
   const calls = [];
   const answer = (name, value) => (...args) => { calls.push(name); const result = overrides[name] ?? value; return typeof result === 'function' ? result(...args) : Promise.resolve(result); };
   const never = name => () => { calls.push(name); throw new Error(name + '() reads a whole list'); };
-  return {calls, tokens: never('tokens'), holders: never('holders'), contracts: never('contracts'),
+  return {calls, tokens: never('tokens'), holders: never('holders'), contracts: never('contracts'), pools: never('pools'),
     token: answer('token', id => Promise.resolve(TOKENS.find(row => row.token_id === id) || null)),
     tokenMeta: answer('tokenMeta', ids => Promise.resolve(new Map(TOKENS.filter(row => ids.includes(row.token_id)).map(row => [row.token_id, row])))),
     page: answer('page', kind => Promise.resolve(pageOf(kind === 'pools' ? POOLS : kind === 'contracts' ? CONTRACTS : TOKENS))),
     poolState: answer('poolState', id => Promise.resolve(id === PRICE_POOL ? {...SWAP_STATE, is_active: true} : null)),
-    pools: answer('pools', POOLS), contract: answer('contract', id => Promise.resolve(id === PRICE_POOL ? SWAP : REGISTRY))};
+    contract: answer('contract', id => Promise.resolve(id === PRICE_POOL ? SWAP : REGISTRY))};
 }
 
 // The kit: bubbles carry their glossary id; a value shows which amount it was asked for; the price is $0.01423.
@@ -418,6 +418,17 @@ test('a pool of a hidden token names it only by its ID, never by its name or sym
   assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'secret_tok / wXRS pool');
   assert.match(words(all(tree, cls('market-facts'))[0]), /Tokenssecret_tokwXRS/);
   assert.doesNotMatch(words(all(tree, cls('market-cards'))[0]), /RUDE|Rude Name/);
+  unmount();
+});
+
+test('Contracts names its pools by the same rule, from the first page of pools, and never reads the whole list of pools', async () => {
+  const api = userApi();
+  const {tree, unmount} = await settle('contracts', {api, verified: hiding()});
+  const rows = all(tree, node => node.type === 'tr').slice(1).map(words);
+  assert.match(rows[0], /^pool_fake_xrsXRS fake_xrs \/ wXRS/);
+  assert.match(rows[1], /^pool_secret_toksecret_tok \/ wXRS/);
+  assert.doesNotMatch(words(tree), /RUDE/);
+  assert.ok(!api.calls.includes('pools'), 'the whole list of pools is never read');
   unmount();
 });
 
