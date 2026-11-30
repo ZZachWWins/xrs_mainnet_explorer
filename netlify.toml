@@ -41,12 +41,15 @@
     Cache-Control = "no-cache"
     Content-Security-Policy = "default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
 
-# The explorer function sets its own Cache-Control ("no-store, max-age=0") on every answer,
-# and for a few hot reads also tells Netlify's CDN how long it may share them
-# (Netlify-CDN-Cache-Control, Netlify-Vary). No header rule is kept for /networks/*, so
-# nothing here can change or contradict what the function decides for its own answers.
-# The page rule for "/*" above also matches those addresses; at most it adds to
-# Cache-Control, which only browsers follow once Netlify-CDN-Cache-Control is present.
+# The explorer function sets this same Cache-Control on every answer, and for a few hot
+# reads also tells Netlify's CDN how long it may share them (Netlify-CDN-Cache-Control,
+# Netlify-Vary). This rule only repeats the browser-facing value, so that if Netlify applies
+# header rules to the function's answers, the "/*" rule's "no-cache" never takes its place.
+# It must never set the CDN's own headers; the function alone decides what may be shared.
+[[headers]]
+  for = "/networks/*"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0"
 
 [[headers]]
   for = "/api/history/*"

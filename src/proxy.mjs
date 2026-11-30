@@ -125,6 +125,15 @@ function supplyShareable(text, observedAt, seconds) {
       Number(expires) - observedAt >= seconds * 1000 + SHARED_SUPPLY_LEFT_MS;
   } catch { return false; }
 }
+// The node can answer 200 with an error in the body ({"success": false, "error": ...}), and
+// the browser treats that, and any body that is not a plain object, as a failed read. Such an
+// answer stays with the one visitor who asked, as every error does, so it is never shared.
+function bodyShareable(text) {
+  try {
+    const value = JSON.parse(text);
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && value.success !== false && !value.error;
+  } catch { return false; }
+}
 // The node, or anything in front of it, chooses this value. A reader would not wait
 // longer than a minute, so a larger value is passed on as one minute.
 function retryAfterHeader(value, now) {
@@ -204,7 +213,8 @@ export async function proxyResponse(request, {fetchImpl = fetch, timeoutMs, now 
     // moment later still shows its real age. The browser itself is always told not to keep it.
     const answered = {...headers, 'X-Xeris-Observed-At': String(observedAt)};
     const seconds = edgeCache ? sharedSeconds(request.url, request.method) : 0;
-    if (seconds && (!new URL(request.url).pathname.endsWith('/market/supply') || supplyShareable(output, observedAt, seconds))) {
+    if (seconds && bodyShareable(output) &&
+        (!new URL(request.url).pathname.endsWith('/market/supply') || supplyShareable(output, observedAt, seconds))) {
       answered['Netlify-CDN-Cache-Control'] = `public, s-maxage=${seconds}`;
       answered['Netlify-Vary'] = 'query';
     }

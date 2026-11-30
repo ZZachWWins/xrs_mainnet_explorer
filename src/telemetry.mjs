@@ -14,6 +14,9 @@ const GAP_MS = 400;
 const BACKOFF_MS = 5000, MAX_BACKOFF_MS = 60_000;
 // Twenty newest blocks cover about forty seconds; after a longer pause a full page is read.
 const CATCH_UP_AFTER_MS = 40_000;
+// The oldest an answer's read time may be and still be believed; the same limit as
+// MAX_ANSWER_AGE_MS in explorer-api.mjs, which works the time out from the CDN's Age.
+const ANSWER_AGE_LIMIT_MS = 32_000;
 const SAMPLES = 60, DAYS = 14, DAILY_PAGES = 10, DAY_MS = 86_400_000;
 // The daily chart reads a block's time only to find where one day ends and the next begins: at most
 // this many in one pass. A block whose time could not be read is left alone for half an hour.
@@ -599,9 +602,9 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     for (const listener of [...listeners]) { try { listener(view); } catch { /* one view cannot stop the others */ } }
   }
   // `at` is when the node was read for this answer, which a shared answer puts a few seconds back.
-  // A time ahead of this clock, or more than a minute behind it, is not believed.
+  // A time ahead of this clock, or further behind it than any shared answer is kept, is not believed.
   function succeed(name, at) {
-    const current = clock(), updatedAt = Number.isSafeInteger(at) && at <= current && current - at <= 60_000 ? at : current;
+    const current = clock(), updatedAt = Number.isSafeInteger(at) && at <= current && current - at <= ANSWER_AGE_LIMIT_MS ? at : current;
     feeds[name] = {status: 'ready', updatedAt, staleSince: null, retryAt: null, failures: 0};
   }
   function fail(name, error) {

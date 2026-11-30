@@ -110,6 +110,8 @@ test('the preview cache never holds the identity checkpoint, labels hits with th
   clock = 31_000;
   const hit = await upstream('live:/networks/mainnet/v2/stats', answer());
   assert.equal(reads, 4); assert.equal(hit.headers['x-xeris-observed-at'], '1000'); assert.equal(hit.headers['content-type'], 'application/json');
+  assert.equal(hit.headers.age, '30', 'the age in whole seconds, as a CDN sends it');
+  assert.equal(first.headers.age, undefined);
   // Expired: read again.
   clock = 62_000; await upstream('live:/networks/mainnet/v2/stats', answer()); assert.equal(reads, 5);
   // Oldest first past the entry bound; a body over a quarter of the byte bound is not kept.

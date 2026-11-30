@@ -17,15 +17,25 @@ export function retryAfterMilliseconds(value, now = Date.now()) {
     : /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(text) ? Date.parse(text) - now : NaN;
   return Number.isFinite(delay) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.ceil(delay))) : 0;
 }
-// A shared answer from the CDN can be a few seconds old, so the proxy says when it read the
-// node. That time is believed only when it is a plain count of milliseconds, not ahead of this
-// browser's clock and not older than this limit (no shared answer is kept that long); otherwise
-// the answer counts as read just now, as every answer did before the proxy said.
-export const MAX_ANSWER_AGE_MS = 60_000;
-export function answerObservedAt(value, now) {
-  const text = typeof value === 'string' ? value.trim() : '';
-  const time = /^\d{1,16}$/.test(text) ? Number(text) : NaN;
-  return Number.isSafeInteger(time) && time > 0 && time <= now && now - time <= MAX_ANSWER_AGE_MS ? time : now;
+// A shared answer from the CDN can be some seconds old. Its age comes from the CDN's own Age
+// header, which counts seconds without any clock, and never from comparing the proxy's clock
+// with this browser's: a browser clock that runs fast would add its whole lead to every answer.
+// The proxy's read time (X-Xeris-Observed-At) is a cross-check only: an answer without it did
+// not come through the proxy, and the age is never taken as more than that time allows. No
+// answer is shared longer than 30 seconds, so a larger age is held to this limit. Without a
+// readable Age the answer counts as read just now, as every answer did before.
+export const MAX_ANSWER_AGE_MS = 32_000;
+export function answerObservedAt(observed, age, now) {
+  const count = (value, pattern) => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return pattern.test(text) ? Number(text) : NaN;
+  };
+  const readAt = count(observed, /^\d{1,16}$/), seconds = count(age, /^\d{1,9}$/);
+  if (!Number.isSafeInteger(readAt) || readAt <= 0 || !Number.isSafeInteger(seconds)) return now;
+  let ageMs = Math.min(seconds * 1000, MAX_ANSWER_AGE_MS);
+  // A read time ahead of this clock says nothing (this clock may be slow); one behind it caps the age.
+  if (readAt <= now) ageMs = Math.min(ageMs, now - readAt);
+  return now - ageMs;
 }
 
 export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage} = {}) {
@@ -141,7 +151,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             if (!result || typeof result !== 'object' || Array.isArray(result)) throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
             if (result.success === false || result.error) throw error(`${NETWORKS[network].name}: requested record is unavailable`, {code: 'RECORD_UNAVAILABLE'});
             const state = response.headers.get('x-xeris-data-state') === 'stale' ? 'stale' : 'live';
-            const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), now());
+            const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), response.headers.get('age'), now());
             stalePaths[state === 'stale' ? 'add' : 'delete'](path); noteObserved(path, observedAtMs);
             retryNotBefore.delete(path); retryFailures.delete(path);
             if (retain) {

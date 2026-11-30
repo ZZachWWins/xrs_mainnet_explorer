@@ -23,7 +23,9 @@ export function createPreviewCache({seconds = 0, clock = Date.now, maxEntries = 
   return async function upstream(key, read, ttl = seconds) {
     if (!seconds || !ttl || key.includes('/identity/checkpoint')) return read();
     const hit = remembered.get(key);
-    if (hit && hit.until > clock()) return {...hit.value, headers: {...hit.value.headers, 'x-xeris-observed-at': String(hit.observedAt)}};
+    // Age in whole seconds, as a CDN would send it: the page dates an answer by Age, not by the read time.
+    if (hit && hit.until > clock()) return {...hit.value, headers: {...hit.value.headers, 'x-xeris-observed-at': String(hit.observedAt),
+      'age': String(Math.max(0, Math.floor((clock() - hit.observedAt) / 1000)))}};
     if (hit) drop(key);
     if (inflight.has(key)) return inflight.get(key);
     const task = read().then(value => {

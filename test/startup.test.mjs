@@ -390,6 +390,25 @@ test('a cached answer to an optional name-tag read does not mark the explorer as
   assert.equal(ui.text('network-status'), 'Testnet · Updating');
 });
 
+test('an answer the CDN shared longer does not move the Updated line back while live', async t => {
+  const network = 'testnet';
+  // Stats straight from the function; the validators list from the CDN, 9 seconds old.
+  const answer = (value, extra = {}) => new Response(JSON.stringify(value), {status: 200,
+    headers: {'content-type': 'application/json', 'x-xeris-network': network, ...extra}});
+  const ui = page(t, {bundle: renderingBundle(), fetchImpl: async path => {
+    if (path.endsWith('/v2/block/slot/27201')) return checkpointResponse(network);
+    if (path.endsWith('/v2/validators')) return answer({success: true, data: []}, {'x-xeris-observed-at': String(Date.now() - 9500), age: '9'});
+    return answer({success: true, data: {current_slot: 9, validator_count: 3}}, {'x-xeris-observed-at': String(Date.now())});
+  }});
+  if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  await ui.window.XerisExplorerAPI.stats();
+  assert.equal(ui.text('network-freshness'), 'Updated 0s ago');
+  await ui.window.XerisExplorerAPI.validators();
+  assert.equal(ui.document.documentElement.dataset.freshness, 'live');
+  assert.equal(ui.text('network-freshness'), 'Updated 0s ago', 'the newest read time stays');
+});
+
 test('the startup guard shows a Refresh message when bootstrap.mjs fails or never starts', t => {
   const shell = build(); if (shell.skip) return t.skip(shell.skip);
   const source = readFileSync(join(shell.out, 'startup-guard.js'), 'utf8');

@@ -199,7 +199,10 @@ const paintHealth = () => {
 const setHealth = (state, observedAtMs = lastVerifiedAt) => {
   healthState = state;
   if (!healthStartedAt) healthStartedAt = Date.now();
-  if (Number.isSafeInteger(observedAtMs) && observedAtMs > 0 && observedAtMs <= Date.now()) lastVerifiedAt = observedAtMs;
+  // While live, the line only moves forward: an answer the CDN shared a little longer can
+  // arrive after a fresher one and must not make the page look older than it is.
+  if (Number.isSafeInteger(observedAtMs) && observedAtMs > 0 && observedAtMs <= Date.now())
+    lastVerifiedAt = state === 'live' ? Math.max(lastVerifiedAt || 0, observedAtMs) : observedAtMs;
   document.documentElement.dataset.freshness = state;
   if (!healthTimer) healthTimer = setInterval(paintHealth, 1000);
   paintHealth();
