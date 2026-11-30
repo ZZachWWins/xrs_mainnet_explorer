@@ -1,0 +1,396 @@
+// Tokens, one token, pools, contracts and one contract (src/market-views.mjs): what each page
+// shows from answers shaped like the node's today, the exact amounts, the plain words, the
+// bubbles, the loading and failure states, the pool's price history with and without its
+// module, and the page's styles. A small React stand-in renders the whole tree.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import * as chartsModule from '../src/charts.mjs';
+import {createMarketViews, unitsText, ratioText, poolPriceText, percentText, shareFraction, feeFraction, contractKind, clean, pairName,
+  poolShape, samplePrice, samplePicoDollars, stepPath, heldIndex, rawAmount, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
+import {setNumberLocale} from '../src/numbers.mjs';
+import {shortIdentifier} from '../src/activity.mjs';
+
+const OWNER = 'HJBaUVbGbRm1JFt6kuC9koxvx2H5NuPsxt4cMuR315iX', V1 = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL';
+const SIG = '2DbuhMZLxsRxQkSUiYrnhkHbuPR4hTmRszVjiRTFKqsyAXAgqKNVd5DpT2ch23c9bp5dFU36DGCw8FmX7wX2Moqz';
+
+// ---- A small React: function and class components, hooks per instance.
+function createReact() {
+  const stores = new Map(), effects = [], cleanups = [];
+  let current = null;
+  const React = {
+    Fragment: 'fragment',
+    Component: class { constructor(props) { this.props = props; this.state = {}; } },
+    createElement(type, props, ...children) {
+      const flat = children.flat(Infinity).filter(child => child !== false && child != null && child !== true);
+      return {type, props: {...(props || {}), children: flat.length === 1 ? flat[0] : flat}};
+    },
+    useState(initial) {
+      const store = current, index = store.at++;
+      if (!(index in store.slots)) store.slots[index] = typeof initial === 'function' ? initial() : initial;
+      return [store.slots[index], value => { store.slots[index] = typeof value === 'function' ? value(store.slots[index]) : value; }];
+    },
+    useRef(initial) { const store = current, index = store.at++; return store.slots[index] ??= {current: initial}; },
+    useEffect(fn, deps) {
+      const store = current, index = store.at++, old = store.slots[index];
+      if (!old || !deps || deps.some((value, at) => value !== old[at])) { store.slots[index] = deps || []; effects.push(fn); }
+    },
+  };
+  const kids = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
+  function render(node, path = 'r') {
+    if (node == null || node === false || node === true) return null;
+    if (Array.isArray(node)) return node.map((child, index) => render(child, path + '.' + index));
+    if (typeof node !== 'object') return String(node);
+    const {type, props} = node;
+    if (typeof type === 'function') {
+      const key = path + ':' + (type.name || 'anonymous');
+      if (!stores.has(key)) stores.set(key, {slots: [], at: 0});
+      const store = stores.get(key), previous = current;
+      store.at = 0; current = store;
+      let out;
+      try { out = type(props); } finally { current = previous; }
+      return render(out, key);
+    }
+    return {type, props, children: kids(props.children).map((child, index) => render(child, path + '/' + index)).flat().filter(child => child !== null)};
+  }
+  return {React, render(element) {
+    const tree = render(element);
+    while (effects.length) { const cleanup = effects.shift()(); if (typeof cleanup === 'function') cleanups.push(cleanup); }
+    return tree;
+  }, unmount() { while (cleanups.length) cleanups.pop()(); }};
+}
+const all = (tree, test) => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(child => all(child, test))
+  : [...(test(tree) ? [tree] : []), ...(tree.children || []).flatMap(child => all(child, test))];
+const cls = name => node => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name);
+const text = tree => tree == null ? '' : typeof tree === 'string' ? tree : Array.isArray(tree) ? tree.map(text).join('') : (tree.children || []).map(text).join('');
+const words = tree => text(tree).replace(/\s+/g, ' ');
+const flush = async () => { for (let index = 0; index < 8; index++) await new Promise(resolve => setTimeout(resolve, 0)); };
+const terms = tree => all(tree, node => node.type === 'term').map(node => node.props['data-term']);
+const links = tree => all(tree, node => node.type === 'Link').map(node => ({to: node.props.to, text: words(node)}));
+
+// ---- Answers shaped like the node's today (see the node-data map).
+const TOKENS = [
+  {created_slot: 0, current_supply: 35101886, decimals: 6, max_supply: 1000000000000000, mint_authority: V1, mint_policy: 'Standard', name: 'Xeris USD Coin', rwa_metadata: null, symbol: 'xUSDC', token_id: 'xeris_usdc'},
+  {created_slot: 0, current_supply: 2466055199338, decimals: 9, max_supply: '700000000000000000', mint_authority: V1, mint_policy: 'Standard', name: 'Wrapped XRS', rwa_metadata: null, symbol: 'wXRS', token_id: 'xrs_native'},
+];
+const POOLS = [{apr: 0.05, fee_bps: 30, is_active: true, lp_holder_count: 2, pool_id: PRICE_POOL, price_a_in_b: '0.00001423', price_b_in_a: '70254.20797441',
+  reserve_a: 2466055199338, reserve_b: 35101886, token_a: 'xrs_native', token_b: 'xeris_usdc', total_lp_shares: 9302619198, total_value_locked: 70.203772, volume_24h: 0.03321271992964857}];
+const CONTRACTS = [{contract_id: 'xeris_pq_keys', created_slot: 0, is_active: true, owner: 'protocol', type: 'PqKeyRegistry'},
+  {contract_id: PRICE_POOL, created_slot: 27201, is_active: true, owner: OWNER, type: 'Swap'}];
+const SWAP_STATE = {fee_bps: 30, lp_shares: {BURNED_LIQUIDITY_000000000000000000000: 1000, [OWNER]: 9302618198}, price_observations: [],
+  reserve_a: 2466055199338, reserve_b: 35101886, token_a: 'xrs_native', token_b: 'xeris_usdc', total_shares: 9302619198};
+const SWAP = {contract_id: PRICE_POOL, contract_type: 'swap', created_slot: 27201, is_active: true, owner: OWNER, state: SWAP_STATE, params: SWAP_STATE};
+const REGISTRY = {contract_id: 'xeris_pq_keys', contract_type: 'Recorded contract', raw_contract_type: 'PqKeyRegistry', created_slot: 0, is_active: true, owner: 'protocol',
+  state: {PqKeys: {total_pq_transactions: 0, total_registered: 3, total_rotations: 0, keys: {[V1]: {active: true, pq_public_key_bytes: [103, 165, 7]}}}}};
+
+function fakeApi(overrides = {}) {
+  const calls = [];
+  const answer = (name, value) => (...args) => { calls.push(name); const result = overrides[name] ?? value; return typeof result === 'function' ? result(...args) : Promise.resolve(result); };
+  return {calls, tokens: answer('tokens', TOKENS), token: answer('token', id => Promise.resolve(TOKENS.find(row => row.token_id === id) || null)),
+    holders: answer('holders', []), pools: answer('pools', POOLS), contracts: answer('contracts', CONTRACTS),
+    contract: answer('contract', id => Promise.resolve(id === PRICE_POOL ? SWAP : REGISTRY))};
+}
+
+// The kit: bubbles carry their glossary id; a value shows which amount it was asked for; the price is $0.01423.
+function fakeKit(h, {price = true} = {}) {
+  const money = {
+    unitPrice: () => price ? {text: '$0.01423'} : null,
+    fromUsdMicros: (micros, {decimals = 6, minSignificant} = {}) => {
+      if (!price) return null;
+      const value = Number(BigInt(micros)) / 10 ** decimals;
+      return {text: '$' + (minSignificant ? value.toPrecision(minSignificant) : value.toFixed(2))};
+    },
+  };
+  return {
+    t: value => value, useMoney: () => price ? money : null,
+    Term: ({id, children}) => h('term', {'data-term': id}, children),
+    Hint: ({id}) => h('term', {'data-term': id}),
+    Fiat: ({raw, usdMicros, decimals, className}) => !price ? null : h('fiat', {className, 'data-raw': raw ?? null, 'data-micros': usdMicros ?? null, 'data-decimals': decimals ?? null},
+      usdMicros != null ? '$' + (Number(usdMicros) / 10 ** (decimals ?? 6)).toFixed(2) : raw != null ? '$' + (Number(raw) * 0.01423 / 1e9).toFixed(2) : ''),
+    NameTag: ({address}) => address === V1 ? h('span', {className: 'name-tag'}, 'Validator') : null,
+  };
+}
+
+const START = Date.UTC(2026, 10, 24, 1, 19, 44), NOW = Date.UTC(2026, 10, 30, 12);
+function sample(timeMs, a, b, event, slot) {
+  return {timeMs, kind: 'change', source: 'seed', slot, blockHash: null, signature: SIG, event, numerator: String(b), denominator: String(a),
+    reserveA: String(a), reserveB: String(b), totalLpShares: null, feeBps: 30, circulatingRaw: null, marketCapQuoteRaw: null};
+}
+const HISTORY = {range: 'all', fromMs: START, toMs: NOW, recordingSinceMs: null, seededThroughMs: NOW, recordedIncluded: false, thinned: false, samples: [
+  sample(START, 709700000000, 10099031, 'pool_created', 27201),
+  sample(Date.UTC(2026, 10, 24, 18, 45, 2), 1412242079735, 20101886, 'liquidity_added', 47595),
+  sample(Date.UTC(2026, 10, 28, 19, 30, 56), 2466055199338, 35101886, 'liquidity_added', 156168),
+  {...sample(Date.UTC(2026, 10, 30, 6), 2466055199338, 35101886, null, 192000), kind: 'heartbeat', source: 'recorded', signature: null, blockHash: 'a'.repeat(64)}]};
+
+function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet'} = {}) {
+  const harness = createReact(), h = harness.React.createElement;
+  const loads = [];
+  const imports = importModule ?? (async path => {
+    if (path === './charts.mjs') return chartsModule;
+    if (path === './price-history.mjs') return {createPriceHistory: () => ({load: async range => { loads.push(range); return {...HISTORY, range}; }})};
+    throw new Error('Unknown module ' + path);
+  });
+  const Route = createMarketViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, useParams: () => params, useLocation: () => location,
+    useNavigate: () => () => {}, importModule: imports, now: () => NOW});
+  const element = h(Route, {view, Fallback: () => h('compiled', null, 'compiled view')});
+  return {api, loads, element, render: () => harness.render(element), unmount: harness.unmount};
+}
+async function settle(view, options) {
+  const made = page(view, options);
+  made.render(); await flush(); made.render(); await flush();
+  return {...made, tree: made.render()};
+}
+
+// ---- Exact amounts and plain words ---------------------------------------------------
+
+test('amounts are whole tokens worked out digit by digit with each token\'s decimals', () => {
+  setNumberLocale('en-US');
+  assert.equal(unitsText(2466055199338, 9), '2,466.055199338');
+  assert.equal(unitsText('35101886', 6), '35.101886');
+  assert.equal(unitsText(2466055199338, 9, {places: 2}), '2,466.06');
+  assert.equal(unitsText(35101886, 6, {places: 2}), '35.10');
+  assert.equal(unitsText(1, 6, {places: 2}), '<0.01');
+  assert.equal(unitsText('18446744073709551615', 9), '18,446,744,073.709551615');
+  assert.equal(unitsText('18446744073709551616', 9), null);
+  for (const bad of [-1, 1.5, '01', 'x', null, 2 ** 60]) assert.equal(unitsText(bad, 6), null, String(bad));
+  assert.equal(unitsText(1, 19), null);
+  assert.equal(rawAmount('0'), 0n);
+});
+
+test('a pool\'s price is said the way people say it, never as the raw-unit ratio', () => {
+  assert.equal(poolPriceText(2466055199338, 9, 35101886, 6), '0.01423');
+  assert.equal(poolPriceText(35101886, 6, 2466055199338, 9), '70.25');
+  assert.equal(poolPriceText(0, 9, 1, 6), null);
+  assert.equal(ratioText(1n, 3n), '0.3333');
+  assert.equal(ratioText(0n, 3n), '0');
+  // Dollars for one whole XRS: numerator × 10^9 / denominator / 10^6.
+  const at = {numerator: '35101886', denominator: '2466055199338'};
+  assert.ok(Math.abs(samplePrice(at) - 0.014234) < 1e-6);
+  assert.equal(samplePicoDollars(at), 14234022826n);
+});
+
+test('fees and shares are percents in the reader\'s writing, never 100% unless it is all', () => {
+  assert.equal(percentText(feeFraction(30), 'en-US'), '0.3%');
+  assert.equal(percentText(feeFraction(30), 'de-DE'), '0,3 %');
+  assert.equal(percentText(feeFraction(100), 'en-US'), '1%');
+  assert.equal(feeFraction(10_000), null);
+  assert.equal(shareFraction(5, 5), 1);
+  assert.equal(percentText(shareFraction(999999, 1000000), 'en-US'), '99.99%');
+  assert.equal(percentText(shareFraction(1, 10_000_000), 'en-US'), '<0.01%');
+  assert.equal(shareFraction(6, 5), null);
+  assert.equal(percentText(null), '—');
+});
+
+test('a contract\'s kind is plain words; an unknown one is the node\'s name in sentence case', () => {
+  assert.deepEqual(contractKind('Swap'), {name: 'Liquidity pool', known: true});
+  assert.deepEqual(contractKind('PqKeyRegistry'), {name: 'Post-quantum key registry', known: true});
+  assert.deepEqual(contractKind('TimeLockV2'), {name: 'Time lock v2', known: false});
+  assert.deepEqual(contractKind(''), {name: 'Contract', known: true});
+  assert.equal(clean('x‮USDC\n  coin'), 'xUSDC coin');
+  assert.equal(clean('a'.repeat(50), 10), 'a'.repeat(9) + '…');
+  const tokens = new Map(TOKENS.map(row => [row.token_id, row]));
+  assert.equal(pairName(poolShape(POOLS[0]), tokens), 'wXRS / xUSDC');
+  assert.equal(pairName(poolShape(POOLS[0]), new Map()), 'xrs_native / xeris_usdc');
+  assert.equal(poolShape({token_a: 'a', token_b: 'b', reserve_a: -1, reserve_b: 1}), null);
+});
+
+test('the price line holds level until a change, then moves straight to the new level', () => {
+  assert.equal(stepPath([10, 50, 90], [100, 80, 60], 120), 'M10,100H50V80H90V60H120');
+  assert.equal(stepPath([], [], 10), '');
+  assert.equal(heldIndex([10, 50, 90], 70), 1);
+  assert.equal(heldIndex([10, 50, 90], 5), 0);
+  assert.equal(heldIndex([], 5), -1);
+});
+
+// ---- Pages ---------------------------------------------------------------------------
+
+test('Tokens: the menu word with its bubble, one sentence, and each token\'s supply in whole units with its worth', async () => {
+  const {tree, unmount} = await settle('tokens');
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Tokens');
+  assert.deepEqual(terms(all(tree, node => node.type === 'header')[0]), ['token']);
+  assert.match(words(all(tree, cls('page-lede'))[0]), /^Every token on Xeris/);
+  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Token', 'Token ID', 'Total supply', 'Decimals']);
+  // At most two bubbles in a table, on the headings that hide a meaning.
+  assert.deepEqual(terms(all(tree, node => node.type === 'thead')[0]), ['token-id', 'total-supply']);
+  const rows = all(tree, node => node.type === 'tr').slice(1);
+  assert.match(words(rows[0]), /xUSDCXeris USD Coinxeris_usdc35\.101886 xUSDC\$35\.106/);
+  assert.match(words(rows[1]), /wXRSWrapped XRSxrs_native2,466\.055199338 wXRS\$35\.099/);
+  const worth = all(rows[0], node => node.type === 'fiat')[0];
+  assert.equal(worth.props['data-micros'], '35101886');
+  assert.equal(all(rows[1], node => node.type === 'fiat')[0].props['data-raw'], '2466055199338');
+  assert.deepEqual(links(rows[0]), [{to: '/token/xeris_usdc', text: 'xUSDC'}]);
+  for (const cell of all(tree, node => node.type === 'td')) assert.ok(cell.props['data-label'], 'each cell is labelled for the phone card');
+  assert.doesNotMatch(words(tree), /Max supply|MAX|TOKEN ID/);
+  unmount();
+});
+
+test('one token: a record heading, the supply with its worth, the bubbles, and where the supply is when no holder is listed', async () => {
+  const {tree, api, unmount} = await settle('token', {params: {id: 'xeris_usdc'}});
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Token xUSDC');
+  assert.deepEqual(links(all(tree, cls('record-head'))[0])[0], {to: '/tokens', text: 'Back to Tokens'});
+  assert.equal(words(all(tree, cls('record-id'))[0]), 'xeris_usdc');
+  assert.equal(all(tree, cls('record-tile')).length, 1);
+  const lead = all(tree, cls('market-lead'))[0];
+  assert.match(words(lead), /Total supply35\.101886 xUSDC\$35\.101 xUSDC = \$1\.00/);
+  assert.deepEqual(terms(tree), ['total-supply', 'decimals', 'holders']);
+  const facts = words(all(tree, cls('market-facts'))[0]);
+  assert.match(facts, /NameXeris USD CoinDecimals6HoldersAll of it is held in the wXRS \/ xUSDC pool\.Supply limit1,000,000,000 xUSDCTraded inwXRS \/ xUSDC pool/);
+  assert.ok(links(tree).some(item => item.to === '/contract/' + PRICE_POOL && item.text === 'All of it is held in the wXRS / xUSDC pool.'));
+  assert.doesNotMatch(words(tree), /No holders found|Created by/);
+  assert.deepEqual(new Set(api.calls), new Set(['token', 'tokens', 'holders', 'pools']));
+  unmount();
+});
+
+test('one token with listed holders counts them and lists each with its share of the supply', async () => {
+  const api = fakeApi({holders: [{address: V1, balance: 35101886}]});
+  const {tree, unmount} = await settle('token', {params: {id: 'xeris_usdc'}, api});
+  assert.match(words(all(tree, cls('market-facts'))[0]), /Holders1Supply limit/);
+  const table = all(tree, cls('market-holders'))[0];
+  assert.equal(words(table).replace(/^.*Share of supply/, ''), shortIdentifier(V1) + 'Validator35.101886 xUSDC$35.10100%');
+  unmount();
+});
+
+test('a token that is not there says so, and one that cannot be read offers another try', async () => {
+  let made = await settle('token', {params: {id: 'nope'}});
+  assert.match(words(made.tree), /Token not found/);
+  made.unmount();
+  made = await settle('token', {params: {id: 'xeris_usdc'}, api: fakeApi({token: () => Promise.reject(new Error('down'))})});
+  assert.match(words(made.tree), /This token could not be loaded\s*The network could not be reached\.\s*Try again/);
+  made.unmount();
+  const loading = page('tokens');
+  assert.match(words(loading.render()), /Loading…/);
+  loading.unmount();
+});
+
+test('Pools: the pair as the chain writes it, the price people say, what it holds with its worth, the fee; no unmeasured figures', async () => {
+  const {tree, unmount} = await settle('pools');
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Pools');
+  const card = all(tree, cls('market-pool'))[0];
+  assert.equal(words(all(card, cls('market-pool-title'))[0]), 'wXRS / xUSDC');
+  const shown = words(card);
+  assert.match(shown, /XRS price1 XRS = \$0\.014231 wXRS = 0\.01423 xUSDC/);
+  assert.match(shown, /Liquidity\$70\.202,466\.06 wXRS\$35\.0935\.10 xUSDC\$35\.10/);
+  assert.match(shown, /Pool fee0\.3%/);
+  assert.deepEqual(terms(card), ['xrs-price', 'liquidity', 'pool-fee']);
+  assert.ok(links(card).some(item => item.to === '/contract/' + PRICE_POOL && item.text === 'View pool'));
+  // The node's apr, volume and value fields are not measured figures, and the raw ratio is never shown.
+  assert.doesNotMatch(shown, /0\.05\b|0\.0332|70\.2037|0\.00001423|WXRS|XUSDC|VIEW/);
+  unmount();
+});
+
+test('without a price the pool still reads in its own terms', async () => {
+  const {tree, unmount} = await settle('pools', {price: false});
+  assert.match(words(all(tree, cls('market-pool'))[0]), /XRS price1 wXRS = 0\.01423 xUSDCLiquidity2,466\.06 wXRS35\.10 xUSDCPool fee0\.3%/);
+  unmount();
+});
+
+test('Contracts: plain kinds as words, the network as owner, an owner address as a link, and active as a word', async () => {
+  const {tree, unmount} = await settle('contracts');
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Contracts');
+  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Contract', 'Kind', 'Owner', 'Status']);
+  assert.deepEqual(terms(all(tree, node => node.type === 'thead')[0]), ['contract-owner']);
+  const rows = all(tree, node => node.type === 'tr').slice(1);
+  assert.match(words(rows[0]), /^xeris_pq_keysPost-quantum key registryNetworkActive$/);
+  assert.match(words(rows[1]), /^xrs-xusdc-mainnet-v1wXRS \/ xUSDC poolLiquidity poolHJBaUVbGbRm1…4cMuR315iXActive$/);
+  assert.ok(links(rows[1]).some(item => item.to === '/account/' + OWNER));
+  // A kind is never a boxed chip.
+  for (const cell of all(tree, node => node.props?.['data-label'] === 'Kind')) assert.deepEqual(all(cell, node => /chip|badge|rounded|uppercase/.test(node.props?.className || '')), []);
+  unmount();
+});
+
+test('a pool\'s page: named by its pair, the pool first, its facts beside it, its history, and the raw state closed at the end', async () => {
+  const {tree, loads, unmount} = await settle('contract', {params: {id: PRICE_POOL}});
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'wXRS / xUSDC pool');
+  assert.deepEqual(links(all(tree, cls('record-head'))[0])[0], {to: '/pools', text: 'Back to Pools'});
+  const lead = words(all(tree, cls('market-lead'))[0]);
+  assert.match(lead, /1 XRS = \$0\.01423.*\$70\.20.*2,466\.055199338 wXRS.*35\.101886 xUSDC.*0\.3%/);
+  const facts = words(all(tree, cls('market-facts'))[0]);
+  assert.match(facts, /KindLiquidity poolOwnerHJBaUVbGbRm1…4cMuR315iXTokenswXRSxUSDCShare of supplywXRS 100%xUSDC 100%Created inBlock 27,201StatusActive/);
+  assert.deepEqual(loads, ['all']);
+  const frame = all(tree, cls('chart-frame'))[0];
+  assert.match(words(frame), /^Price over time/);
+  assert.deepEqual(all(frame, node => node.type === 'button').map(words), ['7 days', '30 days', '90 days', 'All', 'Show table']);
+  const step = all(frame, cls('market-step'))[0];
+  assert.match(step.props.d, /^M[\d.]+,[\d.]+H[\d.]+V[\d.]+H/);
+  // No round dot anywhere in the drawing.
+  assert.deepEqual(all(frame, node => node.type === 'circle'), []);
+  const events = all(tree, cls('market-events'))[0];
+  const rows = all(events, node => node.type === 'tr').slice(1);
+  assert.equal(rows.length, 3, 'only the changes, newest first');
+  assert.match(words(rows[2]), /Pool created709\.7 wXRS10\.099031 xUSDC\$0\.01423/);
+  assert.ok(links(rows[0]).some(item => item.to === '/tx/' + SIG));
+  const raw = all(tree, cls('market-raw'))[0];
+  assert.equal(raw.type, 'details');
+  assert.ok(!raw.props.open);
+  assert.equal(words(all(raw, node => node.type === 'summary')[0]), 'Contract state as the node reports it');
+  assert.doesNotMatch(words(tree), /read-only|raw token units/i);
+  assert.doesNotMatch(words(tree), /SWAP|XRS-XUSDC|Contract Data|Reserve A/);
+  unmount();
+});
+
+test('a pool\'s page is whole without its history when the module cannot be fetched', async () => {
+  const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}, importModule: () => Promise.reject(new Error('missing'))});
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'wXRS / xUSDC pool');
+  assert.doesNotMatch(words(tree), /Price over time|Pool history|Loading/);
+  assert.equal(all(tree, cls('market-raw')).length, 1);
+  unmount();
+});
+
+test('a pool\'s page is whole without its history when the history read gives nothing', async () => {
+  const importModule = async path => path === './charts.mjs' ? chartsModule : {createPriceHistory: () => ({load: async () => null})};
+  const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}, importModule});
+  assert.doesNotMatch(words(tree), /Price over time|Pool history/);
+  unmount();
+});
+
+test('a pool opened from Contracts goes back to Contracts; on Testnet no history is asked for', async () => {
+  let fetched = 0;
+  const importModule = async () => { fetched++; throw new Error('not asked'); };
+  const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}, location: {state: {from: 'contracts'}}, network: 'testnet', importModule});
+  assert.deepEqual(links(all(tree, cls('record-head'))[0])[0], {to: '/contracts', text: 'Back to Contracts'});
+  assert.equal(fetched, 0);
+  unmount();
+});
+
+test('another contract: its kind as the title, its plain facts, the registry\'s addresses and the same closed raw state', async () => {
+  const {tree, unmount} = await settle('contract', {params: {id: 'xeris_pq_keys'}});
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Post-quantum key registry');
+  assert.deepEqual(links(all(tree, cls('record-head'))[0])[0], {to: '/contracts', text: 'Back to Contracts'});
+  assert.match(words(all(tree, cls('market-facts'))[0]), /KindPost-quantum key registryOwnerNetworkCreated inAt the start of the chainStatusActiveRegistered keys3/);
+  assert.ok(words(tree).includes('Registered addresses' + shortIdentifier(V1) + 'Validator'));
+  // Byte lists stay on one line each in the raw state.
+  assert.match(words(all(tree, node => node.type === 'pre')[0]), /\[103, 165, 7\]/);
+  unmount();
+});
+
+test('an address the module does not draw shows the compiled view', () => {
+  const made = page('validators');
+  assert.match(words(made.render()), /compiled view/);
+});
+
+test('every fixed text is sentence case and free of disclaimers', () => {
+  for (const value of MARKET_TEXT) {
+    assert.doesNotMatch(value, /read-only|not financial|disclaimer|about these values/i, value);
+    assert.ok(!/[A-Z]{4,}/.test(value.replace(/XRS|USDC/g, '')), value);
+  }
+});
+
+test('the page\'s styles use tokens, shape tokens and no capitals', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|text-transform:uppercase|letter-spacing:\.[1-9]/i);
+  for (const corner of [...css.matchAll(/border(?:-[a-z]+){0,2}-radius:([^;}]+)/g)].map(match => match[1]))
+    assert.match(corner, /^(?:0|var\(--x-radius(?:-small|-card)?,(?:4|6|10)px\))$/, 'corner ' + corner);
+  assert.doesNotMatch(css, /border-(?:left|right):\s*[2-9]px/);
+  assert.match(css, /@media\(max-width:767px\)/);
+});
+
+test('the build publishes the page module without preloading it and routes the five addresses through it', () => {
+  const read = path => readFileSync(new URL('../dist/' + path, import.meta.url), 'utf8');
+  assert.ok(read('market-views.mjs').includes('createMarketViews'));
+  assert.ok(!read('index.html').includes('href="/market-views.mjs"'));
+  const bundle = read('assets/explorer-ui.js');
+  for (const [path, view, fallback] of [['/tokens', 'tokens', 'iv'], ['/token/:id', 'token', 'cv'], ['/pools', 'pools', 'pv'], ['/contracts', 'contracts', 'uv'], ['/contract/:id', 'contract', 'dv']])
+    assert.ok(bundle.includes(`path:"${path}",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:${fallback},{view:"${view}",Fallback:${fallback}})`), path);
+  const styles = read('experience.css');
+  assert.ok(styles.indexOf('.market-card') > 0 && styles.indexOf('.market-card') < styles.lastIndexOf('.name-tag{padding:0'));
+});
