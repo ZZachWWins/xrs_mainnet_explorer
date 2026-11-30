@@ -1136,11 +1136,6 @@
       "replace": ", one of $1 actions in this transaction"
     },
     {
-      "match": "^(.+), one of (\\d+) actions in this transaction$",
-      "example": "to itself, one of 3 actions in this transaction",
-      "replace": "$1, one of $2 actions in this transaction"
-    },
-    {
       "match": "^Validator · (.+)$",
       "example": "Validator · Alpha",
       "replace": "Validator · $1"

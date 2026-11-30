@@ -180,7 +180,7 @@ def build():
     code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
     # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
     # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
-    for name in ('ui_money', 'ui_home'):
+    for name in ('ui_money', 'ui_home', 'ui_text'):
         if (ROOT / f'{name}.py').exists():
             code, extra = importlib.import_module(name).apply(code)
             reliability_count += extra

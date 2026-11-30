@@ -593,6 +593,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       const priced=part.native===true&&typeof part.raw==='string';
       return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,value),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
     }
+    if(part.type==='note')return h('span',{key:index,className:'tx-note'},value);
     return value;
   }
 

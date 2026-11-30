@@ -104,7 +104,8 @@ function compose(row, wallet) {
   if (said) {
     // "Native transfer +2": the row shows one action of a transaction that had more.
     const extra = typeof row.type === 'string' && row.type.length <= 80 ? /\+([1-9]\d{0,2})$/.exec(row.type) : null;
-    return extra ? sentence(said.verb, said.parts, `, one of ${Number(extra[1]) + 1} actions in this transaction`) : said;
+    // The closing note is its own part, so a view can render it on its own and every language can translate it whole.
+    return extra ? sentence(said.verb, said.parts, {type: 'note', value: `, one of ${Number(extra[1]) + 1} actions in this transaction`}) : said;
   }
   // Unknown kind or too little to go on: say only who made it.
   const maker = id(row.signer) || from, involved = Boolean(wallet) && (to === wallet || from === wallet);

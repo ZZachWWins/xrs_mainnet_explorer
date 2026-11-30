@@ -19,7 +19,7 @@ const toC = {to: C, toKind: 'address'}, pool = {to: 'pool-1', toKind: 'contract'
 const row = (kind, extra = {}, wallet = null) => { const value = {...base, kind, ...extra}; return {...value, direction: direction(value, wallet)}; };
 const say = (kind, extra, wallet = null) => describeActivity(row(kind, extra, wallet), {wallet});
 
-const PART_KEYS = {text: 'type,value', address: 'type,value', contract: 'type,value', token: 'type,value', amount: 'type,value,raw,native'};
+const PART_KEYS = {text: 'type,value', note: 'type,value', address: 'type,value', contract: 'type,value', token: 'type,value', amount: 'type,value,raw,native'};
 /** Everything that must hold for any result, whatever went in. */
 function wellFormed(result, context = '') {
   assert.equal(typeof result.verb, 'string', context); assert.ok(result.verb.length > 0, context);
@@ -199,7 +199,7 @@ test('rows straight from the feed read correctly, for the archive and for the li
   const multi = tx({type: 'native_transfer', from: C, to: T, amount_raw: '1000000000'}, {signer: C});
   multi.instructions.push({index: 1, decoded: {type: 'native_transfer', from: C, to: A, amount_raw: '7000000000'}}, {index: 2, decoded: {type: 'contract_call', contract_id: 'pool-1', method: 'swap'}});
   const shared = wellFormed(describeActivity(activityFromArchive(multi, A), {wallet: A}));
-  assert.equal(shared.headline, `This wallet received 7 XRS from ${sC}, one of 3 actions in this transaction`); assert.equal(shared.parts.at(-1).type, 'text');
+  assert.equal(shared.headline, `This wallet received 7 XRS from ${sC}, one of 3 actions in this transaction`); assert.equal(shared.parts.at(-1).type, 'note'); assert.equal(shared.parts.at(-1).value, ', one of 3 actions in this transaction');
   assert.equal(say('stake', {...xrs(5), type: 'Stake +1'}).headline, `${sA} staked 5 XRS, one of 2 actions in this transaction`);
   for (const type of ['Stake +0', 'Stake +1000', 'Stake + 1', '+1 Stake', 'Stake +1x', 7, null, 'x'.repeat(200) + ' +1']) assert.equal(say('stake', {...xrs(5), type}).headline, `${sA} staked 5 XRS`);
   assert.equal(say(null, {type: 'Recorded transaction +2'}).headline, `${sA} made a transaction`);
