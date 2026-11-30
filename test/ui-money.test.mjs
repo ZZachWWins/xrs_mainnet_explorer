@@ -477,9 +477,8 @@ test('token units are never given a money value: pools, tokens and contracts sta
 });
 
 test('with the real money module a value reads like the amount beside it: the currency symbol and the figure', async t => {
-  let modules;
-  try { modules = await Promise.all(['money', 'money-views', 'glossary'].map(name => import(`../src/${name}.mjs`))); }
-  catch { t.skip('experience modules are not present'); return; }
+  // These modules are part of the tree: one that fails to load is a failure here, not a skipped test.
+  const modules = await Promise.all(['money', 'money-views', 'glossary'].map(name => import(`../src/${name}.mjs`)));
   const [{createMoney}, {createMoneyViews}, {createGlossary}] = modules, now = Date.UTC(2026, 10, 30, 12, 0, 0);
   // 1 XRS = $0.01423: 1e9 raw units * 1423 / 1e8 = 14,230 millionths of a dollar.
   let price = null;

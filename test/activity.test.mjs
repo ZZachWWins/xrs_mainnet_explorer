@@ -77,8 +77,11 @@ test('a failed block-time read is retried later instead of being remembered as m
   assert.equal(await times.load(5), null);
   online = true; assert.equal(await times.load(5), null); assert.equal(reads, 1);
   clock = 20_001; assert.equal(await times.load(5), 1_795_000_000_005); assert.equal(reads, 2);
-  const cancelled = createBlockTimes({...fast, readers: [async () => assert.fail('must not read after navigation')]});
+  // Counted, not failed from inside: a reader that throws is caught and retried later, so an assert.fail there could never fail this test.
+  let afterNavigation = 0;
+  const cancelled = createBlockTimes({...fast, readers: [async slot => { afterNavigation++; return 1_795_000_000_000 + slot; }]});
   await cancelled.resolve([1, 2, 3], {active: () => false});
+  assert.equal(afterNavigation, 0, 'must not read after navigation');
 });
 
 test('a rate-limited source is paced, backed off and retried until every row has its time', async () => {
@@ -273,15 +276,19 @@ test('an address with no archived activity is an honest empty answer, with any l
 
 test('an unavailable archive falls back to the live node and says so; Testnet never contacts the archive', async () => {
   const rows = Array.from({length: 30}, (_, i) => liveRow(i + 1, 100 - i));
-  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('archive rows must not be requested')};
+  // Calls the archive must not get are recorded, not failed from inside: the feed catches an archive error and falls back to the node.
+  const asked = [];
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { asked.push('archive rows'); throw new Error('archive rows must not be requested'); }};
   const page = await createActivityFeed({api: liveApi(rows), history: down, address: WALLET, pageSize: 25}).page(0);
   assert.deepEqual([page.mode, page.reason, page.rows.length, page.total, page.pageCount, page.hasNext, page.complete], ['live', 'UNAVAILABLE', 25, 30, 2, true, false]);
   const broken = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), page: async () => { throw Object.assign(new Error('x'), {code: 'INVALID_ARCHIVE'}); }};
   assert.equal((await createActivityFeed({api: liveApi(rows), history: broken, address: WALLET}).page(0)).mode, 'live');
-  const testnet = {network: 'testnet', readiness: async () => assert.fail('no archive on Testnet'), page: async () => assert.fail('no archive on Testnet')};
+  const testnet = {network: 'testnet', readiness: async () => { asked.push('Testnet readiness'); throw new Error('no archive on Testnet'); },
+    page: async () => { asked.push('Testnet rows'); throw new Error('no archive on Testnet'); }};
   const recent = await createActivityFeed({api: liveApi(rows.slice(0, 3)), history: testnet}).page(0);
   assert.deepEqual([recent.mode, recent.reason, recent.rows.length, recent.complete], ['live', 'disabled', 3, true]);
   await assert.rejects(createActivityFeed({api: {accountTransactions: async () => { throw Error('offline'); }}, history: down, address: WALLET}).page(0));
+  assert.deepEqual(asked, []);
 });
 
 test('refresh surfaces only transactions that are actually new', async () => {
@@ -361,7 +368,9 @@ test('the wallet page lists every transaction with its date and time, direction 
 });
 
 test('when the archive is down the wallet still lists live rows and labels the list as recent only', async () => {
-  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('no archive rows'), record: async () => { throw Error('down'); }};
+  // A request for archive rows is recorded, not failed from inside: the page catches an archive error, so assert.fail there could never fail this test.
+  const asked = [];
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { asked.push('archive rows'); throw Error('no archive rows'); }, record: async () => { throw Error('down'); }};
   const api = {...liveApi([liveRow(1, 50), liveRow(2, 40)]), block: async slot => ({slot, poh_timestamp: Date.UTC(2026, 10, 29, 12, 0, 0)})};
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api, blockTimes: createBlockTimes({...fast, readers: [async slot => (await api.block(slot)).poh_timestamp]})}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
   try {
@@ -370,6 +379,7 @@ test('when the archive is down the wallet still lists live rows and labels the l
     assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Load full history').length, 1);
     // Without the archive the first activity is unknown, and no page of the node's list would show it.
     assert.match(text(tree), /First activity\s+—/); assert.doesNotMatch(text(tree), /Open the last page/);
+    assert.deepEqual(asked, []);
   } finally { ui.dispose(); }
 });
 

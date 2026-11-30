@@ -157,7 +157,10 @@ test('a non-JSON type, a failed status, an oversized body, a redirect or a slow 
 });
 
 test('anything but a plain GET of the rates path is refused before the source is asked', async () => {
-  const never = async () => assert.fail('the rate source must not be asked');
+  // Counted, not failed from inside: the function answers a source that throws with a plain "unavailable", so an
+  // assert.fail in the source would be swallowed and the refusals below would still read as 405 or 400.
+  let asked = 0;
+  const never = async () => { asked++; throw new Error('the rate source must not be asked'); };
   const handler = createRatesFunction({fetchImpl: never, clock: () => NOON});
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) {
     const response = await get(handler, '/api/rates', {method});
@@ -176,6 +179,7 @@ test('anything but a plain GET of the rates path is refused before the source is
   // Not a real Request: still an answer, never a throw.
   for (const [bad, status] of [[{method: 'GET', url: 5}, 400], [{method: 'GET', url: 'https://explorer.example/api/rates\\x'}, 400], [{method: 'GET', url: 'x'.repeat(3000)}, 400],
     [{method: 'GET'}, 400], [{}, 405], [null, 405], [undefined, 405]]) assert.equal((await handler(bad)).status, status);
+  assert.equal(asked, 0, 'the rate source must not be asked');
   // The deployed handler is the same function with the real source; a refused request never reaches it.
   assert.equal(typeof defaultHandler, 'function');
   assert.deepEqual(await served(await get(defaultHandler, '/api/rates', {method: 'POST'}), 405), {error: {code: 'method_not_allowed'}});

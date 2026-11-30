@@ -3,7 +3,7 @@
 // the direction filter and the CSV download, on pages that stay calm: one sentence-case
 // heading per section, a "?" on the words that need one, no disclaimers. Every view must also read the
 // same when no experience kit is available.
-import test from 'node:test';
+import test, {afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createHistoryViews, blockPageWindow, csvCell, activityCsv, collectActivity, saveTextFile, CSV_COLUMNS, EXPORT_ROW_CAP} from '../src/history-views.mjs';
@@ -36,7 +36,12 @@ const liveApi = (rows, calls = []) => ({
   accountTransactions: async (address, page, size) => { calls.push(['account', address, page, size]); return {data: rows.slice((page - 1) * size, page * size), pagination: {total: rows.length, page, page_size: size, total_pages: Math.max(1, Math.ceil(rows.length / size))}}; },
   transactions: async (page, size) => { calls.push(['all', page, size]); return {data: rows.slice((page - 1) * size, page * size), pagination: {total: rows.length, page, page_size: size, total_pages: Math.max(1, Math.ceil(rows.length / size))}}; },
   block: async () => null});
-const liveOnly = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('no archive rows'), record: async () => { throw new Error('down'); }};
+// A request a fake archive must never get is recorded here and checked after every test. An assert.fail inside the
+// fake would be caught by the page, which shows an archive error as live rows or an error state, and so could never fail.
+const refused = [];
+const refuse = what => { refused.push(what); throw new Error(what); };
+afterEach(() => assert.deepEqual(refused.splice(0), [], 'a request was made that must not be'));
+const liveOnly = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => refuse('no archive rows'), record: async () => { throw new Error('down'); }};
 const quietTimes = () => createBlockTimes({minIntervalMs: 0, sleep: async () => {}, readers: []});
 
 // Minimal recursive renderer: expands function components with per-instance hook state.
@@ -279,7 +284,7 @@ test('with no price the table shows the amount alone, with no empty line kept un
 });
 
 test('Testnet shows no value', async () => {
-  const testnet = {network: 'testnet', readiness: async () => assert.fail('no archive on Testnet'), page: async () => assert.fail('no archive on Testnet')};
+  const testnet = {network: 'testnet', readiness: async () => refuse('no archive on Testnet'), page: async () => refuse('no archive on Testnet')};
   const ui = walletView(testnet, liveApi([liveRow(1, 50), liveRow(2, 40)]), {price: false});
   try {
     const tree = await ui.ready();
@@ -590,7 +595,7 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
   const reads = [];
   const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}),
     page: async (kind, cursor) => { reads.push(cursor); const start = cursor ? Number(cursor) : 0; return {coverage, data: blocks.slice(start, start + 100), cursor: start + 100 < blocks.length ? String(start + 100) : null, snapshot_tip: {slot: 1000}}; },
-    record: async () => assert.fail('no record')};
+    record: async () => refuse('no record')};
   const list = recordView(client, 'blocks', 'blocks', {tags: {[VALIDATOR]: 'Validator · Atlas'}});
   try {
     let tree = await list.ready();
@@ -718,9 +723,8 @@ test('with no kit every maintained view renders, links and explains itself exact
 });
 
 test('the maintained views work with the real experience modules', async t => {
-  let modules;
-  try { modules = await Promise.all(['money-views', 'glossary', 'plain'].map(name => import(`../src/${name}.mjs`))); }
-  catch { t.skip('experience modules are not present'); return; }
+  // These modules are part of the tree: one that fails to load is a failure here, not a skipped test.
+  const modules = await Promise.all(['money-views', 'glossary', 'plain'].map(name => import(`../src/${name}.mjs`)));
   const [moneyViews, glossary, plain] = modules;
   const transfer = archived(1, 990, {to: VALIDATOR, amount: '200000000000'});
   const ui = mount(React => {
