@@ -20,6 +20,9 @@ const row = (kind, extra = {}, wallet = null) => { const value = {...base, kind,
 const say = (kind, extra, wallet = null) => describeActivity(row(kind, extra, wallet), {wallet});
 
 const PART_KEYS = {text: 'type,value', note: 'type,value', address: 'type,value', contract: 'type,value', token: 'type,value', amount: 'type,value,raw,native'};
+// An XRS amount says its exact raw value; a token amount carries its exact units and its token instead,
+// and, once written as whole tokens, what it was written from.
+const keysOf = part => part.type !== 'amount' || part.native ? PART_KEYS[part.type] : 'tokens' in part ? 'type,value,raw,native,units,token,tokens' : 'type,value,raw,native,units,token';
 /** Everything that must hold for any result, whatever went in. */
 function wellFormed(result, context = '') {
   assert.equal(typeof result.verb, 'string', context); assert.ok(result.verb.length > 0, context);
@@ -28,7 +31,7 @@ function wellFormed(result, context = '') {
   assert.equal(result.parts.map(part => part.type === 'address' ? shortAddress(part.value) : part.value).join(''), result.headline, context);
   assert.equal(result.parts.map(partText).join(''), result.headline, context);
   result.parts.forEach((part, index) => {
-    assert.equal(Object.keys(part).join(','), PART_KEYS[part.type], context);
+    assert.equal(Object.keys(part).join(','), keysOf(part), context);
     assert.equal(typeof part.value, 'string', context); assert.ok(part.value.length > 0, context);
     if (part.type === 'text') assert.notEqual(result.parts[index - 1]?.type, 'text', context);
     if (part.type === 'amount') { assert.equal(typeof part.native, 'boolean', context); assert.ok(part.raw === null || /^\d{1,20}$/.test(part.raw), context); }
@@ -122,7 +125,7 @@ test('parts let a view link addresses, contracts and tokens and price the amount
     {type: 'address', value: A}, {type: 'text', value: ' sent '}, {type: 'amount', value: '200 XRS', raw: '200000000000', native: true},
     {type: 'text', value: ' to '}, {type: 'address', value: C}]});
   assert.deepEqual(say('token_transfer', {...toC, ...units(1500)}, C).parts, [
-    {type: 'text', value: 'This wallet received '}, {type: 'amount', value: '1,500 raw units', raw: null, native: false},
+    {type: 'text', value: 'This wallet received '}, {type: 'amount', value: '1,500 raw units', raw: null, native: false, units: '1500', token: TOKEN},
     {type: 'text', value: ' of token '}, {type: 'token', value: TOKEN}, {type: 'text', value: ' from '}, {type: 'address', value: A}]);
   assert.deepEqual(say('contract_call', pool, A).parts, [{type: 'text', value: 'This wallet used the contract '}, {type: 'contract', value: 'pool-1'}]);
   // The wallet being viewed is plain text, never a link to the page the reader is already on.
@@ -175,7 +178,7 @@ test('a stated amount is repeated exactly, and its raw value is passed on only w
   }
   // Token amounts are whole raw units: grouped for reading, singular when one, never scaled or given a raw XRS value.
   const tokenAmount = n => amountPart(say('token_transfer', {...toC, ...units(n), amountRaw: '777'}));
-  assert.deepEqual(tokenAmount('1'), {type: 'amount', value: '1 raw unit', raw: null, native: false});
+  assert.deepEqual(tokenAmount('1'), {type: 'amount', value: '1 raw unit', raw: null, native: false, units: '1', token: TOKEN});
   assert.equal(tokenAmount('0').value, '0 raw units'); assert.equal(tokenAmount('999').value, '999 raw units'); assert.equal(tokenAmount('1000').value, '1,000 raw units');
   assert.equal(tokenAmount('1500000').value, '1,500,000 raw units'); assert.equal(tokenAmount('18446744073709551615').value, '18,446,744,073,709,551,615 raw units');
 });
