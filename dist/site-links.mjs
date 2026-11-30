@@ -1,4 +1,5 @@
 // The Xeris sites the explorer links to. This is the single place to change them.
+// The build (ui_home.py) also reads this list as written: keep each entry's label, description and href plain quoted text.
 // Only https links on these exact hosts are ever rendered.
 export const SITE_LINKS = Object.freeze([
   Object.freeze({id: 'dex', label: 'DEX', description: 'Swap tokens on Xeris', href: 'https://dex.xerisweb.com'}),

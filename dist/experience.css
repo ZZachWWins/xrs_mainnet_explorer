@@ -564,6 +564,11 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
+/* The narrowest phones: the closed menu is named by one short word laid over it, which also gives the field its width.
+   The menu itself stays whole and on top, so a tap opens it and its choices read in full. */
+.explorer-search-type-short{display:none}
+.explorer-search-type.is-short .explorer-search-type-short{display:block;padding:0 26px 0 10px;font:500 16px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.explorer-search-type.is-short select{position:absolute;inset:0;width:100%;max-width:none;color:transparent}
 .explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:46px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 18px;
   border:0;border-radius:0 calc(var(--x-radius,6px) - 1px) calc(var(--x-radius,6px) - 1px) 0;background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .explorer-search button:hover{background:var(--x-brand-hover);color:var(--x-on-brand)}
@@ -923,6 +928,9 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 /* Only a long word ("Marktkapitalisierung") may be hyphenated, and only where it cannot fit whole. */
 .home-stat-label{hyphens:auto;hyphenate-limit-chars:14 6 6}
 :is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1,.home-lede){line-break:strict;word-break:auto-phrase}
+/* A Japanese label breaks only where its translation marks a break (a zero-width space between two words), never
+   inside a katakana word; a label with no such mark still breaks rather than overflow. */
+:lang(ja) .home-stat-label{word-break:keep-all;text-wrap:wrap}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
    stays beside the last word and is never left alone on a second line. */
 .home-stat-label.has-hint{padding-inline-end:24px}
@@ -1038,11 +1046,10 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 }
 @media(max-width:639px){
   /* A Japanese, Chinese or Korean label is often one long word with no space to break at ("累計トランザクション").
-     In a phone's half-width box it is set a size smaller so the word fits on its line whole, and its "?" may
-     take the next line rather than cut the word. */
+     In a phone's half-width box it is set a size smaller; where it still does not fit beside its "?", it takes a
+     second line by the language's own line-breaking rules, and the "?" stays beside its last characters, never
+     alone on a line. */
   :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label{font-size:13px}
-  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label.has-hint{padding-inline-end:0}
-  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label .glossary-hint{margin-inline-end:0}
   #root .home-welcome{margin-bottom:24px}
   .home-lede{font-size:17px}
   .home-stats{--home-gap:12px}

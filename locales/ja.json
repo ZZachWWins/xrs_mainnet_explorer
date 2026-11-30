@@ -367,7 +367,7 @@
     "Lifetime blocks": "累計ブロック数",
     "Lifetime blocks proposed": "累計提案ブロック数",
     "Lifetime blocks proposed: —": "累計提案ブロック数：—",
-    "Lifetime transactions": "累計トランザクション",
+    "Lifetime transactions": "累計​トランザクション",
     "Light": "ライト",
     "Like Days active, it covers the wallet's whole history, not only the range picked. The dates under it show when the streak ran.": "「アクティブな日数」と同じく、選んだ期間だけでなくウォレットの全履歴が対象です。下の日付は、連続した期間がいつだったかを示します。",
     "Liquidity": "流動性",

@@ -38,6 +38,9 @@
 /* Only a long word ("Marktkapitalisierung") may be hyphenated, and only where it cannot fit whole. */
 .home-stat-label{hyphens:auto;hyphenate-limit-chars:14 6 6}
 :is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1,.home-lede){line-break:strict;word-break:auto-phrase}
+/* A Japanese label breaks only where its translation marks a break (a zero-width space between two words), never
+   inside a katakana word; a label with no such mark still breaks rather than overflow. */
+:lang(ja) .home-stat-label{word-break:keep-all;text-wrap:wrap}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
    stays beside the last word and is never left alone on a second line. */
 .home-stat-label.has-hint{padding-inline-end:24px}

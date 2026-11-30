@@ -361,9 +361,12 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),
             h('span',{className:'explorer-search-hints',ref:hintCopies,hidden:true,'aria-hidden':'true'},...HINTS.map(text=>h('span',{key:text},text))),
-            h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}`},
+            // On the narrowest screens the closed field shows one short word over the menu; the open menu and a
+            // screen reader still read every choice in full, "Any type" included.
+            h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}${scope==='auto'&&narrow?' is-short':''}`},
+              scope==='auto'&&narrow&&h('span',{className:'explorer-search-type-short','aria-hidden':'true'},LABELS.typeShort),
               h('select',{'aria-label':LABELS.searchType,value:scope,onChange:event=>{setScope(event.target.value);setError(null);}},
-                ...TYPES.map(([value,label])=>h('option',{key:value,value},value==='auto'&&narrow?LABELS.typeShort:label))),
+                ...TYPES.map(([value,label])=>h('option',{key:value,value},label))),
               icon('chevron','explorer-search-type-icon')),
             h('button',{type:'submit','aria-label':LABELS.search},icon('search','explorer-search-submit-icon'),h('span',null,LABELS.search))),
           h('div',{className:`explorer-search-assist is-${tip?'tip':state}`},

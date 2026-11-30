@@ -550,7 +550,11 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   assert.match(css, /\.home-stat-label\{[^}]*overflow-wrap:break-word/); assert.doesNotMatch(css, /\.home-stat-label\{[^}]*anywhere/);
   assert.match(css, /\.home-stat-label\{hyphens:auto;hyphenate-limit-chars:14 6 6\}/);
   // Japanese, Chinese and Korean break between phrases, never with keep-all (which would stop all breaking).
-  assert.match(css, /word-break:auto-phrase/); assert.doesNotMatch(css, /keep-all/);
+  // The one place it is used is a Japanese figure label, whose translation marks its own break (a zero-width
+  // space), so a katakana word is never cut in two; a label with no mark still breaks rather than overflow.
+  const japaneseLabel = ':lang(ja) .home-stat-label{word-break:keep-all;text-wrap:wrap}';
+  assert.ok(css.includes(japaneseLabel)); assert.match(css, /word-break:auto-phrase/); assert.doesNotMatch(css.replace(japaneseLabel, ''), /keep-all/);
+  assert.equal(JSON.parse(readFileSync(new URL('../locales/ja.json', import.meta.url), 'utf8')).strings['Lifetime transactions'], '累計\u200bトランザクション');
   // A label's "?" keeps its reserved room on the label's last line in every language, so it is never left alone on a line.
   assert.match(css, /\.home-stat-label\.has-hint\{padding-inline-end:24px\}/); assert.match(css, /\.home-stat-label \.glossary-hint\{margin-inline-end:-24px\}/);
   assert.doesNotMatch(css, /home-stat-label(?:\.has-hint)?(?: \.glossary-hint)?\{(?:padding|margin)-inline-end:0\}/);
