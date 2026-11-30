@@ -218,7 +218,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       const response = await read(path + '?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), optional ? {reportError: false} : {});
       if (!Array.isArray(response[key]) || response[key].length > 100) throw new Error('Invalid or oversized list response');
       rows.push(...response[key]);
-      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString()} registered tokens. Direct token links open exact records.` +
+      // The count is written in the explorer's own English form, never the device's: the page
+      // rewrites its numbers into the reader's chosen language, which may not be the device's.
+      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
         (response.omitted_count ? ` ${response.omitted_count} historical records are unavailable in this view.` : ''), context);
       if (!response.next_after) return rows;
       if (typeof response.next_after !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(response.next_after) || seen.has(response.next_after)) throw new Error('Incomplete list response');
