@@ -1,0 +1,1116 @@
+"""Token tables and routes: synthetic public history and a stand-in node only."""
+import base64
+import copy
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import struct
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import cloud_archive as cloud
+import history_index as history
+import test_cloud_archive_independent as fixtures
+import token_tables as tokens
+from wire import b58, describe_instruction, encode, merkle, short, work_hash
+
+ROOT = Path(__file__).resolve().parent
+
+
+def wallet(n):
+    return b58(bytes([n]) * 32)
+
+
+def string(value):
+    raw = value.encode()
+    return struct.pack('<Q', len(raw)) + raw
+
+
+def mint(token, to, amount):
+    return struct.pack('<I', 0) + string(token) + string(to) + struct.pack('<Q', amount)
+
+
+def send(token, sender, receiver, amount):
+    return struct.pack('<I', 1) + string(token) + string(sender) + string(receiver) + struct.pack('<Q', amount)
+
+
+def burn(token, sender, amount):
+    return struct.pack('<I', 2) + string(token) + string(sender) + struct.pack('<Q', amount)
+
+
+def call(contract, method, args):
+    args = args if type(args) is bytes else json.dumps(args).encode()
+    return struct.pack('<I', 4) + string(contract) + string(method) + struct.pack('<Q', len(args)) + args
+
+
+def deploy(contract, params, kind='swap'):
+    return struct.pack('<I', 5) + string(contract) + string(kind) + string(json.dumps(params))
+
+
+def native(sender, receiver, amount):
+    return struct.pack('<I', 11) + string(sender) + string(receiver) + struct.pack('<Q', amount)
+
+
+def tx(seed, signer, *instructions):
+    """A signed-looking transaction: one signature from seed, one key, the given instructions."""
+    vec = lambda values: [list(short(len(values))), *values]
+    signature = hashlib.sha256(b'sig' + seed.to_bytes(4, 'big')).digest() * 2
+    return {'signatures': vec([list(signature)]), 'message': {
+        'header': {'num_required_signatures': 1, 'num_readonly_signed_accounts': 0, 'num_readonly_unsigned_accounts': 0},
+        'account_keys': vec([list(bytes([signer]) * 32)]), 'recent_blockhash': [0] * 32,
+        'instructions': vec([{'program_id_index': 0, 'accounts': vec([]), 'data': vec(list(data))} for data in instructions])}}
+
+
+def signature_of(value):
+    return b58(bytes(value['signatures'][1]))
+
+
+def chain(slots, parent=None, branch=1, txs=None):
+    result, previous = [], [] if parent is None else parent
+    for slot in slots:
+        body = list((txs or {}).get(slot, []))
+        wires = [base64.b64decode(encode(value), validate=True) for value in body]
+        record = {'slot': slot, 'nonce': branch, 'poh_timestamp': (1960 + slot) * 1000, 'proposer': [1] * 32,
+                  'previous_hash': previous, 'poh_hash': [branch] * 32,
+                  'proposer_sig': list(b'XRSRV3\0\0' + bytes.fromhex('a' * 64) + b'\0'),
+                  'merkle_root': list(bytes.fromhex(merkle(wires))), 'transactions': body}
+        record['hash'] = list(bytes.fromhex(work_hash(record)))
+        result.append(record)
+        previous = record['hash']
+    return result
+
+
+# Slot 2 is the fixture's pinned checkpoint and stays empty, so the mints come last, at slot 8.
+POOL = {'token_a': 'xrs_native', 'token_b': 'tok_a', 'amount_a': 1_000_000, 'amount_b': 500, 'fee_bps': 30}
+FIRST = {
+    8: [tx(1, 10, mint('tok_a', wallet(11), 1000), mint('tok_b', wallet(12), 50))],
+    3: [tx(2, 11, send('tok_a', wallet(11), wallet(13), 100)), tx(3, 12, burn('tok_b', wallet(12), 5))],
+    4: [tx(4, 10, deploy('pool_ab', POOL))],
+    5: [tx(5, 13, call('pool_ab', 'swap_a_to_b', {'amount': 1000, 'min_output': 0}))],
+    6: [tx(6, 13, send('bad token', wallet(13), wallet(14), 1), send('tok_a', wallet(13), wallet(14), 10))],
+}
+
+
+class FakeNode:
+    """The node's token, pool and contract lists, answered as the node does: by ID, after a cursor."""
+
+    def __init__(self):
+        self.tokens = {}
+        self.pools = {}
+        self.contracts = {}
+        self.huge = set()
+        self.calls = []
+        self.missing_contracts = set()
+        for token_id, symbol, name in (('tok_a', 'TKA', 'Token A'), ('tok_b', 'TKB', 'Token B'),
+                                       ('xeris_usdc', 'xUSDC', 'Xeris USD Coin'), ('xrs_native', 'wXRS', 'Wrapped XRS')):
+            self.token(token_id, symbol, name)
+        self.pool('pool_ab', 'xrs_native', 'tok_a', 1_001_000, 500)
+
+    def token(self, token_id, symbol, name, created=0, authority=None):
+        self.tokens[token_id] = {'token_id': token_id, 'name': name, 'symbol': symbol, 'decimals': 6,
+                                 'current_supply': 1000, 'max_supply': 10**18, 'mint_authority': authority or wallet(10),
+                                 'mint_policy': 'Standard', 'created_slot': created, 'rwa_metadata': None}
+
+    def pool(self, pool_id, a, b, ra, rb):
+        self.pools[pool_id] = {'pool_id': pool_id, 'token_a': a, 'token_b': b, 'reserve_a': ra, 'reserve_b': rb,
+                               'fee_bps': 30, 'is_active': True}
+        self.contracts[pool_id] = {'contract_id': pool_id, 'type': 'Swap', 'created_slot': 4, 'is_active': True, 'owner': wallet(10)}
+
+    def __call__(self, path, timeout=None):
+        self.calls.append(path)
+        from urllib.parse import parse_qs, urlsplit
+        url = urlsplit(path)
+        query = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
+        if url.path.startswith('/v2/contract/'):
+            ident = url.path[len('/v2/contract/'):]
+            if ident in self.missing_contracts:
+                raise tokens.NodeMissing(ident)
+            if ident in self.pools:
+                pool = self.pools[ident]
+                return {'success': True, 'contract': {'contract_id': ident, 'contract_type': 'Swap', 'is_active': True,
+                                                      'state': {'Swap': dict(pool)}}}
+            value = self.contracts.get(ident)
+            if value is None or 'state' not in value:
+                raise tokens.NodeMissing(ident)
+            return {'success': True, 'contract': value}
+        lists = {'/v2/tokens': ('data', self.tokens), '/v2/pools': ('pools', self.pools),
+                 '/v2/contracts': ('contracts', self.contracts)}
+        field, rows = lists[url.path]
+        limit, after = int(query.get('limit', 100)), query.get('after')
+        ids = sorted(i for i in rows if after is None or i > after)
+        page = ids[:limit]
+        if any(i in self.huge for i in page):
+            body = json.dumps({field: [rows[i] for i in page]}).encode()
+            raise tokens.NodeOversized(body[:200])
+        return {'success': True, field: [copy.deepcopy(rows[i]) for i in page],
+                'next_after': page[-1] if len(ids) > limit else None, 'count': len(rows)}
+
+
+def oracle(path):
+    """Moves, sums and holdings worked out from nothing, straight from the stored transactions."""
+    db = history.readonly(path)
+    try:
+        moves = []
+        for row in db.execute('SELECT slot,position,data FROM transactions ORDER BY slot,position'):
+            value = json.loads(row['data'])
+            outcome = value['status'] if value['status'] in ('confirmed', 'failed') else 'unknown'
+            for ix, instruction in enumerate(value['instructions']):
+                decoded = describe_instruction(base64.b64decode(instruction['data_base64']))[0]
+                if decoded.get('type') in tokens.KINDS and tokens.TOKEN_ID.fullmatch(decoded['token_id']):
+                    moves.append((decoded['token_id'], row['slot'], row['position'], ix, value['signature'],
+                                  tokens.KINDS[decoded['type']], decoded.get('from'), decoded.get('to'),
+                                  decoded['amount_raw'], outcome))
+    finally:
+        db.close()
+    activity, held = {}, {}
+    for token_id, slot, _p, _i, _s, kind, sender, receiver, raw, outcome in moves:
+        a = activity.setdefault(token_id, {'first_seen_slot': slot, 'last_slot': slot, 'sends_confirmed': 0, 'sends_all': 0,
+                                           'mints_confirmed': 0, 'mint_sum_raw': 0, 'burns_confirmed': 0, 'burn_sum_raw': 0,
+                                           'receivers': set()})
+        a['first_seen_slot'], a['last_slot'] = min(a['first_seen_slot'], slot), max(a['last_slot'], slot)
+        a['sends_all'] += kind == 'send'
+        if outcome != 'confirmed':
+            continue
+        a[{'send': 'sends_confirmed', 'mint': 'mints_confirmed', 'burn': 'burns_confirmed'}[kind]] += 1
+        if kind != 'send':
+            a[kind + '_sum_raw'] += int(raw)
+        for address, received in tokens.participants(kind, sender, receiver).items():
+            h = held.setdefault((address, token_id), [slot, slot, 0, 0])
+            h[0], h[1] = min(h[0], slot), max(h[1], slot)
+            h[2] += received
+            h[3] += 1
+            if received:
+                a['receivers'].add(address)
+    for a in activity.values():
+        a['mint_sum_raw'], a['burn_sum_raw'] = str(a['mint_sum_raw']), str(a['burn_sum_raw'])
+        a['receivers_confirmed'] = len(a.pop('receivers'))
+    return sorted(moves), activity, {k: tuple(v) for k, v in held.items()}
+
+
+def kept(path):
+    db = history.readonly(path)
+    try:
+        moves = sorted(tuple(r) for r in db.execute('SELECT * FROM token_move'))
+        activity = {r['token_id']: {k: r[k] for k in r.keys() if k != 'token_id'} for r in db.execute('SELECT * FROM token_activity')}
+        held = {(r['address'], r['token_id']): (r['first_slot'], r['last_slot'], r['received_moves'], r['moves'])
+                for r in db.execute('SELECT * FROM address_token')}
+        return moves, activity, held
+    finally:
+        db.close()
+
+
+def unstarted(test):
+    test.unstarted = True
+    return test
+
+
+class TokenService(unittest.TestCase):
+    """The archive service over a chain with token moves and one pool."""
+    first = FIRST
+
+    def setUp(self):
+        self.fixture = fixtures.IndependentCloudArchiveTests('runTest')
+        with patch.object(fixtures, 'blocks', lambda *_a, **_k: chain(range(1, 9), txs=self.first)):
+            self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.service = self.fixture.service
+        self.outcomes = {}
+        self.service.fetch_receipt = self.observed
+        self.node = FakeNode()
+        self.service.fetch_node = self.node
+        if not getattr(getattr(self, self._testMethodName), 'unstarted', False):
+            self.fixture.start()
+            self.settle()
+
+    def observed(self, signature, slot, *, deadline):
+        """Every instruction ran, unless self.outcomes says otherwise (None: no answer yet)."""
+        record = next(value for value in self.fixture.records if value['slot'] == slot)
+        normalized, txs = history.normalize_block(record, [encode(value) for value in record['transactions']], 'fixture')
+        found = next(value for value in txs if value['signature'] == signature)
+        oks = self.outcomes.get(signature, [True] * len(found['instructions']))
+        if oks is None:
+            return {'receipt': None, 'block': None}
+        failed = next((i for i, ok in enumerate(oks) if not ok), None)
+        return {'receipt': {'slot': slot, 'transaction': {'signatures': found['signatures']}, 'meta': {
+                    'err': None if failed is None else {'InstructionError': [failed, 'ExecutionFailed']},
+                    'instructionOutcomes': [{'index': i, 'ok': ok} for i, ok in enumerate(oks)]}},
+                'block': {'success': True, 'data': {'slot': slot, 'hash': normalized['hash'],
+                          'merkle_root': normalized['merkle_root'], 'transaction_count': len(txs),
+                          'transactions': [{'signature': value['signature']} for value in txs]}}}
+
+    def settle(self, times=3):
+        for _ in range(times):
+            self.service.refresh()
+
+    def grow(self, slots, txs=None, keep=None, branch=7):
+        records = self.fixture.records if keep is None else self.fixture.records[:keep]
+        self.fixture.records = records + chain(slots, records[-1]['hash'], branch=branch, txs=txs)
+        self.fixture.ledger.write_bytes(fixtures.serialized(self.fixture.records))
+        self.fixture.clock = 1960 + self.fixture.records[-1]['slot'] + 30
+        self.service.refresh()
+
+    def state(self, key='tokens_wire_state'):
+        db = history.readonly(self.fixture.index_path)
+        try:
+            row = db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
+            return json.loads(row[0]) if row else None
+        finally:
+            db.close()
+
+    def query(self, sql, params=()):
+        db = history.readonly(self.fixture.index_path)
+        try:
+            return [tuple(r) for r in db.execute(sql, params)]
+        finally:
+            db.close()
+
+    def get(self, path, status=200):
+        code, body = self.service.dispatch(path)
+        self.assertEqual(code, status, (path, body))
+        return body
+
+    def pages(self, path):
+        rows, cursor = [], None
+        while True:
+            body = self.get(path + ('?cursor=' + cursor if cursor else ''))
+            rows.extend(body['data'])
+            cursor = body['next']
+            self.assertEqual(body['truncated'], cursor is not None)
+            if cursor is None:
+                return rows
+
+
+class WireKeeperTests(TokenService):
+    def test_kept_rows_equal_a_count_from_nothing_before_and_after_growth(self):
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+        moves, activity, held = kept(self.fixture.index_path)
+        self.assertEqual(activity['tok_a']['mint_sum_raw'], '1000')
+        self.assertEqual(activity['tok_a']['receivers_confirmed'], 3)
+        self.assertEqual(activity['tok_b']['burn_sum_raw'], '5')
+        state = self.state()
+        self.assertEqual((state['status'], state['through_slot'], state['move_rows'], state['odd_ids']), ('ready', 8, 5, 1))
+        self.assertEqual(state['move_rows'], len(moves))
+        self.grow(range(9, 12), {10: [tx(20, 14, send('tok_b', wallet(12), wallet(15), 7))]})
+        self.settle()
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+        self.assertEqual(self.state()['move_rows'], 6)
+        rows = self.pages('/history/token/tok_a/moves')
+        self.assertEqual([(r['slot'], r['kind']) for r in rows], [(8, 'mint'), (6, 'send'), (3, 'send')])
+        self.assertEqual(rows[0]['block_time_ms'], 1968000)
+
+    @unstarted
+    def test_failed_moves_never_reach_wallets_or_receiving_counts(self):
+        self.outcomes[signature_of(FIRST[3][0])] = [False]
+        self.fixture.start()
+        self.settle()
+        moves, activity, held = kept(self.fixture.index_path)
+        self.assertIn('failed', {m[-1] for m in moves})
+        # The failed send at slot 3 gave wallet 13 nothing; the later send from it still counts
+        # it as a mover, never as a receiver.
+        self.assertEqual(held[(wallet(13), 'tok_a')][2], 0)
+        self.assertEqual(activity['tok_a']['receivers_confirmed'], 2)
+        self.assertEqual(activity['tok_a']['sends_all'] - activity['tok_a']['sends_confirmed'], 1)
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def test_ids_outside_the_pattern_are_counted_and_dropped(self):
+        self.assertEqual(self.state()['odd_ids'], 1)
+        self.assertFalse(self.query("SELECT 1 FROM token_move WHERE token_id='bad token'"))
+        sent = next(r for r in self.get('/history/token/tok_a/moves')['data'] if r['slot'] == 6)
+        self.assertEqual((sent['ix'], sent['to']), (1, wallet(14)))
+
+    @unstarted
+    def test_the_routes_answer_not_ready_at_once_while_the_rows_are_built(self):
+        with patch.object(tokens, 'WIRE_STEP_BLOCKS', 3), patch.object(tokens, 'WIRE_CHUNK_BLOCKS', 2):
+            self.fixture.start()
+            progress = []
+            for _ in range(2):
+                with patch.object(tokens, 'QUERY_VM_STEPS', 0), patch.object(tokens, 'QUERY_SECONDS', 0):
+                    status, body = self.service.dispatch('/history/token/tok_a/moves')
+                self.assertEqual((status, body['error']['code']), (503, 'not_ready'))
+                self.assertIsNone(body['data'])
+                self.assertEqual(body['progress']['tip_slot'], 8)
+                self.assertEqual(set(body['progress']), {'status', 'complete_through_slot', 'tip_slot', 'swept_tokens',
+                                                         'registry_count'})
+                progress.append(body['progress']['complete_through_slot'])
+                self.assertEqual(cloud.answer(status, body)[1]['Retry-After'], str(cloud.RETRY_SECONDS))
+                for path in ('/health', '/history/coverage', '/history/blocks', '/history/daily', '/history/accounts'):
+                    self.assertEqual(self.service.dispatch(path)[0], 200, path)
+                self.assertTrue(self.service.checkpoint()['success'])
+                self.service.refresh()
+            self.assertEqual(progress, [3, 6])
+        self.settle()
+        self.assertEqual(self.state()['status'], 'ready')
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def test_a_later_page_costs_a_bounded_read_however_many_moves_there_are(self):
+        many = {9: [tx(100 + n, 20, *[send('tok_a', wallet(11), wallet(30 + (n % 50)), 1) for _ in range(40)])
+                    for n in range(30)]}
+        self.grow(range(9, 10), many)
+        self.settle(2)
+        self.assertGreater(self.state()['move_rows'], 1200)
+        with patch.object(tokens, 'QUERY_VM_STEPS', 30_000):
+            rows = self.pages('/history/token/tok_a/moves')
+        self.assertEqual(len(rows), 1203)
+        self.assertEqual(rows, sorted(rows, key=lambda r: (r['slot'], r['position'], r['ix']), reverse=True))
+
+    def test_a_reorganisation_takes_back_only_the_replaced_moves_and_expires_cursors(self):
+        self.grow(range(9, 12), {10: [tx(30, 14, send('tok_a', wallet(13), wallet(16), 3))]})
+        self.settle()
+        first = self.get('/history/token/tok_a/moves')
+        self.assertIsNone(first['next'])
+        many = self.get('/history/address/' + wallet(16) + '/tokens')
+        self.assertEqual(many['total'], 1)
+        old = self.service.tokens('token_moves', 'tok_a', {}, None)
+        # A cursor from before: ask for one row a page by hand.
+        with patch.object(tokens, 'PAGE', 1):
+            cursor = self.service.tokens('token_moves', 'tok_a', {}, None)['next']
+        self.assertIsNotNone(cursor)
+        with patch.object(tokens, 'take_back', wraps=tokens.take_back) as taken:
+            self.grow(range(10, 13), {11: [tx(31, 14, send('tok_a', wallet(13), wallet(17), 4))]}, keep=9, branch=9)
+        rows = [r for call_args in taken.call_args_list for r in call_args.args[1]]
+        self.assertEqual([r['slot'] for r in rows], [10])
+        self.settle()
+        self.assertEqual(self.state()['revision'], 1)
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+        self.assertEqual(self.get('/history/address/' + wallet(16) + '/tokens')['total'], 0)
+        self.assertEqual(self.service.dispatch('/history/token/tok_a/moves?cursor=' + cursor)[0], 410)
+        self.assertEqual(old['counted_through_slot'], 11)
+
+    @unstarted
+    def test_a_reorganisation_while_building_starts_from_the_common_ancestor(self):
+        with patch.object(tokens, 'WIRE_STEP_BLOCKS', 3), patch.object(tokens, 'WIRE_CHUNK_BLOCKS', 1):
+            self.fixture.start()
+            self.assertEqual(self.state()['through_slot'], 3)
+            self.grow(range(6, 9), {7: [tx(40, 15, mint('tok_c', wallet(18), 9))]}, keep=5, branch=9)
+            self.assertEqual(self.state()['through_slot'], 6)
+            self.grow(range(9, 10), branch=9)
+        self.settle()
+        self.assertEqual(self.state()['status'], 'ready')
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def store_offline(self, slot_txs):
+        """A transaction stored below the watermark without a replacement, as an offline import into a copy would."""
+        index = history.Index(self.fixture.index_path)
+        try:
+            with history.atomic(index.db):
+                row = index.db.execute('SELECT data FROM transactions LIMIT 1').fetchone()
+                value = json.loads(row[0])
+                value.update(signature='offline' + 'x' * 57, signatures=['offline' + 'x' * 57], slot=slot_txs, status='confirmed',
+                             instructions=[{'index': 0, 'program_id': wallet(1), 'accounts': [],
+                                            'data_base64': base64.b64encode(mint('tok_d', wallet(19), 4)).decode(),
+                                            'decoded': {}}])
+                index.db.execute('INSERT INTO transactions VALUES(?,?,?,?)', (value['signature'], slot_txs, 9, history.canonical(value)))
+        finally:
+            index.close()
+
+    def test_rows_stored_below_the_watermark_without_a_revision_change_are_noticed(self):
+        self.store_offline(3)
+        self.service.refresh()
+        self.assertIn('tok_d', {m[0] for m in kept(self.fixture.index_path)[0]})
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def test_a_replaced_watermark_block_is_noticed(self):
+        index = history.Index(self.fixture.index_path)
+        try:
+            with history.atomic(index.db):
+                state = json.loads(index.meta('tokens_wire_state'))
+                index.setmeta('tokens_wire_state', history.canonical({**state, 'through_hash': 'f' * 64}))
+                index.db.execute("UPDATE token_activity SET sends_all=99 WHERE token_id='tok_a'")
+        finally:
+            index.close()
+        self.service.refresh()
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def test_the_kept_count_of_moves_follows_inserts_and_deletes(self):
+        state = self.state()
+        self.assertEqual(state['move_rows'], self.query('SELECT count(*) FROM token_move')[0][0])
+        self.grow(range(9, 12), {10: [tx(32, 14, send('tok_a', wallet(13), wallet(16), 3)) ]})
+        self.grow(range(10, 12), keep=9, branch=11)
+        self.assertEqual(self.state()['move_rows'], self.query('SELECT count(*) FROM token_move')[0][0])
+
+    def test_a_revision_change_the_call_was_not_told_about_rebuilds_the_rows(self):
+        index = history.Index(self.fixture.index_path)
+        try:
+            with history.atomic(index.db):
+                index.db.execute("UPDATE token_activity SET mint_sum_raw='999' WHERE token_id='tok_a'")
+                index.setmeta('revision', 1)
+                state = tokens.update_token_wire(index, budget=60)
+        finally:
+            index.close()
+        self.assertEqual(state['revision'], 1)
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def test_rows_marked_ready_below_the_current_tip_are_not_served(self):
+        state = self.state()
+        index = history.Index(self.fixture.index_path)
+        try:
+            index.setmeta('tokens_wire_state', history.canonical({**state, 'through_slot': 7}))
+            index.db.commit()
+        finally:
+            index.close()
+        status, body = self.service.dispatch('/history/token/tok_a/moves')
+        self.assertEqual((status, body['error']['code']), (503, 'not_ready'))
+        self.assertEqual(body['progress']['complete_through_slot'], 7)
+
+    def test_a_failure_in_the_wire_keeper_leaves_every_other_route_healthy(self):
+        with patch.object(tokens, 'ingest', side_effect=RuntimeError('token fault')):
+            self.grow(range(9, 11), {9: [tx(33, 14, mint('tok_a', wallet(20), 1))]})
+        self.assertFalse(self.service.failed)
+        status, body = self.service.dispatch('/history/token/tok_a/moves')
+        self.assertEqual((status, body['progress']['status']), (503, 'unavailable'))
+        for path in ('/health', '/history/coverage', '/history/daily', '/history/accounts', '/history/tokens/newest'):
+            self.assertEqual(self.service.dispatch(path)[0], 200, path)
+        self.assertTrue(self.service.checkpoint()['success'])
+        self.settle()
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+        self.assertEqual(self.get('/history/token/tok_a/moves')['counted_through_slot'], 10)
+
+    def test_the_wire_rows_roll_back_with_a_failed_refresh(self):
+        with patch.object(history.Index, 'coverage', side_effect=RuntimeError('late fault')):
+            with self.assertRaises(RuntimeError):
+                self.grow(range(9, 11), {9: [tx(34, 14, mint('tok_a', wallet(20), 1))]})
+        self.assertEqual(self.state()['through_slot'], 8)
+        self.assertNotIn('tok_a', {m[0] for m in kept(self.fixture.index_path)[0] if m[1] == 9})
+        self.service.refresh()
+        self.assertEqual(self.state()['through_slot'], 10)
+
+    def test_late_outcomes_correct_counted_moves(self):
+        sig = signature_of(tx(35, 14, mint('tok_e', wallet(21), 8)))
+        self.outcomes[sig] = None
+        self.grow(range(9, 10), {9: [tx(35, 14, mint('tok_e', wallet(21), 8))]})
+        self.settle(2)
+        self.assertEqual(self.query("SELECT outcome FROM token_move WHERE token_id='tok_e'"), [('unknown',)])
+        self.assertFalse(self.query("SELECT 1 FROM address_token WHERE token_id='tok_e'"))
+        del self.outcomes[sig]
+        self.settle(2)
+        self.assertEqual(self.query("SELECT outcome FROM token_move WHERE token_id='tok_e'"), [('confirmed',)])
+        self.assertEqual(self.query("SELECT receivers_confirmed FROM token_activity WHERE token_id='tok_e'"), [(1,)])
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+
+class MirrorSurvivalTests(TokenService):
+    def mirror(self):
+        return (self.state('tokens_mirror_state')['serving_generation'],
+                self.query('SELECT token_id,generation,read_at_slot FROM token_registry ORDER BY token_id'))
+
+    def test_the_mirror_survives_a_wire_rebuild_and_a_revision_change(self):
+        served, rows = self.mirror()
+        self.assertEqual(served, 1)
+        self.assertEqual([r[0] for r in rows], ['tok_a', 'tok_b', 'xeris_usdc', 'xrs_native'])
+        with patch.object(tokens, 'ingest', side_effect=RuntimeError('token fault')):
+            self.grow(range(9, 10), {9: [tx(90, 14, mint('tok_a', wallet(20), 1))]})
+        self.assertEqual(self.state()['status'], 'unavailable')
+        self.service.fetch_node = None
+        self.grow(range(9, 11), keep=8, branch=21)
+        self.assertEqual(self.state('tokens_mirror_state')['serving_generation'], 1)
+        self.assertEqual([r[:2] for r in self.mirror()[1]], [r[:2] for r in rows])
+        self.assertEqual(self.get('/history/tokens/newest')['data'][0]['token_id'], 'tok_a')
+        # Rows read above the common ancestor are read again.
+        self.assertEqual(self.query("SELECT count(*) FROM token_queue WHERE kind='token'"), [(4,)])
+
+    def test_a_fault_in_the_mirror_leaves_its_state_and_rows_as_they_were(self):
+        before = self.state('tokens_mirror_state')
+        with patch.object(tokens.Mirror, 'token', side_effect=RuntimeError('mirror fault')):
+            self.grow(range(9, 10))
+        self.assertEqual(self.state('tokens_mirror_state'), before)
+        self.assertFalse(self.service.failed)
+        self.assertEqual(self.get('/history/token/tok_b')['data']['symbol'], 'TKB')
+
+
+class ReceiptPriorityTests(TokenService):
+    first = {**FIRST, 7: [tx(50 + n, 16, native(wallet(16), wallet(17), n + 1)) for n in range(6)]}
+
+    @unstarted
+    def test_sixteen_outcomes_a_refresh_with_token_and_pool_instructions_first(self):
+        calls = []
+        def fetch(signature, slot, **kwargs):
+            calls.append(slot)
+            return {'receipt': None, 'block': None}
+        self.service.fetch_receipt = fetch
+        self.fixture.start()
+        # The first refresh has no token rows yet: the ordinary rotation of four.
+        self.assertEqual(len(calls), cloud.RECEIPT_ROTATION)
+        calls.clear()
+        self.service.refresh()
+        self.assertEqual(sorted(calls[:6]), [3, 3, 4, 5, 6, 8])
+        self.assertLessEqual(len(calls), cloud.RECEIPT_BATCH)
+        # The ordinary rotation still goes on after them.
+        self.assertIn(7, calls[6:])
+
+
+class PoolReplayTests(TokenService):
+    def events(self, pool='pool_ab'):
+        return self.query('SELECT slot,kind,amount_in,side,reserve_a,reserve_b FROM pool_event WHERE pool_id=? ORDER BY slot,position,ix',
+                          (pool,))
+
+    def replay(self, pool='pool_ab'):
+        return self.get('/history/pool/%s/prices' % pool)['replay']
+
+    def test_a_confirmed_swap_follows_the_constant_product_rule(self):
+        net = 1000 * 9970 // 10000
+        out = 500 * net // (1_000_000 + net)
+        self.assertEqual(self.events(), [(4, 'pool_created', None, None, '1000000', '500'),
+                                         (5, 'swap', '1000', 'a', '1001000', str(500 - out))])
+        body = self.get('/history/pool/pool_ab/prices')
+        self.assertEqual([row['slot'] for row in body['data']], [5, 4])
+        self.assertEqual(body['replay'], {'status': 'running', 'through_slot': 5, 'waiting_signature': None,
+                                          'stopped_reason': None})
+
+    def test_a_failed_call_is_skipped(self):
+        failed = tx(60, 13, call('pool_ab', 'swap_a_to_b', {'amount': 5, 'min_output': 0}))
+        self.outcomes[signature_of(failed)] = [False]
+        self.grow(range(9, 11), {9: [failed], 10: [tx(61, 13, call('pool_ab', 'swap_b_to_a', {'amount': 7, 'min_output': 0}))]})
+        self.settle()
+        self.assertEqual([e[0] for e in self.events()], [4, 5, 10])
+        self.assertEqual(self.replay()['status'], 'running')
+
+    def test_an_unknown_outcome_makes_the_pool_wait_and_a_late_outcome_resumes_it(self):
+        waiting = tx(62, 13, call('pool_ab', 'swap_a_to_b', {'amount': 5, 'min_output': 0}))
+        self.outcomes[signature_of(waiting)] = None
+        self.grow(range(9, 11), {9: [waiting], 10: [tx(63, 13, call('pool_ab', 'swap_b_to_a', {'amount': 7, 'min_output': 0}))]})
+        self.settle()
+        self.assertEqual([e[0] for e in self.events()], [4, 5])
+        self.assertEqual(self.replay(), {'status': 'waiting', 'through_slot': 5, 'waiting_signature': signature_of(waiting),
+                                         'stopped_reason': None})
+        del self.outcomes[signature_of(waiting)]
+        self.settle()
+        self.assertEqual([e[0] for e in self.events()], [4, 5, 9, 10])
+        self.assertEqual(self.replay()['status'], 'running')
+
+    def test_a_confirmed_unknown_method_stops_that_pool_only(self):
+        other = {'token_a': 'xrs_native', 'token_b': 'tok_b', 'amount_a': 10, 'amount_b': 10, 'fee_bps': 0}
+        self.grow(range(9, 13), {9: [tx(64, 13, deploy('pool_cd', other))],
+                                 10: [tx(65, 13, call('pool_ab', 'remove_liquidity', {'shares': 5}))],
+                                 11: [tx(66, 13, call('pool_ab', 'swap_a_to_b', {'amount': 5, 'min_output': 0}))],
+                                 12: [tx(67, 13, call('pool_cd', 'swap_a_to_b', {'amount': 5, 'min_output': 0}))]})
+        self.settle()
+        self.assertEqual(self.replay(), {'status': 'stopped', 'through_slot': 5, 'waiting_signature': None,
+                                         'stopped_reason': 'unknown_method'})
+        self.assertEqual([e[0] for e in self.events()], [4, 5])
+        self.assertEqual([e[0] for e in self.events('pool_cd')], [9, 12])
+        self.assertEqual(self.replay('pool_cd')['status'], 'running')
+
+    def test_binary_swap_arguments_are_two_little_endian_numbers(self):
+        args = struct.pack('<QQ', 2000, 1)
+        self.grow(range(9, 10), {9: [tx(68, 13, call('pool_ab', 'swap_b_to_a', args))]})
+        self.settle()
+        last = self.events()[-1]
+        self.assertEqual(last[:4], (9, 'swap', '2000', 'b'))
+
+    def test_a_reorganisation_sets_the_replay_back_to_its_last_kept_event(self):
+        self.grow(range(9, 11), {10: [tx(69, 13, call('pool_ab', 'swap_b_to_a', {'amount': 9, 'min_output': 0}))]})
+        self.settle()
+        self.assertEqual([e[0] for e in self.events()], [4, 5, 10])
+        self.grow(range(10, 12), {11: [tx(70, 13, call('pool_ab', 'swap_b_to_a', {'amount': 3, 'min_output': 0}))]},
+                  keep=9, branch=12)
+        self.settle()
+        self.assertEqual([e[:3] for e in self.events()][-1], (11, 'swap', '3'))
+        self.assertEqual([e[0] for e in self.events()], [4, 5, 11])
+
+
+class SeedReplayTests(unittest.TestCase):
+    """The archive's replay of the price pool equals data/price-seed.json, entry by entry."""
+
+    def test_replay_equals_the_committed_seed(self):
+        seed = json.loads((ROOT.parent.parent / 'data' / 'price-seed.json').read_text())
+        instructions = []
+        for n, entry in enumerate(seed['entries']):
+            amounts = entry['amounts']
+            if entry['event'] == 'pool_created':
+                data = deploy(seed['pool_id'], {'token_a': seed['token_a'], 'token_b': seed['token_b'], 'fee_bps': entry['fee_bps'],
+                                                'amount_a': int(amounts['amount_a']), 'amount_b': int(amounts['amount_b'])})
+            elif entry['event'] == 'liquidity_added':
+                a, b = int(amounts['amount_a']), int(amounts['amount_b'])
+                data = call(seed['pool_id'], 'add_liquidity', {'amount_a': a, 'amount_b': b, 'min_amount_a': a,
+                                                               'min_amount_b': b, 'min_lp_shares': 1})
+            else:
+                method = 'swap_' + amounts['direction']
+                # One swap carries binary arguments, as one on Mainnet does.
+                args = struct.pack('<QQ', int(amounts['amount_in']), int(amounts['amount_out'])) if n == 1 else \
+                    {'amount': int(amounts['amount_in']), 'min_output': int(amounts['amount_out'])}
+                data = call(seed['pool_id'], method, args)
+            instructions.append(data)
+        with Synthetic() as index:
+            for n, data in enumerate(instructions):
+                index.block([raw([data], seed=n)], status='confirmed')
+            with history.atomic(index.db):
+                tokens.update_token_wire(index, budget=60)
+            rows = index.db.execute('SELECT kind,reserve_a,reserve_b FROM pool_event WHERE pool_id=? ORDER BY slot',
+                                    (seed['pool_id'],)).fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(e['event'], e['reserve_a'], e['reserve_b']) for e in seed['entries']])
+        self.assertEqual((rows[-1][1], rows[-1][2]), (seed['checked']['reserve_a'], seed['checked']['reserve_b']))
+
+
+def raw(instructions, seed=0, signer=7):
+    """Wire bytes of a transaction, base64; used without a ledger."""
+    signature = hashlib.sha256(b'raw' + seed.to_bytes(8, 'big')).digest() * 2
+    out = short(1) + signature + bytes([1, 0, 0]) + short(1) + bytes([signer]) * 32 + bytes(32) + short(len(instructions))
+    for data in instructions:
+        out += b'\0' + short(0) + short(len(data)) + data
+    return base64.b64encode(out).decode()
+
+
+class Synthetic:
+    """An index with blocks put directly (no ledger, no work hash), for the keepers and routes alone.
+
+    index.block(list_of_wires, status) adds a block; index.block(slot) still reads one.
+    """
+
+    def __enter__(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.index = history.Index(Path(self.directory.name) / 'index.sqlite3', daily=True)
+        self.slot, self.hash = 0, ''
+        return Wrapper(self.index, self.add)
+
+    def add(self, wires, status=None):
+        slot = self.slot + 1
+        block = {'slot': slot, 'hash': hashlib.sha256(b'block%d' % slot).hexdigest(), 'previous_hash': self.hash,
+                 'merkle_root': merkle([base64.b64decode(w) for w in wires]), 'proposer': wallet(1),
+                 'poh_timestamp': 1_800_000_000_000 + slot}
+        normalized, txs = history.normalize_block(block, wires, 'test')
+        with history.atomic(self.index.db):
+            self.index._put(normalized, txs)
+            if status:
+                self.index.db.execute("UPDATE transactions SET data=json_set(data,'$.status',?) WHERE slot=?", (status, slot))
+        self.slot, self.hash = slot, normalized['hash']
+        return slot
+
+    def __exit__(self, *args):
+        self.index.close()
+        self.directory.cleanup()
+
+
+class Wrapper:
+    """The index, with block(wires, status) adding a block and every other attribute passed through."""
+
+    def __init__(self, index, add):
+        object.__setattr__(self, '_index', index)
+        object.__setattr__(self, '_add', add)
+
+    def block(self, value, status=None):
+        if type(value) is list:
+            return self._add(value, status)
+        return self._index.block(value)
+
+    def __getattr__(self, name):
+        return getattr(self._index, name)
+
+
+def coverage(index):
+    value = index.coverage()
+    value['revision'] = int(index.meta('revision') or 0)
+    return value
+
+
+class BurstTests(unittest.TestCase):
+    def test_a_burst_of_50000_transactions_adds_at_most_four_seconds_to_a_refresh(self):
+        with Synthetic() as index:
+            db = index.db
+            data = base64.b64encode(send('tok_a', wallet(11), wallet(12), 1)).decode()
+            with history.atomic(db):
+                previous = ''
+                for slot in range(1, 51):
+                    digest = hashlib.sha256(b'burst%d' % slot).hexdigest()
+                    db.execute('INSERT INTO blocks VALUES(?,?,?,?)', (slot, digest, previous,
+                                                                     history.canonical({'slot': slot, 'hash': digest})))
+                    previous = digest
+                    db.executemany('INSERT INTO transactions VALUES(?,?,?,?)', [
+                        ('s%d_%d' % (slot, n), slot, n, history.canonical({'signature': 's%d_%d' % (slot, n), 'status': 'confirmed',
+                                                                         'instructions': [{'data_base64': data}]}))
+                        for n in range(1000)])
+            node = FakeNode()
+            for n in range(5000):
+                node.token('t%05d' % n, 'T', 'T')
+
+            def slow(path, timeout=None):
+                time.sleep(0.15)
+                return node(path, timeout)
+            started = time.monotonic()
+            staged = tokens.read_node(index, slow)
+            with history.atomic(db):
+                state = tokens.update_token_wire(index)
+                tokens.update_token_mirror(index, staged)
+            elapsed = time.monotonic() - started
+            self.assertLessEqual(elapsed, 4.0)
+            self.assertGreater(state['through_slot'], 0)
+            # The next refreshes carry on from the watermark.
+            for _ in range(60):
+                if state['status'] == 'ready':
+                    break
+                with history.atomic(db):
+                    state = tokens.update_token_wire(index)
+            self.assertEqual((state['status'], state['move_rows']), ('ready', 50_000))
+
+
+class MirrorTests(unittest.TestCase):
+    def setUp(self):
+        self.context = Synthetic()
+        self.index = self.context.__enter__()
+        self.addCleanup(self.context.__exit__, None, None, None)
+        self.index.block([])
+        self.node = FakeNode()
+
+    def refresh(self, node=None):
+        staged = tokens.read_node(self.index, node or self.node)
+        with history.atomic(self.index.db):
+            return tokens.update_token_mirror(self.index, staged)
+
+    def rows(self, sql, params=()):
+        return [tuple(r) for r in self.index.db.execute(sql, params)]
+
+    def answer(self, kind, ident=None, query=None):
+        return tokens.route_answer(self.index, coverage(self.index), kind, ident, query or {}, None)
+
+    def test_one_sweep_makes_the_mirror_ready_and_newest_lists_it(self):
+        self.assertEqual(self.answer('tokens_newest')['error']['code'], 'not_ready')
+        state = self.refresh()
+        self.assertEqual(state['serving_generation'], 1)
+        self.assertEqual(state['cycles_completed'], 1)
+        body = self.answer('tokens_newest')
+        self.assertEqual({r['token_id'] for r in body['data']}, {'tok_a', 'tok_b', 'xeris_usdc', 'xrs_native'})
+        self.assertEqual(body['swept_through_slot'], 1)
+        self.assertEqual(body['cycle_started_slot'], 1)
+        self.assertNotIn('counted_through_slot', body)
+
+    def test_a_generation_change_serves_the_old_rows_until_the_new_sweep_completes(self):
+        self.refresh()
+        for n in range(30):
+            self.node.token('n%03d' % n, 'N', 'New %d' % n)
+        with patch.object(tokens, 'TOKENS_MIRROR_VERSION', 2), patch.object(tokens, 'SWEEP_LIMIT', 5), \
+                patch.object(tokens, 'SWEEP_READS', {'tokens': 1, 'pools': 1, 'contracts': 1}), \
+                patch.object(tokens, 'EXACT_READS', 0), patch.object(tokens, 'MIRROR_DELETE_ROWS', 3):
+            state = self.refresh()
+            self.assertEqual((state['generation'], state['serving_generation']), (2, 1))
+            for _ in range(10):
+                # The old generation is served whole until the new one has swept everything.
+                self.assertEqual(len(self.answer('tokens_newest')['data']), 4)
+                state = self.refresh()
+                if state['serving_generation'] == 2:
+                    break
+            self.assertEqual(state['serving_generation'], 2)
+            self.assertEqual(len(self.answer('tokens_newest')['data']), 25)
+            # The switch removed three old rows at once; the next refresh the last one.
+            self.assertEqual(self.rows('SELECT count(*) FROM token_registry WHERE generation=1'), [(1,)])
+            self.refresh()
+            self.assertEqual(self.rows('SELECT count(*) FROM token_registry WHERE generation=1'), [(0,)])
+        self.assertEqual(len(self.answer('tokens_search', query={'q': 'New'})['data']), 25)
+
+    def test_an_oversized_page_is_read_again_smaller_then_one_row_is_skipped(self):
+        for n in range(30):
+            self.node.token('m%03d' % n, 'M', 'M')
+        self.node.huge.add('m005')
+        staged = tokens.read_node(self.index, self.node)
+        lists = [c for c in self.node.calls if c.startswith('/v2/tokens')]
+        self.assertEqual(lists[:8], ['/v2/tokens?limit=100', '/v2/tokens?limit=10', '/v2/tokens?limit=1']
+                         + ['/v2/tokens?limit=1&after=m00%d' % n for n in range(5)])
+        self.assertEqual(lists[8], '/v2/tokens?limit=100&after=m005')
+        with history.atomic(self.index.db):
+            tokens.update_token_mirror(self.index, staged)
+        self.assertEqual(self.rows('SELECT list,after,skipped_id FROM token_unreadable'), [('tokens', 'm004', 'm005')])
+        self.assertEqual(self.rows("SELECT count(*) FROM token_registry WHERE token_id LIKE 'm%'"), [(29,)])
+
+    def test_a_token_the_node_does_not_have_is_not_read_again_without_new_evidence(self):
+        with history.atomic(self.index.db):
+            tokens.queue(self.index.db, 'token', 'ghost', 1)
+        self.refresh()
+        self.assertEqual(self.rows('SELECT token_id,absent_at_slot FROM token_absent'), [('ghost', 1)])
+        exact = [c for c in self.node.calls if 'limit=1&' in c]
+        self.assertEqual(len(exact), 1)
+        self.assertEqual(exact[0], '/v2/tokens?limit=1&after=' + 'ghoss'.ljust(128, 'z'))
+        with history.atomic(self.index.db):
+            tokens.queue_token(self.index.db, 'ghost', 1)
+        self.assertFalse(self.rows('SELECT 1 FROM token_queue'))
+        with history.atomic(self.index.db):
+            tokens.queue_token(self.index.db, 'ghost', 2)
+        self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [('token', 'ghost')])
+
+    def test_an_exact_read_finds_one_token_by_the_id_just_below_it(self):
+        self.assertEqual(tokens.just_below('xeris_usdc'), 'xeris_usdb'.ljust(128, 'z'))
+        self.assertEqual(tokens.just_below('ab-'), 'ab')
+        self.assertIsNone(tokens.just_below('-'))
+        self.assertEqual(tokens.just_below('a0'), 'a-'.ljust(128, 'z'))
+        self.assertEqual(tokens.just_below('a'), '_'.ljust(128, 'z'))
+        ids = sorted(['a', 'a-', 'a0', 'ab', 'ab-', 'xeris_usdb', 'xeris_usdbz', 'xeris_usdc', 'xeris_usdc-', 'Z', '_'])
+        for ident in ids:
+            below = tokens.just_below(ident)
+            following = [i for i in ids if below is None or i > below]
+            self.assertEqual(following[0], ident)
+
+    def test_only_rows_that_changed_rewrite_the_search_table(self):
+        self.refresh()
+        with patch.object(tokens, 'fts_write', wraps=tokens.fts_write) as written:
+            self.refresh()
+            self.assertEqual(written.call_count, 0)
+            self.node.tokens['tok_a']['current_supply'] = 999
+            self.refresh()
+            self.assertEqual(written.call_count, 0)
+            self.node.tokens['tok_a']['name'] = 'Renamed'
+            self.refresh()
+            self.assertEqual(written.call_count, 1)
+        self.assertEqual(self.rows("SELECT current_supply FROM token_registry WHERE token_id='tok_a'"), [('999',)])
+        self.assertEqual(self.answer('tokens_search', query={'q': 'renamed'})['data'][0]['token_id'], 'tok_a')
+
+    def test_a_launch_is_read_with_its_token_and_pool(self):
+        self.node.contracts['lp1'] = {'contract_id': 'lp1', 'type': 'Launchpad', 'created_slot': 1, 'is_active': True,
+                                      'owner': wallet(40), 'state': {'Launchpad': {
+                                          'creator': wallet(40), 'description': 'x' * 400, 'token_id': 'lp_lp1',
+                                          'target_liquidity_xrs': 10, 'xrs_collected': 3, 'tokens_remaining': 5,
+                                          'trade_count': 1, 'finalized': False, 'dex_pool_id': None}}}
+        self.node.token('lp_lp1', 'LP', 'Launch one', created=1, authority='lp1')
+        self.refresh()
+        self.refresh()
+        self.refresh()
+        launch = self.rows('SELECT contract_id,creator,finalized,length(description) FROM launch')
+        self.assertEqual(launch, [('lp1', wallet(40), 0, 280)])
+        body = self.answer('token', 'lp_lp1')['data']
+        self.assertEqual(body['launch']['creator'], wallet(40))
+        self.assertEqual(self.answer('tokens_maker', wallet(40))['data'][0]['token_id'], 'lp_lp1')
+        self.assertEqual(body['maker_count'], 1)
+
+    def test_text_is_cut_and_the_metadata_is_only_hashed(self):
+        self.node.tokens['tok_a'].update(name='N' * 100, symbol='S' * 40, mint_policy='P' * 50, rwa_metadata={'doc': 'x'})
+        self.refresh()
+        row = self.answer('token', 'tok_a')['data']
+        self.assertEqual((len(row['name']), len(row['symbol']), len(row['mint_policy'])), (64, 20, 32))
+        self.assertEqual(row['rwa_hash'], hashlib.sha256(b'{"doc":"x"}').hexdigest())
+
+
+class RouteTests(unittest.TestCase):
+    """Routes over a mirror filled directly, many rows at a time."""
+
+    def setUp(self):
+        self.context = Synthetic()
+        self.index = self.context.__enter__()
+        self.addCleanup(self.context.__exit__, None, None, None)
+        self.index.block([])
+        with history.atomic(self.index.db):
+            self.index.setmeta('tokens_mirror_state', tokens.canonical({
+                'version': 1, 'generation': 1, 'serving_generation': 1, 'lists': tokens.fresh_lists(1),
+                'swept_through_slot': 1, 'cycle_started_slot': 1}))
+            tokens.update_token_wire(self.index, budget=60)
+
+    def put(self, rows):
+        db = self.index.db
+        with history.atomic(db):
+            for n, (token_id, symbol, name, created) in enumerate(rows):
+                cursor = db.execute('INSERT INTO token_registry(token_id,generation,name,symbol,decimals,created_slot,fold_symbol,'
+                                    'fold_name,odd_id,read_at_slot,mint_authority) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                                    (token_id, 1, name, symbol, 6, created, tokens.fold(symbol), tokens.fold(name), 0, 1, wallet(9)))
+                if tokens.has_search(db):
+                    tokens.fts_write(db, cursor.lastrowid, (token_id.lower(), tokens.fold(symbol), tokens.fold(name)))
+
+    def answer(self, kind, ident=None, query=None):
+        return tokens.route_answer(self.index, coverage(self.index), kind, ident, query or {}, None)
+
+    def test_search_order_exact_id_then_symbol_then_prefix_then_substring(self):
+        self.put([('xeris_usdc', 'xUSDC', 'Xeris USD Coin', 0)]
+                 + [('copy%02d' % n, 'xUSDC', 'Copy', 100 + n) for n in range(30)]
+                 + [('pre', 'xUSDCplus', 'Plus', 5), ('mid', 'AxUSDC', 'Middle', 6)])
+        body = self.answer('tokens_search', query={'q': 'xeris_usdc'})
+        self.assertEqual(body['data'][0]['token_id'], 'xeris_usdc')
+        body = self.answer('tokens_search', query={'q': 'хUSDC'})
+        self.assertEqual(len(body['data']), 25)
+        self.assertTrue(body['more'])
+        self.assertEqual([r['token_id'] for r in body['data'][:3]], ['copy29', 'copy28', 'copy27'])
+        self.put([('another', 'QQQ', 'Moonbeam', 7), ('other2', 'ZZZ', 'Big moon', 8)])
+        body = self.answer('tokens_search', query={'q': '$moon'})
+        self.assertEqual([r['token_id'] for r in body['data']], ['another', 'other2'])
+        self.assertFalse(body['more'])
+        for bad in ('', 'a' * 65, 'a/b', 'a%b', '<x>'):
+            with self.assertRaises(ValueError):
+                self.answer('tokens_search', query={'q': bad})
+
+    def test_search_without_the_trigram_table_finds_whole_and_starting_words(self):
+        self.put([('another', 'QQQ', 'Moonbeam', 7), ('other2', 'ZZZ', 'Big moon', 8)])
+        with patch.object(tokens, 'has_search', return_value=False):
+            body = self.answer('tokens_search', query={'q': 'moon'})
+        self.assertEqual([r['token_id'] for r in body['data']], ['another'])
+
+    def test_same_symbol_count_stops_at_1001(self):
+        self.put([('t%04d' % n, 'SAME', 'Same', n) for n in range(1100)])
+        data = self.answer('token', 't0001')['data']
+        self.assertEqual(data['same_symbol_count'], 1001)
+        self.assertEqual(data['created_time_ms'], 1_800_000_000_001)
+
+    def test_meta_answers_only_the_ids_asked(self):
+        self.put([('a1', 'A', 'Alpha', 1), ('b1', 'B', 'Beta', 2)])
+        body = self.answer('tokens_meta', query={'ids': 'b1,zz,a1'})
+        self.assertEqual([r['token_id'] for r in body['data']], ['b1', 'a1'])
+        self.assertEqual(set(body['data'][0]), {'token_id', 'symbol', 'name', 'decimals', 'read_at_slot'})
+        for bad in ('', ','.join(['a'] * 26), 'a b', 'x' * 1025):
+            with self.assertRaises(ValueError):
+                self.answer('tokens_meta', query={'ids': bad})
+
+    def test_pools_complete_only_after_a_pool_sweep_that_followed_the_newest_pool_event(self):
+        self.put([('tok', 'TOK', 'Token', 1)])
+        db = self.index.db
+
+        def set_state(completed, read_at, event):
+            with history.atomic(db):
+                state = json.loads(self.index.meta('tokens_mirror_state'))
+                state['lists']['pools']['completed_start'] = completed
+                self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
+                db.execute('DELETE FROM token_pool')
+                db.execute('DELETE FROM pool_replay')
+                db.execute('INSERT INTO token_pool VALUES(1,?,?,?,?,?)', ('tok', 'p1', 'xrs_native', '00000000000000000010', read_at))
+                db.execute("INSERT INTO pool_replay(pool_id,status,token_a,token_b,last_event_slot,pending) VALUES('p1','running','xrs_native','tok',?,0)",
+                           (event,))
+        set_state(None, 5, 3)
+        self.assertFalse(self.answer('token', 'tok')['data']['pools_complete'])
+        set_state(4, 5, 3)
+        self.assertTrue(self.answer('token', 'tok')['data']['pools_complete'])
+        set_state(3, 5, 3)
+        self.assertFalse(self.answer('token', 'tok')['data']['pools_complete'])
+        set_state(4, 3, 3)
+        self.assertFalse(self.answer('token', 'tok')['data']['pools_complete'])
+
+    def test_a_page_of_500_prices_stays_far_below_the_answer_cap(self):
+        db = self.index.db
+        with history.atomic(db):
+            db.executemany('INSERT INTO pool_event VALUES(?,?,?,?,?,?,?,?,?,?,?)', [
+                ('p1', 1, n, 0, 'S' * 88, 'swap', '18446744073709551615', 'a', '18446744073709551615', '18446744073709551615', None)
+                for n in range(600)])
+        body = tokens.route_answer(self.index, coverage(self.index), 'pool_prices', 'p1', {}, None)
+        self.assertEqual(len(body['data']), 500)
+        self.assertTrue(body['truncated'])
+        self.assertLess(len(history.canonical(body)), cloud.MAX_RESPONSE // 8)
+
+    def test_search_on_a_million_tokens_stays_under_the_query_bounds(self):
+        db = self.index.db
+        with history.atomic(db):
+            db.executemany('INSERT INTO token_registry(token_id,generation,name,symbol,created_slot,fold_symbol,fold_name,'
+                           'odd_id,read_at_slot) VALUES(?,1,?,?,?,?,?,0,1)',
+                           (('k%07d' % n, 'nm%d' % n, 's%d' % (n % 997), n, 's' + str(n % 997).translate(str.maketrans('015', 'ois')),
+                             'nm' + str(n).translate(str.maketrans('015', 'ois'))) for n in range(1_000_000)))
+            db.execute('INSERT INTO token_search(rowid,token_id,symbol,name) SELECT rowid,lower(token_id),fold_symbol,fold_name '
+                       'FROM token_registry')
+        with patch.object(tokens, 'QUERY_VM_STEPS', 200_000):
+            started = time.monotonic()
+            body = self.answer('tokens_search', query={'q': 'nm9999'})
+            self.assertLess(time.monotonic() - started, 1)
+            # A substring common to many names: 25 newest by rowid, no sort over all of them.
+            body = self.answer('tokens_search', query={'q': '9876'})
+            self.assertEqual(len(body['data']), 25)
+            self.assertTrue(body['more'])
+            ids = [r['token_id'] for r in body['data']]
+            self.assertEqual(ids, sorted(ids, reverse=True))
+            self.assertEqual(self.answer('tokens_search', query={'q': 'k0000007'})['data'][0]['token_id'], 'k0000007')
+            # Tokens made after the answer's tip are left out, by the index's own order.
+            newest = self.answer('tokens_newest')
+            self.assertEqual([r['token_id'] for r in newest['data']], ['k0000001', 'k0000000'])
+
+
+class OpeningTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name) / 'index.sqlite3'
+
+    def tables(self):
+        db = sqlite3.connect(self.path)
+        try:
+            return {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            db.close()
+
+    def test_a_host_without_fts5_trigram_opens_in_prefix_mode(self):
+        with patch.object(tokens, 'SEARCH_PROBE', "CREATE VIRTUAL TABLE temp.fts_probe USING fts5(a, tokenize='nosuch')"):
+            history.Index(self.path, daily=True).close()
+        self.assertEqual(self.tables(), history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES | history.TOKEN_TABLES)
+        index = history.Index(self.path)
+        self.assertEqual(tokens.coverage_part(index)['search_mode'], 'prefix')
+        index.close()
+        # A later SQLite with the trigram tokenizer adds the table and fills it.
+        history.Index(self.path, daily=True).close()
+        self.assertIn('token_search', self.tables())
+        self.assertIn(self.tables(), history.KNOWN_TABLES)
+
+    def test_the_table_check_accepts_both_token_sets_and_nothing_else(self):
+        history.Index(self.path, daily=True).close()
+        self.assertEqual(self.tables(), history.KNOWN_TABLES[-1])
+        db = sqlite3.connect(self.path)
+        db.execute('DROP TABLE token_search')
+        db.commit()
+        db.close()
+        self.assertEqual(self.tables(), history.KNOWN_TABLES[-2])
+        history.Index(self.path).close()
+        db = sqlite3.connect(self.path)
+        db.execute('DROP TABLE token_queue')
+        db.commit()
+        db.close()
+        with self.assertRaisesRegex(ValueError, 'unrelated index database'):
+            history.Index(self.path)
+
+    def test_going_back_leaves_a_set_the_earlier_code_knows(self):
+        history.Index(self.path, daily=True).close()
+        db = sqlite3.connect(self.path)
+        db.executescript(tokens.GOING_BACK)
+        db.close()
+        self.assertEqual(self.tables(), history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
+        self.assertIn(self.tables(), history.KNOWN_TABLES[:3])
+        history.Index(self.path).close()
+        operations = (ROOT / 'CLOUD-OPERATIONS.txt').read_text()
+        self.assertIn(tokens.GOING_BACK, operations)
+
+    def test_fold_gives_every_shared_vector(self):
+        rules = json.loads((ROOT / 'token_fold.json').read_text())
+        for vector in rules['vectors']:
+            self.assertEqual(tokens.fold(vector['in']), vector['out'], vector['in'])
+        for value in (None, 5, ['x'], {'a': 1}):
+            self.assertEqual(tokens.fold(value), '')
+
+
+class CoverageTests(TokenService):
+    def test_coverage_carries_token_status_words_and_slots_only(self):
+        body = self.get('/history/coverage')
+        part = body['coverage']['tokens']
+        self.assertEqual(set(part), {'wire', 'mirror', 'search_mode'})
+        self.assertEqual(part['wire'], {'status': 'ready', 'through_slot': 8, 'tip_slot': 8})
+        self.assertEqual(part['mirror']['status'], 'ready')
+        self.assertEqual(part['search_mode'], 'trigram')
+
+    def test_running_counts_give_the_same_coverage_as_counting_everything(self):
+        self.grow(range(9, 12), {10: [tx(80, 14, mint('tok_a', wallet(20), 1))]})
+        self.grow(range(10, 12), keep=9, branch=13)
+        index = history.Index(self.fixture.index_path)
+        try:
+            running = index.coverage()
+            self.assertIsNotNone(history.running_counts(index.db))
+            with patch.object(history, 'running_counts', return_value=None):
+                counted = index.coverage()
+            self.assertEqual(running, counted)
+            self.assertEqual(cloud.account_counts(index.db, 9),
+                             (index.db.execute('SELECT count(*) FROM blocks WHERE slot<=9').fetchone()[0],
+                              index.db.execute('SELECT count(*) FROM transactions t JOIN addresses a USING(signature) '
+                                               'WHERE t.slot<=9').fetchone()[0]))
+        finally:
+            index.close()
+
+    def test_token_routes_answer_through_their_own_paths_only(self):
+        self.assertEqual(self.get('/history/token/tok_a')['data']['symbol'], 'TKA')
+        self.assertEqual(self.service.dispatch('/history/token/nothing')[0], 404)
+        for path in ('/history/tokens/search', '/history/tokens/search?q=a&cursor=x', '/history/token/tok_a?cursor=x',
+                     '/history/tokens/meta?ids=a&q=b', '/history/tokens', '/history/token/a%20b', '/history/tokens/newest?q=a',
+                     '/history/address/notanaddress/tokens'):
+            self.assertEqual(self.service.dispatch(path)[0], 503, path)
+        self.assertEqual(self.service.dispatch('/history/tokens/newest', 'POST')[0], 405)
+        receivers = self.pages('/history/tokens/receivers')
+        self.assertEqual([r['token_id'] for r in receivers][:2], ['tok_a', 'tok_b'])
+        self.assertEqual(receivers[0]['receivers_confirmed'], 3)
+        newest = self.get('/history/tokens/newest')
+        self.assertEqual(newest['counted_through_slot'], 8)
+        tip = self.get('/history/coverage')['coverage']['tip']
+        cursor_of_other = base64.urlsafe_b64encode(history.canonical({
+            'kind': 'blocks', 'address': None, 'revision': 0, 'tip_slot': tip['slot'], 'tip_hash': tip['hash'],
+            'before': 5}).encode()).decode().rstrip('=')
+        self.assertEqual(self.service.dispatch('/history/token/tok_a/moves?cursor=' + cursor_of_other)[0], 400)
+        token = self.get('/history/token/tok_a')['data']
+        self.assertEqual([p['pool_id'] for p in token['pools']], ['pool_ab'])
+        self.assertEqual(token['activity']['mint_sum_raw'], '1000')
+
+
+if __name__ == '__main__':
+    unittest.main()
