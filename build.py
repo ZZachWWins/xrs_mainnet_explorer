@@ -365,7 +365,6 @@ def build(dist=DIST):
 </head><body class="bg-brand-navy text-text-body antialiased">
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>
 <header class="network-bar"><div class="network-identification"><span class="network-price" id="network-price" hidden></span><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness"></span></div>
-<div class="network-audit" aria-label="Security audit status"><strong>SECURITY AUDITED</strong><span>Built on the CertiK-audited Xeris L1 core.</span></div>
 <div class="quick-controls" id="quick-controls"></div></header>
 <div class="data-notice" id="data-notice" role="status" hidden></div>
 <main class="startup-loader" id="startup-loader" tabindex="-1" role="status" aria-live="polite"><span class="loading-ring" aria-hidden="true"></span><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></main>

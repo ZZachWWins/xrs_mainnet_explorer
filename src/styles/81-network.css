@@ -5,7 +5,7 @@
    Figures and sentences that carry numbers use tabular numerals in reserved line
    boxes, so a new block changes numbers without moving anything. */
 
-#root main.network,main.network{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:40px 24px 96px;color:var(--x-text-body)}
+#root main.network,main.network{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:40px var(--x-gutter,40px) 96px;color:var(--x-text-body)}
 .network-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 
 /* 1. Heading: the overview's scale, with how fresh the data is at the right. */
@@ -120,7 +120,7 @@
   #root .network-table td .network-link{min-height:0}
 }
 @media(max-width:767px){
-  #root main.network,main.network{padding:28px 16px 64px}
+  #root main.network,main.network{padding-block:28px 64px}
   .network-head{margin-bottom:24px}
   .network-fresh{min-width:0;text-align:start}
   .home-stats.network-stats{grid-template-columns:repeat(2,minmax(0,1fr))}

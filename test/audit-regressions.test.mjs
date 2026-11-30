@@ -74,11 +74,10 @@ test('built pool formatter preserves zero-decimal and raw balances without unsaf
   assert.equal(scope.Sc(Number.MAX_SAFE_INTEGER+1,0),'—');
   assert.equal(rawUnits('18446744073709551616'),'—');
 });
+// The audit statement is said once, in full, in the footer on every route; the top bar stays clean.
 test('built explorer presents the scoped security audit status on every route',()=>{
   const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8');
-  const css=readFileSync(new URL('../dist/explorer.css',import.meta.url),'utf8');
-  assert.match(html,/SECURITY AUDITED/);
-  assert.match(html,/Built on the CertiK-audited Xeris L1 core\./);
-  assert.match(html,/class="network-audit" aria-label="Security audit status"/);
-  assert.match(css,/\.network-audit\{/);
+  const footer=readFileSync(new URL('../dist/footer.mjs',import.meta.url),'utf8');
+  assert.match(footer,/'Security audited\. Built on the CertiK-audited Xeris L1 core\.'/);
+  assert.doesNotMatch(html,/SECURITY AUDITED|network-audit/);
 });

@@ -5,7 +5,8 @@
    token. Nothing animates except a short colour change on hover, which is switched
    off for readers who ask for reduced motion. */
 .site-footer{font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px 40px 24px}
+/* Its edges are the page's own gutter, the line the logo and every page start on. */
+.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px var(--x-gutter,40px) 24px}
 .site-footer :where(p,h2,ul){margin:0}
 .site-footer a{color:var(--x-text-body);text-decoration:none;transition:color .15s ease}
 .site-footer a:hover{color:var(--x-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
@@ -83,7 +84,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   .site-footer-field.is-appearance .site-footer-notes{margin:0}
 }
 @media(max-width:767px){
-  .site-footer-inner{padding:40px 16px 20px}
+  .site-footer-inner{padding-block:40px 20px}
   .site-footer-grid,.site-footer-row,.site-footer-fields,.site-footer-field.is-appearance{column-gap:24px}
 }
 @media(max-width:639px){
@@ -94,7 +95,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   .site-footer-bottom{align-items:flex-start;flex-direction:column}
 }
 @media(max-width:480px){
-  .site-footer-inner{padding:36px 12px 20px}
+  .site-footer-inner{padding-block:36px 20px}
 }
 @media(prefers-reduced-motion:reduce){
   .site-footer a{transition:none}

@@ -1,13 +1,13 @@
 /* Header: wordmark, guided search and the section links. Loaded after explorer.css
    and refines its header rules; every colour is a palette token so day and night match. */
 .explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border)}
-.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px 40px 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px var(--x-gutter,40px) 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
 
 .explorer-wordmark{flex:0 0 auto;min-height:44px;color:var(--x-text);border-radius:var(--x-radius,6px)}
 .explorer-wordmark span span{color:var(--x-accent)}
 
 /* Search: the text box leads, the type choice is a quiet second step. */
-.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:720px}
+.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:780px}
 .explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:48px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
 .explorer-search:focus-within{border-color:var(--x-focus);box-shadow:0 0 0 3px var(--x-focus-halo)}
 .explorer-search:has(input[aria-invalid=true]){border-color:var(--x-negative)}
@@ -16,14 +16,13 @@
 .explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
   font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
-.explorer-search-shortcut{width:auto;margin:0 10px 0 2px;border:0;background:none;color:var(--x-text-dim)}
-.explorer-search:focus-within .explorer-search-shortcut{display:none}
 /* Unseen copies of the field's hints, kept only so their width can be measured in the reader's language. */
 .explorer-search-hints{display:none!important}
 .explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
 .explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}
-.explorer-search select{-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
+/* The type menu is as wide as the type it shows, not its longest option, so the text box keeps the room. */
+.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
@@ -45,8 +44,10 @@
 .explorer-search-assist p{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}
 .explorer-search-assist p>span{display:block}
 /* While an error shows, the empty polite region stays available to screen readers but takes no room. */
-.explorer-search-assist.is-error .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.explorer-search-assist:is(.is-error,.is-tip) .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .explorer-search-assist .explorer-search-tip{color:var(--x-text-dim)}
+/* While the field is empty: how to come back to it from any page. */
+.explorer-search-assist.is-tip{color:var(--x-text-dim)}
 .explorer-search-assist-icon{flex:0 0 auto;margin-top:1px;color:var(--x-text-dim)}
 .explorer-search-assist.is-ready{color:var(--x-text)}
 .explorer-search-assist.is-ready .explorer-search-assist-icon{color:var(--x-positive)}
@@ -59,7 +60,8 @@
 @keyframes explorer-assist-arrive{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
 /* Section links. Longer words in other languages wrap onto a second row instead of scrolling out of sight. */
-.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 30px;flex-wrap:wrap;gap:0 6px;overflow:visible}
+/* A link's words start on the gutter: the link's own 10px of padding is taken from it. */
+.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 6px;overflow:visible}
 .explorer-navigation a{position:relative;min-height:48px;padding:0 10px;border-bottom:0;border-radius:var(--x-radius,6px);color:var(--x-text-dim);font:500 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.005em}
 .explorer-navigation a:hover{color:var(--x-text)}
 .explorer-navigation a[aria-current]{color:var(--x-text);font-weight:500}
@@ -75,10 +77,10 @@
 @media(min-width:901px){.explorer-search-assist:not(.is-idle){min-height:58px;align-items:center}}
 /* Tablet and phone: the links fold into a menu and the search takes its own full row, always in view. */
 @media(max-width:900px){
- .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px 40px 18px}
+ .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px var(--x-gutter,40px) 18px}
  .explorer-menu{display:inline-flex;margin-left:auto}
  .explorer-search-field{flex-basis:100%;max-width:none}
- .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px 40px 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
+ .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px var(--x-gutter,40px) 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
  .explorer-navigation.is-open{display:grid}
  .explorer-navigation a{min-height:48px;padding:4px 12px;border-bottom:0;border-radius:var(--x-radius,6px);font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
  .explorer-navigation a:hover{background:var(--x-bg-hover)}
@@ -87,25 +89,26 @@
  .explorer-navigation a[aria-current]::after{content:none}
 }
 @media(max-width:767px){
- .explorer-header-main{padding:12px 16px 16px}
+ .explorer-header-main{padding-block:12px 16px}
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
  /* Wide enough for the longest "any type" in the languages offered; a shorter one takes only the room it needs. */
  .explorer-search select{max-width:134px;padding:0 26px 0 10px}
  .explorer-search-type-icon{right:7px}
- .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px 14px}
+ .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding-block:8px 14px}
 }
 @media(max-width:480px){
- .explorer-header-main{padding:10px 12px 14px}
- .explorer-navigation{padding:8px 12px 12px}
+ .explorer-header-main{padding-block:10px 14px}
+ .explorer-navigation{padding-block:8px 12px}
  .explorer-search-icon{display:none}
  .explorer-search input{padding-left:12px}
  .explorer-search button{width:46px;min-width:46px;margin-left:0;padding:0}
  .explorer-search button>span{display:none}
  .explorer-search-submit-icon{display:block}
 }
-@media(hover:none){.explorer-search-enter,.explorer-search-shortcut{display:none}}
+/* The keyboard shortcut is told only where there is a keyboard to press it on. */
+@media(hover:none){.explorer-search-enter,.explorer-search-field .explorer-search-assist.is-tip{display:none}}
 /* Where the system replaces colours, the open section is marked by an underline instead of a tint. */
 @media(forced-colors:active){.explorer-navigation a[aria-current]{text-decoration:underline;text-underline-offset:6px}.explorer-navigation a[aria-current]::after{content:none}}
 @media(prefers-reduced-motion:reduce){.explorer-search-assist{animation:none}}
