@@ -61,3 +61,61 @@ test('a registry body with an unclosed string is refused in linear time', async 
   assert.equal(response.status, 502);
   assert.ok(performance.now() - started < 1000);
 });
+
+// The Testnet name search: the proxy filters the registry it already reads.
+const named = (token_id, symbol, name, created_slot) => ({token_id, symbol, name, decimals: 9, created_slot});
+test('a name search answers the exact ID, then the same folded symbol, then starts, then contains, newest first in each', () => {
+  const rows = [
+    named('pepe', 'FROG', 'Frog', 1),
+    named('contains_old', 'XPEPEX', 'Other', 2), named('contains_new', 'ZZ', 'My pepe coin', 30),
+    named('starts_old', 'PEPECOIN', 'Starts', 3), named('starts_name', 'QQ', 'Pepe the frog', 40),
+    named('same_old', 'PEPE', 'First', 4), named('same_new', 'pepe', 'Second', 50), named('same_cyrillic', 'РЕРЕ', 'Third', 5),
+    named('unrelated', 'XRS', 'Nothing', 60),
+  ];
+  const result = projectLegacyTokens(registry(rows), {q: 'pepe'});
+  assert.deepEqual(result.data.map(row => row.token_id),
+    ['pepe', 'same_new', 'same_cyrillic', 'same_old', 'starts_name', 'starts_old', 'contains_new', 'contains_old']);
+  assert.equal(result.coverage, 'name_search'); assert.equal(result.more, false); assert.equal(result.truncated, false);
+  assert.equal(result.next_after, null); assert.equal(result.total, rows.length);
+  // The ID itself is compared exactly, never folded.
+  assert.deepEqual(projectLegacyTokens(registry(rows), {q: 'PEPE'}).data.map(row => row.token_id).slice(0, 1), ['same_new']);
+});
+test('a name search answers at most 25 and says when more matched', () => {
+  const rows = Array.from({length: 40}, (_, i) => named('copy_' + i, 'xUSDC', 'Copy', i));
+  const result = projectLegacyTokens(registry([...rows, named('xeris_usdc', 'xUSDC', 'Xeris USD Coin', 0)]), {q: 'xUSDC'});
+  assert.equal(result.data.length, 25); assert.equal(result.more, true); assert.equal(result.truncated, true);
+  assert.equal(result.data[0].token_id, 'copy_39');
+  // Exactly 25 is not more.
+  assert.equal(projectLegacyTokens(registry(rows.slice(0, 25)), {q: 'xusdc'}).more, false);
+  // Nothing matched.
+  assert.deepEqual(projectLegacyTokens(registry(rows), {q: 'nothing'}).data, []);
+});
+test('a name search is refused unless its text is already in the searched form', () => {
+  for (const q of ['', ' pepe', 'pepe ', '$pepe', 'pe.pe', 'a'.repeat(65), 'ＰＥＰＥ', 'x/y', 5])
+    assert.throws(() => projectLegacyTokens(registry([]), {q}), String(q));
+  assert.throws(() => projectLegacyTokens(registry([]), {q: 'pepe', tokenId: 'pepe'}));
+  // Text of any script, spaces, _ and - are searched; a text that folds to nothing finds only an exact ID.
+  for (const q of ['ペペ', 'Pepe Coin', 'a_b-c', 'Ünïcode']) assert.doesNotThrow(() => projectLegacyTokens(registry([]), {q}));
+  assert.deepEqual(projectLegacyTokens(registry([named('_', 'A', 'A', 1), named('a', 'B', '_', 2)]), {q: '_'}).data.map(row => row.token_id), ['_']);
+});
+test('a name search of the whole Testnet registry stays well inside the proxy deadline', () => {
+  const rows = Array.from({length: 64_084}, (_, i) => named('token_' + i, 'SYM' + i, 'Token number ' + i, i));
+  const text = registry(rows), started = performance.now();
+  const result = projectLegacyTokens(text, {q: 'number 6'});
+  assert.equal(result.data.length, 25); assert.equal(result.more, true);
+  assert.ok(performance.now() - started < 10_000);
+});
+test('the issuing rule is kept when it is short text, so the page can say who may issue more', () => {
+  const rows = [{...token('standard'), mint_policy: 'Standard'}, {...token('long'), mint_policy: 'x'.repeat(33)},
+    {...token('odd'), mint_policy: 7}, {...token('none')}];
+  const result = projectLegacyTokens(registry(rows), {limit: 10});
+  const policy = Object.fromEntries(result.data.map(row => [row.token_id, row.mint_policy]));
+  assert.deepEqual(policy, {standard: 'Standard', long: undefined, odd: undefined, none: undefined});
+  assert.equal(projectLegacyTokens(registry(rows), {tokenId: 'standard'}).data[0].mint_policy, 'Standard');
+});
+test('a registry past the proxy limits is refused as too large, not as unreadable', () => {
+  assert.throws(() => projectLegacyTokens(' '.repeat(LEGACY_REGISTRY_MAX_BYTES + 1)), {code: 'TOO_LARGE'});
+  const rows = '{"token_id":"a","decimals":0},'.repeat(100_001).slice(0, -1);
+  assert.throws(() => projectLegacyTokens(`{"success":true,"data":[${rows}]}`), {code: 'TOO_LARGE'});
+  assert.throws(() => projectLegacyTokens('{"success":false,"data":[]}'), error => error.code !== 'TOO_LARGE');
+});

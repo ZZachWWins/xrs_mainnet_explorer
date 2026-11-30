@@ -1,3 +1,5 @@
+import {fold} from './token-fold.mjs';
+import {searchText} from './token-ids.mjs';
 // The legacy Testnet ignores pagination. Project its public registry server-side
 // so Netlify and browsers receive a bounded, explicitly partial listing.
 export const LEGACY_REGISTRY_MAX_BYTES = 24 * 1024 * 1024;
@@ -5,10 +7,13 @@ const MAX_ROWS = 100_000;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const UNSIGNED = /^(0|[1-9]\d*)$/;
 const U64 = 18446744073709551615n;
+// A registry past the proxy's limits is refused with this code, so the page can say there are too
+// many to list rather than that the network could not be reached.
+export const tooLarge = message => Object.assign(new Error(message), {code: 'TOO_LARGE'});
 
 function losslessRegistry(text) {
   if (typeof text !== 'string' || text.length > LEGACY_REGISTRY_MAX_BYTES ||
-      new TextEncoder().encode(text).length > LEGACY_REGISTRY_MAX_BYTES) throw new Error('Legacy registry exceeds size limit');
+      new TextEncoder().encode(text).length > LEGACY_REGISTRY_MAX_BYTES) throw tooLarge('Legacy registry exceeds size limit');
   // Grammar is checked first: on an unclosed string the scan below would restart at
   // every later quote and take quadratic time. On valid JSON every string is closed,
   // so the scan skips complete quoted strings, including escaped quotes, in one pass.
@@ -40,16 +45,50 @@ function projectedToken(token) {
   for (const field of ['max_supply', 'current_supply', 'created_slot']) {
     if (token[field] != null) result[field] = raw(token[field], field);
   }
+  // The issuing rule decides whether the page may say who can issue more. A value that is not
+  // short text is left out rather than cut, so a cut word is never shown as the rule.
+  if (typeof token.mint_policy === 'string' && token.mint_policy.length >= 1 && token.mint_policy.length <= 32)
+    result.mint_policy = token.mint_policy;
   // Preserve small public RWA descriptors without passing arbitrary large blobs.
   if (token.rwa_metadata != null && typeof token.rwa_metadata === 'object' &&
       !Array.isArray(token.rwa_metadata) && JSON.stringify(token.rwa_metadata).length <= 4096) result.rwa_metadata = token.rwa_metadata;
   return result;
 }
 
-export function projectLegacyTokens(text, {tokenId = null, limit = 100} = {}) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (tokenId !== null && (typeof tokenId !== 'string' || !ID.test(tokenId)))) throw new Error('Invalid registry selection');
+// A name search answers at most this many tokens.
+export const SEARCH_LIMIT = 25;
+const newestFirst = (a, b) => {
+  const left = BigInt(a.created_slot ?? 0), right = BigInt(b.created_slot ?? 0);
+  return left > right ? -1 : left < right ? 1 : a.token_id < b.token_id ? -1 : a.token_id > b.token_id ? 1 : 0;
+};
+// The tokens a name search finds, best first: the exact ID, then the symbol spelled the same way
+// once folded, then symbols or names that start with the text, then those that contain it; newest
+// first within each. One more than the limit is kept, so the answer can say more matched.
+function searchRows(rows, q) {
+  const wanted = fold(q);
+  const tiers = [[], [], [], []];
+  for (const row of rows) {
+    if (row.token_id === q) { tiers[0].push(row); continue; }
+    if (!wanted) continue;
+    const symbol = fold(row.symbol), name = fold(row.name);
+    if (symbol === wanted) tiers[1].push(row);
+    else if (symbol.startsWith(wanted) || name.startsWith(wanted)) tiers[2].push(row);
+    else if (symbol.includes(wanted) || name.includes(wanted)) tiers[3].push(row);
+  }
+  const found = [];
+  for (const tier of tiers) {
+    if (found.length > SEARCH_LIMIT) break;
+    found.push(...tier.sort(newestFirst).slice(0, SEARCH_LIMIT + 1 - found.length));
+  }
+  return found;
+}
+
+export function projectLegacyTokens(text, {tokenId = null, limit = 100, q = null} = {}) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100 || (tokenId !== null && (typeof tokenId !== 'string' || !ID.test(tokenId))) ||
+      (q !== null && (tokenId !== null || searchText(q) !== q))) throw new Error('Invalid registry selection');
   const response = losslessRegistry(text);
-  if (response?.success !== true || !Array.isArray(response.data) || response.data.length > MAX_ROWS) throw new Error('Invalid legacy registry');
+  if (response?.success !== true || !Array.isArray(response.data)) throw new Error('Invalid legacy registry');
+  if (response.data.length > MAX_ROWS) throw tooLarge('Legacy registry exceeds row limit');
   const rows = [];
   let omittedCount = 0;
   const ids = new Set();
@@ -64,14 +103,17 @@ export function projectLegacyTokens(text, {tokenId = null, limit = 100} = {}) {
     rows.push(row);
   }
   let selection;
+  if (q !== null) {
+    const found = searchRows(rows, q);
+    const more = found.length > SEARCH_LIMIT;
+    return {success: true, data: found.slice(0, SEARCH_LIMIT).map(projectedToken), total: response.data.length,
+      omitted_count: omittedCount, truncated: more, more, coverage: 'name_search', next_after: null};
+  }
   if (tokenId !== null) selection = rows.filter(row => row.token_id === tokenId);
   else {
     const core = rows.filter(row => row.token_id === 'xrs_native' || row.token_id === 'xeris_usdc').slice(0, limit);
     const candidates = rows.filter(row => row.token_id !== 'xrs_native' && row.token_id !== 'xeris_usdc');
-    candidates.sort((a, b) => {
-      const left = BigInt(a.created_slot ?? 0), right = BigInt(b.created_slot ?? 0);
-      return left > right ? -1 : left < right ? 1 : a.token_id < b.token_id ? -1 : a.token_id > b.token_id ? 1 : 0;
-    });
+    candidates.sort(newestFirst);
     selection = [...core, ...candidates.slice(0, limit - core.length)];
   }
   return {success: true, data: selection.map(projectedToken), total: response.data.length,
