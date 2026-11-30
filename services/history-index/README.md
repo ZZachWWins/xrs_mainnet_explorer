@@ -82,8 +82,11 @@ document with a row per UTC day, from the first indexed block's day to the tip's
 - `active` is the number of distinct transaction signers that day and `new` how many of them
   signed for the first time in the indexed history. The `addresses` table is not used: it
   also holds program ids.
-- A block with no usable `poh_timestamp` is counted under `undated`, never in a day. A day
-  with no block at all is listed with zero figures and null slots. Only the last day has
+- A block with no usable `poh_timestamp` is counted under `undated`, never in a day. A time
+  is not usable when it is missing, before 2026-11-23 (the day of block 1), or more than a
+  day past the time of the stored block before it, so one producer with a wrong clock cannot
+  add years of empty days. Only the first block after a halt longer than a day is affected
+  that way. A day with no block at all is listed with zero figures and null slots. Only the last day has
   `finished: false`.
 - Every block and transaction is counted once: the days plus `undated` add up to
   `coverage.counts`.
@@ -96,12 +99,15 @@ slot in `daily_dirty` (from `Index._receipt` and `Index._put`, so the offline im
 commands are covered too) and its day is recomputed on the next refresh. On an index
 without the summary, the first refreshes build it behind a watermark, 20,000 blocks per
 refresh, and the route answers 503 `not_ready` (with progress in `daily`) until it reaches
-the tip. A failure in the summary code never fails a refresh: it is rolled back, marked
+the tip. Each refresh also compares the number of counted blocks with the stored blocks up
+to the watermark; a block stored or removed below it without a reorganisation (an offline
+backfill into a copied index) rebuilds the summary the same way. A failure in the summary code never fails a refresh: it is rolled back, marked
 unavailable, and rebuilt from nothing by the next refresh.
 
 `Index` accepts an index with exactly the original five tables, or those plus the four
-summary tables; anything else is still refused. The earlier code refuses an index the new
-code has opened. CLOUD-OPERATIONS.txt has the redeploy steps, the reverse-proxy line, and
+summary tables; anything else is still refused. Only `Index(path, daily=True)`, which the
+cloud refresh uses, creates the summary tables, so the offline commands here leave a file
+without them as it is. The earlier code refuses an index the cloud service has opened. CLOUD-OPERATIONS.txt has the redeploy steps, the reverse-proxy line, and
 the command that removes the summary before going back to the earlier code.
 
 ## Local commands

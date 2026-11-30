@@ -69,6 +69,13 @@ DAILY_TOKEN = re.compile(r'^[\x21-\x7e]{1,128}$')
 DAILY_AMOUNT = re.compile(r'^(?:0|[1-9][0-9]{0,19})$')
 # Timestamps are milliseconds; a time in the year 10000 or later is not a day.
 DAILY_LAST_MS = 253_402_300_800_000
+# 2026-11-23T00:00:00Z, the day of block 1. An earlier time (a producer whose
+# clock reset after a reboot, say) is no day of this chain.
+DAILY_FIRST_MS = 1_795_392_000_000
+# A time further ahead of the block before it than this is not believed either,
+# so one block dated years ahead cannot add years of empty days. Only the first
+# block after a halt longer than this is affected; the next one compares with it.
+DAILY_LEAD_MS = 86_400_000
 
 
 class CursorError(ValueError):
@@ -182,9 +189,17 @@ def fetch_receipt(signature, slot, *, deadline):
     return value
 
 
-def utc_day(stamp):
-    """The UTC day of a block time, or None when the block has no usable time."""
-    if type(stamp) is not int or not 0 < stamp < DAILY_LAST_MS:
+def plausible(stamp):
+    return type(stamp) is int and DAILY_FIRST_MS <= stamp < DAILY_LAST_MS
+
+
+def utc_day(stamp, previous=None):
+    """The UTC day of a block time, or None when the block has no usable time.
+
+    previous is the stored time of the block before it. It only counts when it is
+    plausible itself, so one bad time never takes the next block's day with it.
+    """
+    if not plausible(stamp) or plausible(previous) and stamp > previous + DAILY_LEAD_MS:
         return None
     return (datetime.date(1970, 1, 1) + datetime.timedelta(days=stamp // 86_400_000)).isoformat()
 
@@ -251,6 +266,19 @@ def daily_figures(index, day):
             'active': len(signers), 'new': new}
 
 
+def stored_day(db, slot):
+    """The day of one stored block from its time and the time of the block before it.
+
+    False when the block is not stored at all.
+    """
+    row = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot=?", (slot,)).fetchone()
+    if row is None:
+        return False
+    previous = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot<? "
+                          'ORDER BY slot DESC LIMIT 1', (slot,)).fetchone()
+    return utc_day(row[0], previous[0] if previous else None)
+
+
 def update_daily(index, reorg_slot=None, budget=None):
     """Bring the daily summary up to the blocks committed in this transaction.
 
@@ -282,17 +310,29 @@ def update_daily(index, reorg_slot=None, budget=None):
         db.execute('DELETE FROM daily_blocks WHERE slot>?', (reorg_slot,))
         db.execute('DELETE FROM daily_signers WHERE slot>?', (reorg_slot,))
         through = reorg_slot
+    # A block stored or removed below the watermark without a revision change (an
+    # offline backfill into a copied index, say) leaves the counted blocks short of
+    # the stored ones. Nothing else would ever notice, so count both and start again.
+    if through and (db.execute('SELECT count(*) FROM daily_blocks').fetchone()[0]
+                    != db.execute('SELECT count(*) FROM blocks WHERE slot<=?', (through,)).fetchone()[0]):
+        through = reset()
     # Outcomes that arrived later, and times filled in later, for blocks already counted.
     # Later blocks are counted with their current values when the watermark reaches them.
+    # A time filled in also decides whether the next block's time is believed.
+    dirty = set()
     for (slot,) in db.execute('SELECT slot FROM daily_dirty WHERE slot<=? ORDER BY slot', (through,)).fetchall():
+        dirty.add(slot)
+        following = db.execute('SELECT min(slot) FROM blocks WHERE slot>?', (slot,)).fetchone()[0]
+        if following is not None and following <= through:
+            dirty.add(following)
+    for slot in sorted(dirty):
         old = db.execute('SELECT day FROM daily_blocks WHERE slot=?', (slot,)).fetchone()
-        stamp = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot=?", (slot,)).fetchone()
+        day = stored_day(db, slot)
         if old:
             changed.add(old[0])
-        if stamp is None:
+        if day is False:
             db.execute('DELETE FROM daily_blocks WHERE slot=?', (slot,))
             continue
-        day = utc_day(stamp[0])
         changed.add(day)
         db.execute('INSERT OR REPLACE INTO daily_blocks VALUES(?,?)', (slot, day))
         db.execute('UPDATE daily_signers SET day=? WHERE slot=?', (day, slot))
@@ -305,7 +345,11 @@ def update_daily(index, reorg_slot=None, budget=None):
                           (through, min(DAILY_CHUNK, DAILY_STEP_BLOCKS - taken))).fetchall()
         if not rows:
             break
-        days = {slot: utc_day(stamp) for slot, stamp in rows}
+        previous = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot<? "
+                              'ORDER BY slot DESC LIMIT 1', (rows[0][0],)).fetchone()
+        previous, days = previous[0] if previous else None, {}
+        for slot, stamp in rows:
+            days[slot], previous = utc_day(stamp, previous), stamp
         db.executemany('INSERT OR REPLACE INTO daily_blocks VALUES(?,?)', days.items())
         # Blocks are taken in slot order, so the row kept is each signer's first signing.
         db.executemany('INSERT OR IGNORE INTO daily_signers VALUES(?,?,?)', [
@@ -457,7 +501,7 @@ class CloudArchive:
         """Derive a stable byte anchor only from the supplied verified baseline."""
         with self.lock:
             self.metadata()
-            index = h.Index(self.index_path)
+            index = h.Index(self.index_path, daily=True)
             try:
                 require(index.block(h.CHECKPOINT_SLOT)['hash'] == h.CHECKPOINT_HASH, 'wrong baseline checkpoint')
                 existing = index.meta('cloud_anchor')
@@ -646,7 +690,7 @@ class CloudArchive:
         """One bounded transactional derived-index refresh; no L1 writes."""
         with self.lock:
             self.initialize()
-            index = h.Index(self.index_path)
+            index = h.Index(self.index_path, daily=True)
             try:
                 anchor = parse(index.meta('cloud_anchor'))
                 deadline = time.monotonic() + OPERATION_SECONDS

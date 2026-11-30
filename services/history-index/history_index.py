@@ -96,7 +96,12 @@ def normalize_block(block,wires,source):
     return result,txs
 
 class Index:
-    def __init__(self,path):
+    def __init__(self,path,daily=False):
+        """daily=True (the cloud refresh only) creates the daily summary tables.
+
+        Every other caller leaves a file without them as it is, so the earlier code
+        can still open a backup that was only read or queried with these tools.
+        """
         self.path=Path(path)
         require(not self.path.is_symlink(),'index symlink rejected');self.path.parent.mkdir(parents=True,exist_ok=True)
         self.db=sqlite3.connect(self.path);self.db.row_factory=sqlite3.Row
@@ -112,9 +117,11 @@ class Index:
         CREATE INDEX IF NOT EXISTS tx_order ON transactions(slot DESC,position DESC,signature);
         CREATE TABLE IF NOT EXISTS addresses(address TEXT NOT NULL,signature TEXT NOT NULL REFERENCES transactions(signature) ON DELETE CASCADE,PRIMARY KEY(address,signature));
         CREATE TABLE IF NOT EXISTS reorgs(id TEXT PRIMARY KEY,data TEXT NOT NULL);''')
+        # Changes are marked for the summary only where its tables are kept.
+        self.keeps_daily=daily or DAILY_TABLES<=names
         # One transaction, so a crash never leaves a partial set the check above refuses.
         # daily_dirty lists slots whose stored outcome or time changed after ingest.
-        self.db.executescript('''BEGIN;
+        if daily and not DAILY_TABLES<=names:self.db.executescript('''BEGIN;
         CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS daily_blocks(slot INTEGER PRIMARY KEY,day TEXT);
         CREATE INDEX IF NOT EXISTS daily_blocks_day ON daily_blocks(day,slot);
@@ -145,7 +152,8 @@ class Index:
             require(all(old[k]==block[k] for k in ('hash','previous_hash','merkle_root','transactions')),'canonical conflict; explicit suffix replacement required')
             old['sources']=sorted(set(old['sources']+block['sources']))
             if old.get('poh_timestamp') is None and block.get('poh_timestamp') is not None:
-                old['poh_timestamp']=block['poh_timestamp'];self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(slot,))
+                old['poh_timestamp']=block['poh_timestamp']
+                if self.keeps_daily:self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(slot,))
             self.db.execute('UPDATE blocks SET data=? WHERE slot=?',(canonical(old),slot));return False
         previous=self.db.execute('SELECT slot,hash FROM blocks WHERE slot<? ORDER BY slot DESC LIMIT 1',(slot,)).fetchone()
         following=self.db.execute('SELECT slot,parent FROM blocks WHERE slot>? ORDER BY slot LIMIT 1',(slot,)).fetchone()
@@ -175,7 +183,7 @@ class Index:
             if tx['receipt']['source']=='three-node-observer' and source!='three-node-observer':return
         tx.update(status=status,receipt={'source':source,'evidence':json_safe(value)})
         self.db.execute('UPDATE transactions SET data=? WHERE signature=?',(canonical(tx),signature))
-        self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(tx['slot'],))
+        if self.keeps_daily:self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(tx['slot'],))
         for field in ('from','to'):
             address=value.get('transaction',{}).get(field)
             if type(address) is str and re.fullmatch(r'[1-9A-HJ-NP-Za-km-z]{32,44}',address):self.db.execute('INSERT OR IGNORE INTO addresses VALUES(?,?)',(address,signature))

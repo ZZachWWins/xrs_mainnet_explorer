@@ -147,8 +147,11 @@ wire.py names them, XRS moved by native transfers whose instruction is known
 to have run (a decimal string), native amounts still waiting on an outcome,
 token transfers per token id, active signers, signers seen for the first
 time, and whether a later day has begun. Unknown is never counted as success.
-Blocks with no timestamp are counted apart under "undated", never put in a
-day. A calendar day with no block at all is listed with zero figures. The
+Blocks with no usable timestamp are counted apart under "undated", never put
+in a day. A timestamp is not usable when it is missing, before 2026-11-23 (the
+day of block 1), or more than a day past the block before it (a producer with
+a wrong clock), so the first block after a halt longer than a day is counted
+there too. A calendar day with no block at all is listed with zero figures. The
 answer carries the same generation and coverage as every other route, plus
 data.complete_through_slot, which equals coverage.tip.slot.
 
@@ -158,7 +161,11 @@ the same SQLite transaction as each refresh's block writes, before coverage
 and generation are published. A reorganisation recomputes the replaced days;
 an outcome imported later (by the refresh or by the offline receipt tools) or
 a block time filled in later marks its day to be recomputed on the next
-refresh. A request only reads the kept rows; it never scans blocks.
+refresh. A block stored below the summary's watermark without a
+reorganisation (a gap or earlier slots filled with the offline tools in a
+copied index) is noticed by a block count on the next refresh, and the
+summary is rebuilt in the steps below. A request only reads the kept rows; it
+never scans blocks.
 
 First start on an existing index: the tables are created empty and the
 summary is built behind a watermark, at most 20,000 blocks (and 3 seconds)
@@ -171,9 +178,11 @@ summary unavailable (the route answers 503) and never fails the refresh or
 any other route; the next refresh rebuilds the summary from nothing in the
 same bounded steps. A failed refresh rolls the summary back with it.
 
-COMPATIBILITY. This code opens an index written by the earlier code and adds
-the four tables. The EARLIER code cannot open an index this code has touched:
-its table check refuses it ("unrelated index database"). To go back to the
+COMPATIBILITY. The service opens an index written by the earlier code and adds
+the four tables. The offline history_index.py commands (query, export and the
+rest) do not add them, so reading the step-1 backup with the new files leaves
+it usable by the earlier code. The EARLIER code cannot open an index the
+service has touched: its table check refuses it ("unrelated index database"). To go back to the
 earlier code, stop the service, remove the summary, then install the old files:
 
   sudo -u xeris-archive python3 -c 'import sqlite3; d = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3"); d.execute("DELETE FROM metadata WHERE key = ?", ("daily_state",)); d.commit(); d.executescript("DROP TABLE IF EXISTS daily; DROP TABLE IF EXISTS daily_blocks; DROP TABLE IF EXISTS daily_signers; DROP TABLE IF EXISTS daily_dirty;"); d.close()'
@@ -182,6 +191,9 @@ REDEPLOY STEPS (in this order)
 
 1. Take a consistent backup first (the service may keep running):
      sudo -u xeris-archive python3 -c 'import sqlite3; s = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3"); t = sqlite3.connect("/var/lib/xeris-explorer-history/index-before-daily.sqlite3"); s.backup(t); t.close(); s.close()'
+   Check the backup only with sqlite3 or the history_index.py commands, never
+   by pointing the service at it: the service adds the summary tables to any
+   index it opens, and the earlier code would then refuse the backup.
 2. Copy the four files cloud_archive.py, history_index.py, wire.py and
    receipt_effects.py from services/history-index into /opt/xeris/history-index
    (root-owned, as before). There is no new file and no new dependency.
@@ -189,9 +201,12 @@ REDEPLOY STEPS (in this order)
      sudo systemctl restart xeris-cloud-archive
 4. Check the service is healthy, then watch the summary build:
      curl -s http://127.0.0.1:56003/health
-     curl -s http://127.0.0.1:56003/history/daily | head -c 600
-   While building, the second line shows "complete_through_slot" rising by up
-   to 20,000 each refresh. When it answers HTTP 200, data.days[-1] is today.
+     curl -s -o /tmp/daily.json -w '%{http_code}\n' http://127.0.0.1:56003/history/daily; python3 -c 'import json; b = json.load(open("/tmp/daily.json")); print(b.get("daily") or b.get("error") or (b["data"]["complete_through_slot"], b["data"]["days"][-1]["day"]))'
+   The second command prints the HTTP status, then the progress. While
+   building it prints 503 and a "daily" object whose complete_through_slot
+   rises by up to 20,000 each refresh ("unavailable" means the next refresh
+   rebuilds it). When it prints 200, the next line is the complete slot and
+   the last day, which is today.
 5. Add the public route to the reviewed reverse proxy on mainnetrpc.xerisweb.com,
    beside the existing /history/... routes, GET only, no query string:
      GET /history/daily  ->  http://127.0.0.1:56003/history/daily

@@ -144,7 +144,14 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new HistoryError('UNAVAILABLE','Historical archive request timed out.'));},timeoutMs);});
     try {
       const response=await Promise.race([fetchImpl(HISTORY_BASE+path,{method:'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal}),deadline]);
-      if(response.headers.get('x-xeris-network')!=='mainnet'||response.headers.get('x-xeris-chain-id')!==CHAIN) throw new HistoryError('INVALID_ARCHIVE','Historical archive network binding failed.');
+      if(response.headers.get('x-xeris-network')!=='mainnet'||response.headers.get('x-xeris-chain-id')!==CHAIN){
+        // A gateway error page (the Function crashed or timed out at the edge) carries
+        // neither header: that is an outage, not a wrong archive. A header that names
+        // another network or chain, or an OK answer without them, still fails closed.
+        if(!response.ok&&response.headers.get('x-xeris-network')===null&&response.headers.get('x-xeris-chain-id')===null)
+          throw new HistoryError('UNAVAILABLE','Historical archive is not published or is temporarily unavailable.',{retryAfterMs:0,status:response.status});
+        throw new HistoryError('INVALID_ARCHIVE','Historical archive network binding failed.');
+      }
       if(!response.body||Number(response.headers.get('content-length')||0)>4_194_304) throw new HistoryError('INVALID_ARCHIVE','Historical archive response is invalid.');
       reader=response.body.getReader();const chunks=[];let size=0;
       while(true){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;size+=value.byteLength;if(size>4_194_304)throw new HistoryError('INVALID_ARCHIVE','Historical archive response is too large.');chunks.push(value);}

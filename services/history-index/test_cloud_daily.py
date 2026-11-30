@@ -93,7 +93,7 @@ class DailySummaryTests(unittest.TestCase):
         source.backup(target)
         source.close()
         target.close()
-        index = history.Index(copy)
+        index = history.Index(copy, daily=True)
         try:
             with history.atomic(index.db):
                 index.db.execute("DELETE FROM metadata WHERE key='daily_state'")
@@ -276,7 +276,8 @@ class DailySummaryTests(unittest.TestCase):
     @unstarted
     def test_a_database_written_by_the_earlier_code_opens_and_builds(self):
         db = sqlite3.connect(self.fixture.index_path)
-        db.executescript('DROP TABLE daily;DROP TABLE daily_blocks;DROP TABLE daily_signers;DROP TABLE daily_dirty;')
+        db.executescript('DROP TABLE IF EXISTS daily;DROP TABLE IF EXISTS daily_blocks;'
+                         'DROP TABLE IF EXISTS daily_signers;DROP TABLE IF EXISTS daily_dirty;')
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         db.close()
         self.assertEqual(names, history.TABLES)
@@ -295,7 +296,7 @@ class DailySummaryTests(unittest.TestCase):
             with self.subTest(extra=extra):
                 path = self.fixture.root / 'other.sqlite3'
                 path.unlink(missing_ok=True)
-                history.Index(path).close()
+                history.Index(path, daily=True).close()
                 db = sqlite3.connect(path)
                 db.execute(extra)
                 db.commit()
@@ -342,8 +343,120 @@ class DailySummaryTests(unittest.TestCase):
     def test_utc_day_never_guesses(self):
         self.assertEqual(cloud.utc_day(MIDNIGHT - 1), '2026-11-23')
         self.assertEqual(cloud.utc_day(MIDNIGHT), '2026-11-24')
-        for value in (None, 0, -1, '1795478400000', 1.5, True, cloud.DAILY_LAST_MS, 2**53):
+        self.assertEqual(cloud.utc_day(cloud.DAILY_FIRST_MS), '2026-11-23')
+        for value in (None, 0, -1, '1795478400000', 1.5, True, cloud.DAILY_LAST_MS, 2**53,
+                      1000, cloud.DAILY_FIRST_MS - 1):
             self.assertIsNone(cloud.utc_day(value), value)
+        # Up to a day past the block before is believed; more is not.
+        self.assertEqual(cloud.utc_day(MIDNIGHT, MIDNIGHT - 86_400_000), '2026-11-24')
+        self.assertIsNone(cloud.utc_day(MIDNIGHT + 1, MIDNIGHT - 86_400_000))
+        # A block before that has no plausible time of its own is not compared with.
+        for previous in (None, 1000, 'x', cloud.DAILY_LAST_MS):
+            self.assertEqual(cloud.utc_day(MIDNIGHT, previous), '2026-11-24', previous)
+
+    def restamp(self, times):
+        db = sqlite3.connect(self.fixture.index_path)
+        for slot, when in times.items():
+            value = json.loads(db.execute('SELECT data FROM blocks WHERE slot=?', (slot,)).fetchone()[0])
+            value['poh_timestamp'] = when
+            db.execute('UPDATE blocks SET data=? WHERE slot=?', (history.canonical(value), slot))
+        db.commit()
+        db.close()
+
+    @unstarted
+    def test_a_time_before_the_chain_or_far_ahead_is_counted_apart(self):
+        # A producer clock reset to 1970, and one running four years ahead.
+        self.restamp({3: 1000, 6: stamp(6) + 4 * 365 * 86_400_000})
+        self.fixture.live_override = lambda: {'success': True, 'data': [
+            {'slot': b['slot'], 'hash': bytes(b['hash']).hex(), 'poh_timestamp': b['poh_timestamp']}
+            for b in reversed(self.fixture.records[6:])]}
+        self.fixture.start()
+        data = self.daily()['data']
+        self.assertEqual(data['undated'], {'blocks': 2, 'transactions': 1})
+        self.assertEqual([day['day'] for day in data['days']], ['2026-11-23', '2026-11-24'])
+        first, second = data['days']
+        self.assertEqual((first['first_slot'], first['last_slot'], first['blocks']), (1, 2, 2))
+        self.assertEqual(first['token_transfers'], {})
+        # Slot 4 follows the 1970 block and slot 7 the one far ahead; both keep their day.
+        self.assertEqual((second['first_slot'], second['last_slot'], second['blocks']), (4, 8, 4))
+        self.assertEqual([day['finished'] for day in data['days']], [True, False])
+        self.assertEqual(data, self.rebuilt())
+
+    @unstarted
+    def test_a_time_filled_in_later_is_checked_against_the_block_before(self):
+        far = stamp(6) + 30 * 86_400_000
+        self.restamp({5: None, 6: far})
+        self.fixture.live_override = lambda: {'success': True, 'data': [
+            {'slot': b['slot'], 'hash': bytes(b['hash']).hex(), 'poh_timestamp': b['poh_timestamp']}
+            for b in reversed(self.fixture.records[6:])]}
+        self.fixture.start()
+        # Slot 5 has no time, so slot 6 is only checked against the chain's first day.
+        data = self.daily()['data']
+        self.assertEqual(data['undated'], {'blocks': 1, 'transactions': 0})
+        self.assertEqual(data['days'][-1]['first_slot'], 6)
+        index = history.Index(self.fixture.index_path)
+        record = self.fixture.records[4]
+        with history.atomic(index.db):
+            index._put(*history.normalize_block(record, [encode(tx) for tx in record['transactions']], 'cloud-ledger'))
+        index.close()
+        self.service.refresh()
+        # Slot 5's time now arrives, and slot 6 is a month past it.
+        data = self.daily()['data']
+        self.assertEqual(data['undated'], {'blocks': 1, 'transactions': 0})
+        self.assertEqual([day['day'] for day in data['days']], ['2026-11-23', '2026-11-24'])
+        self.assertEqual(data['days'][1]['blocks'], 4)
+        self.assertEqual(data, self.rebuilt())
+
+    def test_a_block_stored_below_the_watermark_is_counted(self):
+        # An offline backfill into a copied index: the summary was built without
+        # slot 3, then slot 3 is stored below the watermark at the same revision.
+        index = history.Index(self.fixture.index_path)
+        with history.atomic(index.db):
+            index.db.execute('DELETE FROM blocks WHERE slot=3')
+            index.db.execute("DELETE FROM metadata WHERE key='daily_state'")
+            self.assertEqual(cloud.update_daily(index, budget=60)['status'], 'ready')
+        self.assertEqual(json.loads(index.meta('daily_state'))['through_slot'], 8)
+        record = self.fixture.records[2]
+        with history.atomic(index.db):
+            self.assertTrue(index._put(*history.normalize_block(
+                record, [encode(tx) for tx in record['transactions']], 'cloud-ledger')))
+        index.close()
+        self.service.refresh()
+        data = self.daily()['data']
+        first = data['days'][0]
+        self.assertEqual((first['blocks'], first['last_slot']), (3, 3))
+        self.assertEqual(first['token_transfers'], {'xeris_usdc': {'total': 1, 'confirmed': 0}})
+        self.assertEqual(sum(day['blocks'] for day in data['days']) + data['undated']['blocks'],
+                         self.daily()['coverage']['counts']['blocks'])
+        self.assertEqual(data, self.rebuilt())
+
+    def test_offline_tools_leave_a_file_without_the_summary_as_it_is(self):
+        # The backup kept for going back is read with the new history_index.py.
+        backup = self.fixture.root / 'before-daily.sqlite3'
+        source, target = sqlite3.connect(self.fixture.index_path), sqlite3.connect(backup)
+        source.backup(target)
+        source.close()
+        target.executescript('DROP TABLE daily;DROP TABLE daily_blocks;DROP TABLE daily_signers;DROP TABLE daily_dirty;')
+        target.close()
+        index = history.Index(backup)
+        self.assertFalse(index.keeps_daily)
+        self.assertEqual(index.block(3)['slot'], 3)
+        record = self.fixture.records[2]
+        with history.atomic(index.db):
+            # Writes that mark the summary elsewhere still work without its tables.
+            index._put(*history.normalize_block(record, [encode(tx) for tx in record['transactions']], 'local-ledger'))
+        index.coverage()
+        index.close()
+        db = sqlite3.connect(backup)
+        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        db.close()
+        self.assertEqual(names, history.TABLES)
+        # The cloud refresh is the one caller that adds them.
+        history.Index(backup, daily=True).close()
+        db = sqlite3.connect(backup)
+        names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        db.close()
+        self.assertEqual(names, history.TABLES | history.DAILY_TABLES)
 
 
 if __name__ == '__main__':

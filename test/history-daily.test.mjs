@@ -186,11 +186,28 @@ test('daily() resolves to null when the route is not deployed or the summary is 
     ()=>response({generation:null,coverage:null,error:{code:'archive_unavailable'}},503,{'retry-after':'5'}),
     ()=>response({...good(),data:null},404),
     ()=>new Response('<html>SPA</html>',{status:200,headers:{'content-type':'text/html','x-xeris-network':'mainnet','x-xeris-chain-id':chain}}),
+    // The host's own error pages when the Function fails or times out carry no binding headers.
+    ()=>new Response('<html>Bad gateway</html>',{status:502,headers:{'content-type':'text/html'}}),
+    ()=>new Response('<html>Gateway timeout</html>',{status:504,headers:{'content-type':'text/html'}}),
     ()=>{throw Error('offline fixture');}];
   for(const answer of answers){
     const client=createHistoryClient('mainnet',{cacheStorage:memoryStorage(),now:()=>now,fetchImpl:async()=>answer()});
     assert.equal(await client.daily(),null);
   }
+});
+
+test('a gateway error page serves the retained copy, but a wrong binding still fails closed',async()=>{
+  let clock=now,state='good';
+  const client=createHistoryClient('mainnet',{cacheStorage:memoryStorage(),now:()=>clock,fetchImpl:async()=>{
+    if(state==='good')return response(good());
+    if(state==='gateway')return new Response('<html>Bad gateway</html>',{status:502,headers:{'content-type':'text/html'}});
+    if(state==='other chain')return response({error:'gone'},502,{'x-xeris-chain-id':'xeris-testnet'});
+    return new Response('<html>SPA</html>',{status:200,headers:{'content-type':'text/html'}});
+  }});
+  await client.daily();state='gateway';clock+=1_000;
+  assert.equal((await client.daily()).coverage.stale,true);
+  for(state of ['other chain','unbound ok'])
+    await assert.rejects(client.daily(),error=>error.code==='INVALID_ARCHIVE',state);
 });
 
 test('daily() refuses a malformed answer and never keeps it',async()=>{
