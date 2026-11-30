@@ -31,7 +31,7 @@ OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i
 # page opens, so they cannot slow the first paint of any other page.
 PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs',
                 'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'watchlist.mjs', 'price-history.mjs',
-                'token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs')
+                'token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs')
 PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text', 'ui_numbers')
 # A classic script, so it still runs when the module graph cannot load at all.
 STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the loader turns into a short
