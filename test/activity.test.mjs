@@ -808,3 +808,22 @@ test('a transaction page says "transferred 100 XRS fake_xrs" in its sentence and
     assert.deepEqual(cells, ['100 XRS fake_xrs', '<0.0001 XRS fake_xrs']);
   } finally { ui.dispose(); }
 });
+
+test('a result that names no token takes the transaction’s token only when every token step names the same one', async () => {
+  const tx = archived(1, 990, {type: 'token_transfer', amount: '12500000000'});
+  tx.instructions[0].decoded.token_id = 'lp_mvmnt_764612';
+  tx.instructions.push({index: 1, decoded: {type: 'token_transfer', from: WALLET, to: THIRD, amount_raw: '3200000', token_id: 'xeris_usdc'}});
+  tx.effects = [{tx_type: 'token_transfer', from: WALLET, to: OTHER, amount_raw: '3200000'}];
+  const metas = {lp_mvmnt_764612: {symbol: 'MVMNT', decimals: 9}, xeris_usdc: {symbol: 'xUSDC', decimals: 6}};
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async ids => new Map(ids.map(id => [id, {token_id: id, name: 'N', ...metas[id]}]))};
+  const client = {...archiveClient([tx]), record: async () => ({data: tx, coverage})};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/history/transaction/' + tx.signature, search: ''}), client, {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View, {kind: 'transaction'});
+  });
+  try {
+    const tree = await ui.ready();
+    const cells = find(tree, n => n.type === 'td' && n.props['data-label'] === 'Amount').map(cell => text(cell).replace(/\s+/g, ' ').trim());
+    assert.deepEqual(cells, ['3,200,000 raw units'], 'one result of a transaction that moves two tokens is never written in either token');
+  } finally { ui.dispose(); }
+});
