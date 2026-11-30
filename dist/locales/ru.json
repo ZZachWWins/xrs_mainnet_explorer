@@ -369,6 +369,7 @@
   "Loading the full history…": "Загружаем всю историю…",
   "Loading the latest blocks…": "Загружаем последние блоки…",
   "Loading the network page…": "Загружаем страницу сети…",
+  "Loading the watchlist…": "Загружаем список наблюдения…",
   "Loading this wallet’s transactions…": "Загружаем транзакции этого кошелька…",
   "Loading token details...": "Загружаем сведения о токене...",
   "Loading tokens…": "Загружаем токены…",
@@ -377,6 +378,7 @@
   "Loading transactions…": "Загружаем транзакции…",
   "Loading transaction…": "Загружаем транзакцию…",
   "Loading validators…": "Загружаем валидаторов…",
+  "Loading validator…": "Загружаем валидатора…",
   "Loading wallets…": "Загружаем кошельки…",
   "Loading…": "Загрузка…",
   "Locked": "Заблокировано",
@@ -490,6 +492,7 @@
   "Other": "Остальные",
   "Others": "Остальные",
   "Out": "Исх.",
+  "Out of 1 day": "Из 1 дня",
   "Outcome": "Итог",
   "Over the last minute": "За последнюю минуту",
   "Overview": "Обзор",
@@ -633,6 +636,7 @@
   "Singapore Dollar": "Сингапурский доллар",
   "Skip to explorer content": "Перейти к содержимому обозревателя",
   "Slot": "Слот",
+  "So far today": "Сегодня на данный момент",
   "Solana": "Solana",
   "Some newer transactions are not listed yet.": "Некоторые новые транзакции ещё не попали в список.",
   "Some of its actions went through and others failed.": "Часть действий этой транзакции прошла, а часть — нет.",
@@ -790,6 +794,7 @@
   "Transactions per day, newest first": "Транзакции по дням, сначала новые",
   "Transactions per second": "Транзакций в секунду",
   "Transactions table": "Таблица транзакций",
+  "Transactions today": "Транзакций сегодня",
   "Transactions, newest first": "Транзакции, сначала новые",
   "Transfer": "Перевод",
   "Transfer Information": "Сведения о переводе",
@@ -1204,6 +1209,10 @@
   {
    "match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$",
    "replace": "Входящих: $1 · Исходящих: $2"
+  },
+  {
+   "match": "^Out of (\\d[\\d.,’' ]*) days$",
+   "replace": "Из $1 дн."
   },
   {
    "match": "^(\\d[\\d.,’' ]*) days$",

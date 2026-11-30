@@ -369,6 +369,7 @@
     "Loading the full history…": "Memuat riwayat lengkap…",
     "Loading the latest blocks…": "Memuat blok terbaru…",
     "Loading the network page…": "Memuat halaman jaringan…",
+    "Loading the watchlist…": "Memuat daftar pantauan…",
     "Loading this wallet’s transactions…": "Memuat transaksi dompet ini…",
     "Loading token details...": "Memuat detail token...",
     "Loading tokens…": "Memuat token…",
@@ -377,6 +378,7 @@
     "Loading transactions…": "Memuat transaksi…",
     "Loading transaction…": "Memuat transaksi…",
     "Loading validators…": "Memuat validator…",
+    "Loading validator…": "Memuat validator…",
     "Loading wallets…": "Memuat dompet…",
     "Loading…": "Memuat…",
     "Locked": "Terkunci",
@@ -490,6 +492,7 @@
     "Other": "Lainnya",
     "Others": "Lainnya",
     "Out": "Keluar",
+    "Out of 1 day": "Dari 1 hari",
     "Outcome": "Hasil",
     "Over the last minute": "Selama satu menit terakhir",
     "Overview": "Ringkasan",
@@ -633,6 +636,7 @@
     "Singapore Dollar": "Dolar Singapura",
     "Skip to explorer content": "Langsung ke konten explorer",
     "Slot": "Slot",
+    "So far today": "Hari ini sejauh ini",
     "Solana": "Solana",
     "Some newer transactions are not listed yet.": "Beberapa transaksi yang lebih baru belum tercantum.",
     "Some of its actions went through and others failed.": "Sebagian tindakannya berhasil dan sebagian lagi gagal.",
@@ -790,6 +794,7 @@
     "Transactions per day, newest first": "Transaksi per hari, terbaru lebih dulu",
     "Transactions per second": "Transaksi per detik",
     "Transactions table": "Tabel transaksi",
+    "Transactions today": "Transaksi hari ini",
     "Transactions, newest first": "Transaksi, dari yang terbaru",
     "Transfer": "Transfer",
     "Transfer Information": "Informasi Transfer",
@@ -938,7 +943,7 @@
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "Jenis tindakan sebuah transaksi, misalnya pembayaran, panggilan kontrak, atau staking.",
     "What one XRS is worth right now, read from the XRS/xUSDC pool on Xeris.": "Nilai satu XRS saat ini, dibaca dari pool XRS/xUSDC di Xeris.",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Jika tertulis 3 dari 3, semua validator ikut ambil bagian. Jika angka pertama lebih kecil, tabel Validator di halaman yang sama menyebutkan validator yang tidak membuat satu pun blok ini.",
-    "Whether a transaction did what it asked for.": "Apakah transaksi berhasil melakukan apa yang dimintanya.",
+    "Whether a transaction did what it asked for.": "Menunjukkan apakah transaksi berhasil melakukan apa yang dimintanya.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Rantai Xeris yang sedang Anda lihat: Mainnet Beta, tempat XRS sungguhan berpindah, atau Testnet, rantai untuk latihan.",
     "Wrap XRS": "Wrap XRS",
     "Wrap XRS and Unwrap XRS transactions turn the coin into this token and back. Its holders are listed with tokens, separately from balances of native XRS.": "Transaksi Wrap XRS dan Unwrap XRS mengubah koin menjadi token ini dan sebaliknya. Pemegangnya tercantum bersama token, terpisah dari saldo XRS asli.",
@@ -1204,6 +1209,10 @@
     {
       "match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$",
       "replace": "$1 masuk · $2 keluar"
+    },
+    {
+      "match": "^Out of (\\d[\\d.,’' ]*) days$",
+      "replace": "Dari $1 hari"
     },
     {
       "match": "^(\\d[\\d.,’' ]*) days$",

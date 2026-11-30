@@ -369,6 +369,7 @@
   "Loading the full history…": "पूरा इतिहास लोड हो रहा है…",
   "Loading the latest blocks…": "नए ब्लॉक लोड हो रहे हैं…",
   "Loading the network page…": "नेटवर्क पेज लोड हो रहा है…",
+  "Loading the watchlist…": "वॉचलिस्ट लोड हो रही है…",
   "Loading this wallet’s transactions…": "इस वॉलेट के ट्रांज़ैक्शन लोड हो रहे हैं…",
   "Loading token details...": "टोकन विवरण लोड हो रहा है...",
   "Loading tokens…": "टोकन लोड हो रहे हैं…",
@@ -377,6 +378,7 @@
   "Loading transactions…": "ट्रांज़ैक्शन लोड हो रहे हैं…",
   "Loading transaction…": "ट्रांज़ैक्शन लोड हो रहा है…",
   "Loading validators…": "वैलिडेटर लोड हो रहे हैं…",
+  "Loading validator…": "वैलिडेटर लोड हो रहा है…",
   "Loading wallets…": "वॉलेट लोड हो रहे हैं…",
   "Loading…": "लोड हो रहा है…",
   "Locked": "लॉक",
@@ -490,6 +492,7 @@
   "Other": "अन्य",
   "Others": "अन्य",
   "Out": "गया",
+  "Out of 1 day": "1 दिन में से",
   "Outcome": "नतीजा",
   "Over the last minute": "पिछले एक मिनट में",
   "Overview": "ओवरव्यू",
@@ -633,6 +636,7 @@
   "Singapore Dollar": "सिंगापुर डॉलर",
   "Skip to explorer content": "सीधे एक्सप्लोरर की सामग्री पर जाएं",
   "Slot": "स्लॉट",
+  "So far today": "आज अब तक",
   "Solana": "सोलाना",
   "Some newer transactions are not listed yet.": "कुछ नए ट्रांज़ैक्शन अभी सूची में नहीं हैं।",
   "Some of its actions went through and others failed.": "इसकी कुछ कार्रवाइयां पूरी हुईं और कुछ विफल रहीं।",
@@ -790,6 +794,7 @@
   "Transactions per day, newest first": "प्रति दिन ट्रांज़ैक्शन, नए से पुराने",
   "Transactions per second": "प्रति सेकंड ट्रांज़ैक्शन",
   "Transactions table": "ट्रांज़ैक्शन टेबल",
+  "Transactions today": "आज के ट्रांज़ैक्शन",
   "Transactions, newest first": "ट्रांज़ैक्शन, सबसे नए पहले",
   "Transfer": "ट्रांसफ़र",
   "Transfer Information": "ट्रांसफ़र की जानकारी",
@@ -1204,6 +1209,10 @@
   {
    "match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$",
    "replace": "$1 प्राप्त · $2 भेजे गए"
+  },
+  {
+   "match": "^Out of (\\d[\\d.,’' ]*) days$",
+   "replace": "$1 दिनों में से"
   },
   {
    "match": "^(\\d[\\d.,’' ]*) days$",

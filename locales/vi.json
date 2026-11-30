@@ -369,6 +369,7 @@
   "Loading the full history…": "Đang tải toàn bộ lịch sử…",
   "Loading the latest blocks…": "Đang tải các khối mới nhất…",
   "Loading the network page…": "Đang tải trang mạng lưới…",
+  "Loading the watchlist…": "Đang tải danh sách theo dõi…",
   "Loading this wallet’s transactions…": "Đang tải giao dịch của ví này…",
   "Loading token details...": "Đang tải chi tiết token...",
   "Loading tokens…": "Đang tải các token…",
@@ -377,6 +378,7 @@
   "Loading transactions…": "Đang tải giao dịch…",
   "Loading transaction…": "Đang tải giao dịch…",
   "Loading validators…": "Đang tải các validator…",
+  "Loading validator…": "Đang tải validator…",
   "Loading wallets…": "Đang tải các ví…",
   "Loading…": "Đang tải…",
   "Locked": "Đang khóa",
@@ -490,6 +492,7 @@
   "Other": "Khác",
   "Others": "Khác",
   "Out": "Gửi",
+  "Out of 1 day": "Trong 1 ngày",
   "Outcome": "Kết quả",
   "Over the last minute": "Trong một phút vừa qua",
   "Overview": "Tổng quan",
@@ -633,6 +636,7 @@
   "Singapore Dollar": "Đô la Singapore",
   "Skip to explorer content": "Chuyển đến nội dung chính",
   "Slot": "Slot",
+  "So far today": "Hôm nay tính đến giờ",
   "Solana": "Solana",
   "Some newer transactions are not listed yet.": "Một số giao dịch mới hơn chưa được liệt kê.",
   "Some of its actions went through and others failed.": "Một số thao tác của giao dịch đã thành công, số còn lại thất bại.",
@@ -790,6 +794,7 @@
   "Transactions per day, newest first": "Giao dịch mỗi ngày, mới nhất trước",
   "Transactions per second": "Giao dịch mỗi giây",
   "Transactions table": "Bảng giao dịch",
+  "Transactions today": "Giao dịch hôm nay",
   "Transactions, newest first": "Giao dịch, mới nhất trước",
   "Transfer": "Chuyển tiền",
   "Transfer Information": "Thông tin chuyển tiền",
@@ -945,7 +950,7 @@
   "Wrapped XRS": "Wrapped XRS",
   "XERIS NETWORK EXPLORER": "TRÌNH KHÁM PHÁ MẠNG XERIS",
   "XRS balance after each transfer.": "Số dư XRS sau mỗi lượt chuyển.",
-  "XRS has 9 and xUSDC has 6, so 1 xUSDC is 1,000,000 raw units. A token with 0 decimals moves only in whole units.": "XRS có 9 chữ số thập phân và xUSDC có 6, nên 1 xUSDC bằng 1,000,000 đơn vị nhỏ nhất. Token có 0 chữ số thập phân chỉ được chuyển theo đơn vị nguyên.",
+  "XRS has 9 and xUSDC has 6, so 1 xUSDC is 1,000,000 raw units. A token with 0 decimals moves only in whole units.": "XRS có 9 chữ số thập phân và xUSDC có 6, nên 1 xUSDC bằng 1.000.000 đơn vị nhỏ nhất. Token có 0 chữ số thập phân chỉ được chuyển theo đơn vị nguyên.",
   "XRS has 9 decimals, so 1 XRS is 1,000,000,000 raw units. Token amounts in transaction lists are shown in raw units.": "XRS có 9 chữ số thập phân, nên 1 XRS bằng 1,000,000,000 đơn vị nhỏ nhất. Số lượng token trong danh sách giao dịch được hiển thị theo đơn vị nhỏ nhất.",
   "XRS in and out": "XRS vào và ra",
   "XRS is what addresses hold and send, and what validators stake. Amounts can have up to 9 decimal places.": "XRS là thứ mà các địa chỉ nắm giữ và gửi đi, cũng là thứ các validator stake. Số lượng có thể có tối đa 9 chữ số thập phân.",
@@ -1204,6 +1209,10 @@
   {
    "match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$",
    "replace": "$1 đã nhận · $2 đã gửi"
+  },
+  {
+   "match": "^Out of (\\d[\\d.,’' ]*) days$",
+   "replace": "Trong $1 ngày"
   },
   {
    "match": "^(\\d[\\d.,’' ]*) days$",
