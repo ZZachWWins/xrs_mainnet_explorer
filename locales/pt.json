@@ -699,7 +699,6 @@
     "Wallet ↓": "Carteira ↓",
     "Wallets": "Carteiras",
     "Wallets and balances": "Carteiras e saldos",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "As carteiras são ordenadas pela primeira atividade registrada, a menos que você escolha outra ordem.",
     "We could not refresh this block yet. Try again.": "Ainda não conseguimos atualizar este bloco. Tente novamente.",
     "We could not refresh this contract yet. Try again.": "Ainda não conseguimos atualizar este contrato. Tente novamente.",
     "We could not refresh this transaction yet. Try again.": "Ainda não conseguimos atualizar esta transação. Tente novamente.",
@@ -794,7 +793,7 @@
     "{from} sent {what} in a post-quantum transfer": "{from} enviou {what} em uma transferência pós-quântica",
     "{from} sent {what} to {to}": "{from} enviou {what} para {to}",
     "{from} sent {what} to {to} in a post-quantum transfer": "{from} enviou {what} para {to} em uma transferência pós-quântica",
-    "{from} staked {what}": "{from} fez stake de {what}",
+    "{from} staked {what}": "{from} colocou {what} em stake",
     "{from} submitted an attestation": "{from} enviou uma atestação",
     "{from} transferred {what}": "{from} transferiu {what}",
     "{from} transferred {what} to {to}": "{from} transferiu {what} para {to}",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Automático · escuro até as $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Atualizando automaticamente. Você poderá atualizar de novo em $1 segundos."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Atualizando automaticamente. Você poderá atualizar de novo em $1 segundo."
     },
     {
       "match": "^Updated (\\d+)s ago$",

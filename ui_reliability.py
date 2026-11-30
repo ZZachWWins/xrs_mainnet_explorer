@@ -307,17 +307,22 @@ function nv(){
     return()=>{alive=false;clearInterval(timer);clearInterval(clock)};
   },[refresh]);
   const entries=Object.entries(balances),filtered=entries.filter(([account])=>account.toLowerCase().includes(query.trim().toLowerCase()));
-  const sorted=views.sortAccounts(filtered,ages.data,sort.key,sort.direction),pages=Math.max(1,Math.ceil(sorted.length/50)),currentPage=Math.min(page,pages);
+  // A column is shown only when there is something to put in it: first-recorded times come from the
+  // archive and values need a price, so neither is drawn as a column of dashes.
+  const hasAges=ages.data.length>0,showValue=api.network==="mainnet",columns=2+(hasAges?1:0)+(showValue?1:0);
+  // Without first-recorded times the list is in address order, as it always was for wallets with no known time.
+  const order=sort.key==="age"&&!hasAges?{key:"address",direction:"asc"}:sort;
+  const sorted=views.sortAccounts(filtered,ages.data,order.key,order.direction),pages=Math.max(1,Math.ceil(sorted.length/50)),currentPage=Math.min(page,pages);
   const visible=sorted.slice((currentPage-1)*50,currentPage*50),ageMap=new Map(ages.data.map(value=>[value.address,value]));
   const priced=views.accountUSD("0",quote,Date.now())!==null;
   const chooseSort=key=>{setSort(previous=>({key,direction:previous.key===key?(previous.direction==="asc"?"desc":"asc"):key==="balance"?"desc":"asc"}));setPage(1)};
-  const indicator=key=>sort.key===key?(sort.direction==="asc"?" ↑":" ↓"):"";
+  const indicator=key=>order.key===key?(order.direction==="asc"?" ↑":" ↓"):"";
   const loading=label=>h("div",{className:"view-loading",role:"status","aria-live":"polite"},h("span",{className:"loading-circle","aria-hidden":true}),h("span",null,label));
   const metadata=(kind,status,message)=>h("p",{className:"accounts-metadata-status",role:"status","data-source":kind},
     status==="loading"&&h("span",{className:"loading-circle","aria-hidden":true}),message);
   const ageMessage=api.network==="mainnet"&&ages.truncated?"First-recorded coverage is still expanding; newer accounts appear after indexed records.":null;
   const priceMessage=null;
-  const sortHeader=(key,label,className)=>h("th",{scope:"col",className:"data-table-header "+className,"aria-sort":sort.key===key?(sort.direction==="asc"?"ascending":"descending"):"none"},
+  const sortHeader=(key,label,className)=>h("th",{scope:"col",className:"data-table-header "+className,"aria-sort":order.key===key?(order.direction==="asc"?"ascending":"descending"):"none"},
     h("button",{type:"button",className:"accounts-sort",onClick:()=>chooseSort(key)},label,indicator(key)));
   return h("main",{className:"accounts-view max-w-7xl mx-auto px-10 pt-16"},
     h("div",{className:"accounts-heading"},h("div",null,h("h1",{className:"text-4xl mb-2 text-white"},"Accounts"),
@@ -327,31 +332,30 @@ function nv(){
     h("div",{className:"accounts-toolbar"},h("p",{className:"text-text-dim"},ready?entries.length.toLocaleString()+" accounts":"Network accounts"),
       h("button",{type:"button",className:"accounts-refresh",disabled:busy,onClick:()=>setRefresh(value=>value+1)},error?"Retry accounts":"Refresh accounts")),
     h("label",{className:"accounts-mobile-sort"},h("span",null,"Sort accounts"),
-      h("select",{value:sort.key+":"+sort.direction,"aria-label":"Sort accounts",onChange:event=>{
+      h("select",{value:order.key+":"+order.direction,"aria-label":"Sort accounts",onChange:event=>{
         const[key,direction]=event.target.value.split(":");setSort({key,direction});setPage(1)}},
-        h("option",{value:"age:asc"},"Oldest recorded first"),h("option",{value:"age:desc"},"Newest recorded first"),
+        hasAges&&h("option",{value:"age:asc"},"Oldest recorded first"),hasAges&&h("option",{value:"age:desc"},"Newest recorded first"),
         h("option",{value:"balance:desc"},"Highest balance first"),h("option",{value:"balance:asc"},"Lowest balance first"),
         h("option",{value:"address:asc"},"Address A–Z"),h("option",{value:"address:desc"},"Address Z–A"))),
     ready&&error&&h("p",{role:"status",className:"accounts-retained"},"Showing the latest saved account data."),
     h("div",{className:"accounts-metadata"},ageMessage&&metadata("ages",ageStatus,ageMessage),priceMessage&&metadata("price",priceStatus,priceMessage)),
     h("section",{className:"glass-card accounts-card","aria-label":"Accounts and balances"},
       h("div",{className:"accounts-table-wrap"},h("table",{className:"accounts-table"},
-        h("thead",null,h("tr",null,sortHeader("address","Account","accounts-address-heading"),sortHeader("age","First recorded",""),
-          sortHeader("balance","Balance (XRS)","accounts-number"),h("th",{scope:"col",className:"data-table-header accounts-number"},"Est. value (USD)"))),
-        h("tbody",null,busy&&!ready?h("tr",null,h("td",{colSpan:4},loading("Loading accounts…"))):
+        h("thead",null,h("tr",null,sortHeader("address","Account","accounts-address-heading"),hasAges&&sortHeader("age","First recorded",""),
+          sortHeader("balance","Balance (XRS)","accounts-number"),showValue&&h("th",{scope:"col",className:"data-table-header accounts-number"},"Est. value (USD)"))),
+        h("tbody",null,busy&&!ready?h("tr",null,h("td",{colSpan:columns},loading("Loading accounts…"))):
           visible.length?visible.map(([account,raw])=>{
             const age=ageMap.get(account),usd=views.accountUSD(raw,quote,Date.now());
             return h("tr",{key:account,className:"data-table-row"},
               h("td",{className:"accounts-address","data-label":"Account"},h("div",{className:"accounts-account-control"},h(A,{to:"/account/"+account,className:"font-mono hover:underline",title:account},account),h(XerisCopyPublicIdentifier,{value:account,label:"Copy account address"}))),
-              h("td",{className:"accounts-first-seen","data-label":"First recorded"},age?views.accountFirstSeen(age):"—"),
+              hasAges&&h("td",{className:"accounts-first-seen","data-label":"First recorded"},age?views.accountFirstSeen(age):"—"),
               h("td",{className:"accounts-number accounts-balance","data-label":"Balance (XRS)"},window.XerisExplorerFormat(raw,9,9),h("span",{className:"accounts-unit"}," XRS")),
-              h("td",{className:"accounts-number accounts-usd","data-label":"Est. value (USD)"},usd??"—"));
-          }):h("tr",null,h("td",{colSpan:4,className:"accounts-empty",role:"status"},error||(query?"No accounts match this search.":"No accounts are indexed yet.")))))),
+              showValue&&h("td",{className:"accounts-number accounts-usd","data-label":"Est. value (USD)"},usd??"—"));
+          }):h("tr",null,h("td",{colSpan:columns,className:"accounts-empty",role:"status"},error||(query?"No accounts match this search.":"No accounts are indexed yet.")))))),
       ready&&h("div",{className:"accounts-pagination"},h("span",null,sorted.length?`${(currentPage-1)*50+1}–${Math.min(currentPage*50,sorted.length)} of ${sorted.length} matching accounts`:"0 matching accounts"),
         pages>1&&h("div",null,h("button",{type:"button",disabled:currentPage<=1,onClick:()=>setPage(currentPage-1)},"Previous accounts"),
           h("span",null,`Page ${currentPage} of ${pages}`),h("button",{type:"button",disabled:currentPage>=pages,onClick:()=>setPage(currentPage+1)},"Next accounts")))),
-    api.network==="mainnet"&&h("p",{className:"accounts-price-note"},"Estimated at the current pool price, with xUSDC valued at US$1. Actual trade proceeds vary with fees and price impact."),
-    h("p",{className:"accounts-coverage-note"},"Network accounts ordered by first recorded activity.")
+    api.network==="mainnet"&&h("p",{className:"accounts-price-note"},"Estimated at the current pool price, with xUSDC valued at US$1. Actual trade proceeds vary with fees and price impact.")
   );
 }
 '''

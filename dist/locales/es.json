@@ -699,7 +699,6 @@
     "Wallet ↓": "Billetera ↓",
     "Wallets": "Billeteras",
     "Wallets and balances": "Billeteras y saldos",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "Las billeteras se ordenan por su primera actividad registrada, salvo que se elija otro orden.",
     "We could not refresh this block yet. Try again.": "Aún no pudimos actualizar este bloque. Se puede volver a intentar.",
     "We could not refresh this contract yet. Try again.": "Aún no pudimos actualizar este contrato. Se puede volver a intentar.",
     "We could not refresh this transaction yet. Try again.": "Aún no pudimos actualizar esta transacción. Se puede volver a intentar.",
@@ -782,23 +781,23 @@
     "{from} created {what} for {to}": "{from} creó {what} para {to}",
     "{from} destroyed {what}": "{from} destruyó {what}",
     "{from} made a post-quantum transfer": "{from} hizo una transferencia poscuántica",
-    "{from} made a post-quantum transfer to itself": "{from} hizo una transferencia poscuántica a sí misma",
+    "{from} made a post-quantum transfer to itself": "{from} hizo una transferencia poscuántica a su propia dirección",
     "{from} made a post-quantum transfer to {to}": "{from} hizo una transferencia poscuántica a {to}",
     "{from} made a private transfer": "{from} hizo una transferencia privada",
-    "{from} made a private transfer to itself": "{from} hizo una transferencia privada a sí misma",
+    "{from} made a private transfer to itself": "{from} hizo una transferencia privada a su propia dirección",
     "{from} made a private transfer to {to}": "{from} hizo una transferencia privada a {to}",
     "{from} made a transaction": "{from} hizo una transacción",
-    "{from} moved {what} to itself": "{from} movió {what} a sí misma",
-    "{from} moved {what} to itself in a post-quantum transfer": "{from} movió {what} a sí misma en una transferencia poscuántica",
+    "{from} moved {what} to itself": "{from} movió {what} a su propia dirección",
+    "{from} moved {what} to itself in a post-quantum transfer": "{from} movió {what} a su propia dirección en una transferencia poscuántica",
     "{from} sent {what}": "{from} envió {what}",
     "{from} sent {what} in a post-quantum transfer": "{from} envió {what} en una transferencia poscuántica",
     "{from} sent {what} to {to}": "{from} envió {what} a {to}",
     "{from} sent {what} to {to} in a post-quantum transfer": "{from} envió {what} a {to} en una transferencia poscuántica",
-    "{from} staked {what}": "{from} puso en staking {what}",
+    "{from} staked {what}": "{from} puso {what} en staking",
     "{from} submitted an attestation": "{from} envió una atestación",
     "{from} transferred {what}": "{from} transfirió {what}",
     "{from} transferred {what} to {to}": "{from} transfirió {what} a {to}",
-    "{from} unstaked {what}": "{from} retiró del staking {what}",
+    "{from} unstaked {what}": "{from} retiró {what} del staking",
     "{from} unwrapped {what}": "{from} desenvolvió {what}",
     "{from} used a contract": "{from} usó un contrato",
     "{from} used the contract {contract}": "{from} usó el contrato {contract}",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Auto · oscuro hasta las $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Actualizando automáticamente. Se podrá actualizar de nuevo en $1 segundos."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Actualizando automáticamente. Se podrá actualizar de nuevo en $1 segundo."
     },
     {
       "match": "^Updated (\\d+)s ago$",

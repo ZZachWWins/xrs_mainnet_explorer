@@ -699,7 +699,6 @@
   "Wallet ↓": "Wallet ↓",
   "Wallets": "Wallets",
   "Wallets and balances": "Wallets und Guthaben",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "Wallets sind nach ihrer ersten erfassten Aktivität sortiert, solange Sie keine andere Reihenfolge wählen.",
   "We could not refresh this block yet. Try again.": "Dieser Block konnte noch nicht aktualisiert werden. Bitte versuchen Sie es erneut.",
   "We could not refresh this contract yet. Try again.": "Dieser Contract konnte noch nicht aktualisiert werden. Bitte versuchen Sie es erneut.",
   "We could not refresh this transaction yet. Try again.": "Diese Transaktion konnte noch nicht aktualisiert werden. Bitte versuchen Sie es erneut.",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "Auto · dunkel bis $1"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "Wird automatisch aktualisiert. In $1 Sekunden können Sie erneut aktualisieren."
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "Wird automatisch aktualisiert. In $1 Sekunde können Sie erneut aktualisieren."
   },
   {
    "match": "^Updated (\\d+)s ago$",

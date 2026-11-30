@@ -183,7 +183,36 @@ test('Testnet Accounts never requests or reuses Mainnet age and valuation metada
     accountAges:async()=>{optional++;throw Error('must not call');},accountPrice:async()=>{optional++;throw Error('must not call');}});
   try{
     ui.render();const tree=await ui.settled();assert.equal(optional,0);assert.equal(ui.timerCount(),0);assert.deepEqual(accountLinks(tree),[owner]);
-    assert.deepEqual(usdCells(tree),['—']);assert.equal(nodes(tree,node=>node.props['data-source']==='price').length,0);
+    // Testnet has neither a price nor first-recorded times, so it has neither column: no column of dashes.
+    assert.deepEqual(usdCells(tree),[]);assert.equal(nodes(tree,node=>node.props['data-source']==='price').length,0);
+    assert.deepEqual(nodes(tree,node=>node.type==='th').map(node=>text(node).replace(/\s+/g,' ').trim()),['Wallet ↑','Balance (XRS)']);
+    assert.equal(nodes(tree,node=>node.props.className==='accounts-first-seen').length,0);
+  }finally{ui.dispose();}
+});
+
+test('Mainnet Accounts shows first-recorded times only when the archive has them, and never a column of dashes',async()=>{
+  const addresses=[0,1,2].map(accountAddress),balances=Object.fromEntries(addresses.map((address,index)=>[address,String(index+1)]));
+  const headings=tree=>nodes(tree,node=>node.type==='th').map(node=>text(node).replace(/\s+/g,' ').trim());
+  const choices=tree=>nodes(nodes(tree,node=>node.type==='select'&&node.props['aria-label']==='Sort wallets')[0],node=>node.type==='option').map(node=>node.props.value);
+  // The archive cannot answer (or has nothing yet): no column, no sort choice for it, and the list is in address order.
+  for(const accountAges of [async()=>{throw Object.assign(Error('unavailable'),{retryable:true});},async()=>({basis:'earliest_indexed_activity',truncated:false,data:[]})]){
+    const ui=harness('nv',{balances:async()=>balances,accountAges});
+    try{
+      ui.render();const tree=await ui.settled();
+      assert.deepEqual(headings(tree).slice(0,2),['Wallet ↑','Balance (XRS)']);assert.ok(!headings(tree).some(heading=>/First recorded/.test(heading)));
+      assert.equal(nodes(tree,node=>node.props.className==='accounts-first-seen').length,0);
+      assert.deepEqual(choices(tree),['balance:desc','balance:asc','address:asc','address:desc']);
+      assert.deepEqual(accountLinks(tree),addresses);assert.doesNotMatch(text(tree),/ordered by first recorded/);
+    }finally{ui.dispose();}
+  }
+  // With times the column and its sort choices are there, oldest first as before; a wallet with no known time shows a dash in its own row only.
+  const ages={basis:'earliest_indexed_activity',truncated:false,data:[{address:addresses[2],first_seen_slot:1,first_seen_timestamp_ms:null},{address:addresses[0],first_seen_slot:2,first_seen_timestamp_ms:null}]};
+  const ui=harness('nv',{balances:async()=>balances,accountAges:async()=>ages});
+  try{
+    ui.render();const tree=await ui.settled();
+    assert.equal(headings(tree)[1],'First recorded ↑');assert.deepEqual(choices(tree).slice(0,2),['age:asc','age:desc']);
+    assert.deepEqual(accountLinks(tree),[addresses[2],addresses[0],addresses[1]]);
+    assert.equal(nodes(tree,node=>node.props.className==='accounts-first-seen').length,3);
   }finally{ui.dispose();}
 });
 

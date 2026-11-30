@@ -699,7 +699,6 @@
     "Wallet ↓": "Cüzdan ↓",
     "Wallets": "Cüzdanlar",
     "Wallets and balances": "Cüzdanlar ve bakiyeler",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "Başka bir sıralama seçmediğiniz sürece cüzdanlar ilk kayıtlı harekete göre sıralanır.",
     "We could not refresh this block yet. Try again.": "Bu blok henüz yenilenemedi. Tekrar deneyin.",
     "We could not refresh this contract yet. Try again.": "Bu sözleşme henüz yenilenemedi. Tekrar deneyin.",
     "We could not refresh this transaction yet. Try again.": "Bu işlem henüz yenilenemedi. Tekrar deneyin.",
@@ -773,9 +772,9 @@
     "Your most recent verified data will remain visible whenever it has been loaded before.": "Daha önce yüklendiyse, en son doğrulanan veriler görünür kalır.",
     "pending": "beklemede",
     "tokens": "token",
-    "units of token {token}": "{token} tokeninden birim",
-    "{amount} of a token": "bir tokenden {amount}",
-    "{amount} of token {token}": "{token} tokeninden {amount}",
+    "units of token {token}": "bir miktar {token} token'ı",
+    "{amount} of a token": "bir token'dan {amount}",
+    "{amount} of token {token}": "{token} token'ından {amount}",
     "{from} created a contract": "{from} bir sözleşme oluşturdu",
     "{from} created the contract {contract}": "{from}, {contract} sözleşmesini oluşturdu",
     "{from} created {what}": "{from}, {what} oluşturdu",
@@ -799,7 +798,7 @@
     "{from} transferred {what}": "{from}, {what} aktardı",
     "{from} transferred {what} to {to}": "{from}, {to} adresine {what} aktardı",
     "{from} unstaked {what}": "{from}, stake'ten {what} çekti",
-    "{from} unwrapped {what}": "{from}, {what} geri çevirdi",
+    "{from} unwrapped {what}": "{from}, sarmalamayı çözüp {what} geri aldı",
     "{from} used a contract": "{from} bir sözleşme kullandı",
     "{from} used the contract {contract}": "{from}, {contract} sözleşmesini kullandı",
     "{from} wrapped {what}": "{from}, {what} sarmaladı",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Otomatik · koyu (bitiş: $1)"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Otomatik olarak güncelleniyor. $1 saniye sonra yeniden yenileyebilirsiniz."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Otomatik olarak güncelleniyor. $1 saniye sonra yeniden yenileyebilirsiniz."
     },
     {
       "match": "^Updated (\\d+)s ago$",

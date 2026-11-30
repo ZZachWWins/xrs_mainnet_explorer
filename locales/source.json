@@ -698,7 +698,6 @@
     "Wallet ↓",
     "Wallets",
     "Wallets and balances",
-    "Wallets are ordered by first recorded activity unless you choose another order.",
     "We could not refresh this block yet. Try again.",
     "We could not refresh this contract yet. Try again.",
     "We could not refresh this transaction yet. Try again.",
@@ -884,6 +883,16 @@
       "match": "^Auto · dark until (.+)$",
       "example": "Auto · dark until 7:00 AM",
       "replace": "Auto · dark until $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "example": "Updating automatically. You can refresh again in 12 seconds.",
+      "replace": "Updating automatically. You can refresh again in $1 seconds."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "example": "Updating automatically. You can refresh again in 1 second.",
+      "replace": "Updating automatically. You can refresh again in $1 second."
     },
     {
       "match": "^Updated (\\d+)s ago$",

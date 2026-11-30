@@ -699,7 +699,6 @@
   "Wallet ↓": "Кошелёк ↓",
   "Wallets": "Кошельки",
   "Wallets and balances": "Кошельки и балансы",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "Кошельки упорядочены по дате первого появления, если вы не выбрали другой порядок.",
   "We could not refresh this block yet. Try again.": "Пока не удалось обновить этот блок. Попробуйте ещё раз.",
   "We could not refresh this contract yet. Try again.": "Пока не удалось обновить этот контракт. Попробуйте ещё раз.",
   "We could not refresh this transaction yet. Try again.": "Пока не удалось обновить эту транзакцию. Попробуйте ещё раз.",
@@ -789,7 +788,7 @@
   "{from} made a private transfer to {to}": "{from} совершил приватный перевод на адрес {to}",
   "{from} made a transaction": "{from} совершил транзакцию",
   "{from} moved {what} to itself": "{from} перевёл {what} самому себе",
-  "{from} moved {what} to itself in a post-quantum transfer": "{from} перевёл {what} самому себе постквантовым переводом",
+  "{from} moved {what} to itself in a post-quantum transfer": "{from} отправил {what} самому себе постквантовым переводом",
   "{from} sent {what}": "{from} отправил {what}",
   "{from} sent {what} in a post-quantum transfer": "{from} отправил {what} постквантовым переводом",
   "{from} sent {what} to {to}": "{from} отправил {what} на адрес {to}",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "Авто · тёмная до $1"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "Обновляется автоматически. Обновить снова можно будет через $1 с."
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "Обновляется автоматически. Обновить снова можно будет через $1 с."
   },
   {
    "match": "^Updated (\\d+)s ago$",

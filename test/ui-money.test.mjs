@@ -329,16 +329,18 @@ test('wallets list values every row through the kit, keeps sorting and names kno
   } finally { ui.dispose(); }
 });
 
-test('wallets list shows a dash, never a zero, while no price is available, and nothing about value on Testnet', async () => {
+test('wallets list shows a dash, never a zero, while no price is available, and has no value column on Testnet', async () => {
   const balances = async () => ({[address(4)]: '1000000000'});
   let ui = harness('nv', {kit: stubKit({priced: false}), api: {balances}});
   try { ui.render(); const tree = await ui.settled(); assert.deepEqual(marked(tree, 'accounts-number accounts-usd').map(text), ['—']); assert.doesNotMatch(text(tree), /\$/); assert.doesNotMatch(text(tree), NOTES); }
   finally { ui.dispose(); }
-  // On Testnet the cell holds a dash even if the kit could price the amount, and nothing is asked of the kit.
+  // Testnet has no price, so the list has no value column there (never a column of dashes), even if the kit
+  // could price the amount, and nothing is asked of the kit.
   for (const priced of [false, true]) {
     const kit = stubKit({priced}); ui = harness('nv', {kit, api: {network: 'testnet', balances}});
     try {
-      ui.render(); const tree = await ui.settled(); assert.deepEqual(marked(tree, 'accounts-number accounts-usd').map(text), ['—']);
+      ui.render(); const tree = await ui.settled(); assert.deepEqual(marked(tree, 'accounts-number accounts-usd').map(text), []);
+      assert.deepEqual(nodes(tree, node => node.type === 'th').map(tidy), ['Wallet ↑', 'Balance (XRS)']);
       assert.doesNotMatch(text(tree), /\$|Testnet/); assert.doesNotMatch(text(tree), NOTES); assert.deepEqual(terms(tree), []);
       assert.equal(marked(tree, 'fiat-marker').length, 0); assert.deepEqual(kit.calls, {value: [], micros: []});
     } finally { ui.dispose(); }

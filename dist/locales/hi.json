@@ -699,7 +699,6 @@
   "Wallet ↓": "वॉलेट ↓",
   "Wallets": "वॉलेट",
   "Wallets and balances": "वॉलेट और बैलेंस",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "जब तक आप कोई और क्रम न चुनें, वॉलेट अपनी पहली दर्ज गतिविधि के क्रम में दिखते हैं।",
   "We could not refresh this block yet. Try again.": "हम अभी इस ब्लॉक को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
   "We could not refresh this contract yet. Try again.": "हम अभी इस कॉन्ट्रैक्ट को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
   "We could not refresh this transaction yet. Try again.": "हम अभी इस ट्रांज़ैक्शन को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "ऑटो · $1 तक डार्क"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "अपने-आप अपडेट हो रहा है। $1 सेकंड बाद फिर से रीफ़्रेश कर सकते हैं।"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "अपने-आप अपडेट हो रहा है। $1 सेकंड बाद फिर से रीफ़्रेश कर सकते हैं।"
   },
   {
    "match": "^Updated (\\d+)s ago$",

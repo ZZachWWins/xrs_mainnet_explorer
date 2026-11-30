@@ -699,7 +699,6 @@
     "Wallet ↓": "Dompet ↓",
     "Wallets": "Dompet",
     "Wallets and balances": "Dompet dan saldo",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "Dompet diurutkan menurut aktivitas pertama yang tercatat, kecuali Anda memilih urutan lain.",
     "We could not refresh this block yet. Try again.": "Kami belum bisa memperbarui blok ini. Coba lagi.",
     "We could not refresh this contract yet. Try again.": "Kami belum bisa memperbarui kontrak ini. Coba lagi.",
     "We could not refresh this transaction yet. Try again.": "Kami belum bisa memperbarui transaksi ini. Coba lagi.",
@@ -774,7 +773,7 @@
     "pending": "menunggu",
     "tokens": "token",
     "units of token {token}": "sejumlah unit token {token}",
-    "{amount} of a token": "{amount} suatu token",
+    "{amount} of a token": "{amount} token",
     "{amount} of token {token}": "{amount} token {token}",
     "{from} created a contract": "{from} membuat kontrak",
     "{from} created the contract {contract}": "{from} membuat kontrak {contract}",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Otomatis · gelap hingga pukul $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Memperbarui secara otomatis. Anda dapat memuat ulang lagi dalam $1 detik."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Memperbarui secara otomatis. Anda dapat memuat ulang lagi dalam $1 detik."
     },
     {
       "match": "^Updated (\\d+)s ago$",

@@ -473,7 +473,7 @@
   "Search an address": "Tìm địa chỉ",
   "Search by wallet address, transaction or block number": "Tìm theo địa chỉ ví, giao dịch hoặc số khối",
   "Search could not open that. Please check it and try again.": "Không mở được nội dung bạn tìm. Vui lòng kiểm tra và thử lại.",
-  "Search the network": "Tìm trên mạng",
+  "Search the network": "Tìm trong mạng Xeris",
   "Search type": "Loại tìm kiếm",
   "Search wallets": "Tìm ví",
   "Security audit status": "Trạng thái kiểm toán bảo mật",
@@ -699,7 +699,6 @@
   "Wallet ↓": "Ví ↓",
   "Wallets": "Ví",
   "Wallets and balances": "Ví và số dư",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "Các ví được sắp xếp theo thời điểm ghi nhận hoạt động đầu tiên, trừ khi bạn chọn cách sắp xếp khác.",
   "We could not refresh this block yet. Try again.": "Chúng tôi chưa làm mới được khối này. Hãy thử lại.",
   "We could not refresh this contract yet. Try again.": "Chúng tôi chưa làm mới được hợp đồng này. Hãy thử lại.",
   "We could not refresh this transaction yet. Try again.": "Chúng tôi chưa làm mới được giao dịch này. Hãy thử lại.",
@@ -774,7 +773,7 @@
   "pending": "đang chờ",
   "tokens": "token",
   "units of token {token}": "một số đơn vị token {token}",
-  "{amount} of a token": "{amount} của một token",
+  "{amount} of a token": "{amount} token",
   "{amount} of token {token}": "{amount} token {token}",
   "{from} created a contract": "{from} đã tạo một hợp đồng",
   "{from} created the contract {contract}": "{from} đã tạo hợp đồng {contract}",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "Tự động · tối đến $1"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "Đang tự động cập nhật. Bạn có thể làm mới lại sau $1 giây."
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "Đang tự động cập nhật. Bạn có thể làm mới lại sau $1 giây."
   },
   {
    "match": "^Updated (\\d+)s ago$",

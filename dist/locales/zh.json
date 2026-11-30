@@ -699,7 +699,6 @@
     "Wallet ↓": "钱包 ↓",
     "Wallets": "钱包",
     "Wallets and balances": "钱包与余额",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "钱包默认按首次记录的活动排序，您也可以选择其他排序方式。",
     "We could not refresh this block yet. Try again.": "暂时无法刷新此区块，请重试。",
     "We could not refresh this contract yet. Try again.": "暂时无法刷新此合约，请重试。",
     "We could not refresh this transaction yet. Try again.": "暂时无法刷新此交易，请重试。",
@@ -798,7 +797,7 @@
     "{from} submitted an attestation": "{from} 提交了一项证明",
     "{from} transferred {what}": "{from} 转出了 {what}",
     "{from} transferred {what} to {to}": "{from} 向 {to} 转了 {what}",
-    "{from} unstaked {what}": "{from} 解除质押了 {what}",
+    "{from} unstaked {what}": "{from} 解除了 {what} 的质押",
     "{from} unwrapped {what}": "{from} 解封装了 {what}",
     "{from} used a contract": "{from} 使用了一个合约",
     "{from} used the contract {contract}": "{from} 使用了合约 {contract}",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "自动 · 深色至 $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "正在自动更新，$1 秒后可再次刷新。"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "正在自动更新，$1 秒后可再次刷新。"
     },
     {
       "match": "^Updated (\\d+)s ago$",

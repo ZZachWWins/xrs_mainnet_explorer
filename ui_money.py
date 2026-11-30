@@ -129,8 +129,8 @@ def apply(code):
         text = one(text, 'h(A,{to:"/account/"+account,className:"font-mono hover:underline",title:account},account),',
             'h("span",{className:"accounts-identity"},h(A,{to:"/account/"+account,className:"font-mono hover:underline",title:account},account),'
             'h(XerisKit.NameTag,{address:account})),', 'wallets name tags')
-        text = one(text, '\n    api.network==="mainnet"&&h("p",{className:"accounts-price-note"},"Estimated at the current pool price, with xUSDC valued at US$1. '
-            'Actual trade proceeds vary with fees and price impact."),', '', 'wallets note about values')
+        text = one(text, ',\n    api.network==="mainnet"&&h("p",{className:"accounts-price-note"},"Estimated at the current pool price, with xUSDC valued at US$1. '
+            'Actual trade proceeds vary with fees and price impact.")', '', 'wallets note about values')
         for before, after, label in [
             ('h("h1",{className:"text-4xl mb-2 text-white"},"Accounts")', 'h("h1",{className:"text-4xl mb-2 text-white"},"Wallets")', 'title'),
             ('"Native XRS balances on the selected network."', '"Every wallet on the selected network and the XRS it holds."', 'introduction'),
@@ -150,7 +150,6 @@ def apply(code):
             ('of ${sorted.length} matching accounts`:"0 matching accounts"', 'of ${sorted.length} matching wallets`:"0 matching wallets"', 'page summary'),
             ('"Previous accounts"', '"Previous wallets"', 'previous page'),
             ('"Next accounts"', '"Next wallets"', 'next page'),
-            ('"Network accounts ordered by first recorded activity."', '"Wallets are ordered by first recorded activity unless you choose another order."', 'ordering note'),
         ]:
             text = one(text, before, after, 'wallets ' + label)
         if 'accountUSD' in text or 'accountPrice' in text or 'quote' in text:

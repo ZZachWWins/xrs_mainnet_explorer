@@ -699,7 +699,6 @@
   "Wallet ↓": "Portefeuille ↓",
   "Wallets": "Portefeuilles",
   "Wallets and balances": "Portefeuilles et soldes",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "Les portefeuilles sont classés par date de première apparition, sauf si vous choisissez un autre ordre.",
   "We could not refresh this block yet. Try again.": "Nous n’avons pas encore pu actualiser ce bloc. Réessayez.",
   "We could not refresh this contract yet. Try again.": "Nous n’avons pas encore pu actualiser ce contrat. Réessayez.",
   "We could not refresh this transaction yet. Try again.": "Nous n’avons pas encore pu actualiser cette transaction. Réessayez.",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "Auto · sombre jusqu’à $1"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "Mise à jour automatique en cours. Vous pourrez actualiser à nouveau dans $1 secondes."
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "Mise à jour automatique en cours. Vous pourrez actualiser à nouveau dans $1 seconde."
   },
   {
    "match": "^Updated (\\d+)s ago$",

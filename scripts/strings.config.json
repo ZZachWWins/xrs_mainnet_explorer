@@ -37,6 +37,8 @@
     {"match": "^Auto · dark until sunrise, about (.+)$", "example": "Auto · dark until sunrise, about 6:58 AM", "replace": "Auto · dark until sunrise, about $1"},
     {"match": "^Auto · light until (.+)$", "example": "Auto · light until 7:00 PM", "replace": "Auto · light until $1"},
     {"match": "^Auto · dark until (.+)$", "example": "Auto · dark until 7:00 AM", "replace": "Auto · dark until $1"},
+    {"match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$", "example": "Updating automatically. You can refresh again in 12 seconds.", "replace": "Updating automatically. You can refresh again in $1 seconds."},
+    {"match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$", "example": "Updating automatically. You can refresh again in 1 second.", "replace": "Updating automatically. You can refresh again in $1 second."},
     {"match": "^Updated (\\d+)s ago$", "example": "Updated 5s ago", "replace": "Updated $1s ago"},
     {"match": "^Updated (\\d+)m ago$", "example": "Updated 3m ago", "replace": "Updated $1m ago"},
     {"match": "^Updated (\\d+)h ago$", "example": "Updated 2h ago", "replace": "Updated $1h ago"},

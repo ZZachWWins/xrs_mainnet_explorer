@@ -699,7 +699,6 @@
     "Wallet ↓": "Wallet ↓",
     "Wallets": "Wallet",
     "Wallets and balances": "Wallet e saldi",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "I wallet sono ordinati in base alla prima attività registrata, a meno che tu non scelga un altro ordine.",
     "We could not refresh this block yet. Try again.": "Non siamo ancora riusciti ad aggiornare questo blocco. Riprova.",
     "We could not refresh this contract yet. Try again.": "Non siamo ancora riusciti ad aggiornare questo contratto. Riprova.",
     "We could not refresh this transaction yet. Try again.": "Non siamo ancora riusciti ad aggiornare questa transazione. Riprova.",
@@ -772,8 +771,8 @@
     "Xeris Testnet Explorer": "Explorer di Xeris Testnet",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "Se li avevi già caricati, i dati verificati più recenti restano visibili.",
     "pending": "in attesa",
-    "tokens": "token",
-    "units of token {token}": "unità del token {token}",
+    "tokens": "dei token",
+    "units of token {token}": "delle unità del token {token}",
     "{amount} of a token": "{amount} di un token",
     "{amount} of token {token}": "{amount} del token {token}",
     "{from} created a contract": "{from} ha creato un contratto",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Auto · scuro fino alle $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Aggiornamento automatico in corso. Potrai aggiornare di nuovo tra $1 secondi."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Aggiornamento automatico in corso. Potrai aggiornare di nuovo tra $1 secondo."
     },
     {
       "match": "^Updated (\\d+)s ago$",

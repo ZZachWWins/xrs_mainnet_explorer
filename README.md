@@ -1,144 +1,210 @@
 # Xeris network explorer
 
-Public, read-only explorer prepared for `ZZachWWins/xrs_mainnet_explorer` and Netlify. **The explorer opens on Mainnet.** Visitors can switch between Mainnet and Testnet in the footer of every page.
+A public, read-only block explorer for the Xeris L1, prepared for `ZZachWWins/xrs_mainnet_explorer` and Netlify. **The explorer opens on Mainnet.** Testnet is chosen in the footer of every page. The site never signs, builds or sends transactions.
+
+© Xeris Technologies LLC
 
 ## Security status
 
 **Security audited.** Application security review completed. Built on the CertiK-audited Xeris L1 core. CertiK coverage applies to the protocol modules and code versions identified in its published reports; application code is reviewed and maintained separately.
 
-## Run and deploy
+This repository contains no signing keys, live journal, operator service secrets or node consensus changes.
 
-Requirements: Node 22.12+ and Python 3. Netlify installs the pinned public dependencies for the Blobs Function; use `npm ci --ignore-scripts` to install them locally when needed. The static build, plain local preview and offline tests need no account credentials, signing keys, database, or secret environment variables.
+## What a visitor gets
 
-```sh
+- **Wallet pages with complete, timed history.** On Mainnet, `/account/<address>` walks the verified history archive (every transaction since block 1) and adds live-node rows newer than the archive tip, without duplicates. Every row shows its age and its full local date with a named time zone. The list refreshes itself. Balances do not wait for history.
+- **Value in the reader's currency.** Every XRS amount is shown with what it is worth. The XRS price comes from the on-chain XRS/xUSDC pool (pool `xrs-xusdc-mainnet-v1`, read from the Mainnet `/market/supply` feed), with 1 xUSDC shown as $1. Other currencies convert that dollar value with a public reference rate. There are 48 currencies (45 national currencies plus BTC, ETH and SOL), switched live without a reload. Testnet has no price, so no value is shown there.
+- **Day and night themes.** In Auto, the theme follows local sunrise and sunset, worked out from the device clock and time zone alone (no location request). Readers can also pick Light or Dark. The choice is saved in the browser.
+- **14 languages.** English, Spanish, Portuguese, French, German, Italian, Turkish, Russian, Chinese (Simplified), Japanese, Korean, Hindi, Indonesian and Vietnamese. The browser's language is used unless the reader picks another. Addresses, hashes and numbers are never translated.
+- **Plain-language transactions.** Each transaction is described in one plain sentence, built only from what its record states.
+- **Help for terms.** Words such as block, slot and fee have a short definition next to them.
+- **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. An ordinary wallet is never given a name or owner.
+- **Guided search.** The header search recognises the shape of what was typed (block number, address, signature, hash, pasted explorer link) and says where it will go. It never queries the network to guess.
+- **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency, language and appearance controls.
+
+## Where the code lives
+
+| Feature | Files |
+| --- | --- |
+| Network choice and checkpoints | `src/network.mjs` (`DEFAULT_NETWORK`), `src/bootstrap.mjs` |
+| Live data and the server proxy | `src/explorer-api.mjs`, `src/proxy.mjs`, `netlify/functions/explorer.mjs` |
+| Transaction lists and times | `src/activity.mjs`, `src/chain-time.mjs`, `src/history-client.mjs`, `src/history-views.mjs` |
+| Currencies and values | `src/currencies.mjs`, `src/money.mjs`, `src/money-views.mjs`, `src/rates.mjs`, `netlify/functions/rates.mjs` |
+| Themes | `src/theme-core.js` (runs before first paint), `src/theme.mjs` |
+| Languages | `src/languages.mjs`, `src/i18n.mjs`, `locales/` |
+| Transaction sentences | `src/plain.mjs` |
+| Help for terms | `src/glossary.mjs` |
+| Name tags | `src/labels.mjs` |
+| Header and search | `src/navigation.mjs` |
+| Footer and outside links | `src/footer.mjs`, `src/site-links.mjs` |
+| Loading, recovery and view reads | `src/view-loaders.mjs`, `src/connection-recovery.mjs` |
+
+The links to the DEX (`https://dex.xerisweb.com`), Launchpad (`https://launchpad.xerisweb.com`) and company site (`https://xerisweb.com`) are set only in `src/site-links.mjs`. Only https links to those hosts are rendered.
+
+## Networks
+
+The network a visitor lands on is the `DEFAULT_NETWORK` constant in `src/network.mjs`, set to `mainnet`. To change it, edit that constant, rebuild, test and redeploy.
+
+- Deep links use `?network=mainnet` or `?network=testnet`. Internal links, history navigation and copied links keep the network.
+- The footer switch reloads the page, which clears all in-memory state and requests.
+- The network choice is not saved in the browser. A visit without `?network=` always opens on Mainnet.
+
+What the browser does save: the reader's theme, currency and language, the last good exchange rates (always marked as old when reused), and public, unchangeable chain data (verified pages for outage recovery, archive pages and settled block times). Every storage read and write is optional; private browsing works without it.
+
+## How it is built
+
+The supplied UI was a compiled Vite deployment without its editable React source. `vendor/` keeps the supplied JS, CSS and images byte for byte. It is **not presented as recovered original source**. Original license notices remain inside the vendor bundle.
+
+`python3 build.py` writes `dist/`:
+
+1. Copies the vendor bundle and replaces its data layer with `src/explorer-api.mjs`.
+2. Applies asserted patches to the compiled views, in this order: base repairs in `build.py`, then `ui_reliability.py`, then `ui_money.py` (values in the reader's currency, help marks, name tags), `ui_home.py` (the overview page) and `ui_text.py` (headings that translate as one sentence). Every patch checks that its anchor occurs exactly once, so a changed bundle stops the build with a named error instead of silently skipping a fix.
+3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`.
+4. Copies the optional experience layer. `src/experience.mjs` loads money, themes, languages, help, name tags and the footer one by one. The explorer works without any of them; a missing or failed module only removes its own feature.
+5. Concatenates `src/styles/*.css` in file-name order into `dist/experience.css`. `00-tokens.css` comes first, so both themes share one palette; `90-shape.css` must stay last. `src/explorer.css` is published as its own file.
+6. Copies `locales/*.json` (except `source.json`, which is a build input only).
+7. Writes `dist/index.html` and `dist/build-manifest.json`, which records SHA-256 hashes of the source UI, the patched UI and every built file.
+
+`dist/` is committed. Rebuild and commit it with every source change.
+
+## Working on it
+
+Requirements: Node 22.12 or later and Python 3. The build, preview and tests need no accounts, keys, database or secret environment variables. Netlify installs the one pinned dependency (`@netlify/blobs` 11.1.11) for the history Functions; to install it locally:
+
+```bash
+npm ci --ignore-scripts
+```
+
+Build and test:
+
+```bash
 python3 build.py
 npm test
+```
+
+`npm test` runs `node --test test/*.test.mjs`. Tests use synthetic public responses only and never contact a node.
+
+Preview:
+
+```bash
 npm run dev
 ```
 
-Preview: `http://127.0.0.1:8770`. Explicit deep links use `?network=mainnet` or `?network=testnet`. Netlify should import this repository using the committed `netlify.toml`: build `python3 build.py`, publish `dist`, functions `netlify/functions`. Deploy the **repository**, including its read-only function; dragging only `dist` into hosting omits the API proxy.
+This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates and history routes. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
 
-The network a visitor lands on is the single `DEFAULT_NETWORK` constant in `src/network.mjs` (Mainnet). To change it, edit that constant, rebuild, test, and redeploy. Explicit saved network links remain unchanged. No network selection is persisted in browser storage; the only chain data kept there is public, immutable reference data (verified archive pages for outage recovery and settled block times). Switching networks performs a document reload, clearing React state and all in-memory requests. Internal links, history navigation, and copied deep links retain the network query.
+```bash
+PREVIEW_CACHE_SECONDS=120 npm run dev
+```
+
+Load one page at a time against the public node.
+
+### Design rules
+
+`test/shape.test.mjs` enforces the shape rules on `src/explorer.css` and every file in `src/styles/`:
+
+- Controls (fields, buttons, chips, tags) have small corners, taken from `--x-radius-small` and `--x-radius`.
+- Content boxes (cards, panels, the overview figures) are rounded boxes, using `--x-radius-card`.
+- No pill shapes. Only true circles (icons, spinners) may be fully round. Pill-shaped chips in the compiled bundle are squared off in `90-shape.css`.
+- No status dots and no box drawn around a one-word label. A status is a word and a color.
+
+### Text and languages
+
+Every string a reader can see is listed in `locales/source.json`, which is also the lookup key for every translation. Regenerate it after any UI change:
+
+```bash
+python3 build.py
+node scripts/extract-strings.mjs
+node scripts/extract-strings.mjs --strict
+```
+
+`--strict` exits 1 when anything needs attention (text built at run time with no pattern, config entries that match nothing). Hand-maintained inputs live only in `scripts/strings.config.json`. Run `node scripts/extract-strings.mjs --help` for every option.
+
+To check that everything the running preview shows is covered (needs Playwright installed globally):
+
+```bash
+NODE_PATH=$(npm root -g) node scripts/extract-strings.mjs --crawl
+```
+
+To update a language, see what its catalog is missing or no longer needs, then edit `locales/<code>.json`:
+
+```bash
+node scripts/extract-strings.mjs --check locales/es.json
+```
+
+To add a language:
+
+1. Add it to `LANGUAGES` in `src/languages.mjs` (code, English name, native name, default locale).
+2. Create its catalog: `node scripts/extract-strings.mjs --stub <code> > locales/<code>.json`, then translate every entry.
+3. Update the expected list in `test/i18n.test.mjs`.
+4. Run `node scripts/extract-strings.mjs --check locales/<code>.json`, `python3 build.py` and `npm test`.
+
+### Whole-site check
+
+`scripts/qa-matrix.mjs` loads every page in both themes at three widths in a real browser, one load at a time, and reports script errors, overflow, cut-off text, low contrast, unnamed or unreachable controls, and broken money or time text. It needs the preview running. `scripts/qa-matrix.md` explains every check and option.
+
+```bash
+NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs --shots
+NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs --network testnet --lang ja --currency EUR
+```
+
+## Deployment
+
+Netlify imports this repository with the committed `netlify.toml`: build `python3 build.py`, publish `dist`, functions `netlify/functions`, Node 24. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
+
+| Route | Function | Purpose |
+| --- | --- | --- |
+| `/networks/<network>/…` | `explorer.mjs` | Read-only proxy to the selected network's node |
+| `/api/rates` | `rates.mjs` | Exchange rates from one fixed public source |
+| `/api/history/…` | `history.mjs` | Mainnet history archive |
+| `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
+| (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads use same-origin `/api/history/…`. The live Netlify function and local preview use the same fixed route validator. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination, and redirects; they do not forward browser credentials. Responses have `Cache-Control: no-store` and an explicit network header. Failed reads never fall back to another chain or fabricate an empty successful response.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads use same-origin `/api/history/…`; exchange rates use same-origin `/api/rates`. The site's Content Security Policy allows connections to its own origin only.
 
-Before loading the interface, each network must match its independently checked slot 27201 checkpoint. Mainnet's live node window has aged past that slot, so the same-origin `/networks/mainnet/identity/checkpoint` Function route reads only the fixed archived record shown below. The Function requires the upstream `X-Xeris-Network` and `X-Xeris-Chain-Id` headers, `coverage.chain_id`, and exact pinned slot/hash before returning a minimal normalized identity response. It never accepts a browser-selected archive source.
+The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Responses have `Cache-Control: no-store` and an explicit network header. Failed reads never fall back to another chain or fabricate an empty successful response.
+
+Before loading the interface, each network must match its independently checked slot 27201 checkpoint. Mainnet's live node window has aged past that slot, so the same-origin `/networks/mainnet/identity/checkpoint` route reads only the fixed archived record shown below. The Function requires the upstream `X-Xeris-Network` and `X-Xeris-Chain-Id` headers, `coverage.chain_id`, and the exact pinned slot and hash before returning a minimal identity response. It never accepts a browser-selected archive source.
 
 | Network | Fixed identity source | Checkpoint hash |
 | --- | --- | --- |
 | Mainnet | `https://mainnetrpc.xerisweb.com/history/block/27201` | `0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3` |
 | Testnet | `http://138.197.116.81:50008/v2/block/slot/27201` | `04a25302888ed7988efe33b427d9409ab6ba8c144cb0993ed515e57bbbef7fc7` |
 
-The Testnet upstream comes from the supplied existing deployment. Browser traffic remains HTTPS when hosted, but the function-to-legacy-testnet hop is currently HTTP. The supplied `https://rpc.xerisweb.com` did not expose usable explorer REST/JSON-RPC routes during verification. Moving the legacy upstream behind working HTTPS is a follow-up infrastructure change; this project does not alter servers or DNS. A pinned historic checkpoint prevents accidental network mixing; it is not cryptographic verification of every returned record.
+The Testnet upstream comes from the supplied existing deployment. Browser traffic stays HTTPS when hosted, but the Function-to-Testnet hop is currently HTTP. The supplied `https://rpc.xerisweb.com` did not expose usable explorer REST or JSON-RPC routes during verification. Moving the Testnet upstream behind working HTTPS is a follow-up infrastructure change; this project does not alter servers or DNS. A pinned historic checkpoint prevents accidental network mixing; it is not cryptographic verification of every returned record.
 
-Mainnet `/v2/stats`, blocks, validators, tokens and pools were verified. Its public proxy does not expose `/balances`, `/v2/contracts`, `/v2/search`, or token-holder routes; those features display an explicit unavailable notice and never borrow Testnet data. Pool contract details use the existing same-network `/contract/:id` route, with a validated raw Swap-to-UI mapping. Token metadata and issued supply remain visible when holders are unavailable. Transaction listings reflect the node endpoint's retained/indexed window and are labelled recent transactions, not a complete historical ledger. Native balance lists can be capped by the endpoint; they sort exact raw balances numerically and do not invent ownership percentages. Wrapped XRS holders are read from the token registry, never substituted with native balance holders. The inherited swap calculator is omitted because its quote route is not available on the public mainnet endpoint.
+After startup, every detail read is bound to the requested block slot, signature or address, and a wrong network header stops further reads. A temporary transport or rate-limit failure keeps the last verified screen and recovers on its own with bounded backoff; a checkpoint or network mismatch stays stopped.
 
-The legacy Testnet token endpoint ignores pagination and returns a registry larger than Netlify's response limit. Only that fixed endpoint receives a bounded 24 MiB upstream allowance; `src/legacy-tokens.mjs` preserves exact raw integers and projects core assets plus the newest tokens into an explicitly limited 100-record listing. The browser displays coverage/count information and does not present this subset as a complete registry. Historical rows with unsupported identifiers are omitted with an explicit `omitted_count` and UI notice; duplicate identifiers still reject the response. Exact `token_id` lookups allow supported historical direct links outside the listing. All browser/function output remains capped at 4 MiB. Normal upstream routes retain their 4 MiB bound. Listing/lookup each read the current registry; no stale cached registry is substituted when the upstream fails. A proper paginated legacy index is the follow-up for browsing the entire large registry efficiently.
+Other limits that remain explicit:
 
-Circulating supply is read only from the current Mainnet `/market/supply` schema-v2 `unlocked_on_chain_v2` feed. A missing/stale feed shows unavailable. It is not derived from wrapped-token maximum supply, premine assumptions, or FDV. Testnet circulating/total outstanding supply is unavailable without an authoritative feed. Historical raw integers above JavaScript's exact-number range remain strings. Human display conversions can be rounded; the explorer never signs or constructs spending transactions.
+- Where the Mainnet node does not expose a route, the page says the data is unavailable and never borrows Testnet data. Token metadata and issued supply stay visible when holders are unavailable. Wrapped XRS holders come from the token registry, never from native balance holders.
+- Testnet has no history archive. Its transaction lists come from the live node and cover only what the node keeps. Testnet never contacts the Mainnet archive.
+- The Testnet token endpoint ignores pagination and returns a registry larger than Netlify's response limit. Only that fixed endpoint receives a bounded 24 MiB upstream allowance; `src/legacy-tokens.mjs` keeps exact raw integers and projects core assets plus the newest tokens into a stated 100-record listing. Exact `token_id` lookups still work for tokens outside the listing. All other upstream routes and all browser output stay capped at 4 MiB.
+- Circulating supply is read only from the Mainnet `/market/supply` schema-v2 `unlocked_on_chain_v2` feed. A missing or stale feed shows unavailable. Testnet circulating supply is unavailable.
+- Raw integers above JavaScript's exact-number range stay strings. Amounts and fees are formatted from exact raw integers, and values in other currencies use exact integer arithmetic, rounded once.
+- The inherited swap calculator is left out because its quote route is not available on the public Mainnet endpoint.
 
-## Recovered UI provenance and maintainability
+## History archive
 
-The provided folder was a compiled Vite deployment, without editable React/TypeScript source or its dependency manifest. `vendor/` preserves the supplied public JS/CSS/images. It is **not represented as recovered original source**. `build.py` replaces one asserted data-layer span with maintainable `src/explorer-api.mjs` and applies narrowly asserted UI repairs. It fixes case-sensitive asset paths and removes incorrect inherited claims such as hardcoded 100% success, inferred zero fees, 400 ms block time, wrapped maximum supply labelled circulating, and token maximum labelled total issued supply. Original license notices remain inside the vendor bundle. A future full UI refactor should use the original source repository if available.
+The Mainnet history comes from the cloud archive service in `services/history-index/` (see its `README.md` and `CLOUD-OPERATIONS.txt`), served at `https://mainnetrpc.xerisweb.com/history`.
 
-`dist/build-manifest.json` records SHA-256 hashes of the source UI, patched UI, and built assets. The build fails if an expected vendor patch no longer matches, so a new export cannot silently skip corrections. `src/network.mjs`, `src/proxy.mjs`, `src/explorer-api.mjs`, and `src/bootstrap.mjs` are the maintained network/data layers. `src/navigation.mjs` provides the responsive navigation and exact-identifier search; `src/view-loaders.mjs` owns cancellable, independent view reads. `ui_reliability.py` contains asserted repairs to the supplied compiled views. CSS preserves the supplied branding with readable tables, a maintained search/header, mobile navigation, and reduced-motion support.
+`netlify/functions/history.mjs` reads that service first. If it is unreachable, the Function falls back to the stored snapshot in the Netlify Blobs store `xeris-explorer-history` (chain `xeris-mainnet-v4`). The snapshot is older than the cloud archive, so it can confirm that a record exists but never that one is missing. A page that started in one source keeps that source. A busy archive's requested wait is passed on as `Retry-After`. If neither source answers, the page says so and offers a retry; it never shows an empty history.
 
-Initial visits and network changes immediately display a connection screen with a spinner and named loading message. Route sections show their own loading messages while reads finish, and failures offer recovery instead of a blank view. Account balances do not wait for history or optional timestamps. Late responses cannot replace the newly selected account or transaction page; dashboard refreshes never overlap. Unknown routes and render failures have explicit recovery screens.
+`netlify/functions/archive-publish.mjs` publishes the reviewed snapshot fixed in its `INITIAL_ARCHIVE` constant into Blobs after a production deploy of `main`. Changing that snapshot is a source change. Netlify provides the Blobs context automatically; no token belongs in the browser bundle or the repository.
 
-Native transaction amounts and fees are formatted from exact raw integers. Only verified native transfer/stake instruction types receive an XRS amount label; token and other instructions link to details rather than mislabeling quantities as native money. Missing fees remain unavailable, including when the node provides no fee metadata. Indexed history is not presented as all-time account activity.
+The local preview reads the same cloud archive but has no Blobs store, so it has no snapshot fallback.
 
-Tests use synthetic public responses only. They cover live-checkpoint eviction, archived Mainnet identity normalization, wrong archive network/chain/coverage/slot/hash rejection, Testnet live checkpoint validation, explicit network routing, default selection, deep links, integer precision, request bounds, no write RPC, no credential forwarding, no cross-network fallback, stale supply, in-flight-only coalescing, and wrapped/native holder separation. Browser QA is performed against the local preview before publishing. This repository contains no signing keys, live journal, operator service, or node consensus changes.
+Archive service tests, from the repository root:
 
-## Reliability audit follow-up
+```bash
+python3 -m unittest discover -s services/history-index -p 'test_*.py'
+node --test services/history-index/*.test.mjs
+```
 
-The data adapter now distinguishes temporary transport/rate-limit failures from a verified checkpoint mismatch. A later explicit refresh can recover a temporary identity-read failure; a wrong checkpoint or network response header remains latched for that adapter instance. Requests do not automatically retry. Typed `ExplorerError` values expose `code`, `network`, `status`, `retryable`, and `retryAfterMs`; the proxy preserves HTTP 429/503 and a validated, bounded `Retry-After`. No cached response is used as a fallback.
+## Operations
 
-The browser connection controller continues operating after startup. A transient live-read failure retains the last verified screen, probes Mainnet's chain-bound archived checkpoint (or Testnet's live checkpoint) with bounded backoff, and clears the delayed state when the network recovers. Returning online or foregrounding the tab prompts an immediate eligible probe. Failed interface-module downloads use a fresh retry URL, so recovery does not require a manual page refresh; checkpoint or response-network/chain mismatches still fail closed.
-
-Optional live-supply reads and optional block-timestamp enrichment have a two-second deadline and do not produce a global page error. Primary account/history information must remain useful when enrichment is unavailable. Fetch and streamed-body deadlines are bounded even if cancellation does not finish. Invalid UTF-8 and oversized responses fail closed. Coalesced failures retain each caller's route context. Existing public API method return shapes remain compatible; `block(slot, {optional:true})` is an additive read-only option.
-
-Known endpoint limits remain explicit: ordinary registry helpers can walk at most 20 pages of 100 records; their returned arrays are not an immutable historical snapshot. Mainnet token lookup currently walks that bounded registry. A future paginated UI should preserve `count`, `next_after`, and coverage metadata instead of requesting a complete registry. Recent transaction totals refer to retained blocks; account transaction totals refer to indexed receipts. The current node may return zero indexed rows when no receipt index is available, so an empty result does not prove that an address never transacted. Validator rows expose stake and blocks proposed, not live status, vote credits, or uptime.
-
-## Website audit repairs — November 24, 2026
-
-Detail reads now bind the returned block slot, transaction signature and account address to the requested page. A wrong network header after startup stops further reads in that adapter. Registry pages enforce the requested 100-row bound and validate cursors before another request.
-
-Unknown transaction outcomes are neutral; failed and partially executed transactions have distinct labels. Token maxima, holder balances and pool reserves use exact integer formatting. Zero-decimal tokens are supported, and unavailable token precision is displayed explicitly as raw units. Optional token metadata failures no longer erase real pool records or produce a false “No Pools Found” result. Pool loading and errors are named separately from empty results.
-
-Application security review is complete for this release. CertiK's independent coverage remains specific to the Xeris L1 protocol modules and code versions identified in its published reports and does not constitute proof of chain consensus. The known HTTP hop to the legacy Testnet node and the limited registry/history coverage remain infrastructure/indexing follow-ups. No node, consensus, signer or key material is included in these changes.
-
-
-## Complete, timed transaction history — November 30, 2026
-
-Every transaction list now comes from one maintained feed (`src/activity.mjs`) and one
-time module (`src/chain-time.mjs`), instead of separate per-view logic.
-
-- **Wallet pages show their whole history.** On Mainnet the list on `/account/<address>`
-  walks the verified archive (every transaction since block 1) and prepends live-node
-  rows newer than the archive tip, deduplicated by signature. If the archive lags, live
-  pages are walked until its tip is reached; a hole that cannot be bridged is stated, not
-  hidden. The first page refreshes itself, so new transactions appear without a reload.
-- **Every row has a date and time.** A transaction's time is its block's time. Rows show
-  the age and the full local date with a named zone (UTC in the tooltip); a bare clock
-  time is never shown. Times are resolved for all rows, not the first three.
-- **Honest fallbacks.** If the archive is unreachable the list says it shows only the
-  recent rows kept by the live node, keeps checking, and returns to full history by
-  itself. If nothing can be reached the page shows an error with retry, never an empty
-  history. Testnet uses the same views against its live node and never contacts the
-  Mainnet archive.
-- **Gentle on the node.** The public node rate-limits bursts (HTTP 429). Block-time reads
-  are paced, limited to two at a time, backed off and retried; settled block times are
-  remembered in the browser. The history Function relays the node's requested wait as
-  `Retry-After` instead of an opaque failure.
-
-**Deployment note.** `services/history-index/cloud_archive.py` now returns
-`block_time_ms` on every transaction it serves (a read-time annotation; stored signed
-records are unchanged). Until the cloud archive service is redeployed with that change,
-the browser resolves times with one paced block read per distinct block; after it, lists
-need no extra reads at all. The static site works with either version of the service.
-
-## Mainnet archive integration (prepared; store activation required)
-
-The Netlify `history` Function serves read-only `/api/history/*` routes from the
-fixed `xeris-mainnet-v4` Blobs namespace. It imports the reviewed archive adapter
-and API without modifying them. `@netlify/blobs` is pinned to 11.1.11 in the lockfile;
-Node 24 is selected for the build. Netlify Functions provide their Blobs site/auth
-context automatically. No token belongs in the browser bundle or repository.
-
-Mainnet navigation includes History. Numeric block and signature searches keep the
-existing block and transaction routes, which retain their live fallback. Address
-searches keep the live account balance view, with a separate Address history link.
-Block-hash searches use the archive-only route. Mainnet block, transaction and transaction-list links
-activate archive views only after a valid chain-bound coverage response. Unpublished
-or unavailable coverage explicitly falls back to the live endpoint's recent view.
-An activated archive returning 404 stays “record not in this archive”; it never
-silently substitutes another endpoint or claims an empty complete history. Explicit
-live-record links remain available. Mainnet is the default. Testnet never contacts
-the Mainnet archive. Coverage, captured tip and gaps remain visible on archive views;
-newer activity may be outside that snapshot. Archive loading states reuse the named
-loading circle. Each mounted archive view retains at most 20 recently used pages;
-evicted pages are fetched again when revisited. Cursor continuation retains its immutable
-generation. Existing account/balance, token, pool, validator and contract views remain
-on the selected network's live API.
-
-The public store must be uploaded and its generation activated separately before
-history becomes public. This source change does not upload, activate, or claim that
-an archive is online. The plain local preview deliberately returns an unpublished
-archive response without inspecting Netlify credentials. Root review and actual
-Netlify verification remain required before publication.
-
-Validation: `python3 build.py` followed by `npm test`. The integration suite covers
-unpublished manifests, fixed-network routing, rejected write requests, coverage
-validation, unavailable fallback, old transaction misses, stale route cancellation,
-search routing, view rendering and dependency pinning. A local fixture using the
-verified public export also exercised the Function, client, all 477 block pages and
-16 transaction lookups without network/storage writes. Visual browser QA was not
-available because desktop browser attachment required network-policy support.
-
-Current primary references:
-- [Netlify Blobs](https://docs.netlify.com/build/data-and-storage/netlify-blobs/)
-- [Functions API](https://docs.netlify.com/build/functions/api/)
-- [Function routing and Node runtime](https://docs.netlify.com/build/functions/configuration/)
-- [Published SDK metadata](https://registry.npmjs.org/@netlify%2fblobs/11.1.11)
+- **Block times.** `services/history-index/cloud_archive.py` adds `block_time_ms` to every transaction row it serves. Redeploy the cloud archive service for archive rows to arrive with their block times. Until then, the browser looks up one block per distinct block, paced, to show each row's time. The site works with either version of the service.
+- **First recorded times on the wallets list.** The list shows a "First recorded" column, and offers it as a sort order, only when the archive service answers `/history/accounts`. A deployed service that does not answer that route (HTTP 503) leaves the column out; the list is then in address order. Redeploying the current `services/history-index` brings the column back.
+- **Rate limits.** The public node rate-limits bursts with HTTP 429. Block-time reads are paced, at most two at a time, backed off and retried, and settled block times are remembered in the browser. Errors keep `Retry-After` from the node. When testing against the public node, load one page at a time and use `PREVIEW_CACHE_SECONDS` in the preview.
+- **Exchange rates.** `netlify/functions/rates.mjs` asks one fixed source (`api.frankfurter.dev`, base USD) and returns a small checked document, cached for 15 minutes. After a failed refresh it waits before asking again. Callers cannot choose the source or pass anything to it.
