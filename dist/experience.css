@@ -827,7 +827,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 /* The home page (the "/" view; its markup comes from ui_home.py). One calm column:
    a welcome, the figures, the two latest lists, then the three Xeris sites. Every
    colour is a design token, so the light and dark themes stay in step and the
-   brand blue is the only accent. Corners use the site's two shape tokens. Figures
+   brand blue is the only accent. Corners use the site's shape tokens. Figures
    sit in reserved line boxes with tabular numerals, so nothing moves when a value
    arrives or changes. */
 
@@ -841,17 +841,20 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-lede{margin:0;color:var(--x-text-body);font:400 18px/1.6 Inter,system-ui,sans-serif;text-wrap:balance}
 
 /* 2. Panels ------------------------------------------------------------------- */
-.home-panel{box-sizing:border-box;min-width:0;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
+.home-panel{box-sizing:border-box;min-width:0;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
 
 /* 3. Figures ------------------------------------------------------------------
-   One panel, no title: each figure is named by its own label. The grid's
-   background shows through 1px gaps as hairlines. Mainnet is four over four (the
-   coin, then the chain); Testnet is the chain's five in one row. Label, figure
-   and second line share the row's own tracks, so the figures in a row stay level
-   even when one label needs two lines (a narrow phone, a longer language). */
-.home-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;margin:0;padding:0;overflow:hidden;border-radius:calc(var(--x-radius,6px) - 1px);background:var(--x-border-soft)}
+   No title: each figure is named by its own label and stands in its own rounded
+   box. Mainnet is four over four (the coin, then the chain); Testnet is the
+   chain's five in one row. Label, figure and second line share the row's own
+   tracks, so the figures in a row stay level even when one label needs two lines
+   (a narrow phone, a longer language). The space between two rows of boxes is each
+   box's own top margin, because the rows inside a box share the grid's tracks. */
+.home-panel.home-figures{border:0;border-radius:0;background:none;box-shadow:none}
+.home-stats{--home-gap:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:var(--home-gap);row-gap:0;margin:calc(var(--home-gap)*-1) 0 0;padding:0}
 .home-stats.is-mainnet{grid-template-columns:repeat(4,minmax(0,1fr))}
-.home-stat{display:flex;flex-direction:column;min-width:0;padding:20px 24px 22px;background:var(--x-bg-elevated)}
+.home-stat{display:flex;flex-direction:column;box-sizing:border-box;min-width:0;margin-top:var(--home-gap);padding:20px 24px 22px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);
+  background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
 @supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
 .home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
@@ -926,7 +929,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-next-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none}
 .home-next-links li{display:flex;min-width:0}
 .home-next-links a{position:relative;display:grid;flex:1;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-content:center;align-items:center;box-sizing:border-box;min-width:0;min-height:76px;padding:14px 20px;
-  border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);text-decoration:none;transition:border-color .15s ease,background-color .15s ease}
+  border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);text-decoration:none;transition:border-color .15s ease,background-color .15s ease}
 .home-next-links a:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
 #root .home-next-links a:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
 .home-next-name{grid-column:1;color:var(--x-text);font:600 16px/1.4 Inter,system-ui,sans-serif}
@@ -962,6 +965,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @media(max-width:639px){
   #root .home-welcome{margin-bottom:24px}
   .home-lede{font-size:17px}
+  .home-stats{--home-gap:12px}
   .home-stat{padding:16px 16px 18px}
   .home-stat-value{font-size:22px}
   .home-lists{gap:16px;margin-top:16px}
@@ -992,9 +996,10 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @media print{.home-next,.home-more{display:none}}
 
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
-   small corners; only true circles (icons, dots, spinners) are round. This file loads
-   last so it also corrects the original compiled interface. */
-:root{--x-radius:6px;--x-radius-small:4px}
+   small corners; boxes that hold content (a figure, a panel, a record) are rounded
+   boxes; only true circles (icons, dots, spinners) are round. This file loads last
+   so it also corrects the original compiled interface. */
+:root{--x-radius:6px;--x-radius-small:4px;--x-radius-card:10px}
 .name-tag{border-radius:var(--x-radius-small)}
 #root .rounded-full.py-2.px-4,#root .rounded-full.px-3.py-1,#root .rounded-full.py-1\.5{border-radius:var(--x-radius)}
 #root .h-1\.5.rounded-full,#root .h-full.rounded-full{border-radius:2px}
