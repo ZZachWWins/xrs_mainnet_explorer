@@ -1,0 +1,101 @@
+/* Maintained transaction, wallet and block views (src/history-views.mjs).
+   Every colour is a design token, so the light and dark themes stay in step.
+   The base rules for these views live in explorer.css; this file adds the
+   plain-language summary, estimated values, name tags, filters and the download. */
+
+/* Outcome: a small coloured dot carries the status, so a column of results stays calm. */
+.history-outcome{gap:7px;white-space:nowrap}
+.history-outcome::before{content:"";flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--x-text-faint)}
+.history-outcome.is-positive::before{background:var(--x-positive)}
+.history-outcome.is-negative::before{background:var(--x-negative)}
+.history-outcome.is-pending::before{background:var(--x-warning)}
+.history-outcome.is-negative{border-color:var(--x-negative-border);background:var(--x-negative-bg)}
+
+/* Amount: the on-chain figure first, its estimated value as a quieter line under it.
+   The second line keeps its height while a price is on its way, so a row never grows. */
+.activity-amount-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.35;vertical-align:middle}
+.activity-amount-xrs{white-space:nowrap}
+.activity-fiat{display:block;min-height:1.35em;color:var(--x-text-dim);font:400 12px/1.35 Inter,system-ui,sans-serif;letter-spacing:0}
+
+/* From / To: the address, with the name tag of a known address under it. */
+.activity-party-stack{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;max-width:100%;vertical-align:middle}
+.activity-party-stack>.name-tag,.history-identifier-stack>.name-tag{margin-left:0}
+.history-view .activity-party.is-self{font-family:Inter,system-ui,sans-serif;font-size:13px;color:var(--x-text-dim)}
+.history-identifier-stack{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%}
+.history-identifier-stack>.history-identifier-row{max-width:100%}
+.history-identifier-stack.is-inline{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.history-identifier-stack>a{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* Labels with a help button keep one baseline. */
+.history-detail dt,.history-metrics dt,.history-table th{line-height:1.5}
+.history-view h2 .glossary-hint{margin-inline-start:8px}
+
+/* Wallet tools: direction filters on the left, the download on the right. */
+.activity-actions{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin:16px 0 0}
+.activity-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.history-view .activity-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--x-border);border-radius:var(--x-radius,6px);
+  background:transparent;color:var(--x-text-body);font:600 13px/1.4 Inter,system-ui,sans-serif;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.history-view .activity-chip:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.history-view .activity-chip[aria-pressed="true"]{border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand)}
+.activity-chip-count{font-weight:500;font-variant-numeric:tabular-nums;opacity:.82}
+.history-view .activity-download{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--x-bg-hover);color:var(--x-text);
+  transition:background-color .15s ease,color .15s ease}
+.history-view .activity-download:hover:not(:disabled){background:var(--x-brand);color:var(--x-on-brand)}
+.activity-download svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.activity-export-status{display:flex;align-items:flex-start;gap:10px;margin:12px 0 0;color:var(--x-text-body);font-size:13px;line-height:1.6}
+.activity-export-status .loading-circle{width:16px;height:16px;margin-top:2px;border-width:2px}
+.activity-export-status.is-failed{color:var(--x-negative)}
+.activity-scope{margin:0 0 12px;color:var(--x-warning);font-size:13px;line-height:1.6}
+.fiat-note{margin:14px 0 0;color:var(--x-text-dim);font-size:13px;line-height:1.6}
+.history-state-actions{display:flex;gap:8px;flex-wrap:wrap}
+.history-view .history-quiet-action{background:transparent;color:var(--x-accent)}
+.history-view .history-quiet-action:hover{background:var(--x-bg-hover)}
+.history-state>.history-quiet-action{margin-top:4px}
+
+/* Transaction page: what happened, in one sentence, before any technical detail. */
+#root .history-view .tx-headline,.history-view .tx-headline{margin:10px 0 16px;color:var(--x-text);font:700 clamp(20px,2.1vw,27px)/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.015em;overflow-wrap:anywhere}
+.tx-party{white-space:nowrap}
+.history-view .tx-party a{font:600 .86em/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0}
+.tx-party .name-tag{margin-left:8px}
+.tx-amount{white-space:nowrap}
+.tx-amount strong{font-weight:800}
+.tx-amount .fiat-secondary{font-size:max(.62em,13px);font-weight:500}
+.tx-outcome{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0;color:var(--x-text-body);font-size:15px;line-height:1.5}
+.tx-outcome-text{min-width:0}
+.tx-when{margin:10px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-when-divider{margin:0 8px;color:var(--x-text-faint)}
+.tx-story .fiat-note{margin-top:12px}
+
+/* Dashboard card: the estimated value sits on the line that already holds the time. */
+.recent-value .recent-meta{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:0 8px}
+.recent-value .recent-fiat{color:var(--x-text-body)}
+
+/* Card layout (the table turns into cards by its own width): everything reads from the left. */
+@container activity (max-width:1060px){
+ .activity-amount-stack{align-items:flex-start}
+}
+@container activity (max-width:620px){
+ .activity-actions{align-items:stretch;flex-direction:column}
+ .activity-filters{gap:6px}
+ .history-view .activity-chip{padding:8px 13px}
+}
+@media(max-width:480px){.tx-party,.tx-amount{white-space:normal}.tx-party a{white-space:nowrap}}
+@media(prefers-reduced-motion:reduce){.history-view .activity-chip,.history-view .activity-download{transition:none}}
+/* The card label of the amount stays as quiet as its neighbours. */
+.activity-panel .activity-table td.activity-amount[data-label]::before{font-weight:400}
+
+/* Touch: every link in these views can be hit on a 44px area without changing how the
+   text is set. The area is an unseen pad centred on the link. A shortened identifier
+   clips its overflow for the ellipsis, so there the link's own line is made tall instead
+   (its row already holds a 44px copy button, so nothing moves). */
+@media(max-width:480px),(any-pointer:coarse){
+ .history-view a,.recent-activity .recent-signature{position:relative}
+ .history-view a::after,.recent-activity .recent-signature::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+ .history-identifier-row.is-compact>a{line-height:44px}
+ /* In the headline the pads sit behind the words, so a tap on one address never lands on the other. */
+ .tx-headline{isolation:isolate}
+ .tx-headline a::after{z-index:-1}
+}
+
+/* The breadcrumb dividers stay readable on the light page background. */
+.history-breadcrumb>span[aria-hidden="true"]{color:var(--x-text-dim)}
