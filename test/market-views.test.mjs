@@ -130,7 +130,7 @@ const HISTORY = {range: 'all', fromMs: START, toMs: NOW, recordingSinceMs: null,
   sample(Date.UTC(2026, 10, 28, 19, 30, 56), 2466055199338, 35101886, 'liquidity_added', 156168),
   {...sample(Date.UTC(2026, 10, 30, 6), 2466055199338, 35101886, null, 192000), kind: 'heartbeat', source: 'recorded', signature: null, blockHash: 'a'.repeat(64)}]};
 
-function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified} = {}) {
+function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const loads = [];
   const imports = importModule ?? (async path => {
@@ -138,7 +138,9 @@ function page(view, {api = fakeApi(), params = {}, location = null, price = true
     if (path === './price-history.mjs') return {createPriceHistory: () => ({load: async range => { loads.push(range); return {...HISTORY, range}; }})};
     throw new Error('Unknown module ' + path);
   });
-  const Route = createMarketViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, useParams: () => params, useLocation: () => location,
+  const kit = fakeKit(h, {price});
+  if (wording) kit.t = value => wording[value] ?? value;
+  const Route = createMarketViews(harness.React, {Link: 'Link', api, kit, network, useParams: () => params, useLocation: () => location,
     useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified});
   const element = h(Route, {view, Fallback: () => h('compiled', null, 'compiled view')});
   return {api, loads, element, render: () => harness.render(element), unmount: harness.unmount};
@@ -411,6 +413,12 @@ test('a pool of a token calling itself XRS names it with its ID after the symbol
   assert.match(facts, /Share of supplyXRS fake_xrs 100%/);
   assert.match(words(all(tree, cls('market-lead'))[0]), /1 XRS fake_xrs = 1\.80? wXRS.*5,000 XRS fake_xrs/);
   unmount();
+  // The title is a slot template: a translation moves the word "pool", and the pair stays chain text in its own part.
+  const moved = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), wording: {'{pair} pool': 'Pool {pair}'}});
+  const heading = all(moved.tree, node => node.type === 'h1')[0];
+  assert.equal(words(heading), 'Pool XRS fake_xrs / wXRS');
+  assert.equal(all(heading, cls('market-pair'))[0].props.translate, 'no');
+  moved.unmount();
 });
 
 test('a pool of a hidden token names it only by its ID, never by its name or symbol', async () => {

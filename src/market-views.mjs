@@ -285,7 +285,7 @@ export function createMarketViews(React, tools = {}) {
   // ---- Tokens and one token (token-views.mjs) -------------------------------------------
 
   const tokenViews = createTokenViews(React, tools);
-  const {PoolTable, Pager, cursorPaging, exactToken, pairPart, pairName: pairOf, sideName} = tokenViews.parts;
+  const {PoolTable, Pager, cursorPaging, exactToken, pairPart, pairName: pairOf, sideName, translated} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
@@ -456,7 +456,8 @@ export function createMarketViews(React, tools = {}) {
     if (!ready.contract) return page('contract', h(RecordHeader, {back, icon: 'contract', title: 'Contract', id, copyLabel: 'Copy contract ID'}), empty('Contract not found'));
     const {contract, tokens} = ready, kind = contractKind(typeOf(contract));
     // A pool is named by its pair: a hidden token by its ID, and a copied, shared or mark-word symbol with its ID after it.
-    const title = swap ? h('span', {translate: 'no'}, pairOf(swap, tokens), ' pool') : kind.name;
+    // The pair fills its own place in the words, so a translation moves "pool" and never the symbols.
+    const title = swap ? translated('{pair} pool', {pair: pairOf(swap, tokens)}) : kind.name;
     const created = Number.isSafeInteger(contract.created_slot) && contract.created_slot >= 0 ? contract.created_slot : null;
     const details = [
       fact('Kind', swap ? term('pool', 'Liquidity pool') : kindText(typeOf(contract)), 'kind'),
