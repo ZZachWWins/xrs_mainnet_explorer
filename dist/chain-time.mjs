@@ -1,6 +1,18 @@
 // Block time is the only clock a transaction has. Every view formats it here so
 // a date is never shown as a bare clock time, and no row silently loses its time.
 const MAX_MS = 8_640_000_000_000_000;
+// The reader's language decides how dates and ages are written. English is the default.
+let activeLocale = () => 'en-US';
+export function setTimeLocale(locale) { activeLocale = typeof locale === 'function' ? locale : () => locale; }
+function currentLocale() {
+  try { const value = activeLocale(); return typeof value === 'string' && value.length <= 35 && value ? value : 'en-US'; } catch { return 'en-US'; }
+}
+const relativeFormatters = new Map();
+function relativeFormatter(locale, numeric) {
+  const key = locale + '|' + numeric;
+  if (!relativeFormatters.has(key)) relativeFormatters.set(key, new Intl.RelativeTimeFormat(locale, {numeric, style: 'short'}));
+  return relativeFormatters.get(key);
+}
 
 /** Accepts milliseconds, or seconds from older endpoints; anything else is null. */
 export function timestampMs(value) {
@@ -11,7 +23,7 @@ export function timestampMs(value) {
 }
 
 /** "Nov 29, 2026, 6:57:43 PM EST" in the reader's zone; zone is always named. */
-export function formatDateTime(value, {timeZone, locale = 'en-US'} = {}) {
+export function formatDateTime(value, {timeZone, locale = currentLocale()} = {}) {
   const ms = timestampMs(value);
   if (ms === null) return '—';
   try {
@@ -32,12 +44,22 @@ export function isoTime(value) {
 }
 
 const unit = (count, name) => `${count} ${name}${count === 1 ? '' : 's'} ago`;
-export function relativeAge(value, now = Date.now()) {
+export function relativeAge(value, now = Date.now(), locale = currentLocale()) {
   const ms = timestampMs(value);
   if (ms === null) return '—';
   // A node clock slightly ahead of the reader's is still "now"; far-future is not an age.
   if (ms > now + 120_000) return '—';
   const seconds = Math.max(0, Math.floor((now - ms) / 1000));
+  if (!/^en\b/i.test(locale)) {
+    // Other languages use the platform's own wording and plural rules, largest unit only.
+    try {
+      if (seconds < 5) return relativeFormatter(locale, 'auto').format(0, 'second');
+      const [amount, step] = seconds < 60 ? [seconds, 'second'] : seconds < 3600 ? [Math.floor(seconds / 60), 'minute']
+        : seconds < 86_400 ? [Math.floor(seconds / 3600), 'hour'] : seconds < 2_592_000 ? [Math.floor(seconds / 86_400), 'day']
+        : seconds < 31_536_000 ? [Math.floor(seconds / 2_592_000), 'month'] : [Math.floor(seconds / 31_536_000), 'year'];
+      return relativeFormatter(locale, 'always').format(-amount, step);
+    } catch { /* fall through to English */ }
+  }
   if (seconds < 5) return 'just now';
   if (seconds < 60) return unit(seconds, 'sec');
   const minutes = Math.floor(seconds / 60);

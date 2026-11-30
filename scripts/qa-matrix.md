@@ -1,0 +1,104 @@
+# qa-matrix: the whole-site quality gate
+
+Loads every page in every theme at every width in a real browser and reports what a
+careful reviewer would look for. Re-run it after any visual or data change.
+
+```sh
+python3 build.py                       # the preview serves dist/
+PREVIEW_CACHE_SECONDS=120 npm run dev  # preview on http://127.0.0.1:8770 (leave running)
+NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs --shots
+```
+
+Exit code `0` clean, `1` failures found, `2` the run could not be carried out
+(preview not running, browser missing, stopped early).
+
+## Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--out <dir>` | `$QA_MATRIX_OUT`, else `<tmp>/xeris-qa-matrix` | Where `report.json` and `shots/` go |
+| `--pages a,b` | twelve Mainnet pages (eight list pages on Testnet) | Paths to load |
+| `--themes light,dark` | both | Themes to force |
+| `--widths 1360,820,390` | all three | Viewport widths in CSS px (480 and below is treated as a phone) |
+| `--network mainnet\|testnet` | `mainnet` | Added to every address as `?network=` |
+| `--currency EUR` | reader's default | Saved currency choice |
+| `--lang es` | reader's default | Saved language choice |
+| `--shots` | off | Full-page screenshot per load: `<out>/shots/<page>__<theme>__<width>.png` |
+| `--base <url>` | `$QA_MATRIX_BASE`, else `http://127.0.0.1:8770` | Site to test |
+| `--pause <ms>` | 400 | Rest between loads (three times that when the page changes) |
+| `--settle <ms>` | 1200 | Extra wait after the network goes quiet |
+| `--tabs <n>` | 8 | Tab presses for the focus check (0 skips it) |
+| `--top <n>` | 8 | Offenders listed per check in the console summary |
+| `--tolerate-upstream` | off | Report 429/5xx from the data proxy as warnings |
+
+A full default run is 72 loads and takes about 7 minutes (longer when the public
+node is busy, because such loads are tried a second time).
+
+## How a load works
+
+Loads are strictly one at a time in one browser, page by page, so the preview's
+cache (`PREVIEW_CACHE_SECONDS`) serves most reads and the public node is not burst. Each load gets
+a fresh browser profile with the theme (and currency and language, if given) saved
+before any page script runs; the browser's own light/dark preference matches the
+theme, and widths of 480 and below behave as a touch phone. The tool waits for the
+page to load, the network to go quiet (nothing requested or awaited for half a
+second), the explorer to finish starting and every "Loading…" message to go away,
+then the settle delay. It sets `<html data-theme>` once more, runs the checks, takes
+the screenshot and finally presses Tab for the focus check. Apart from that
+attribute the page is only read, never changed.
+
+If the data proxy answered 429 or 5xx before the checks ran, the page may be showing
+less than usual, so the load is repeated once after five seconds. An address that
+is still busy on the second try is not retried again in that run.
+
+## Checks
+
+Every finding has a level. `fail` makes the run exit 1. `warn` needs a person to
+look. `info` is context. Repeats are grouped: one finding per element path (and
+colour pair), with a `count`, one example `locator` you can paste into
+`document.querySelector`, and a text sample.
+
+| Check | Fails when | Notes |
+| --- | --- | --- |
+| `load` | the page answers 4xx/5xx, crashes, or is still loading after 15s | `warn` when the saved theme was not the one the page came up in |
+| `errors` | an uncaught script error, a `console.error`, a failed request or a 4xx/5xx answer | A 404 for an optional experience module (`/money.mjs`, `/footer.mjs` …) is `info`; requests the page itself abandoned are `info`. `upstream` = the node behind the data proxy was busy |
+| `overflow` | the document is wider than the viewport | Lists the outermost elements sticking out and by how many px |
+| `clipped` | text is cut by a box that hides overflow (`cut`), pushed wholly out of sight sideways (`hidden`), runs out of its own box (`spill`), runs past a page edge that hides overflow (`page edge`), is squeezed into a column so narrow that an ordinary word breaks over three or more lines (`squeezed`), or a placeholder or select value does not fit | Scroll containers are never reported. A placeholder shortened with an ellipsis is `warn`. With `text-overflow: ellipsis`: a long unbroken identifier is `info`, other text is `warn` when a `title`/`aria-label` nearby carries the full text and `fail` otherwise. A word broken once is `warn`. `box` (`info`) is a box that overflows without cutting visible text, usually decoration |
+| `contrast` | text is below 4.5:1, or below 3:1 for large text (24px and up, or 18.66px and up in bold) | Every visible text node, form value and placeholder. The background is found by compositing every translucent ancestor background, pseudo-element backdrop and `opacity` group down to an opaque colour. A plain gradient is treated as the range of its stops: a failure is reported only when the text fails against the whole range |
+| `contrast-unknown` | never (`warn`) | Text over a picture, a blend mode, a colour filter, or a gradient where it passes in some places and not others (`range` gives the best and worst case). Nothing is guessed |
+| `names` | a link, button or other control has no accessible name | Name = `aria-labelledby`, `aria-label`, text content, image `alt`, `title` |
+| `alt` | an `<img>` has no `alt` attribute (empty `alt=""` is fine), or a `role="img"` has no name | |
+| `labels` | an input, select or textarea has no `<label>`, `aria-label`, `aria-labelledby` or `title` | A placeholder is a hint, not a label |
+| `targets` | phone widths only: a control is smaller than 40×40 CSS px | The label of a checkbox and a positioned pseudo-element count toward the size. A link inside a sentence is `info` |
+| `focus` | one of the first elements reached with Tab shows no outline or box-shadow change on itself or its two nearest ancestors | `warn` when only border, background or text changes, or when the ring is under 3:1 against what is behind it |
+| `keyboard` | never (`warn`) | Something with a pointer cursor that is not a link, button or other focusable control: mouse only |
+| `leftovers` | visible text, a `title`, `aria-label`, `alt`, placeholder or the page title contains `NaN`, `undefined`, `null`, `Infinity`, `[object`, `N/A`, `Invalid Date`, or a currency sign with no amount beside it | Inside `pre`/`code` (raw data views) these are `info`. `$XRS` is a ticker; `R$ 5` and `5 €` are amounts |
+| `notices` | never (`info`) | What the page itself says is wrong (`role="alert"`, the data notice) |
+
+Disabled controls, text hidden from view (including screen-reader-only text) and
+invisible text are skipped.
+
+## Output
+
+`<out>/report.json`, rewritten after every page so a stopped run still leaves a
+report (`complete: false`):
+
+- `totals`: loads, loads with failures, findings per level and check, distinct findings.
+- `summary`: each distinct finding once, with the pages, themes and widths it was
+  seen at and one example load. Start here.
+- `results`: one entry per load in page, theme, width order: `counts`, `findings`
+  (sorted by check, level, severity, path), `stats` (including `closestPasses`, the
+  five text colours that pass contrast with the least to spare) and `screenshot`.
+
+The console prints one line per load as it finishes, then totals per check, the
+tightest contrast pass of the run and the worst offenders. Screenshots are written
+as each load finishes, so the first ones can be opened while the run continues.
+
+## Limits
+
+- The background is worked out from the element's ancestors. Something positioned
+  over or under the text from elsewhere in the document is not seen; check the
+  screenshot when in doubt.
+- Text drawn by pseudo-element `content`, canvas or images is not read.
+- Hover, open menus and dialogs are not exercised: the page is checked as it loads.
+- Accessible names follow the common cases of the specification, not all of it.

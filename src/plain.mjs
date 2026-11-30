@@ -123,15 +123,16 @@ export function describeActivity(row, options) {
   catch { return sentence('made', 'A transaction was made'); }
 }
 
+// The status word itself is shown beside these, so the sentence never repeats it.
 const OUTCOMES = {
-  confirmed: 'Confirmed by the network. This transaction went through.',
-  success: 'Successful. This transaction went through.',
-  included: 'Included in a block. The network has not reported whether it went through.',
-  failed: 'Failed. This transaction did not go through.',
-  partial: 'Partly completed. Some of its actions went through and others failed.',
-  pending: 'Pending. The network has not confirmed this transaction yet.',
-  queued: 'Queued. This transaction is waiting to be added to a block.',
+  confirmed: 'This transaction went through.',
+  success: 'This transaction went through.',
+  included: 'It is in a block. The network has not reported whether it went through.',
+  failed: 'This transaction did not go through.',
+  partial: 'Some of its actions went through and others failed.',
+  pending: 'The network has not confirmed this transaction yet.',
+  queued: 'This transaction is waiting to be added to a block.',
 };
 /** A short plain explanation of a transaction status; anything unrecognised stays neutral. */
 export const outcomeSentence = status => typeof status === 'string' && Object.hasOwn(OUTCOMES, status) ? OUTCOMES[status]
-  : 'Recorded on the network. Its outcome is not available yet.';
+  : 'Its outcome is not available yet.';

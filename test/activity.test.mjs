@@ -278,7 +278,7 @@ test('the wallet page lists every transaction with its date and time, direction 
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api, blockTimes}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
   try {
     const tree = await ui.ready(), rows = find(tree, n => n.type === 'tr').slice(1);
-    assert.equal(rows.length, 4); assert.match(text(tree), /Showing 1–4 of 4 transactions/); assert.match(text(tree), /Complete history from the verified archive through block 1,000, plus 1 newer from the live node/);
+    assert.equal(rows.length, 4); assert.match(text(tree), /Showing 1–4 of 4 transactions/); assert.match(text(tree), /Full history through block 1,000, plus 1 newer transaction\./);
     // Every row has a real <time> with a full date; none is left as N/A or a bare clock time.
     const times = rows.map(row => find(row, n => n.type === 'time')[0]);
     assert.ok(times.every(Boolean)); assert.ok(times.every(node => /^2026-11-(20|28|29)T/.test(node.props.dateTime) && / UTC$/.test(node.props.title)));
@@ -301,7 +301,7 @@ test('when the archive is down the wallet still lists live rows and labels the l
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api, blockTimes: createBlockTimes({...fast, readers: [async slot => (await api.block(slot)).poh_timestamp]})}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
   try {
     const tree = await ui.ready();
-    assert.equal(find(tree, n => n.type === 'tr').length, 3); assert.match(text(tree), /shows only the recent transactions kept by the live node/); assert.match(text(tree), /Recent only/);
+    assert.equal(find(tree, n => n.type === 'tr').length, 3); assert.match(text(tree), /Recent transactions only\.\s+Full history is updating\./); assert.match(text(tree), /Recent only/);
     assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Load full history').length, 1);
   } finally { ui.dispose(); }
 });
@@ -311,7 +311,7 @@ test('a wallet whose sources are both unreachable shows an error with retry, nev
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api: {accountTransactions: async () => { throw Error('offline'); }, block: async () => null}}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
   try {
     const tree = await ui.ready();
-    assert.match(text(tree), /Transactions could not be loaded/); assert.doesNotMatch(text(tree), /No transactions found/);
+    assert.match(text(tree), /Transactions could not be loaded\s+The network could not be reached\./); assert.doesNotMatch(text(tree), /No transactions found|No recent transactions|has no transactions/);
     assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Try again').length, 1);
   } finally { ui.dispose(); }
 });

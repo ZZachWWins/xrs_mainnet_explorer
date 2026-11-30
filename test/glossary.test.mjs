@@ -174,25 +174,35 @@ test('no entry overclaims: nothing is promised, exact or risk-free', () => {
     /\bfinal(?:ity|ised|ized)?\b/i, /\btrustless/i, /\bunhackable/i, /cannot (?:fail|be lost|be changed)/i, /\bseconds?\b/i, /\bmilliseconds?\b/i, /\bfastest\b/i,
     /\bmax(?:imum)? supply\b/i, /\bcapped\b/i, /\bbacked\b/i, /\bpegged\b/i, /\bredeem/i];
   for (const [id, entry] of Object.entries(GLOSSARY)) for (const pattern of banned) assert.doesNotMatch(words(entry), pattern, `${id} overclaims (${pattern})`);
-  // The only use of "promise" is to say what is not promised.
-  for (const [id, entry] of Object.entries(GLOSSARY)) for (const sentence of sentences(entry.long).filter(text => /promise/i.test(text)))
-    assert.match(sentence, /\bnot\b/, `${id} must not promise anything`);
 });
 
-test('money and status entries say where figures come from and what they do not mean', () => {
+test('every entry is a neutral definition: no disclaimer, warning or self-protective sentence', () => {
+  // A help note says what a word means. It does not warn, hedge or explain what the explorer will not do.
+  const hedges = [/promise/i, /\badvice\b/i, /\bestimate/i, /≈/, /read as a guide/i, /does not mean/i, /\bno value\b/i, /not guessed/i, /does not (?:claim|assume|show|know|label|work)/i,
+    /do not assume/i, /not a sign of/i, /\bmay (?:show|differ|be out of date)\b/i, /not hidden/i, /does not make up/i, /cannot show/i, /\bthe explorer (?:does|could|cannot|will) not\b/i,
+    /\bbe sure\b/i, /\bcheck the\b/i, /\bwarning\b/i, /\bat your own\b/i];
+  for (const [id, entry] of Object.entries(GLOSSARY)) for (const pattern of hedges) assert.doesNotMatch(words(entry), pattern, `${id} hedges (${pattern})`);
+});
+
+test('money and status entries say where figures come from, in plain words', () => {
   const text = id => words(GLOSSARY[id]);
-  assert.match(text('fiat-value'), /current XRS price/); assert.match(text('fiat-value'), /1 xUSDC shown as \$1/); assert.doesNotMatch(text('fiat-value'), /≈|advice/);
-  assert.match(text('market-cap'), /current XRS price/);
-  assert.match(text('circulating-supply'), /unavailable/); assert.match(text('circulating-supply'), /not guessed/);
-  assert.match(text('xusdc'), /not a promise/);
-  assert.match(text('xrs'), /9 decimal places/); assert.match(text('xrs'), /no value/);
-  assert.match(text('network'), /Mainnet/); assert.match(text('network'), /Testnet/); assert.match(text('network'), /no value/);
-  assert.match(text('first-activity'), /not when the wallet was created/);
-  assert.match(text('staking'), /does not show or promise any reward/);
-  assert.match(text('validator'), /does not show whether a validator is online/);
-  assert.match(text('outcome-recorded'), /does not claim success or failure/);
-  assert.match(text('outcome-included'), /not been confirmed/);
-  assert.match(text('outcome-partial'), /at least one did not/);
+  assert.deepEqual(GLOSSARY['fiat-value'], {term: 'Value', short: 'What an amount is worth in dollars or your chosen currency, at the current XRS price.',
+    long: 'The price comes from the on-chain XRS/xUSDC pool, with 1 xUSDC shown as $1. Other currencies are converted from dollars with a daily reference rate.'});
+  assert.equal(GLOSSARY['market-cap'].short, 'What all circulating XRS is worth at the current XRS price.');
+  assert.equal(GLOSSARY['market-cap'].long, 'It is the circulating supply multiplied by the XRS price in one on-chain pool, and it moves with that price.');
+  assert.match(text('circulating-supply'), /supply feed/); assert.match(text('circulating-supply'), /multiplied by the XRS price/);
+  assert.equal(GLOSSARY.xusdc.long, 'The explorer reads the XRS price from the XRS/xUSDC pool and shows 1 xUSDC as 1 US dollar.');
+  assert.match(text('xrs'), /9 decimal places/);
+  assert.match(text('network'), /Mainnet/); assert.match(text('network'), /Testnet/); assert.match(text('network'), /separate/);
+  assert.match(text('first-activity'), /earliest transaction/); assert.match(text('first-activity'), /date and time/);
+  assert.equal(GLOSSARY.stake.long, 'The Amount column shows how much XRS was staked. Unstake is the same step in reverse.');
+  assert.match(text('staking'), /into and out of stake/); assert.match(text('staking'), /Validators page/);
+  assert.match(text('validator'), /stake and the number of blocks it has proposed\.$/);
+  assert.match(text('blocks-proposed'), /running count/);
+  assert.match(text('outcome-recorded'), /neutral label/); assert.match(text('outcome-recorded'), /result of a transaction is unknown/);
+  assert.match(text('outcome-included'), /in a block and its result is not known yet/);
+  assert.match(text('outcome-partial'), /at least one did not/); assert.match(text('outcome-partial'), /separate instructions/);
+  assert.match(text('holders'), /live node/); assert.match(text('pool'), /XRS\/xUSDC pool\.$/);
   for (const way of ['IN', 'OUT', 'SELF']) assert.match(text('direction'), new RegExp(`\\b${way}\\b`));
   // A row names the instruction that matters to the page being read, which is not always the
   // first one, so "+1" is explained as a count of the others and not as an order.

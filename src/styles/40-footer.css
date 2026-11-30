@@ -1,0 +1,104 @@
+/* The site footer (src/footer.mjs): where to go, then the reader's preferences and
+   the network choice, then the small print. Its controls are the shared parts in
+   25-kit.css; this file is layout and type. Everything sits on one four-column
+   grid, so the links above line up with the fields below. Every colour is a design
+   token. Nothing animates except a short colour change on hover, which is switched
+   off for readers who ask for reduced motion. */
+.site-footer{font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px 40px 24px}
+.site-footer :where(p,h2,ul){margin:0}
+.site-footer a{color:var(--x-text-body);text-decoration:none;transition:color .15s ease}
+.site-footer a:hover{color:var(--x-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.site-footer a:focus-visible{outline:3px solid var(--x-focus);outline-offset:3px;border-radius:4px}
+
+.site-footer-grid,.site-footer-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:32px}
+/* Headings are written as sentences, whatever the page's own headings do. */
+.site-footer-title,.site-footer-name{color:var(--x-text);text-transform:none}
+.site-footer-title{font:700 16px/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
+
+/* ---- where to go: the explorer, its sections, the other Xeris sites ---------- */
+.site-footer-grid{row-gap:36px;align-items:start;padding-block-end:44px}
+.site-footer-explore{grid-column:span 2}
+.site-footer-name{font:700 19px/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.site-footer-home{display:inline-flex;align-items:center;gap:12px;min-height:44px}
+.site-footer .site-footer-home,.site-footer .site-footer-home:hover{color:var(--x-text);text-decoration:none}
+.site-footer-mark{display:block;flex:none;width:32px;height:32px;max-width:none}
+.site-footer-mark.is-on-light,html[data-theme="light"] .site-footer-mark.is-on-dark{display:none}
+html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
+.site-footer-lead{max-width:28ch;margin-block-start:8px;color:var(--x-text-dim)}
+
+.site-footer-links{margin-block-start:4px;padding:0;list-style:none}
+.site-footer-explore .site-footer-links{columns:2;column-gap:32px}
+.site-footer-links li{position:relative;min-width:0;margin:0;padding:0;break-inside:avoid}
+.site-footer-links a{display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere}
+/* A section's whole row answers a tap, not only its word. */
+.site-footer-explore .site-footer-links a::after{content:"";position:absolute;inset:0}
+/* Another Xeris site: its name and what it is for, as one link. */
+.site-footer-links.is-sites a{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:44px;padding-block:7px}
+.site-footer .site-footer-links.is-sites a:hover{text-decoration:none}
+.site-footer-site{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.site-footer-site .site-icon{width:15px;height:15px;color:var(--x-text-faint)}
+.site-footer-links.is-sites a:hover .site-footer-site{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.site-footer-links.is-sites a:hover .site-icon{color:var(--x-accent)}
+.site-footer-about{color:var(--x-text-dim);font-size:14px;font-weight:400;line-height:1.45}
+
+/* ---- preferences and network: the heading on the left, its controls beside it -- */
+.site-footer-row{row-gap:16px;align-items:start;padding-block:32px;border-top:1px solid var(--x-border-soft)}
+.site-footer-fields{grid-column:2/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 32px;align-items:start}
+.site-footer-field{min-width:0;margin:0;padding:0;border:0}
+.site-footer-label{display:block;margin-block-end:8px;color:var(--x-text-body);font:500 14px/1.5 Inter,system-ui,sans-serif}
+.site-footer-hint{margin-block-start:8px;color:var(--x-text-dim);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.site-footer-hint.is-status{color:var(--x-text-body);font-variant-numeric:tabular-nums}
+.site-footer-hint.is-status:empty{display:none}
+.site-footer-notes{margin-block-start:8px}
+.site-footer-notes .site-footer-hint{margin:0}
+.site-footer-notes .site-footer-hint+.site-footer-hint{margin-block-start:2px}
+.site-footer-network{align-items:center}
+.site-footer-network .site-footer-hint{grid-column:span 2;max-width:56ch;margin:0}
+
+/* ---- small print ---------------------------------------------------------------- */
+.site-footer-bottom{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;padding-block-start:20px;border-top:1px solid var(--x-border-soft);
+  color:var(--x-text-dim);font-size:13px;line-height:1.5}
+.site-footer-legal{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;min-width:0}
+/* The dots between the three are for the eye only (the second form says so to a screen reader). */
+.site-footer-legal span+span::before{content:"·";content:"·" / "";margin-inline-end:12px;color:var(--x-text-faint)}
+
+/* ---- narrower screens --------------------------------------------------------- */
+@media(max-width:1099px){
+  /* Three columns: the name takes a row of its own, and each heading sits above its controls. */
+  .site-footer-grid,.site-footer-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .site-footer-brand,.site-footer-row>.site-footer-title,.site-footer-fields{grid-column:1/-1}
+  .site-footer-lead{max-width:none}
+  .site-footer-legal{flex-direction:column;align-items:flex-start;gap:2px}
+  .site-footer-legal span+span::before{content:none}
+}
+@media(max-width:859px){
+  .site-footer-grid,.site-footer-row,.site-footer-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .site-footer-explore,.site-footer-network .site-footer-hint{grid-column:auto}
+}
+@media(min-width:640px) and (max-width:859px){
+  /* Two columns: like the network choice below it, Appearance has its control on the left and its words beside it. */
+  .site-footer-field.is-appearance{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:32px;align-items:start}
+  .site-footer-field.is-appearance .site-footer-label{grid-column:1/-1}
+  .site-footer-field.is-appearance .site-footer-notes{margin:0}
+}
+@media(max-width:767px){
+  .site-footer-inner{padding:40px 16px 20px}
+  .site-footer-grid,.site-footer-row,.site-footer-fields,.site-footer-field.is-appearance{column-gap:24px}
+}
+@media(max-width:639px){
+  .site-footer-grid,.site-footer-row,.site-footer-fields{grid-template-columns:minmax(0,1fr)}
+  .site-footer-grid{row-gap:28px;padding-block-end:32px}
+  .site-footer-row{padding-block:28px}
+  .site-footer-fields{row-gap:20px}
+  .site-footer-bottom{align-items:flex-start;flex-direction:column}
+}
+@media(max-width:480px){
+  .site-footer-inner{padding:36px 12px 20px}
+}
+@media(prefers-reduced-motion:reduce){
+  .site-footer a{transition:none}
+}
+@media print{
+  .site-footer-preferences,.site-footer-network,.site-footer-top,.footer-network{display:none}
+}

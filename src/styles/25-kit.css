@@ -1,18 +1,185 @@
 /* Name tag: a short, truthful label beside a known address. */
-.name-tag{display:inline-flex;align-items:center;max-width:160px;margin-left:6px;padding:1px 7px;border:1px solid var(--x-border-soft);border-radius:999px;background:var(--x-bg-inset);color:var(--x-text-dim);font:600 11px/1.5 Inter,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.name-tag{display:inline-flex;align-items:center;max-width:160px;margin-left:6px;padding:1px 7px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-small,4px);background:var(--x-bg-inset);color:var(--x-text-dim);font:600 11px/1.5 Inter,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
 .name-tag.is-validator{color:var(--x-accent);border-color:var(--x-border)}
-/* XRS price at the top of every page. */
-.network-price{display:inline-flex;align-items:baseline;gap:7px;padding:0;color:var(--x-text-dim);font:500 13px/1.3 Inter,system-ui,sans-serif;white-space:nowrap}
-.network-price[hidden]{display:none}
-.network-price strong{color:var(--x-text);font:700 14px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:0}
-/* The audit statement reads as a plain line, not a badge. */
-.network-audit strong{display:inline;min-height:0;padding:0;border:0;border-radius:0;background:none;color:var(--x-text-body);font-size:11px;letter-spacing:.08em}
-.network-audit strong::after{content:"·";margin-left:8px;color:var(--x-text-faint);font-weight:400}
-.network-audit{gap:8px}
-/* Top bar stays on one line: price first, then the network and how fresh the data is. */
+
+/* ==== Controls ================================================================
+   One set of parts for every control in the top bar and the footer: a labelled
+   field, a menu, a choice between a few options, and a plain button. They share
+   one height, one corner (the site's own), one outline and one focus ring, and every
+   colour is a palette token, so day and night stay in step. The outline is the
+   palette's strong border: firm enough on white to read as the edge of a control. */
+.network-bar,.site-footer{--ctl-edge:var(--x-border-strong,var(--x-border));--ctl-radius:var(--x-radius,8px);--ctl-height:48px}
+.site-icon{display:block;flex:none;width:16px;height:16px}
+.site-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+
+/* Field: the word that names it, then the value. The browser's own menu lies
+   invisibly over both, so the whole field opens it and a phone shows its usual picker. */
+.site-field{position:relative;display:flex;flex-direction:column;justify-content:center;gap:1px;box-sizing:border-box;min-height:var(--ctl-height);margin:0;padding:4px 38px 4px 13px;
+  border:1px solid var(--ctl-edge);border-radius:var(--ctl-radius);background:var(--x-bg-inset);color:var(--x-text);cursor:pointer;transition:background-color .15s ease,border-color .15s ease}
+.site-field[hidden]{display:none}
+.site-field-label{display:block;color:var(--x-text-dim);font:500 12px/1.3 Inter,system-ui,sans-serif;letter-spacing:.01em;white-space:nowrap}
+.site-field-value{display:block;min-width:0;overflow:hidden;color:var(--x-text);font:600 15px/1.3 Inter,system-ui,sans-serif;white-space:nowrap;text-overflow:ellipsis}
+.site-field select{position:absolute;inset:0;box-sizing:border-box;width:100%;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;
+  -webkit-appearance:none;appearance:none;font:400 16px Inter,system-ui,sans-serif}
+.site-field::after,.site-select::after{content:"";position:absolute;inset-inline-end:15px;top:50%;width:7px;height:7px;margin-block-start:-6px;
+  border:solid var(--x-text-dim);border-width:0 2px 2px 0;transform:rotate(45deg);pointer-events:none}
+.site-field:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.site-field:active{background:var(--x-border-soft)}
+.site-field:focus-within{outline:3px solid var(--x-focus);outline-offset:2px}
+@supports selector(:has(a)){
+  .site-field:focus-within{outline:0}
+  .site-field:has(select:focus-visible){outline:3px solid var(--x-focus);outline-offset:2px}
+}
+
+/* Menu: the same field where there is room for a label above it and the full value inside. */
+.site-select{position:relative;display:block}
+.site-select select{display:block;box-sizing:border-box;width:100%;height:var(--ctl-height);margin:0;padding:0 40px 0 14px;border:1px solid var(--ctl-edge);border-radius:var(--ctl-radius);
+  background:var(--x-bg-inset);color:var(--x-text);font:500 16px/1.3 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer;
+  -webkit-appearance:none;appearance:none;transition:background-color .15s ease,border-color .15s ease}
+.site-select select:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.site-select select:active{background:var(--x-border-soft)}
+.site-select select:focus-visible{outline:3px solid var(--x-focus);outline-offset:2px}
+.site-field option,.site-field optgroup,.site-select option,.site-select optgroup{background:var(--x-bg-elevated);color:var(--x-text)}
+
+/* Choice: a few options side by side, one of them chosen. The chosen one is filled,
+   heavier and carries a tick, so it never depends on colour alone. Options share the
+   width equally unless a long word needs more than its share. The page's own
+   network buttons are the same part (the leading html keeps these rules ahead of
+   the older network-choice ones). */
+html :is(.site-choice,.site-footer .network-choice){display:grid;grid-auto-flow:column;grid-auto-columns:minmax(min-content,1fr);grid-template-columns:none;gap:0;box-sizing:border-box;
+  width:100%;min-height:var(--ctl-height);margin:0;padding:0;border:1px solid var(--ctl-edge);border-radius:var(--ctl-radius);background:var(--x-bg-inset)}
+html :is(.site-choice,.site-footer .network-choice) button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:9px;box-sizing:border-box;
+  width:auto;min-width:0;min-height:46px;margin:0;padding:6px 10px;border:0;border-radius:0;background:transparent;color:var(--x-text-body);
+  font:500 15px/1.2 Inter,system-ui,sans-serif;text-align:center;white-space:nowrap;cursor:pointer;transition:background-color .15s ease,color .15s ease}
+html :is(.site-choice,.site-footer .network-choice) button+button{border-inline-start:1px solid var(--ctl-edge)}
+html :is(.site-choice,.site-footer .network-choice) button:first-child{border-start-start-radius:calc(var(--ctl-radius) - 1px);border-end-start-radius:calc(var(--ctl-radius) - 1px)}
+html :is(.site-choice,.site-footer .network-choice) button:last-child{border-start-end-radius:calc(var(--ctl-radius) - 1px);border-end-end-radius:calc(var(--ctl-radius) - 1px)}
+html :is(.site-choice,.site-footer .network-choice) button:hover{background:var(--x-bg-hover);color:var(--x-text)}
+html :is(.site-choice,.site-footer .network-choice) button:active{background:var(--x-border-soft)}
+html :is(.site-choice,.site-footer .network-choice) button[aria-pressed="true"]{background:var(--x-brand);color:var(--x-on-brand);font-weight:700;box-shadow:inset 0 0 0 1px var(--x-accent)}
+html :is(.site-choice,.site-footer .network-choice) button[aria-pressed="true"]::before{content:"";flex:none;width:5px;height:10px;margin-block-start:-3px;
+  border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+/* The chosen option is already in effect: pressing it changes nothing, so it does not react. */
+html :is(.site-choice,.site-footer .network-choice) button[aria-pressed="true"]:is(:hover,:active){background:var(--x-brand);color:var(--x-on-brand);cursor:default}
+html :is(.site-choice,.site-footer .network-choice) button:focus-visible{z-index:1;outline:3px solid var(--x-focus);outline-offset:2px}
+
+/* Button: for an action that is not a choice. */
+.site-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-height:44px;margin:0;padding:0 16px;
+  border:1px solid var(--ctl-edge);border-radius:var(--ctl-radius);background:transparent;color:var(--x-text);font:600 14px/1.2 Inter,system-ui,sans-serif;
+  text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .15s ease,border-color .15s ease}
+.site-button:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.site-button:active{background:var(--x-border-soft)}
+.site-button:focus-visible{outline:3px solid var(--x-focus);outline-offset:2px}
+
+/* ==== Top bar =================================================================
+   One calm row on the page's own grid: the XRS price, which network this is and
+   whether it is live, then on the right the three fields. Nothing in it is boxed
+   except the controls, and nothing in it makes the row jump: the two quiet notes
+   (how fresh the data is, and the audit) are shown only when there is room for
+   them whole, the freshness note first. */
+.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;padding:8px max(40px,calc((100vw - 1200px)/2));
+  border-bottom-color:var(--x-border-soft);font:500 14px/1.5 Inter,system-ui,sans-serif}
+.network-identification{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:2px 14px;width:auto;min-width:0}
 .network-identification>*{white-space:nowrap}
-@media(min-width:768px){.network-price{padding-right:18px;border-right:1px solid var(--x-border-soft)}.network-audit{flex:0 1 auto;min-width:0}.network-audit span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-/* The header right below already carries the name once the page is up. */
-@media(min-width:768px) and (max-width:1500px){html:not([data-freshness="verifying"]) .network-identification>strong{display:none}}
-@media(min-width:768px) and (max-width:1180px){.network-audit span{display:none}.network-audit strong::after{content:none}}
-@media(max-width:767px){.network-price{order:-1;font-size:14px}.network-price strong{font-size:16px}}
+/* The page header carries the name once the explorer is up, so here it is read out but
+   not shown. While the explorer is still connecting there is no header, and it shows. */
+.network-identification>strong{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%)}
+@supports selector(:has(a)){
+  body:not(:has(.explorer-header)) .network-identification>strong{position:static;order:-1;width:auto;height:auto;margin:0;overflow:visible;clip:auto;clip-path:none;
+    color:var(--x-text);font:600 14px/1.5 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:0;text-transform:lowercase}
+  body:not(:has(.explorer-header)) .network-identification>strong::first-letter{text-transform:uppercase}
+}
+.network-price{display:inline-flex;align-items:baseline;gap:7px;padding:0;padding-inline-end:14px;border-inline-end:1px solid var(--x-border-soft);
+  color:var(--x-text-dim);font:500 13px/1.5 Inter,system-ui,sans-serif;white-space:nowrap}
+.network-price[hidden]{display:none}
+.network-price strong{color:var(--x-text);font:700 15px/1.5 'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:0}
+/* Which network, and its state in words. It keeps the text colour while all is well and
+   takes a colour only when the data is late or cannot be checked. */
+html #network-status,html[data-freshness] #network-status{color:var(--x-text);font-size:14px;font-weight:500}
+html[data-freshness="delayed"] #network-status{color:var(--x-warning)}
+html[data-freshness="unavailable"] #network-status{color:var(--x-negative)}
+html #network-freshness{color:var(--x-text-dim);font-size:13px;font-weight:400}
+html #network-freshness:empty{display:none}
+/* The audit statement is two quiet words here; the footer gives the full sentence. */
+.network-audit{display:none;margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;text-align:start}
+.network-audit strong{display:block;flex:none;min-height:0;padding:0;padding-inline-start:18px;border:0;border-inline-start:1px solid var(--x-border-soft);border-radius:0;background:none;
+  color:var(--x-text-dim);font:inherit;letter-spacing:0;text-transform:lowercase;white-space:nowrap}
+.network-audit strong::first-letter{text-transform:uppercase}
+.network-audit span{display:none}
+/* The three fields: one size, a clear gap, and never squeezed. If a long language name
+   or price leaves no room beside them, they move together to a row of their own. */
+.quick-controls{display:flex;flex:none;align-items:stretch;gap:12px;margin-inline-start:auto}
+.quick-controls:empty{display:none}
+.quick-controls .site-field{flex:none;min-width:124px}
+
+@media(min-width:768px){
+  /* One row. Each quiet note is a strip one line high whose words drop out of sight,
+     whole, when the strip is narrower than they are, so a note is never cut short and
+     never pushes the fields down. The strips ask for no room of their own. */
+  .network-identification{display:contents}
+  .network-identification>*{flex:none}
+  .network-price{margin-inline-end:18px;padding-inline-end:18px}
+  @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{margin-inline-end:18px}}
+  html #network-freshness,.network-audit{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden}
+  html #network-freshness{flex:1000 1 0;max-width:max-content}
+  .network-audit{flex:1 1 0}
+  #network-freshness::before,.network-audit::before{content:"";flex:none;width:18px;height:1.5em}
+  .quick-controls{padding-inline-start:18px}
+}
+@media(max-width:900px){
+  /* A little tighter, so the row still holds when the status line grows. */
+  .network-price{margin-inline-end:14px;padding-inline-end:14px}
+  .quick-controls .site-field{min-width:96px;padding-inline:12px 34px}
+  .quick-controls .site-field::after{inset-inline-end:13px}
+}
+@media(max-width:767px){
+  /* Phones: the price and the network on one row, then Currency and Language side by
+     side at full width. Appearance is in the footer. */
+  .network-bar{row-gap:8px;padding:8px 16px 10px}
+  .network-identification{flex:1 1 100%;min-height:28px;gap:2px 29px;overflow:hidden;overflow:clip visible}
+  /* The line between the price and the network is drawn in the gap before the network.
+     When a long price or status puts the network on a row of its own, the line falls
+     outside the row and is cut off with it, so it is never left hanging after the price. */
+  .network-price{margin-inline-end:0;padding-inline-end:0;border-inline-end:0}
+  html #network-status{position:relative}
+  html #network-status::after{content:"";position:absolute;inset-block:3px;inset-inline-start:-15px;width:1px;background:var(--x-border-soft)}
+  /* While the explorer is connecting, its name has the first row to itself. */
+  @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{flex:1 1 100%}}
+  /* The status line already says whether the data is live or late, in words and colour.
+     The freshness note is left out here so the bar never changes height under a thumb. */
+  html #network-freshness{display:none}
+  /* The two fields share the row equally. A language is always named in full, so its
+     field takes more than its half when a long name needs it, and Currency has the rest. */
+  .quick-controls{flex:1 1 100%;margin:0}
+  .quick-controls .site-field{flex:1 1 0;min-width:0}
+  .quick-controls .site-field.is-language{min-width:auto;max-width:68%}
+  .quick-controls .site-field.is-appearance{display:none}
+  /* There is room here for a larger label. */
+  .site-field-label{font-size:13px}
+}
+@media(max-width:480px){
+  .network-bar{padding:8px 12px 10px}
+}
+@media(max-width:359px){
+  /* The narrowest phones: a little tighter, so the same two fields still fit. */
+  html #network-status,html[data-freshness] #network-status{font-size:13px}
+  .quick-controls .site-field{padding-inline:11px 32px}
+  .quick-controls .site-field::after{inset-inline-end:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  .site-field,.site-select select,.site-button,html :is(.site-choice,.site-footer .network-choice) button{transition:none}
+}
+@media print{
+  .quick-controls{display:none}
+}
+
+/* ==== Network choice without the full footer ===================================
+   The page ships these two buttons in a plain row, so the network can be changed
+   even if the footer itself cannot load. The footer moves them into its Network section. */
+.site-footer{display:block;margin:0;border-top:1px solid var(--x-border-soft);background:var(--x-bg-table);color:var(--x-text-body)}
+.site-footer [hidden]{display:none}
+.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px 40px}
+.footer-network-label{color:var(--x-text);font:600 15px/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
+.footer-network .network-choice{flex:0 1 320px}
+@media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
+@media(max-width:480px){.footer-network{padding:20px 12px}}
