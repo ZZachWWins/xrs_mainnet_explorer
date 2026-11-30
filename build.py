@@ -132,7 +132,113 @@ def previous_files(dist):
         return []
 
 
-def build(dist=DIST):
+# The names directory: data/names.json, edited by hand, names addresses the owner vouches
+# for. A file that breaks a rule stops the build; src/labels.mjs applies the same rules again
+# in the page (its RESERVED_NAMES, RESERVED_WORDS, NAME_PATTERN and NAME_LIMITS).
+NAMES = ROOT / 'data/names.json'
+NAME_KINDS = ('team', 'treasury', 'exchange', 'bridge', 'partner', 'other')
+_LETTER = 'A-Za-zÀ-ÖØ-öø-ɏ'
+NAME_PATTERN = re.compile(f"^[{_LETTER}0-9][{_LETTER}0-9 .&'-]*$")
+RESERVED_NAMES = frozenset((
+    'account', 'accounts', 'address', 'block', 'blocks', 'burn', 'contract', 'contracts', 'explorer', 'fee', 'fees',
+    'from', 'home', 'liquidity pool', 'mainnet', 'mainnet beta', 'me', 'mint', 'named by xeris', 'names', 'native', 'network', 'none', 'overview', 'pool', 'pools',
+    'produced by', 'program', 'reward', 'rewards', 'search', 'stake', 'staking', 'system', 'system program', 'testnet', 'this wallet', 'to', 'token', 'tokens',
+    'transaction', 'transactions', 'unknown', 'validator', 'validators', 'wallet', 'wallets', 'watchlist', 'wxrs', 'xeris', 'xeris explorer', 'xrs', 'xusdc', 'you', 'your wallet'))
+RESERVED_WORDS = frozenset(('block', 'blocks', 'contract', 'contracts', 'pool', 'pools', 'program', 'programs', 'system', 'token', 'tokens',
+    'transaction', 'transactions', 'validator', 'validators'))
+BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+
+def check_names(text):
+    """Returns the normalised directory, or raises ValueError saying what is wrong and where."""
+    import unicodedata
+
+    def unique(pairs):
+        keys = [key for key, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f'a key appears twice in one object: {sorted(k for k in set(keys) if keys.count(k) > 1)}')
+        return dict(pairs)
+    try:
+        document = json.loads(text, object_pairs_hook=unique)
+    except json.JSONDecodeError as error:
+        raise ValueError(f'not valid JSON ({error})') from None
+    if not isinstance(document, dict) or set(document) != {'version', 'names'}:
+        raise ValueError('the file must be {"version": 1, "names": [...]} with nothing else at the top')
+    if document['version'] != 1 or isinstance(document['version'], bool):
+        raise ValueError('"version" must be 1')
+    if not isinstance(document['names'], list):
+        raise ValueError('"names" must be a list')
+    if len(document['names']) > 2000:
+        raise ValueError(f'{len(document["names"])} entries; at most 2,000 are allowed')
+    spaced = lambda value: re.sub(' +', ' ', unicodedata.normalize('NFC', value)).strip()
+    names, seen_addresses, seen_names = [], {}, {}
+    for number, entry in enumerate(document['names'], 1):
+        where = f'entry {number}'
+        if not isinstance(entry, dict):
+            raise ValueError(f'{where}: must be an object with "address", "name" and "kind"')
+        unknown = sorted(set(entry) - {'address', 'name', 'kind', 'note'})
+        if unknown:
+            raise ValueError(f'{where}: unknown key {", ".join(map(repr, unknown))}; the keys are address, name, kind and note')
+        address = entry.get('address')
+        valid = isinstance(address, str) and 32 <= len(address) <= 44 and all(c in BASE58 for c in address)
+        if valid:
+            number_value = 0
+            for c in address:
+                number_value = number_value * 58 + BASE58.index(c)
+            valid = len(address) - len(address.lstrip('1')) + (number_value.bit_length() + 7) // 8 == 32
+        if not valid:
+            raise ValueError(f'{where}: "address" must be a Xeris address (32 bytes written in base58), got {address!r}')
+        where = f'entry {number} ({address})'
+        if address == '1' * 32:
+            raise ValueError(f'{where}: this is the system program, which the explorer already names')
+        if address in seen_addresses:
+            raise ValueError(f'{where}: the same address is already entry {seen_addresses[address]}')
+        seen_addresses[address] = number
+        name = entry.get('name')
+        if not isinstance(name, str) or not spaced(name):
+            raise ValueError(f'{where}: "name" is missing')
+        name = spaced(name)
+        if len(name) > 32:
+            raise ValueError(f'{where}: the name {name!r} is {len(name)} characters; at most 32 are allowed')
+        if not NAME_PATTERN.match(name) or not re.search(f'[{_LETTER}]', name):
+            raise ValueError(f'{where}: the name {name!r} may hold only letters, digits, spaces and . & \' - and must start with a letter or digit')
+        words = re.findall(f'[{_LETTER}0-9]+', name.lower())
+        if ' '.join(words) in RESERVED_NAMES or RESERVED_WORDS.intersection(words):
+            raise ValueError(f'{where}: the name {name!r} could be mistaken for the explorer\'s own words or for another kind of record')
+        if name.lower() in seen_names:
+            raise ValueError(f'{where}: the name {name!r} is already used by entry {seen_names[name.lower()]}')
+        seen_names[name.lower()] = number
+        if entry.get('kind') not in NAME_KINDS:
+            raise ValueError(f'{where}: "kind" must be one of {", ".join(NAME_KINDS)}, got {entry.get("kind")!r}')
+        clean = {'address': address, 'name': name, 'kind': entry['kind']}
+        if 'note' in entry:
+            note = entry['note']
+            if not isinstance(note, str):
+                raise ValueError(f'{where}: "note" must be text')
+            note = spaced(note)
+            if any(unicodedata.category(c).startswith('C') for c in note):
+                raise ValueError(f'{where}: the note holds a line break, tab or hidden character')
+            if len(note) > 160:
+                raise ValueError(f'{where}: the note is {len(note)} characters; at most 160 are allowed')
+            if note:
+                clean['note'] = note
+        names.append(clean)
+    return {'version': 1, 'names': names}
+
+
+def publish_names(out, source=NAMES):
+    """Checks the names directory and publishes it as /names.json; no file, no names."""
+    source = Path(source)
+    if not source.exists():
+        return
+    try:
+        directory = check_names(source.read_text(encoding='utf-8'))
+    except (ValueError, UnicodeDecodeError) as error:
+        raise SystemExit(f'Build stopped: {source.name} has a problem: {error}') from None
+    out.write_text('names.json', json.dumps(directory, ensure_ascii=False, separators=(',', ':')) + '\n')
+
+
+def build(dist=DIST, names=NAMES):
     default_network = re.search(r"export const DEFAULT_NETWORK = '(mainnet|testnet)';", (ROOT / 'src/network.mjs').read_text()).group(1)
     # The site's public address is set once, in src/link-preview.mjs; link previews need it absolute.
     site_origin = re.search(r"export const SITE_ORIGIN = '(https://[a-z0-9.-]+)';", (ROOT / 'src/link-preview.mjs').read_text()).group(1)
@@ -159,6 +265,7 @@ def build(dist=DIST):
     for filename in optional + [name for name in PAGE_MODULES if (ROOT / 'src' / name).exists()]:
         out.copy(ROOT / 'src' / filename, filename)
     out.write_text('startup-guard.js', STARTUP_GUARD)
+    publish_names(out, names)
     # Translation catalogs are published; the English source list is a build input only.
     if (ROOT / 'locales').is_dir():
         for catalog in sorted((ROOT / 'locales').glob('*.json')):
