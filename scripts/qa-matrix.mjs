@@ -18,9 +18,10 @@ import path from 'node:path';
 
 const MAINNET_PAGES = ['/', '/transactions', '/account/8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj',
   '/tx/2DbuhMZLxsRxQkSUiYrnhkHbuPR4hTmRszVjiRTFKqsyAXAgqKNVd5DpT2ch23c9bp5dFU36DGCw8FmX7wX2Moqz', '/block/186363',
-  '/balances', '/tokens', '/pools', '/contracts', '/validators', '/stats', '/history/blocks'];
+  '/balances', '/watchlist', '/tokens', '/token/xeris_usdc', '/pools', '/contracts', '/contract/xrs-xusdc-mainnet-v1',
+  '/validators', '/validator/6Y4eJNvkhNoRgxYNEw93TtNvWYHKp3jvomzfVwsby6XH', '/stats', '/history/blocks'];
 // The account, transaction, block and history pages above exist on Mainnet only.
-const TESTNET_PAGES = ['/', '/transactions', '/balances', '/tokens', '/pools', '/contracts', '/validators', '/stats'];
+const TESTNET_PAGES = ['/', '/transactions', '/balances', '/watchlist', '/tokens', '/pools', '/contracts', '/validators', '/stats'];
 const THEMES = ['light', 'dark'], NETWORKS = ['mainnet', 'testnet'];
 const STORAGE = {theme: 'xeris:explorer:theme', currency: 'xeris:explorer:currency', lang: 'xeris:explorer:language'};
 // Checks in report order. "focus" and "targets" need a keyboard and a phone width; the rest run on every load.

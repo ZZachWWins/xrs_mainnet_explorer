@@ -17,7 +17,7 @@ Exit code `0` clean, `1` failures found, `2` the run could not be carried out
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--out <dir>` | `$QA_MATRIX_OUT`, else `<tmp>/xeris-qa-matrix` | Where `report.json` and `shots/` go |
-| `--pages a,b` | twelve Mainnet pages (eight list pages on Testnet) | Paths to load |
+| `--pages a,b` | sixteen Mainnet pages (nine list pages on Testnet) | Paths to load |
 | `--themes light,dark` | both | Themes to force |
 | `--widths 1360,820,390` | all three | Viewport widths in CSS px (480 and below is treated as a phone) |
 | `--network mainnet\|testnet` | `mainnet` | Added to every address as `?network=` |
