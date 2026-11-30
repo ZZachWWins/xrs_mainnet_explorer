@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as chartsModule from '../src/charts.mjs';
 import {createMarketViews, unitsText, ratioText, poolPriceText, percentText, shareFraction, feeFraction, contractKind, clean, pairName,
-  poolShape, samplePrice, samplePicoDollars, stepPath, heldIndex, rawAmount, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
+  poolShape, samplePrice, samplePicoDollars, stepPath, stepArea, unwatched, heldIndex, rawAmount, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
 
@@ -202,6 +202,17 @@ test('the price line holds level until a change, then moves straight to the new 
   assert.equal(heldIndex([], 5), -1);
 });
 
+test('a stretch nobody watched breaks the price line where the price differs on either side', () => {
+  const at = (numerator, denominator, gapBefore) => ({numerator: String(numerator), denominator: String(denominator), gapBefore});
+  assert.equal(unwatched(at(1, 2), at(3, 4, true)), true);
+  assert.equal(unwatched(at(1, 2), at(2, 4, true)), false, 'the same price on both sides held through');
+  assert.equal(unwatched(at(1, 2), at(3, 4, false)), false);
+  // The earlier level ends at its own point; the line starts again at the point after the gap.
+  assert.equal(stepPath([10, 50, 90], [100, 80, 60], 120, [false, false, true]), 'M10,100H50V80M90,60H120');
+  assert.equal(stepArea([10, 50, 90], [100, 80, 60], 120, 200, [false, false, true]), 'M10,100H50V80H50V200H10ZM90,60H120V200H90Z');
+  assert.equal(stepArea([10, 50], [100, 80], 120, 200), 'M10,100H50V80H120V200H10Z');
+});
+
 // ---- Pages ---------------------------------------------------------------------------
 
 test('Tokens: the menu word with its bubble, one sentence, and each token\'s supply in whole units with its worth', async () => {
@@ -328,6 +339,31 @@ test('a pool\'s page: named by its pair, the pool first, its facts beside it, it
   unmount();
 });
 
+test('a moment inside a stretch nobody watched shows no price on the chart\'s pointer, and a recorded moment still does', async () => {
+  const samples = [...HISTORY.samples.slice(0, 2), {...HISTORY.samples[2], gapBefore: true}];
+  let asked = null;
+  const priceAt = (list, timeMs) => { asked = timeMs; return null; };
+  const importModule = async path => path === './charts.mjs' ? chartsModule
+    : {priceAt, createPriceHistory: () => ({load: async () => ({...HISTORY, samples})})};
+  const made = page('contract', {params: {id: PRICE_POOL}, importModule});
+  made.render(); await flush(); made.render(); await flush();
+  let tree = made.render();
+  const step = all(tree, cls('market-step'))[0];
+  const moves = [...step.props.d.matchAll(/M([\d.]+),/g)].map(match => Number(match[1]));
+  assert.equal(moves.length, 2, 'the line starts again after the gap');
+  const before = Number(step.props.d.slice(0, step.props.d.lastIndexOf('M')).match(/H([\d.]+)V[\d.]+$/)[1]);
+  const plot = () => all(made.render(), cls('chart-plot'))[0];
+  const box = {getBoundingClientRect: () => ({left: 0, width: 640})};
+  plot().props.onPointerMove({currentTarget: box, clientX: (before + moves[1]) / 2});
+  tree = made.render();
+  assert.match(words(all(tree, cls('chart-tip'))[0]), /1 XRS = —$/);
+  assert.ok(asked > samples[1].timeMs && asked < samples[2].timeMs, 'the history module is asked for that moment');
+  plot().props.onPointerMove({currentTarget: box, clientX: before - 0.2});
+  tree = made.render();
+  assert.match(words(all(tree, cls('chart-tip'))[0]), /1 XRS = \$0\.01423/);
+  made.unmount();
+});
+
 test('a pool\'s page is whole without its history when the module cannot be fetched', async () => {
   const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}, importModule: () => Promise.reject(new Error('missing'))});
   assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'wXRS / xUSDC pool');
@@ -363,6 +399,20 @@ test('another contract: its kind as the title, its plain facts, the registry\'s 
   unmount();
 });
 
+test('a contract the node does not hold is not found, with no try again; one that cannot be read still offers it', async () => {
+  let made = await settle('contract', {params: {id: 'nope'}, api: fakeApi({contract: () => Promise.reject(Object.assign(new Error('Contract not found'), {status: 404}))})});
+  assert.equal(words(all(made.tree, node => node.type === 'h1')[0]), 'Contract');
+  assert.match(words(made.tree), /Contract not found/);
+  assert.doesNotMatch(words(made.tree), /could not be|Try again/);
+  made.unmount();
+  made = await settle('contract', {params: {id: 'nope'}, api: fakeApi({contract: () => Promise.resolve(null)})});
+  assert.match(words(made.tree), /Contract not found/);
+  made.unmount();
+  made = await settle('contract', {params: {id: PRICE_POOL}, api: fakeApi({contract: () => Promise.reject(Object.assign(new Error('busy'), {status: 404, retryable: true}))})});
+  assert.match(words(made.tree), /This contract could not be loaded\s*The network could not be reached\.\s*Try again/);
+  made.unmount();
+});
+
 test('an address the module does not draw shows the compiled view', () => {
   const made = page('validators');
   assert.match(words(made.render()), /compiled view/);
@@ -382,6 +432,11 @@ test('the page\'s styles use tokens, shape tokens and no capitals', () => {
     assert.match(corner, /^(?:0|var\(--x-radius(?:-small|-card)?,(?:4|6|10)px\))$/, 'corner ' + corner);
   assert.doesNotMatch(css, /border-(?:left|right):\s*[2-9]px/);
   assert.match(css, /@media\(max-width:767px\)/);
+  // The raw state keeps its open and closed arrow; two amounts in a phone card start at the label's edge.
+  assert.match(css, /\.market-raw summary\{display:list-item/);
+  assert.doesNotMatch(css, /market-raw summary\{display:flex/);
+  const phone = css.slice(css.indexOf('@media(max-width:767px)'));
+  assert.match(phone, /\.market-table \.market-stack\{align-items:flex-start\}/);
 });
 
 test('the build publishes the page module without preloading it and routes the five addresses through it', () => {
