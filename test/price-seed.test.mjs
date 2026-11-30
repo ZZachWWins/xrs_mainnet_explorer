@@ -103,3 +103,16 @@ test('the builder replays the archive to the same seed, paced, and refuses one t
   await assert.rejects(buildSeed({fetchImpl: preview(unknown).fetchImpl, wait: async () => {}}), /no known outcome/);
   assert.throws(() => replayPool([{slot: 1, decoded: {type: 'contract_call', method: 'remove_liquidity', args_json: {}}}]), /Unknown pool method/);
 });
+
+test('the two Mainnet swaps after the seed land on the reserves the node reports', () => {
+  // Blocks 192,723 and 192,727. The second swaps 141 raw xUSDC: its fee rounds down to nothing,
+  // and only then does the pool end on the node's reserves (read on 2026-11-30).
+  let pool = {reserveA: BigInt(SEED.checked.reserve_a), reserveB: BigInt(SEED.checked.reserve_b), feeBps: 30};
+  pool = applyPoolEvent(pool, {event: 'swap', amounts: {direction: 'a_to_b', amount_in: '10000000'}});
+  pool = applyPoolEvent(pool, {event: 'swap', amounts: {direction: 'b_to_a', amount_in: '141'}});
+  assert.equal(pool.out, 9_905_883n);
+  assert.deepEqual([pool.reserveA, pool.reserveB], [2_466_055_293_455n, 35_101_886n]);
+  // The fee is rounded down on its own: 141 units at 30 points pay no fee, 334 pay one unit.
+  assert.equal(swapOutput(1_000_000n, 1_000_000n, 141n, 30), 1_000_000n * 141n / 1_000_141n);
+  assert.equal(swapOutput(1_000_000n, 1_000_000n, 334n, 30), 1_000_000n * 333n / 1_000_333n);
+});
