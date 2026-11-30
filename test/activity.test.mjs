@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {timestampMs, formatDateTime, formatUTC, relativeAge, createBlockTimes} from '../src/chain-time.mjs';
+import {timestampMs, formatDateTime, formatUTC, relativeAge, createBlockTimes, setTimeLocale} from '../src/chain-time.mjs';
 import {activityFromArchive, activityFromLive, mergeActivity, createActivityFeed} from '../src/activity.mjs';
 import {createHistoryViews} from '../src/history-views.mjs';
 import {transactionStatus} from '../src/view-loaders.mjs';
@@ -42,6 +42,19 @@ test('relative age is exact about units and never reports a future block as old'
   assert.equal(ago(23 * 3_600_000), '23 hrs ago'); assert.equal(ago(26 * 3_600_000), '1 day 2 hrs ago');
   assert.equal(ago(12 * 86_400_000), '12 days ago'); assert.equal(ago(70 * 86_400_000), '2 months ago'); assert.equal(ago(800 * 86_400_000), '2 years ago');
   assert.equal(relativeAge(now + 30_000, now), 'just now'); assert.equal(relativeAge(now + 3_600_000, now), '—');
+});
+
+test('dates and ages follow the reader language with correct plural forms, English unchanged', () => {
+  const now = Date.UTC(2026, 10, 30, 12, 0, 0), at = now - 5 * 60_000;
+  assert.equal(relativeAge(at, now), '5 mins ago'); assert.equal(relativeAge(at, now, 'en-GB'), '5 mins ago');
+  assert.match(relativeAge(at, now, 'es-ES'), /^hace 5\smin/); assert.match(relativeAge(now - 3 * 3_600_000, now, 'de-DE'), /^vor 3\sStd/);
+  assert.notEqual(relativeAge(now - 86_400_000, now, 'ru-RU'), relativeAge(now - 5 * 86_400_000, now, 'ru-RU'));
+  assert.equal(relativeAge(now - 1000, now, 'ja-JP'), new Intl.RelativeTimeFormat('ja-JP', {numeric: 'auto', style: 'short'}).format(0, 'second'));
+  assert.match(formatDateTime(at, {timeZone: 'UTC', locale: 'es-ES'}), /30\snov\.?\s2026/); assert.equal(relativeAge(at, now, 'not a locale!!'), '5 mins ago');
+  setTimeLocale(() => 'fr-FR');
+  try { assert.match(relativeAge(at, now), /^il y a 5\smin/); assert.match(formatDateTime(at, {timeZone: 'UTC'}), /30 nov\. 2026/); }
+  finally { setTimeLocale('en-US'); }
+  setTimeLocale(() => { throw new Error('broken'); }); assert.equal(relativeAge(at, now), '5 mins ago'); setTimeLocale('en-US');
 });
 
 const fast = {minIntervalMs: 0, sleep: async () => {}};

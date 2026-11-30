@@ -2,6 +2,8 @@
 // language, plain-language help, name tags and the footer. Each piece is loaded on
 // its own and the explorer keeps working without any of them: a missing or failed
 // module only removes its own feature.
+import {setTimeLocale} from './chain-time.mjs';
+
 const load = async path => { try { return await import(path); } catch { return null; } };
 const attempt = create => { try { return create() ?? null; } catch { return null; } };
 const storageOrNull = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
@@ -46,6 +48,8 @@ export async function startExperience({api, network, document = globalThis.docum
     await Promise.all(names.map(name => load(`./${name}.mjs`)));
   const i18n = i18nModule?.createI18n ? attempt(() => i18nModule.createI18n({storage, document})) : null;
   const locale = () => attempt(() => i18n?.locale?.()) || globalThis.navigator?.language || 'en-US';
+  // Dates and ages follow the chosen language; an English reader keeps their own regional format.
+  setTimeLocale(() => { const chosen = attempt(() => i18n?.language?.()); return chosen && chosen !== 'en' ? locale() : (globalThis.navigator?.language?.startsWith('en') ? globalThis.navigator.language : 'en-US'); });
   const rates = ratesModule?.createRatesClient ? attempt(() => ratesModule.createRatesClient({storage})) : null;
   const money = moneyModule?.createMoney ? attempt(() => moneyModule.createMoney({
     loadPrice: () => api.accountPrice(), loadRates: () => rates ? rates.load() : null, storage, locale, document})) : null;
