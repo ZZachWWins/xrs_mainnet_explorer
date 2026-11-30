@@ -92,7 +92,9 @@ TasksMax=16 leaves room for the refresh worker and its receipt child). A
 connection beyond that is answered HTTP503 {"error":"Archive busy"} with
 Retry-After at once, by the accept loop, so a slow or abusive client can no
 longer queue the identity checkpoint and every other route behind it. Each
-connection still has 3 seconds to send its request and take its answer.
+connection has 3 seconds in total to send its whole request, however slowly it
+trickles in, and then 3 seconds in total to take its answer; past either the
+connection is closed and its slot given back.
 
 The accounts route returns basis="earliest_indexed_activity", up to100 rows
 {address, first_seen_slot, first_seen_timestamp_ms}, truncated, cursor,

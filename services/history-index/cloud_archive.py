@@ -11,6 +11,7 @@ from collections import deque
 import datetime
 import hashlib
 import http.client
+import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -49,7 +50,8 @@ ACCOUNT_QUERY_VM_STEPS = 5_000_000
 # child and the accept loop need some of them. A request beyond the cap is answered
 # 503 with Retry-After straight away, so a slow route never queues the others.
 MAX_REQUESTS = 8
-# How long one connection may take to send its request and take its answer.
+# How long one connection may take in total to send its request, and again in
+# total to take its answer. Each is one deadline, not a timeout per read or write.
 REQUEST_SECONDS = 3
 # How long the accept loop spends answering a refused connection.
 REFUSE_SECONDS = 0.05
@@ -1200,11 +1202,36 @@ class BoundedServer(ThreadingHTTPServer):
             self.shutdown_request(request)
 
 
+class DeadlineReader(io.RawIOBase):
+    """Reads from a socket under one deadline for the whole request.
+
+    A socket timeout applies to each receive, so a client sending a byte now and then
+    would never reach it and would keep its slot for as long as it liked. Every
+    receive here gets only the time left, and none starts once the deadline passed.
+    """
+
+    def __init__(self, connection, deadline, clock=time.monotonic):
+        self.connection, self.deadline, self.clock = connection, deadline, clock
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        left = self.deadline - self.clock()
+        if left <= 0:
+            raise TimeoutError('request deadline passed')
+        self.connection.settimeout(left)
+        return self.connection.recv_into(buffer)
+
+
 def make_server(archive, address=('127.0.0.1', 56003), slots=MAX_REQUESTS):
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
             self.connection.settimeout(REQUEST_SECONDS)
+            # Replace the plain reader, closing it so the socket is not held open.
+            self.rfile.close()
+            self.rfile = io.BufferedReader(DeadlineReader(self.connection, time.monotonic() + REQUEST_SECONDS))
 
         def log_message(self, *_args):
             pass
@@ -1220,7 +1247,11 @@ def make_server(archive, address=('127.0.0.1', 56003), slots=MAX_REQUESTS):
             self.send_response(status)
             for key, val in headers.items():
                 self.send_header(key, val)
+            # The answer has its own deadline; a send's timeout bounds that whole send.
+            deadline = time.monotonic() + REQUEST_SECONDS
+            self.connection.settimeout(REQUEST_SECONDS)
             self.end_headers()
+            self.connection.settimeout(max(0.001, deadline - time.monotonic()))
             self.wfile.write(raw)
             self.close_connection = True
 

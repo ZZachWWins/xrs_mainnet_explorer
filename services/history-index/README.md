@@ -133,8 +133,10 @@ marked unavailable and rebuilt by the next refresh.
 The loopback server answers each request on its own thread with its own read-only SQLite
 snapshot, at most 8 at once (`MAX_REQUESTS`). A connection beyond that is answered at once
 with 503 and `Retry-After: 2`, so one slow request can no longer hold up the others or the
-network-identity checkpoint. Every 503 carries `Retry-After`. Each connection still has 3
-seconds to send its request and take its answer, and every route keeps its own limits.
+network-identity checkpoint. Every 503 carries `Retry-After`. Each connection has 3 seconds
+in total to send its whole request (one deadline, not a timeout per read, so a client that
+trickles bytes cannot keep its slot) and then 3 seconds in total to take its answer; past
+either the connection is closed and its slot given back. Every route keeps its own limits.
 
 ## Table check
 

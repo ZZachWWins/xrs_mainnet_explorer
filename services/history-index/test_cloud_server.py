@@ -141,6 +141,55 @@ class ServerTests(unittest.TestCase):
             time.sleep(0.6)
             self.assertEqual(self.get(port, '/history/coverage')[0], 200)
 
+    def test_a_trickling_connection_holds_its_slot_only_until_the_request_deadline(self):
+        with patch.object(cloud, 'REQUEST_SECONDS', 0.3):
+            port = self.serve(self.service, slots=1)
+            trickle = socket.create_connection(('127.0.0.1', port))
+            self.addCleanup(trickle.close)
+            stop = threading.Event()
+            self.addCleanup(stop.set)
+
+            def send():
+                # Each line comes well inside the per-read timeout, never finishing the request.
+                try:
+                    trickle.sendall(b'GET /history/coverage HTTP/1.1\r\n')
+                    for number in range(30):
+                        if stop.wait(0.1):
+                            return
+                        trickle.sendall(b'X-Line-%d: 1\r\n' % number)
+                except OSError:
+                    pass
+            sender = threading.Thread(target=send, daemon=True)
+            sender.start()
+            self.addCleanup(sender.join, 5)
+            time.sleep(0.1)
+            self.assertEqual(self.get(port, '/history/coverage')[0], 503)
+            # Past the deadline the slot is given back, though no read ever waited 0.3 s.
+            time.sleep(0.6)
+            self.assertEqual(self.get(port, '/history/coverage')[0], 200)
+            # The trickling connection was closed without an answer.
+            trickle.settimeout(2)
+            try:
+                self.assertEqual(trickle.recv(65536), b'')
+            except ConnectionResetError:
+                pass
+
+    def test_an_answer_is_sent_whole_after_a_request_that_used_most_of_its_time(self):
+        with patch.object(cloud, 'REQUEST_SECONDS', 0.5):
+            port = self.serve(self.service, slots=1)
+            connection = socket.create_connection(('127.0.0.1', port))
+            self.addCleanup(connection.close)
+            connection.sendall(b'GET /history/coverage HTTP/1.1\r\n')
+            time.sleep(0.4)
+            connection.sendall(b'Host: x\r\n\r\n')
+            connection.settimeout(5)
+            raw = b''
+            while chunk := connection.recv(65536):
+                raw += chunk
+            head, _, body = raw.partition(b'\r\n\r\n')
+            self.assertTrue(head.startswith(b'HTTP/1.0 200'), head)
+            self.assertEqual(json.loads(body)['data']['tip']['slot'], 8)
+
 
 if __name__ == '__main__':
     unittest.main()
