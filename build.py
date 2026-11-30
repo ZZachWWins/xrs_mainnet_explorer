@@ -298,7 +298,7 @@ def build(dist=DIST):
     preload = ''.join(f'<link rel="modulepreload" href="/{name}">' for name in ('assets/explorer-ui.js?boot=1',) + CORE_MODULES + tuple(optional))
     out.write_text('index.html', '''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Explore Xeris blocks, transactions, tokens, pools and validators. Choose a network explicitly at the top of every page.">
+<meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens.">
 <link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
 @THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script src="/startup-guard.js"></script><script type="module" src="/bootstrap.mjs"></script>

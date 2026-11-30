@@ -7,10 +7,15 @@ export class ExplorerError extends Error {
     Object.assign(this, {code, network, retryable, retryAfterMs, status});
   }
 }
+// A reader would not wait longer than a minute; the proxy passes on at most the same.
+export const MAX_RETRY_AFTER_MS = 60_000;
+// Retry-After is whole seconds or an HTTP date. Anything else means no server wait.
 export function retryAfterMilliseconds(value, now = Date.now()) {
   if (typeof value !== 'string' || value.length > 128) return 0;
-  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - now;
-  return Number.isFinite(delay) ? Math.min(86_400_000, Math.max(0, Math.ceil(delay))) : 0;
+  const text = value.trim();
+  const delay = /^\d+$/.test(text) ? Number(text) * 1000
+    : /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(text) ? Date.parse(text) - now : NaN;
+  return Number.isFinite(delay) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.ceil(delay))) : 0;
 }
 
 export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage} = {}) {

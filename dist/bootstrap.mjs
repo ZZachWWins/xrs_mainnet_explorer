@@ -127,6 +127,8 @@ const setHealth = (state, observedAtMs = lastVerifiedAt) => {
 };
 try { network = selectedNetwork(location.href); }
 catch {
+  // No network is in use, so neither button is shown as chosen.
+  for (const button of choices) button.setAttribute('aria-pressed', 'false');
   status.textContent = 'Choose a valid network to continue.';
   const panel = document.createElement('main'); panel.id = 'explorer-content'; panel.tabIndex = -1; panel.className = 'connection-panel';
   panel.textContent = 'This link specifies an unknown network.'; root.replaceChildren(panel); finishStartup();
@@ -400,9 +402,16 @@ if (network) {
     const hint = document.createElement('p');
     hint.textContent = 'Your most recent verified data will remain visible whenever it has been loaded before.';
     const message = document.createElement('p'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite');
-    message.textContent = retryable ? 'Updating automatically. This may take a moment…' : 'Refresh when you are ready.';
+    const waiting = 'Updating automatically. This may take a moment…';
+    message.textContent = retryable ? waiting : 'Refresh when you are ready.';
     const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Refresh';
     button.disabled = retryable && serverDelay > 0;
+    if (button.disabled) {
+      // The network asked for a short pause: say how long, and let the reader try again the moment it ends.
+      const seconds = Math.ceil(serverDelay / 1000);
+      message.textContent = `Updating automatically. You can refresh again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`;
+      setTimeout(() => { if (connectionButton !== button || button.textContent !== 'Refresh') return; button.disabled = false; message.textContent = waiting; }, serverDelay);
+    }
     button.onclick = () => { if (retryable) void recovery.retry(); else location.reload(); };
     panel.append(heading, text);
     if (retryable && !uiLoad) panel.append(hint);

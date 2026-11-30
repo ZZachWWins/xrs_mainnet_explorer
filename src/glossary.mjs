@@ -19,7 +19,7 @@ export const GLOSSARY = Object.freeze({
     "A transaction's time is the time of its block. Times appear in your own time zone with the zone named, and the age shown beside them, such as 5 mins ago, is rounded."),
   network: entry('Network',
     'Which Xeris chain you are viewing: Mainnet, where real XRS moves, or Testnet, a practice one.',
-    'The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.'),
+    'The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.'),
 
   // Transactions
   transaction: entry('Transaction',

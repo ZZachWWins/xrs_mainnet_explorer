@@ -583,7 +583,7 @@
     "The transaction is in a block and its result is not known yet.": "Transaksi sudah masuk blok dan hasilnya belum diketahui.",
     "The transaction is in a block, but what it asked for did not go through.": "Transaksi sudah masuk blok, tetapi permintaannya tidak berhasil.",
     "The transaction is on the chain and no result is reported for it.": "Transaksi ada di rantai dan tidak ada hasil yang dilaporkan untuknya.",
-    "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "Kedua rantai terpisah, jadi saldo dan transaksi di satu rantai tidak muncul di rantai lainnya. Pemilih jaringan di bagian atas halaman menunjukkan rantai yang sedang Anda buka.",
+    "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Kedua rantai terpisah, jadi saldo dan transaksi di satu rantai tidak muncul di rantai lainnya. Bagian atas halaman menunjukkan rantai yang sedang Anda buka, dan Anda dapat berpindah di bagian bawah halaman mana pun.",
     "The validator that produced a particular block.": "Validator yang membuat blok tertentu.",
     "This explorer needs JavaScript to verify and display the selected network.": "Explorer ini memerlukan JavaScript untuk memverifikasi dan menampilkan jaringan yang dipilih.",
     "This filter covers recent transactions only.": "Filter ini hanya mencakup transaksi terbaru.",
@@ -699,7 +699,6 @@
     "Wallet ↓": "Dompet ↓",
     "Wallets": "Dompet",
     "Wallets and balances": "Dompet dan saldo",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "Dompet diurutkan menurut aktivitas pertama yang tercatat, kecuali Anda memilih urutan lain.",
     "We could not refresh this block yet. Try again.": "Kami belum bisa memperbarui blok ini. Coba lagi.",
     "We could not refresh this contract yet. Try again.": "Kami belum bisa memperbarui kontrak ini. Coba lagi.",
     "We could not refresh this transaction yet. Try again.": "Kami belum bisa memperbarui transaksi ini. Coba lagi.",
@@ -774,7 +773,7 @@
     "pending": "menunggu",
     "tokens": "token",
     "units of token {token}": "sejumlah unit token {token}",
-    "{amount} of a token": "{amount} suatu token",
+    "{amount} of a token": "{amount} token",
     "{amount} of token {token}": "{amount} token {token}",
     "{from} created a contract": "{from} membuat kontrak",
     "{from} created the contract {contract}": "{from} membuat kontrak {contract}",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Otomatis · gelap hingga pukul $1"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Memperbarui secara otomatis. Anda dapat memuat ulang lagi dalam $1 detik."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Memperbarui secara otomatis. Anda dapat memuat ulang lagi dalam $1 detik."
     },
     {
       "match": "^Updated (\\d+)s ago$",

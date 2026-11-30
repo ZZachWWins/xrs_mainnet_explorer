@@ -583,7 +583,7 @@
     "The transaction is in a block and its result is not known yet.": "İşlem bir blokta ve sonucu henüz belli değil.",
     "The transaction is in a block, but what it asked for did not go through.": "İşlem bir blokta, ancak istediği gerçekleşmedi.",
     "The transaction is on the chain and no result is reported for it.": "İşlem zincirde, ancak bunun için bir sonuç bildirilmedi.",
-    "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "İki zincir birbirinden ayrıdır; birindeki bakiyeler ve işlemler diğerinde görünmez. Hangisinde olduğunuzu sayfanın üstündeki seçici gösterir.",
+    "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "İki zincir birbirinden ayrıdır; birindeki bakiyeler ve işlemler diğerinde görünmez. Hangisinde olduğunuz sayfanın üstünde yazar; sayfanın altından diğerine geçebilirsiniz.",
     "The validator that produced a particular block.": "Belirli bir bloğu üreten doğrulayıcı.",
     "This explorer needs JavaScript to verify and display the selected network.": "Bu gezginin seçili ağı doğrulayıp göstermesi için JavaScript gerekir.",
     "This filter covers recent transactions only.": "Bu filtre yalnızca son işlemleri kapsar.",
@@ -699,7 +699,6 @@
     "Wallet ↓": "Cüzdan ↓",
     "Wallets": "Cüzdanlar",
     "Wallets and balances": "Cüzdanlar ve bakiyeler",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "Başka bir sıralama seçmediğiniz sürece cüzdanlar ilk kayıtlı harekete göre sıralanır.",
     "We could not refresh this block yet. Try again.": "Bu blok henüz yenilenemedi. Tekrar deneyin.",
     "We could not refresh this contract yet. Try again.": "Bu sözleşme henüz yenilenemedi. Tekrar deneyin.",
     "We could not refresh this transaction yet. Try again.": "Bu işlem henüz yenilenemedi. Tekrar deneyin.",
@@ -773,9 +772,9 @@
     "Your most recent verified data will remain visible whenever it has been loaded before.": "Daha önce yüklendiyse, en son doğrulanan veriler görünür kalır.",
     "pending": "beklemede",
     "tokens": "token",
-    "units of token {token}": "{token} tokeninden birim",
-    "{amount} of a token": "bir tokenden {amount}",
-    "{amount} of token {token}": "{token} tokeninden {amount}",
+    "units of token {token}": "bir miktar {token} token'ı",
+    "{amount} of a token": "bir token'dan {amount}",
+    "{amount} of token {token}": "{token} token'ından {amount}",
     "{from} created a contract": "{from} bir sözleşme oluşturdu",
     "{from} created the contract {contract}": "{from}, {contract} sözleşmesini oluşturdu",
     "{from} created {what}": "{from}, {what} oluşturdu",
@@ -799,7 +798,7 @@
     "{from} transferred {what}": "{from}, {what} aktardı",
     "{from} transferred {what} to {to}": "{from}, {to} adresine {what} aktardı",
     "{from} unstaked {what}": "{from}, stake'ten {what} çekti",
-    "{from} unwrapped {what}": "{from}, {what} geri çevirdi",
+    "{from} unwrapped {what}": "{from}, sarmalamayı çözüp {what} geri aldı",
     "{from} used a contract": "{from} bir sözleşme kullandı",
     "{from} used the contract {contract}": "{from}, {contract} sözleşmesini kullandı",
     "{from} wrapped {what}": "{from}, {what} sarmaladı",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "Otomatik · koyu (bitiş: $1)"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "Otomatik olarak güncelleniyor. $1 saniye sonra yeniden yenileyebilirsiniz."
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "Otomatik olarak güncelleniyor. $1 saniye sonra yeniden yenileyebilirsiniz."
     },
     {
       "match": "^Updated (\\d+)s ago$",

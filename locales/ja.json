@@ -583,7 +583,7 @@
     "The transaction is in a block and its result is not known yet.": "このトランザクションはブロックに含まれていますが、結果はまだわかりません。",
     "The transaction is in a block, but what it asked for did not go through.": "このトランザクションはブロックに含まれていますが、依頼した処理は成功しませんでした。",
     "The transaction is on the chain and no result is reported for it.": "このトランザクションはチェーン上にありますが、結果は報告されていません。",
-    "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "2つのチェーンは別々なので、一方の残高やトランザクションはもう一方には表示されません。どちらを見ているかは、ページ上部の切り替えで確認できます。",
+    "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "2つのチェーンは別々なので、一方の残高やトランザクションはもう一方には表示されません。どちらを見ているかはページ上部に表示され、ページ下部で切り替えられます。",
     "The validator that produced a particular block.": "特定のブロックを生成したバリデーターです。",
     "This explorer needs JavaScript to verify and display the selected network.": "このエクスプローラーで選択中のネットワークを検証・表示するには、JavaScriptが必要です。",
     "This filter covers recent transactions only.": "この絞り込みの対象は最近のトランザクションのみです。",
@@ -699,7 +699,6 @@
     "Wallet ↓": "ウォレット ↓",
     "Wallets": "ウォレット",
     "Wallets and balances": "ウォレットと残高",
-    "Wallets are ordered by first recorded activity unless you choose another order.": "並び順を選ばない場合、ウォレットは最初のアクティビティの記録順に並びます。",
     "We could not refresh this block yet. Try again.": "このブロックをまだ更新できませんでした。もう一度お試しください。",
     "We could not refresh this contract yet. Try again.": "このコントラクトをまだ更新できませんでした。もう一度お試しください。",
     "We could not refresh this transaction yet. Try again.": "このトランザクションをまだ更新できませんでした。もう一度お試しください。",
@@ -789,11 +788,11 @@
     "{from} made a private transfer to {to}": "{from}が{to}にプライベート送金を行いました",
     "{from} made a transaction": "{from}がトランザクションを実行しました",
     "{from} moved {what} to itself": "{from}が自分宛てに{what}を送金しました",
-    "{from} moved {what} to itself in a post-quantum transfer": "{from}が耐量子送金で自分宛てに{what}を送金しました",
+    "{from} moved {what} to itself in a post-quantum transfer": "{from}が耐量子送金で自分宛てに{what}を送りました",
     "{from} sent {what}": "{from}が{what}を送金しました",
-    "{from} sent {what} in a post-quantum transfer": "{from}が耐量子送金で{what}を送金しました",
+    "{from} sent {what} in a post-quantum transfer": "{from}が耐量子送金で{what}を送りました",
     "{from} sent {what} to {to}": "{from}が{to}に{what}を送金しました",
-    "{from} sent {what} to {to} in a post-quantum transfer": "{from}が耐量子送金で{to}に{what}を送金しました",
+    "{from} sent {what} to {to} in a post-quantum transfer": "{from}が耐量子送金で{to}に{what}を送りました",
     "{from} staked {what}": "{from}が{what}をステークしました",
     "{from} submitted an attestation": "{from}がアテステーションを提出しました",
     "{from} transferred {what}": "{from}が{what}を送金しました",
@@ -870,6 +869,14 @@
     {
       "match": "^Auto · dark until (.+)$",
       "replace": "自動 · $1までダーク"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+      "replace": "自動で更新しています。$1秒後にもう一度更新できます。"
+    },
+    {
+      "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+      "replace": "自動で更新しています。$1秒後にもう一度更新できます。"
     },
     {
       "match": "^Updated (\\d+)s ago$",

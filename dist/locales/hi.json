@@ -583,7 +583,7 @@
   "The transaction is in a block and its result is not known yet.": "ट्रांज़ैक्शन एक ब्लॉक में है और उसका नतीजा अभी पता नहीं है।",
   "The transaction is in a block, but what it asked for did not go through.": "ट्रांज़ैक्शन एक ब्लॉक में है, पर उसमें जो मांगा गया था वह पूरा नहीं हुआ।",
   "The transaction is on the chain and no result is reported for it.": "ट्रांज़ैक्शन चेन पर है और उसका कोई नतीजा नहीं बताया गया है।",
-  "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "दोनों चेन अलग-अलग हैं, इसलिए एक के बैलेंस और ट्रांज़ैक्शन दूसरी पर नहीं दिखते। पेज के ऊपर दिया सिलेक्टर बताता है कि आप किस चेन पर हैं।",
+  "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "दोनों चेन अलग-अलग हैं, इसलिए एक के बैलेंस और ट्रांज़ैक्शन दूसरी पर नहीं दिखते। पेज के ऊपर लिखा होता है कि आप किस चेन पर हैं, और आप किसी भी पेज के नीचे जाकर इसे बदल सकते हैं।",
   "The validator that produced a particular block.": "वह वैलिडेटर जिसने कोई खास ब्लॉक बनाया।",
   "This explorer needs JavaScript to verify and display the selected network.": "चुने गए नेटवर्क को सत्यापित करने और दिखाने के लिए इस एक्सप्लोरर को JavaScript चाहिए।",
   "This filter covers recent transactions only.": "यह फ़िल्टर सिर्फ़ हाल के ट्रांज़ैक्शन पर लागू होता है।",
@@ -699,7 +699,6 @@
   "Wallet ↓": "वॉलेट ↓",
   "Wallets": "वॉलेट",
   "Wallets and balances": "वॉलेट और बैलेंस",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "जब तक आप कोई और क्रम न चुनें, वॉलेट अपनी पहली दर्ज गतिविधि के क्रम में दिखते हैं।",
   "We could not refresh this block yet. Try again.": "हम अभी इस ब्लॉक को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
   "We could not refresh this contract yet. Try again.": "हम अभी इस कॉन्ट्रैक्ट को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
   "We could not refresh this transaction yet. Try again.": "हम अभी इस ट्रांज़ैक्शन को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "ऑटो · $1 तक डार्क"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "अपने-आप अपडेट हो रहा है। $1 सेकंड बाद फिर से रीफ़्रेश कर सकते हैं।"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "अपने-आप अपडेट हो रहा है। $1 सेकंड बाद फिर से रीफ़्रेश कर सकते हैं।"
   },
   {
    "match": "^Updated (\\d+)s ago$",

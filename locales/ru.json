@@ -583,7 +583,7 @@
   "The transaction is in a block and its result is not known yet.": "Транзакция в блоке, но её результат пока неизвестен.",
   "The transaction is in a block, but what it asked for did not go through.": "Транзакция в блоке, но то, что в ней запрошено, не выполнено.",
   "The transaction is on the chain and no result is reported for it.": "Транзакция записана в блокчейн, но о её результате ничего не сообщается.",
-  "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "Это две отдельные сети, поэтому балансы и транзакции одной не видны в другой. Переключатель вверху страницы показывает, в какой сети вы сейчас.",
+  "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Это две отдельные сети, поэтому балансы и транзакции одной не видны в другой. Вверху страницы указано, в какой сети вы сейчас, а переключить сеть можно внизу любой страницы.",
   "The validator that produced a particular block.": "Валидатор, который создал конкретный блок.",
   "This explorer needs JavaScript to verify and display the selected network.": "Чтобы проверить и показать выбранную сеть, обозревателю нужен JavaScript.",
   "This filter covers recent transactions only.": "Этот фильтр охватывает только недавние транзакции.",
@@ -699,7 +699,6 @@
   "Wallet ↓": "Кошелёк ↓",
   "Wallets": "Кошельки",
   "Wallets and balances": "Кошельки и балансы",
-  "Wallets are ordered by first recorded activity unless you choose another order.": "Кошельки упорядочены по дате первого появления, если вы не выбрали другой порядок.",
   "We could not refresh this block yet. Try again.": "Пока не удалось обновить этот блок. Попробуйте ещё раз.",
   "We could not refresh this contract yet. Try again.": "Пока не удалось обновить этот контракт. Попробуйте ещё раз.",
   "We could not refresh this transaction yet. Try again.": "Пока не удалось обновить эту транзакцию. Попробуйте ещё раз.",
@@ -789,7 +788,7 @@
   "{from} made a private transfer to {to}": "{from} совершил приватный перевод на адрес {to}",
   "{from} made a transaction": "{from} совершил транзакцию",
   "{from} moved {what} to itself": "{from} перевёл {what} самому себе",
-  "{from} moved {what} to itself in a post-quantum transfer": "{from} перевёл {what} самому себе постквантовым переводом",
+  "{from} moved {what} to itself in a post-quantum transfer": "{from} отправил {what} самому себе постквантовым переводом",
   "{from} sent {what}": "{from} отправил {what}",
   "{from} sent {what} in a post-quantum transfer": "{from} отправил {what} постквантовым переводом",
   "{from} sent {what} to {to}": "{from} отправил {what} на адрес {to}",
@@ -870,6 +869,14 @@
   {
    "match": "^Auto · dark until (.+)$",
    "replace": "Авто · тёмная до $1"
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) seconds\\.$",
+   "replace": "Обновляется автоматически. Обновить снова можно будет через $1 с."
+  },
+  {
+   "match": "^Updating automatically\\. You can refresh again in (\\d+) second\\.$",
+   "replace": "Обновляется автоматически. Обновить снова можно будет через $1 с."
   },
   {
    "match": "^Updated (\\d+)s ago$",
