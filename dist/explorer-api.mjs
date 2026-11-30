@@ -172,14 +172,15 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     }
     return identity;
   }
-  async function list(path, key = 'data') {
+  // optional: a background read whose failure must not raise a page notice.
+  async function list(path, key = 'data', {optional = false} = {}) {
     const context = getContext();
     const rows = []; let after = null; const seen = new Set();
     for (let page = 0; page < 20; page++) {
-      const response = await read(path + '?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''));
+      const response = await read(path + '?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), optional ? {reportError: false} : {});
       if (!Array.isArray(response[key]) || response[key].length > 100) throw new Error('Invalid or oversized list response');
       rows.push(...response[key]);
-      if (response.truncated === true) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString()} registered tokens. Direct token links open exact records.` +
+      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString()} registered tokens. Direct token links open exact records.` +
         (response.omitted_count ? ` ${response.omitted_count} historical records are unavailable in this view.` : ''), context);
       if (!response.next_after) return rows;
       if (typeof response.next_after !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(response.next_after) || seen.has(response.next_after)) throw new Error('Incomplete list response');
@@ -268,7 +269,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     transaction: async signature => matchingRecord((await read(`/v2/tx/${encodeURIComponent(signature)}`)).data, 'signature', signature),
     account: async address => matchingRecord((await read(`/v2/account/${encodeURIComponent(address)}`)).data, 'address', address),
     accountTransactions: async (address, page = 1, pageSize = 20) => read(`/v2/account/${encodeURIComponent(address)}/transactions?page=${page}&page_size=${pageSize}`),
-    validators: async () => (await read('/v2/validators')).data,
+    validators: async ({optional = false} = {}) => (await read('/v2/validators', optional ? {reportError: false} : {})).data,
     search: async value => (await read(`/v2/search?q=${encodeURIComponent(value)}`)).data,
     balances: async () => {
       const result = await read('/balances');
@@ -287,7 +288,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     contracts: () => list('/v2/contracts', 'contracts'),
     contract: async id => normalizeContract((await read(`/v2/contract/${encodeURIComponent(id)}`)), id),
     quote: async (id, token, amount) => (await read(`/v2/contract/${encodeURIComponent(id)}/quote?input_token=${encodeURIComponent(token)}&amount=${encodeURIComponent(amount)}`)).quote,
-    pools: () => list('/v2/pools', 'pools'),
+    pools: ({optional = false} = {}) => list('/v2/pools', 'pools', {optional}),
   });
 }
 

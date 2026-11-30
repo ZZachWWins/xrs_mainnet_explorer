@@ -1,77 +1,75 @@
 /* The home page (the "/" view; its markup comes from ui_home.py). One calm column:
-   a welcome, the XRS market, the network, the two live lists, then where to go
-   next. Every colour is a design token, so the light and dark themes stay in step
-   and the brand blue is the only accent. Corners follow the site's shape rule:
-   cards as on every other page, controls at --x-radius, nothing pill-shaped.
-   Figures sit in reserved line boxes with tabular numerals, so nothing moves when
-   a value arrives or changes. */
+   a welcome, the figures, the two latest lists, then the three Xeris sites. Every
+   colour is a design token, so the light and dark themes stay in step and the
+   brand blue is the only accent. Corners use the site's two shape tokens. Figures
+   sit in reserved line boxes with tabular numerals, so nothing moves when a value
+   arrives or changes. */
 
 .home{color:var(--x-text-body)}
 /* Read aloud, not shown: what a dash or a waiting bar means. */
 .home-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
 
 /* 1. Welcome ------------------------------------------------------------------ */
-#root .home-welcome{max-width:760px;margin:0 0 28px}
-#root .home-welcome h1{margin:0 0 10px;color:var(--x-text);font:800 clamp(28px,3.4vw,40px)/1.15 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.035em;text-transform:none;text-wrap:balance}
-.home-lede{margin:0;color:var(--x-text-body);font:400 17px/1.6 Inter,system-ui,sans-serif;text-wrap:pretty}
+#root .home-welcome{max-width:760px;margin:0 0 32px}
+#root .home-welcome h1{margin:0 0 12px;color:var(--x-text);font:800 clamp(28px,3.4vw,40px)/1.15 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.035em;text-transform:none;text-wrap:balance}
+.home-lede{margin:0;color:var(--x-text-body);font:400 18px/1.6 Inter,system-ui,sans-serif;text-wrap:balance}
 
 /* 2. Panels ------------------------------------------------------------------- */
-.home-panel{box-sizing:border-box;min-width:0;border:1px solid var(--x-border-soft);border-radius:9px;background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
-.home-panel+.home-panel{margin-top:16px}
-.home-panel-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 16px;padding:14px 22px 12px;border-bottom:1px solid var(--x-border-soft)}
-#root .home-kicker{margin:0;color:var(--x-accent);font:700 12px/1.6 Inter,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase}
-.home-cue{margin:0;min-height:1.5em;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
-
-/* A Testnet visitor is told once, plainly, why there are no prices. */
-.home-note{display:flex;flex-wrap:wrap;gap:2px 8px;margin:0 0 16px;padding:14px 18px;border:1px solid var(--x-border-soft);border-inline-start:3px solid var(--x-accent);border-radius:var(--x-radius,6px);background:var(--x-bg-inset);color:var(--x-text-body);font:400 15px/1.55 Inter,system-ui,sans-serif}
-.home-note strong{color:var(--x-text);font-weight:600}
+.home-panel{box-sizing:border-box;min-width:0;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
 
 /* 3. Figures ------------------------------------------------------------------
-   The grid's own background shows through 1px gaps as hairlines, so a row that
-   wraps never leaves a stray edge. Cells that would be orphaned span the row. */
-.home-stats{display:grid;gap:1px;margin:0;padding:0;overflow:hidden;border-radius:0 0 8px 8px;background:var(--x-border-soft)}
-.home-stats-market{grid-template-columns:repeat(3,minmax(0,1fr))}
-.home-stats-network{grid-template-columns:repeat(5,minmax(0,1fr))}
-.home-stat{display:flex;flex-direction:column;min-width:0;padding:18px 22px 20px;background:var(--x-bg-elevated)}
-.home-stat-label{display:flex;align-items:center;min-height:22px;margin:0;color:var(--x-text-dim);font:500 13px/1.4 Inter,system-ui,sans-serif;letter-spacing:.01em}
-.home-stat-value{min-height:32px;margin:8px 0 0;overflow:hidden;color:var(--x-text);font:700 24px/32px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;
+   One panel, no title: each figure is named by its own label. The grid's
+   background shows through 1px gaps as hairlines. Mainnet is four over four (the
+   coin, then the chain); Testnet is the chain's five in one row. Label, figure
+   and second line share the row's own tracks, so the figures in a row stay level
+   even when one label needs two lines (a narrow phone, a longer language). */
+.home-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;margin:0;padding:0;overflow:hidden;border-radius:calc(var(--x-radius,6px) - 1px);background:var(--x-border-soft)}
+.home-stats.is-mainnet{grid-template-columns:repeat(4,minmax(0,1fr))}
+.home-stat{display:flex;flex-direction:column;min-width:0;padding:20px 24px 22px;background:var(--x-bg-elevated)}
+@supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
+.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word}
+/* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
+   stays beside the last word and is never left alone on a second line. */
+.home-stat-label.has-hint{padding-inline-end:24px}
+.home-stat-label .glossary-hint{margin-inline-end:-24px}
+.home-stat-value{min-height:36px;margin:6px 0 0;overflow:hidden;container-type:inline-size;color:var(--x-text);font:700 26px/36px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap;text-overflow:ellipsis}
+/* A figure is set at the full size whenever it fits. A long one (a price in bitcoin, a nine-digit count) is
+   sized to the room its cell has, from its own length, and never below 15px: no digit is ever cut off. It
+   keeps the line's height and baseline, so the row does not move. */
+.home-figure{line-height:1}
+.home-figure.has-unit{--home-unit:34px}
+@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}
 .home-stat-value .fiat{font:inherit;letter-spacing:inherit}
-/* The "about" sign stays with every estimate, a step quieter than the figure it qualifies. */
-.home-approx{color:var(--x-text-dim);font-weight:500}
-.home-stat-sub{min-height:20px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 13px/20px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
-/* A figure too long for a narrow cell steps down a size before it could ever be cut off. */
-.home-stats-network .is-long .home-stat-value{font-size:20px}
-.home-unit{color:var(--x-text-dim);font:600 .6em/1 Inter,system-ui,sans-serif;letter-spacing:.02em}
+.home-stat-sub{min-height:22px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+.home-unit{color:var(--x-text-dim);font:600 14px/1 Inter,system-ui,sans-serif;letter-spacing:0}
 .home-missing{color:var(--x-text-faint)}
-/* A delayed figure carries the same dotted line as an estimate from an older price. */
-.home-stat-value.is-delayed{text-decoration:underline dotted;text-decoration-color:var(--x-warning);text-decoration-thickness:1px;text-underline-offset:.2em;cursor:help}
-.home-skeleton{display:inline-block;width:min(112px,70%);height:16px;margin:8px 0;border-radius:var(--x-radius-small,4px);background:var(--x-border-soft);vertical-align:top}
+/* A figure from an older price keeps showing as it is; its title says how old. */
+.home-stats .fiat[data-stale="true"]{text-decoration:none;cursor:inherit}
+.home-skeleton{display:inline-block;width:min(112px,70%);height:16px;margin:10px 0;border-radius:var(--x-radius-small,4px);background:var(--x-border-soft);vertical-align:top}
 @keyframes home-waiting{0%,100%{opacity:.45}50%{opacity:1}}
 @media(prefers-reduced-motion:no-preference){.home-skeleton{animation:home-waiting 1.6s ease-in-out infinite}}
 
 /* 4. Latest blocks beside latest transactions ---------------------------------- */
-.home-lists{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:16px;align-items:stretch;margin-top:16px}
-.home-lists>.home-panel{margin-top:0}
+.home-lists{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:stretch;margin-top:20px}
 .home-list{display:flex;flex-direction:column}
-.home-list-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px 10px}
-#root .home-list-head h2{margin:0;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
-.home-updated{margin:2px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
-.home-updated>span+span{margin-inline-start:.3em}
+/* A heading keeps its height with or without its link, so the two lists start level. */
+.home-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;min-height:66px;padding:14px 24px 8px}
+#root .home-list-head h2{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 /* "View all": a quiet link with a full-size target. */
-.home-more{display:inline-flex;flex:none;align-items:center;gap:6px;box-sizing:border-box;min-height:44px;margin:-8px -10px 0 0;padding:0 10px;border-radius:var(--x-radius,6px);
-  color:var(--x-accent);font:600 14px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;text-decoration:none;transition:background-color .15s ease}
+.home-more{display:inline-flex;flex:none;align-items:center;gap:6px;box-sizing:border-box;min-height:44px;margin-inline-end:-10px;padding:0 10px;border-radius:var(--x-radius,6px);
+  color:var(--x-accent);font:600 15px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;text-decoration:none;transition:background-color .15s ease}
 .home-more:hover{background:var(--x-bg-hover)}
 #root .home-more:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
 .home-arrow{flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
 .home-more:hover .home-arrow{transform:translateX(2px)}
 
-.home-table-wrap{padding:0 10px 8px}
+.home-table-wrap{padding:0 12px 8px}
 #root .home-table{width:100%;border-collapse:collapse}
-#root .home-table .data-table-header{padding:10px 12px;border-bottom:1px solid var(--x-border-soft);color:var(--x-text-dim);font:500 13px/1.4 Inter,system-ui,sans-serif!important;letter-spacing:.01em;text-transform:none;white-space:nowrap}
+#root .home-table .data-table-header{padding:10px 12px;border-bottom:1px solid var(--x-border-soft);color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif!important;letter-spacing:0;text-transform:none;white-space:nowrap}
 #root .home-table .data-table-row{border-bottom:1px solid var(--x-border-soft);cursor:auto}
 #root .home-table tbody tr:last-child{border-bottom:0}
-#root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:14px;vertical-align:middle;font-variant-numeric:tabular-nums}
+#root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
 #root .home-table .home-col-count{text-align:right;padding-inline-end:28px}
 /* The same count as a phrase, used where the column has no room (see the narrow layout). */
 .home-count-phrase{display:none}
@@ -79,80 +77,71 @@
 #root .home-table td a{display:inline-flex;align-items:center;min-height:44px;color:var(--x-accent);text-decoration:none}
 #root .home-table td a:hover{text-decoration:underline}
 #root .home-table td a:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
-.home-producer{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
-#root .home-producer a{display:inline-block;min-height:0;max-width:16ch;overflow:hidden;line-height:44px;font-size:13px;font-weight:400;white-space:nowrap;text-overflow:ellipsis}
-/* Under a "Produced by" heading the tag is a caption, not a badge on every row. */
-.home-producer .name-tag{flex:none;max-width:none;margin-left:0;padding:0;border:0;background:none;color:var(--x-text-dim);font-weight:500;font-size:12px}
-#root .home-table .home-col-hash{max-width:220px;font-size:12px!important}
+#root .home-table td a.home-producer{font-size:14px;font-weight:400;white-space:nowrap}
+#root .home-table .home-col-hash{max-width:220px;font-size:13px!important}
 /* While a list loads it already has the height of its six rows, so the page below does not move. */
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
 .home-activity .view-loading{box-sizing:border-box;min-height:413px}
 
 /* The activity rows belong to the shared recent-activity list; the panel only places them. */
-.home-activity>:not(.home-list-head){margin:4px 22px 22px}
+.home-activity>:not(.home-list-head){margin:4px 24px 24px}
 
-/* 5. Where to go next ---------------------------------------------------------- */
-.home-next{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:16px 32px;align-items:center;box-sizing:border-box;margin:16px 0 32px;padding:20px 22px;
-  border:1px solid var(--x-border-soft);border-radius:9px;background:var(--x-bg-inset)}
-#root .home-next h2{margin:0;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
-.home-next-intro p{margin:2px 0 0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
-.home-next-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0;padding:0;list-style:none}
+/* 5. The three Xeris sites ------------------------------------------------------ */
+.home-next{margin:40px 0}
+#root .home-next h2{margin:0 0 14px;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
+.home-next-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none}
 .home-next-links li{display:flex;min-width:0}
-.home-next-links a{position:relative;display:grid;flex:1;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-content:center;align-items:center;box-sizing:border-box;min-width:0;min-height:68px;padding:12px 16px;
-  border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);color:var(--x-text-body);text-decoration:none;transition:border-color .15s ease,background-color .15s ease}
+.home-next-links a{position:relative;display:grid;flex:1;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-content:center;align-items:center;box-sizing:border-box;min-width:0;min-height:76px;padding:14px 20px;
+  border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);text-decoration:none;transition:border-color .15s ease,background-color .15s ease}
 .home-next-links a:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
 #root .home-next-links a:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
-.home-next-name{grid-column:1;color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif}
-.home-next-text{grid-column:1;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif}
+.home-next-name{grid-column:1;color:var(--x-text);font:600 16px/1.4 Inter,system-ui,sans-serif}
+.home-next-text{grid-column:1;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif;text-wrap:balance}
 .home-next-links .home-arrow{grid-column:2;grid-row:1/span 2;color:var(--x-accent)}
 .home-next-links a:hover .home-arrow{transform:translate(1px,-1px)}
 
 /* Narrower screens ------------------------------------------------------------- */
-@media(max-width:1099px){
-  .home-stats-market .is-long .home-stat-value{font-size:20px}
-  /* Five figures become three over two, each row filled edge to edge. */
-  .home-stats-network{grid-template-columns:repeat(6,minmax(0,1fr))}
-  .home-stats-network>.home-stat{grid-column:span 2}
-  .home-stats-network>.home-stat:nth-child(n+4){grid-column:span 3}
-}
 @media(min-width:1024px) and (max-width:1179px){
-  /* Still side by side on a small laptop or a tablet held wide: the table gives up its caption and some padding
-     so a block's date stays on one line. */
-  .home-producer .name-tag{display:none}
+  /* Still side by side on a small laptop or a tablet held wide: the table gives up some padding so a block's
+     date stays on one line. */
+  .home-table-wrap{padding-inline:16px}
   #root .home-table .data-table-header,#root .home-table tbody td{padding-inline:8px}
   #root .home-table .home-col-count{padding-inline-end:16px}
 }
 @media(max-width:1023px){
   .home-lists{grid-template-columns:minmax(0,1fr)}
-  .home-next{grid-template-columns:minmax(0,1fr)}
+  .home-stat{padding-inline:18px}
+  .home-stat-value{font-size:24px}
+}
+@media(max-width:899px){
+  /* Testnet's five: two to a row, and the odd one out takes the last row. */
+  .home-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .home-stats>.home-stat:last-child:nth-child(odd){grid-column:1/-1}
 }
 @media(max-width:767px){
-  /* The price leads on a row of its own; the two figures under it share a row unless one of them is long. */
-  .home-stats-market{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .home-stats-market>.home-stat.is-row{grid-column:1/-1}
-  .home-stats-market .is-row.is-long .home-stat-value{font-size:24px}
+  /* Mainnet's eight: four rows of two. */
+  .home-stats.is-mainnet{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:639px){
-  #root .home-welcome{margin-bottom:22px}
-  .home-lede{font-size:16px}
-  .home-panel-head{padding:12px 16px 10px}
-  .home-stats-network{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .home-stats-network>.home-stat,.home-stats-network>.home-stat:nth-child(n+4){grid-column:auto}
-  .home-stats-network>.home-stat.is-row{grid-column:1/-1}
-  .home-stat{padding:14px 16px 16px}
-  .home-stat-value,.home-stats .is-row.is-long .home-stat-value{font-size:21px}
-  .home-stats .is-long:not(.is-row) .home-stat-value{font-size:17px}
-  .home-list-head{padding:16px 16px 8px}
+  #root .home-welcome{margin-bottom:24px}
+  .home-lede{font-size:17px}
+  .home-stat{padding:16px 16px 18px}
+  .home-stat-value{font-size:22px}
+  .home-lists{gap:16px;margin-top:16px}
+  .home-list-head{min-height:62px;padding:12px 16px 6px}
   .home-table-wrap{padding:0 6px 6px}
   #root .home-table .data-table-header,#root .home-table tbody td{padding:10px}
   /* Two columns: the block with its transaction count under it, and when. The producer waits for a wider screen. */
   #root .home-table .home-col-wide,#root .home-table .home-col-count{display:none}
   #root .home-table tbody td{padding-block:6px}
-  #root .home-table .view-loading{min-height:378px}
-  .home-count-phrase{display:block;margin-top:-10px;color:var(--x-text-dim);font:400 13px/18px Inter,system-ui,sans-serif;white-space:nowrap}
+  #root .home-table .view-loading{min-height:401px}
+  .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
   .home-activity>:not(.home-list-head){margin:4px 16px 16px}
-  .home-next{margin-bottom:24px;padding:18px 16px}
-  .home-next-links{grid-template-columns:minmax(0,1fr)}
+  .home-next{margin:32px 0}
+  .home-next-links{grid-template-columns:minmax(0,1fr);gap:12px}
+}
+@media(max-width:359px){
+  .home-stat{padding-inline:12px}
 }
 @media(prefers-reduced-motion:reduce){
   .home-more,.home-arrow,.home-next-links a{transition:none}

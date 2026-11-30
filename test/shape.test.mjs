@@ -1,0 +1,53 @@
+// The site has one shape rule: no pill shapes anywhere. Fields, chips, tags and
+// badges have small corners; only true circles (icons, dots, spinners) are round.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+
+const root = new URL('../src/', import.meta.url);
+const files = ['explorer.css', ...readdirSync(new URL('styles/', root)).filter(name => name.endsWith('.css')).sort().map(name => 'styles/' + name)];
+// Selectors that draw a genuine circle: equal width and height, never text inside a capsule.
+const CIRCLE = /(ring|circle|spinner|dot|pulse|avatar|glossary-button|::before|::after|:before|:after)/;
+const MAX_CORNER_PX = 16;
+
+function rules(css) {
+  const out = [], body = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const match of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.push({selector: match[1].trim(), declarations: match[2]});
+  return out;
+}
+
+test('no stylesheet draws a pill shape', () => {
+  const offenders = [];
+  for (const file of files) {
+    for (const {selector, declarations} of rules(readFileSync(new URL(file, root), 'utf8'))) {
+      for (const radius of declarations.matchAll(/border(?:-[a-z]+){0,2}-radius\s*:\s*([^;]+)/g)) {
+        const value = radius[1].replace(/!important/, '').trim();
+        if (/var\(--x-radius/.test(value)) continue;
+        const sizes = [...value.matchAll(/(\d*\.?\d+)(px|rem|em|%|vw|vh)?/g)].map(([, number, unit]) => ({number: Number(number), unit: unit || 'px'}));
+        const round = sizes.some(({number, unit}) => unit === '%' ? number >= 40 : unit === 'px' ? number > MAX_CORNER_PX : number >= 1.25);
+        if (round && !CIRCLE.test(selector)) offenders.push(`${file}: ${selector} { border-radius: ${value} }`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('the compiled interface has its pill-shaped chips squared off', () => {
+  const shape = readFileSync(new URL('styles/90-shape.css', root), 'utf8');
+  const bundle = readFileSync(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+  const classes = new Set([...bundle.matchAll(/className:"([^"]*\brounded-full\b[^"]*)"/g)].map(match => match[1]));
+  // Any rounded-full element that holds text or is a bar must be matched by an override; circles are left alone.
+  const circle = name => /\b(w-\d+\s+h-\d+|h-\d+\s+w-\d+)\b/.test(name) || /\bp-\d\b/.test(name) && !/\bp[xy]-/.test(name) || /\bblur-/.test(name) || /animate-spin/.test(name);
+  const covered = name => /\bpy-2\b/.test(name) && /\bpx-4\b/.test(name) || /\bpx-3\b/.test(name) && /\bpy-1\b/.test(name) || /\bpy-1\.5\b/.test(name) || /\bh-1\.5\b/.test(name) || /\bh-full\b/.test(name);
+  assert.deepEqual([...classes].filter(name => !circle(name) && !covered(name)), []);
+  for (const selector of ['.rounded-full.py-2.px-4', '.rounded-full.px-3.py-1', '.rounded-full.py-1\\.5', '.h-1\\.5.rounded-full']) assert.ok(shape.includes(selector));
+});
+
+test('a status is words and color: no dot and no box around the label', () => {
+  const shape = readFileSync(new URL('styles/90-shape.css', root), 'utf8');
+  assert.match(shape, /\.history-outcome::before,\.history-status::before\{content:none\}/);
+  assert.match(shape, /\.history-outcome,\.history-status\{[^}]*border:0;[^}]*background:none/);
+  assert.match(shape, /#network-status::before\{content:none\}/);
+  // The override must stay last so nothing later can draw the dot or box again.
+  assert.equal(files.at(-1), 'styles/90-shape.css');
+});

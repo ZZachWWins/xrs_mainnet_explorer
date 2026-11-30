@@ -1,49 +1,206 @@
+// The explorer header: wordmark, exact-identifier search with live guidance, and the
+// section links. Search never asks the network anything: it only recognises the shape
+// of what was typed and routes to that page of this explorer.
 const PUBLIC_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
-export function searchDestination(value, scope = 'auto', {history = false} = {}) {
-  let text = value.trim();
-  const blockHash = history && /^[0-9a-fA-F]{64}$/.test(text);
-  if (blockHash) text = text.toLowerCase();
-  if (!text || text.length > 128) throw new Error('Enter a block slot, wallet address, transaction signature or token ID.');
-  if (scope === 'auto') {
-    if (blockHash || /^\d+$/.test(text)) scope = 'block';
-    else if (BASE58.test(text) && text.length >= 85 && text.length <= 88) scope = 'tx';
-    else if (BASE58.test(text) && text.length >= 32 && text.length <= 44) scope = 'account';
-    else if (text.includes('_')) scope = 'token';
-    else if (text.includes('-')) scope = 'contract';
-    else throw new Error('Choose a search type for this identifier.');
+const HEX64 = /^[0-9a-fA-F]{64}$/, DIGITS = /^\d+$/, PLAIN = /^[A-Za-z0-9]+$/, SHORTENED = /…|\.{2,}/;
+const SCOPES = Object.freeze(['block', 'account', 'tx', 'token', 'contract', 'pool']);
+
+// Pages of this explorer whose address names exactly one identifier.
+const LINK_ROUTES = Object.freeze([
+  [/^\/account\/([^/]+)\/?$/, 'account'], [/^\/history\/address\/([^/]+)\/?$/, 'account'],
+  [/^\/tx\/([^/]+)\/?$/, 'tx'], [/^\/history\/transaction\/([^/]+)\/?$/, 'tx'],
+  [/^\/block\/([^/]+)\/?$/, 'block'], [/^\/history\/block\/([^/]+)\/?$/, 'block'],
+  [/^\/token\/([^/]+)\/?$/, 'token'], [/^\/contract\/([^/]+)\/?$/, 'contract'],
+]);
+
+/**
+ * Reads a pasted link. null: the text is not a link. {scope, id}: a page of this
+ * explorer that names one identifier, which still has to pass every usual check.
+ * {code}: a link that cannot be used. Only the identifier is ever taken from a link;
+ * the link itself is never navigated to.
+ */
+function readLink(text, origin) {
+  if (!/^https?:\/\//i.test(text)) return null;
+  let url;
+  try { url = new URL(text); } catch { return {code: 'link-foreign'}; }
+  if (typeof origin !== 'string' || !origin || origin === 'null' || url.origin !== origin || url.username || url.password) return {code: 'link-foreign'};
+  for (const [route, scope] of LINK_ROUTES) {
+    const match = route.exec(url.pathname);
+    if (!match) continue;
+    try { return {scope, id: decodeURIComponent(match[1])}; } catch { break; }
   }
-  if (scope === 'block' && !blockHash && (!/^\d{1,16}$/.test(text) || BigInt(text) > BigInt(Number.MAX_SAFE_INTEGER))) throw new Error('Enter a valid numeric block slot.');
-  if (scope === 'account' && (!BASE58.test(text) || text.length < 32 || text.length > 44)) throw new Error('Enter a valid Xeris wallet address.');
-  if (scope === 'tx' && (!BASE58.test(text) || text.length < 85 || text.length > 88)) throw new Error('Enter a complete transaction signature.');
-  if (!['block', 'account', 'tx', 'token', 'contract', 'pool'].includes(scope) || !PUBLIC_ID.test(text)) throw new Error('This identifier is not supported.');
-  if (scope === 'block' && blockHash) return `/history/block/${text}`;
-  if (scope === 'pool') return `/contract/${encodeURIComponent(text)}`;
-  return `/${scope}/${encodeURIComponent(scope === 'block' ? String(BigInt(text)) : text)}`;
+  return {code: 'link-unknown'};
 }
 
-export function activeSection(pathname) {
-  if (pathname === '/history' || pathname.startsWith('/history/')) return '/history';
-  if (pathname === '/' || /^\/block\/[^/]+$/.test(pathname)) return '/';
+/**
+ * The one place that decides what a search text is. Returns {ok: true, kind, path, …}
+ * or {ok: false, code, …}; the hint shown while typing and the page opened on submit
+ * both come from here, so they can never disagree.
+ */
+function inspect(value, scope = 'auto', {history = false, origin} = {}) {
+  let text = typeof value === 'string' ? value.trim() : '';
+  const link = readLink(text, origin);
+  if (link?.code) return {ok: false, code: link.code};
+  if (link) { text = link.id; scope = link.scope; }
+  const hash = history === true && HEX64.test(text);
+  if (hash) text = text.toLowerCase();
+  if (!text) return {ok: false, code: 'empty'};
+  if (text.length > 128) return {ok: false, code: 'too-long'};
+  const base58 = BASE58.test(text), length = text.length, detected = scope === 'auto';
+  // A wallet often shows "7xKX…9rQm": say so instead of blaming the characters.
+  const identifierProblem = code => ({ok: false, code: SHORTENED.test(text) ? 'shortened' : code, length});
+  if (detected) {
+    if (hash || DIGITS.test(text)) scope = 'block';
+    else if (base58 && length >= 85 && length <= 88) scope = 'tx';
+    else if (base58 && length >= 32 && length <= 44) scope = 'account';
+    else if (text.includes('_')) scope = 'token';
+    else if (text.includes('-')) scope = 'contract';
+    else if (HEX64.test(text)) return {ok: false, code: 'hash-unavailable'};
+    else return identifierProblem(!PLAIN.test(text) ? 'characters' : !base58 ? (length < 32 ? 'unclear' : 'lookalike')
+      : length < 32 ? 'partial' : length < 85 ? 'between' : 'tx-long');
+  }
+  if (scope === 'block' && !hash && (!/^\d{1,16}$/.test(text) || BigInt(text) > BigInt(Number.MAX_SAFE_INTEGER))) return {ok: false, code: DIGITS.test(text) ? 'block-range' : HEX64.test(text) ? 'hash-unavailable' : 'block-digits'};
+  if (scope === 'account' && (!base58 || length < 32 || length > 44)) return identifierProblem(!base58 ? 'account-characters' : length < 32 ? 'account-short' : 'account-long');
+  if (scope === 'tx' && (!base58 || length < 85 || length > 88)) return identifierProblem(!base58 ? 'tx-characters' : length < 85 ? 'tx-short' : 'tx-long');
+  if (!SCOPES.includes(scope)) return {ok: false, code: 'unsupported'};
+  if (!PUBLIC_ID.test(text)) return {ok: false, code: 'id-characters'};
+  const path = scope === 'block' && hash ? `/history/block/${text}` : scope === 'pool' ? `/contract/${encodeURIComponent(text)}`
+    : `/${scope}/${encodeURIComponent(scope === 'block' ? String(BigInt(text)) : text)}`;
+  return {ok: true, kind: scope === 'block' && hash ? 'hash' : scope, scope, detected, linked: Boolean(link), id: text, path};
+}
+
+// Every sentence the search box can say. Each is one complete phrase so it can be translated whole.
+const READY = Object.freeze({
+  detected: Object.freeze({account: 'Looks like a wallet address — press Enter', tx: 'Looks like a transaction signature — press Enter',
+    block: 'Block number — press Enter', hash: 'Looks like a block hash — press Enter', token: 'Looks like a token ID — press Enter',
+    contract: 'Looks like a contract or pool ID — press Enter'}),
+  chosen: Object.freeze({account: 'Wallet address — press Enter', tx: 'Transaction signature — press Enter', block: 'Block number — press Enter',
+    hash: 'Block hash — press Enter', token: 'Token ID — press Enter', contract: 'Contract ID — press Enter', pool: 'Pool ID — press Enter'}),
+});
+const TYPE_TIP = 'Looking for a token, contract or pool? Choose its type first.';
+const PROBLEMS = Object.freeze({
+  empty: ['Enter a wallet address, transaction signature or block number.'],
+  'too-long': ['That is too long to be a wallet address, transaction signature or block number.'],
+  shortened: ['This looks shortened. Paste the full wallet address or transaction signature.'],
+  'link-foreign': ['Only links from this explorer can be opened here.', 'Paste the wallet address, transaction signature or block number instead.'],
+  'link-unknown': ['This link does not lead to a wallet, transaction, block, token or contract.'],
+  characters: ['Wallet addresses and transaction signatures contain only letters and numbers.'],
+  unclear: ['This is not a wallet address, transaction signature or block number.', TYPE_TIP],
+  lookalike: ['Wallet addresses and transaction signatures never contain zero, capital O, capital I or lowercase L.', 'Please check for a typing mistake.'],
+  partial: ['Wallet addresses are 32–44 characters.', TYPE_TIP],
+  between: ['Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).'],
+  'account-short': ['Wallet addresses are 32–44 characters.'],
+  'account-long': ['Too long for a wallet address. They are 32–44 characters.'],
+  'account-characters': ['Wallet addresses never contain zero, capital O, capital I, lowercase L or symbols.'],
+  'tx-short': ['Transaction signatures are 85–88 characters.'],
+  'tx-long': ['Too long for a transaction signature. They are 85–88 characters.'],
+  'tx-characters': ['Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.'],
+  'block-digits': ['Block numbers contain digits only.'],
+  'block-range': ['That number is too large to be a block number.'],
+  'hash-unavailable': ['Blocks cannot be found by their hash on this network.', 'Enter the block number instead.'],
+  'id-characters': ['Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.'],
+  unsupported: ['This type of search is not supported.'],
+});
+// How many characters the shortest complete identifier of that kind has.
+const NEEDED = Object.freeze({partial: 32, 'account-short': 32, 'tx-short': 85});
+const SEARCH_FAILED = 'Search could not open that. Please check it and try again.';
+// The sections in the order a new reader looks for them. Blocks is the Mainnet archive of every block.
+const BLOCKS = '/history/blocks';
+const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactions'], [BLOCKS, 'Blocks'], ['/balances', 'Wallets'], ['/tokens', 'Tokens'],
+  ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
+const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
+const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
+  field: 'Search by wallet address, transaction or block number'});
+/** Every English phrase the header can show or speak, for language catalogs to cover. */
+export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), ...SECTIONS.map(([, label]) => label), ...TYPES.map(([, label]) => label),
+  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), SEARCH_FAILED])]);
+
+/**
+ * The explorer page for an exact identifier, or a thrown Error whose message is a
+ * plain sentence for the reader. The result is always a path of this explorer.
+ * `origin` is this explorer's own origin: a pasted link to one of its pages is
+ * reduced to the identifier it names and then checked like typed text.
+ */
+export function searchDestination(value, scope = 'auto', options = {}) {
+  const result = inspect(value, scope, options || {});
+  if (result.ok) return result.path;
+  const [message, tip = null] = PROBLEMS[result.code];
+  throw Object.assign(new Error(message), {code: result.code, tip});
+}
+
+/**
+ * What the search box would do with this text right now, in plain words, using the
+ * same rules as searchDestination. null for empty text. `ready` is true exactly when
+ * searchDestination would return a page.
+ */
+export function searchHint(value, scope = 'auto', options = {}) {
+  const result = inspect(value, scope, options || {});
+  if (result.ok) return Object.freeze({ready: true, kind: result.kind, message: (result.detected ? READY.detected : READY.chosen)[result.kind], tip: null, progress: null});
+  if (result.code === 'empty') return null;
+  const [message, tip = null] = PROBLEMS[result.code], needed = NEEDED[result.code];
+  return Object.freeze({ready: false, kind: result.code, message, tip, progress: needed ? Object.freeze({length: result.length, needed}) : null});
+}
+
+/**
+ * The identifier named by a link to a page of this explorer, as {id, scope, path},
+ * or null when the text is not such a link or its identifier is not valid. `scope`
+ * is 'auto' when the identifier is recognisable on its own.
+ */
+export function searchLink(value, options = {}) {
+  const {history = false, origin} = options || {};
+  const result = inspect(value, 'auto', {history, origin});
+  if (!result.ok || !result.linked) return null;
+  const alone = inspect(result.id, 'auto', {history});
+  return Object.freeze({id: result.id, scope: alone.ok && alone.path === result.path ? 'auto' : result.scope, path: result.path});
+}
+
+/** The header link that stays lit for a page. `blocks` is true where the Blocks link exists (Mainnet). */
+export function activeSection(pathname, {blocks = false} = {}) {
+  if (typeof pathname !== 'string') return null;
+  if (pathname === '/history' || pathname.startsWith('/history/')) {
+    if (/^\/history\/transactions?(?:\/|$)/.test(pathname)) return '/transactions';
+    if (pathname.startsWith('/history/address/')) return '/balances';
+    return BLOCKS;
+  }
+  if (/^\/block\/[^/]+$/.test(pathname)) return blocks ? BLOCKS : '/';
+  if (pathname === '/') return '/';
   for (const [section, detail] of [['/transactions', 'tx'], ['/balances', 'account'], ['/tokens', 'token'], ['/contracts', 'contract']]) {
     if (pathname === section || new RegExp(`^/${detail}/[^/]+$`).test(pathname)) return section;
   }
   return ['/pools', '/validators', '/stats'].includes(pathname) ? pathname : null;
 }
 
+const ICONS = Object.freeze({
+  search: 'M9 3.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11ZM13.1 13.1l3.4 3.4',
+  menu: 'M3.5 6h13M3.5 10h13M3.5 14h13',
+  close: 'M5 5l10 10M15 5L5 15',
+  chevron: 'M6 8l4 4l4-4',
+  ready: 'M10 2.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 0 0 0-14.5ZM6.9 10.2l2.1 2.1l4.1-4.3',
+  help: 'M10 2.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 0 0 0-14.5ZM10 9.3v4M10 6.55v.1',
+  error: 'M10 2.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 0 0 0-14.5ZM10 6.3v4.4M10 13.35v.1',
+});
+
 export function createNavigation(React, Link, useLocation, useNavigate, {network = 'testnet'} = {}) {
-  const h = React.createElement;
-  const links = [['/', 'Overview'], ['/transactions', 'Transactions'], ['/balances', 'Accounts'], ['/tokens', 'Tokens'],
-    ['/pools', 'Pools'], ['/contracts', 'Contracts'], ['/validators', 'Validators'], ['/stats', 'Network']];
-  if (network==='mainnet') links.splice(1,0,['/history','History']);
+  const h = React.createElement, mainnet = network === 'mainnet';
+  const links = SECTIONS.filter(([to]) => mainnet || to !== BLOCKS);
+  const icon = (name, className) => h('svg', {className, viewBox: '0 0 20 20', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
+    strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false'}, h('path', {d: ICONS[name]}));
+  // This explorer's own origin, read when needed: a pasted link is only understood when it points here.
+  const searchOptions = () => {
+    let origin;
+    try { origin = globalThis.location?.origin; } catch { origin = undefined; }
+    return {history: mainnet, origin};
+  };
+  const touchKeyboard = () => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches === true; } catch { return false; } };
   return function Navigation() {
     const location = useLocation(), navigate = useNavigate();
     const [open, setOpen] = React.useState(false), [query, setQuery] = React.useState(''),
-      [scope, setScope] = React.useState('auto'), [error, setError] = React.useState('');
+      [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
-    const section = activeSection(location.pathname);
+    const section = activeSection(location.pathname, {blocks: mainnet});
     React.useEffect(() => {
-      setOpen(false);setError('');
+      setOpen(false);setError(null);
       if (keyboardNavigation.current) {
         keyboardNavigation.current = false;
         document.getElementById('explorer-content')?.focus({preventScroll:true});
@@ -63,30 +220,72 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         && event.button === 0 && event.detail === 0 && location.pathname !== to;
     }
     function closeMenu(event) {
-      if (event.key !== 'Escape' || !open) return;
+      if (event.key !== 'Escape') return;
+      if (error) setError(null);
+      if (!open) return;
       event.preventDefault();setOpen(false);menuButton.current?.focus();
     }
     function submit(event) {
       event.preventDefault();
-      try {navigate(searchDestination(query, scope, {history: network==='mainnet'}));setError('');setQuery('');setOpen(false);}
-      catch (failure) {setError(failure.message);}
+      let destination;
+      try { destination = searchDestination(query, scope, searchOptions()); }
+      catch (failure) {
+        const known = typeof failure?.code === 'string';
+        setError({message: known ? failure.message : SEARCH_FAILED, tip: known ? failure.tip : null});
+        return;
+      }
+      navigate(destination);setError(null);setQuery('');setOpen(false);
+      // On a phone the on-screen keyboard would cover the page that was just opened.
+      if (touchKeyboard()) searchInput.current?.blur?.();
     }
+    // A pasted link to a page of this explorer becomes the identifier it names.
+    function paste(event) {
+      try {
+        const field = event.target, text = event.clipboardData?.getData?.('text');
+        if (typeof text !== 'string' || !text) return;
+        const current = typeof field?.value === 'string' ? field.value : '';
+        if (current && !(field.selectionStart === 0 && field.selectionEnd === current.length)) return;
+        const found = searchLink(text, searchOptions());
+        if (!found) return;
+        event.preventDefault();
+        setQuery(found.id);setScope(found.scope);setError(null);
+      } catch { /* the browser pastes the text as usual */ }
+    }
+    // Guidance is optional: if it cannot be worked out the field still searches.
+    let hint = null;
+    try { hint = error ? null : searchHint(query, scope, searchOptions()); } catch { hint = null; }
+    const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
     return h('header', {className:'explorer-header',onKeyDown:closeMenu},
       h('div', {className:'explorer-header-main'},
-        h(Link, {to:'/',className:'explorer-wordmark','aria-label':'Xeris Explorer overview',onClick:event=>markNavigation(event,'/')},
+        h(Link, {to:'/',className:'explorer-wordmark','aria-label':LABELS.home,onClick:event=>markNavigation(event,'/')},
           h('img',{src:'/logos/logodark.png',alt:'',width:32,height:32}),
-          h('span',null,'XERIS ',h('span',null,'EXPLORER'))),
+          h('span',{translate:'no'},'XERIS ',h('span',null,'EXPLORER'))),
         h('button',{className:'explorer-menu',type:'button',ref:menuButton,'aria-controls':'explorer-navigation','aria-expanded':open,
-          onClick:()=>setOpen(!open)},open?'Close menu':'Menu'),
-        h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
-          h('select',{'aria-label':'Search type',value:scope,onChange:event=>{setScope(event.target.value);setError('');}},
-            ...[['auto','All'],['block','Block'],['account','Account'],['tx','Transaction'],['token','Token'],['contract','Contract'],['pool','Pool']].map(([value,label])=>h('option',{key:value,value},label))),
-          h('input',{ref:searchInput,type:'search','aria-label':'Search the selected network',placeholder:'Search block, signature, address, token or contract',value:query,maxLength:128,
-            onChange:event=>{setQuery(event.target.value);setError('');},'aria-invalid':Boolean(error),'aria-describedby':error?'explorer-search-error':undefined,autoComplete:'off',spellCheck:false}),
-          h('span',{className:'explorer-search-shortcut','aria-hidden':'true'},'/'),h('button',{type:'submit','aria-label':'Search'},'Search'))),
-      error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},error),
-      h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':'Explorer sections'},
-        ...links.map(([to,label])=>h(Link,{key:to,to,onClick:event=>markNavigation(event,to),
+          onClick:()=>setOpen(!open)},icon(open?'close':'menu','explorer-menu-icon'),h('span',null,LABELS.menu)),
+        h('div',{className:'explorer-search-field'},
+          h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
+            icon('search','explorer-search-icon'),
+            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:LABELS.field,value:query,maxLength:512,
+              onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
+              'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
+              autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),
+            h('span',{className:'explorer-search-shortcut','aria-hidden':'true'},'/'),
+            h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}`},
+              h('select',{'aria-label':LABELS.searchType,value:scope,onChange:event=>{setScope(event.target.value);setError(null);}},
+                ...TYPES.map(([value,label])=>h('option',{key:value,value},label))),
+              icon('chevron','explorer-search-type-icon')),
+            h('button',{type:'submit','aria-label':LABELS.search},icon('search','explorer-search-submit-icon'),h('span',null,LABELS.search))),
+          h('div',{className:`explorer-search-assist is-${state}`},
+            state!=='idle'&&icon(state,'explorer-search-assist-icon'),
+            // The polite region is always present so its first words are announced; an error arrives as its own alert.
+            h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
+              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip)),
+            error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
+              h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
+            hint?.progress&&h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`),
+            hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵')))),
+      h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},
+        ...links.map(([to,label])=>h(Link,{key:to,to,onClick:event=>{markNavigation(event,to);setOpen(false);},
           'aria-current':location.pathname===to?'page':section===to?'location':undefined},label))));
   };
 }

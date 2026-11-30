@@ -98,18 +98,20 @@ function harness({network = 'mainnet', kit = () => fallbackKit(), api = {}} = {}
 }
 
 // A kit whose answers no built-in formatter could produce (euros), so a figure on
-// the page proves the view asked the kit for it.
-function stubKit({price = true} = {}) {
-  const calls = {useMoney: 0, unitPrice: 0, fromUsdMicros: [], fiat: [], hints: []};
-  const estimate = textValue => price ? {text: textValue, code: 'EUR', title: 'Estimated from the XRS/xUSDC pool price.', stale: false} : null;
-  const money = {unitPrice() { calls.unitPrice++; return estimate('€0.01310'); },
-    fromUsdMicros(micros, options) { calls.fromUsdMicros.push([micros, options]); return estimate('€2.64M'); },
-    describe: () => 'Estimated from the XRS/xUSDC pool price, updated just now.'};
+// the page proves the view asked the kit for it. Its Fiat prints any prefix it is
+// handed and its NameTag always has a name to offer, so the page can only stay free
+// of "≈" and of tags by not asking for them.
+function stubKit({price = true, stale = false} = {}) {
+  const calls = {useMoney: 0, unitPrice: 0, fromUsdMicros: [], fiat: [], hints: [], tags: 0};
+  const figure = textValue => price ? {text: textValue, code: 'EUR', title: 'From the XRS/xUSDC pool price.', stale} : null;
+  const money = {unitPrice() { calls.unitPrice++; return figure('€0.01310'); },
+    fromUsdMicros(micros, options) { calls.fromUsdMicros.push([micros, options]); return figure('€2.64M'); },
+    describe: () => 'From the XRS/xUSDC pool price, updated just now.'};
   const create = React => ({...fallbackKit(), money,
     useMoney() { calls.useMoney++; return money; },
-    Fiat({raw, compact, prefix = ''}) { calls.fiat.push({raw, compact, prefix}); return price ? React.createElement('span', {className: 'fiat'}, prefix + '€39.30') : null; },
+    Fiat(props) { calls.fiat.push({...props}); return price ? React.createElement('span', {className: 'fiat', title: 'From the XRS/xUSDC pool price.'}, (props.prefix ?? '') + '€39.30') : null; },
     Hint({id}) { calls.hints.push(id); return React.createElement('button', {type: 'button', className: 'hint-stub', 'data-hint': id}, '?'); },
-    NameTag: () => React.createElement('span', {className: 'name-tag'}, 'Validator'),
+    NameTag() { calls.tags++; return React.createElement('span', {className: 'name-tag'}, 'Validator'); },
     shortAddress: value => value.slice(0, 4) + '…' + value.slice(-4)});
   return {create, calls};
 }
@@ -119,41 +121,56 @@ const blockRows = (count, extra = {}) => Array.from({length: count}, (_, index) 
   tx_count: index === 1 ? 3 : index === 2 ? 1 : 0, poh_timestamp: Date.now() - 12_000 - index * 4000, ...extra}));
 const liveStats = {current_slot: 187447, total_transactions: 113, total_accounts: 30, total_staked: 3000000000000, num_validators: 3,
   circulating_supply: '201870584986301008', market_cap_quote_raw: '2873430514793', market_cap_quote_decimals: 6, supply_stale: false};
+const DELAYED = 'Delayed: the last verified figure is shown.';
+const figuresOf = tree => one(byClass(tree, 'home-figures'), 'figures panel');
+const labelsOf = tree => byClass(tree, 'home-stat-label').map(label => text(label).replace(/\s*\?$/, '').trim());
 const statCell = (tree, label) => one(byClass(tree, 'home-stat').filter(cell => text(byClass(cell, 'home-stat-label')[0]).startsWith(label)), label + ' figure');
 const statValue = (tree, label) => text(byClass(statCell(tree, label), 'home-stat-value')[0]).replace(/\s+/g, ' ').trim();
+const kinds = node => Array.from(node.children, child => child.type);
 const hintsOf = cell => nodes(cell, node => node.props['data-hint']).map(node => node.props['data-hint']);
+// Everything a reader can see or hover: the text and every string attribute.
+const everyString = tree => [text(tree), ...nodes(tree, () => true).flatMap(node => Object.values(node.props).filter(value => typeof value === 'string'))].join('\n');
+// What the page must never say again: a caveat, a cue or a caption that explains the obvious.
+const NOTES = /≈|estimat|approx|pool price|delayed|no value|practice|refreshes|newest first|three places|last updated|retries|last figures/i;
 
 test('every asserted home patch is present in the built bundle', () => {
   for (const expected of [
     'homeMainnet=window.XerisExplorerAPI.network==="mainnet"', 'homeBlocks=Array.isArray(e)?e.slice(0,',
     'a.jsxs("main",{className:"home max-w-7xl mx-auto px-10 pt-16",children:[',
-    'a.jsx(XerisHomeWelcome,{}),homeMainnet?a.jsx(XerisHomeMarket,{stats:l,status:statsStatus}):a.jsx(XerisHomeTestnet,{})',
-    'a.jsx(XerisHomeNetwork,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet})',
+    'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet}),',
     'a.jsxs("div",{className:"home-lists",children:[a.jsxs("section",{className:"home-panel home-list home-blocks"',
-    'a.jsx("h2",{id:"home-blocks-title",children:"Latest blocks"})', 'XerisHomeUpdated(x,g,blocksStatus,homeMainnet)',
-    'homeMainnet&&a.jsxs(A,{to:"/history/blocks",className:"home-more",children:["View all blocks"',
+    'a.jsxs("div",{className:"home-list-head",children:[a.jsx("h2",{id:"home-blocks-title",children:"Latest blocks"}),homeMainnet&&',
+    'homeMainnet&&a.jsxs(A,{to:"/history/blocks",className:"home-more","aria-label":"View all blocks",children:["View all"',
     'a.jsx("div",{className:"home-table-wrap",children:a.jsxs("table",{className:"home-table w-full text-left border-collapse"',
     'a.jsx("th",{scope:"col",className:"data-table-header",children:"Block"})',
-    'homeProducers?["Produced by",a.jsx(XerisKit.Hint,{id:"proposer"})]:["Hash",a.jsx(XerisKit.Hint,{id:"hash"})]',
+    'a.jsx("th",{scope:"col",className:"data-table-header home-col-wide",children:homeProducers?"Produced by":"Hash"})',
     'a.jsx("th",{scope:"col",className:"data-table-header home-col-count",children:"Transactions"})',
     'a.jsx("th",{scope:"col",className:"data-table-header text-right",children:"Time"})',
     'homeBlocks.length>0?homeBlocks.map((b,C)=>',
     'a.jsx("span",{className:"home-count-phrase",children:XerisHomeCount(b.tx_count)===1?"1 transaction":`${XerisHomeCount(b.tx_count).toLocaleString("en-US")} transactions`})',
     'a.jsx(XerisHomeProducer,{address:b.proposer})',
     'className:"home-col-count py-4 "+(b.tx_count?"font-bold text-white":"text-text-dim")',
-    'a.jsxs("section",{className:"home-panel home-list home-activity"', 'a.jsx("h2",{id:"home-activity-title",children:"Latest transactions"})',
-    'a.jsxs(A,{to:"/transactions",className:"home-more",children:["All transactions"',
+    'a.jsxs("section",{className:"home-panel home-list home-activity"',
+    'a.jsxs("div",{className:"home-list-head",children:[a.jsx("h2",{id:"home-activity-title",children:"Latest transactions"}),a.jsxs(A,{to:"/transactions"',
+    'a.jsxs(A,{to:"/transactions",className:"home-more","aria-label":"View all transactions",children:["View all"',
     'a.jsx(XerisHistoryRoute.RecentActivity,{})]})]}),a.jsx(XerisHomeNext,{})]})}',
     // Honest states and the timed block rows that earlier repairs added are still here.
     'children:"Loading recent blocks…"', 'blocksStatus==="unavailable"?"Recent blocks are updating.":"No blocks found in the retained window."',
     'window.XerisExplorerViews.relativeAge(b.poh_timestamp)', 'window.XerisExplorerViews.formatDateTime(b.poh_timestamp)',
     'window.XerisExplorerViews.dashboardLoader(window.XerisExplorerAPI,',
   ]) assert.ok(homeSource.includes(expected), 'Missing home patch: ' + expected);
-  for (const component of ['Arrow', 'Estimate', 'CompactXrs', 'Count', 'Updated', 'Stat', 'Welcome', 'Testnet', 'Market', 'Network', 'Producer', 'Next'])
-    assert.equal(homeSource.split(`function XerisHome${component}(`).length, 2, `Expected one XerisHome${component} inside the view span`);
+  const components = [...homeSource.matchAll(/function XerisHome([A-Za-z]+)\(/g)].map(match => match[1]);
+  assert.deepEqual(components, ['Arrow', 'Money', 'CompactXrs', 'Count', 'Stat', 'Welcome', 'Market', 'Figures', 'Producer', 'Next']);
   // The confusing pieces are gone: the ten-block sum, the orphan card and the duplicate panel.
   for (const removed of ['TXS (10 Blocks)', 'Live Chain', 'POH SLOT', 'OBSERVED', 'Recorded TXS', 'Current Slot', 'XRS Market Cap', '"Recent Activity"', 'a.jsx(er,', 'animate-in fade-in', 'overflow-x-auto'])
     assert.ok(!homeSource.includes(removed), 'Still on the home page: ' + removed);
+  // So are the notes, cues and captions: the page shows figures and says each thing once.
+  for (const removed of ['≈', 'prefix', 'Estimate', 'estimate', 'pool price', 'Refreshes every', 'Newest first', 'Three places', 'Last updated', 'retries automatically',
+    'last figures received', 'no value', 'for practice', 'home-kicker', 'home-cue', 'home-note', 'home-updated', 'home-approx', 'is-delayed', 'XRS market', 'XerisKit.NameTag', 'XerisKit.Term'])
+    assert.ok(!homeSource.includes(removed), 'Still on the home page: ' + removed);
+  // Help marks: one call site, asked for by exactly three figures.
+  assert.equal(homeSource.split('XerisKit.Hint').length - 1, 1);
+  assert.deepEqual([...homeSource.matchAll(/hint:"([a-z-]+)"/g)].map(match => match[1]), ['market-cap', 'circulating-supply', 'total-staked']);
   // Outside its own span the home transform changed nothing that names it.
   assert.equal(bundle.split('XerisHome').length - 1, homeSource.split('XerisHome').length - 1);
 });
@@ -168,80 +185,108 @@ test('the home transform refuses a changed or already reworked view with a label
   assert.match(run(bundle).stdout, /^refused: home: the view was already reworked/);
 });
 
-test('Mainnet home welcomes a newcomer and prices the market strip through the kit', async () => {
+test('Mainnet home shows the coin and the chain as plain figures, priced through the kit', async () => {
   const kit = stubKit(), ui = harness({kit: kit.create, api: {blocks: async () => blockRows(10, {proposer}), stats: async () => liveStats}});
   try {
     ui.render(); const tree = await ui.settled(), page = text(tree);
     assert.equal(tree.type, 'main'); assert.match(tree.props.className, /(^| )home( |$)/);
     assert.equal(text(one(nodes(tree, node => node.type === 'h1'), 'page heading')), 'Explore the Xeris network');
-    assert.match(page, /Look up any wallet, transaction or block/);
+    assert.equal(text(one(byClass(tree, 'home-lede'), 'welcome sentence')), 'Look up any wallet, transaction or block with the search above, and follow the network as it happens.');
     assert.equal(nodes(tree, node => node.type === 'input' || node.type === 'form').length, 0, 'The header owns the only search box');
 
-    const market = one(byClass(tree, 'home-market'), 'market strip');
+    // One panel of figures with no title of its own: four for the coin, then four for the chain.
+    const figures = figuresOf(tree);
+    assert.equal(figures.props['aria-label'], 'Network figures');
+    assert.match(one(byClass(figures, 'home-stats'), 'figures grid').props.className, /(^| )is-mainnet( |$)/);
+    assert.deepEqual(labelsOf(figures), ['XRS price', 'Market cap', 'Circulating supply', 'Total staked', 'Latest block', 'Transactions', 'Wallets', 'Validators']);
+    assert.deepEqual(nodes(tree, node => /^h[2-6]$/.test(node.type)).map(text), ['Latest blocks', 'Latest transactions', 'New to Xeris?']);
+
     assert.ok(kit.calls.useMoney > 0 && kit.calls.unitPrice > 0, 'The price comes from the money store');
     // The node's own market cap, in xUSDC raw units, converted by the store (compact) and not recomputed here.
     const [micros, options] = kit.calls.fromUsdMicros.at(-1);
     assert.equal(micros, '2873430514793'); assert.equal(options.compact, true);
-    assert.equal(statValue(market, 'XRS price'), '≈ €0.01310');
-    assert.equal(statValue(market, 'Market cap'), '≈ €2.64M');
-    assert.equal(statValue(market, 'Circulating supply'), '201.87M XRS');
-    assert.equal(byClass(statCell(market, 'Circulating supply'), 'home-stat-value')[0].props.title, '201,870,584.986301008 XRS');
-    assert.doesNotMatch(text(market), /\$/, 'No built-in dollar figure when the kit prices the strip');
-    for (const [label, hint] of [['XRS price', 'fiat-value'], ['Market cap', 'market-cap'], ['Circulating supply', 'circulating-supply']])
-      assert.deepEqual(hintsOf(statCell(market, label)), [hint]);
-    // Each estimate carries the sign, its provenance and is never offered for translation.
-    const estimates = byClass(market, 'fiat');
-    assert.equal(estimates.length, 2);
-    for (const value of estimates) { assert.match(text(value), /^≈/); assert.equal(value.props.title, 'Estimated from the XRS/xUSDC pool price.'); assert.equal(value.props.translate, 'no'); assert.equal(value.props['data-currency'], 'EUR'); }
-    const cue = one(byClass(market, 'home-cue'), 'estimate cue');
-    assert.equal(text(cue), 'Estimates, based on one on-chain pool price'); assert.equal(cue.props.title, 'Estimated from the XRS/xUSDC pool price, updated just now.');
-    assert.equal(nodes(market, node => node.props['data-stale'] || /is-delayed/.test(node.props.className || '')).length, 0, 'A fresh feed is not marked delayed');
+    assert.equal(statValue(figures, 'XRS price'), '€0.01310');
+    assert.equal(statValue(figures, 'Market cap'), '€2.64M');
+    assert.equal(statValue(figures, 'Circulating supply'), '201.87M XRS');
+    assert.equal(byClass(statCell(figures, 'Circulating supply'), 'home-stat-value')[0].props.title, '201,870,584.986301008 XRS');
+    assert.doesNotMatch(text(figures), /\$/, 'No built-in dollar figure when the kit prices the page');
+    // A value in money is the figure and nothing else; where its price comes from is in its title only.
+    const money = ['XRS price', 'Market cap'].map(label => one(byClass(statCell(figures, label), 'fiat'), label + ' value'));
+    assert.deepEqual(money.map(text), ['€0.01310', '€2.64M']);
+    for (const value of money) { assert.equal(value.props.title, 'From the XRS/xUSDC pool price.'); assert.equal(value.props.translate, 'no'); assert.equal(value.props['data-currency'], 'EUR'); assert.equal(value.props['data-stale'], undefined); }
 
-    const network = one(byClass(tree, 'home-network'), 'network strip');
-    assert.equal(statValue(network, 'Latest block'), '187,447');
-    assert.match(text(byClass(statCell(network, 'Latest block'), 'home-stat-sub')[0]), /^\d+ secs ago$/);
-    assert.equal(statValue(network, 'Transactions'), '113');
-    assert.equal(statValue(network, 'Wallets'), '30');
-    assert.equal(statValue(network, 'Validators'), '3');
-    assert.equal(statValue(network, 'Total staked'), '3,000 XRS');
-    assert.equal(text(byClass(statCell(network, 'Total staked'), 'home-stat-sub')[0]), '≈ €39.30');
-    // The view asks for the "≈" itself: an estimate is marked as one whatever the kit's default prefix is.
-    assert.deepEqual(kit.calls.fiat.at(-1), {raw: '3000000000000', compact: true, prefix: '≈ '});
-    for (const [label, hint] of [['Latest block', 'block'], ['Transactions', 'transaction'], ['Wallets', 'address'], ['Validators', 'validator'], ['Total staked', 'total-staked']])
-      assert.deepEqual(hintsOf(statCell(network, label)), [hint]);
+    assert.equal(statValue(figures, 'Latest block'), '187,447');
+    assert.match(text(byClass(statCell(figures, 'Latest block'), 'home-stat-sub')[0]), /^\d+ secs ago$/);
+    assert.equal(statValue(figures, 'Transactions'), '113');
+    assert.equal(statValue(figures, 'Wallets'), '30');
+    assert.equal(statValue(figures, 'Validators'), '3');
+    assert.equal(statValue(figures, 'Total staked'), '3,000 XRS');
+    assert.equal(text(byClass(statCell(figures, 'Total staked'), 'home-stat-sub')[0]), '€39.30');
+    // The kit is asked for the value alone: the view hands it no prefix to print.
+    assert.deepEqual(kit.calls.fiat.at(-1), {raw: '3000000000000', compact: true});
+    for (const label of ['XRS price', 'Market cap', 'Circulating supply', 'Latest block', 'Transactions', 'Wallets', 'Validators'])
+      assert.equal(byClass(statCell(figures, label), 'home-stat-sub').length, label === 'Latest block' ? 1 : 0, label + ' second line');
     assert.equal(nodes(tree, node => node.props.translate === 'no' && text(node) === 'XRS').length, 2, 'Currency codes are kept out of translation');
+    // Each figure carries its own length, so the stylesheet can fit a long one to its cell instead of cutting it.
+    const figure = label => one(byClass(statCell(figures, label), 'home-figure'), label + ' figure');
+    for (const [label, shown, unit] of [['XRS price', '€0.01310', false], ['Market cap', '€2.64M', false], ['Circulating supply', '201.87M', true], ['Total staked', '3,000', true],
+      ['Latest block', '187,447', false], ['Transactions', '113', false], ['Wallets', '30', false], ['Validators', '3', false]]) {
+      assert.equal(figure(label).props.style['--home-chars'], shown.length, label + ' length');
+      assert.equal(/(^| )has-unit( |$)/.test(figure(label).props.className), unit, label + ' unit');
+    }
+
+    // Three help marks on the whole page, on the terms a newcomer is least likely to know.
+    assert.deepEqual(hintsOf(tree), ['market-cap', 'circulating-supply', 'total-staked']);
+    for (const [label, hint] of [['Market cap', 'market-cap'], ['Circulating supply', 'circulating-supply'], ['Total staked', 'total-staked']])
+      assert.deepEqual(hintsOf(statCell(figures, label)), [hint]);
+    assert.deepEqual([...new Set(kit.calls.hints)].sort(), ['circulating-supply', 'market-cap', 'total-staked']);
 
     // Latest blocks beside latest transactions, each with its way onward.
     const blocks = one(byClass(tree, 'home-blocks'), 'blocks panel'), activity = one(byClass(tree, 'home-activity'), 'transactions panel');
     assert.equal(text(nodes(blocks, node => node.type === 'h2')[0]), 'Latest blocks'); assert.equal(text(nodes(activity, node => node.type === 'h2')[0]), 'Latest transactions');
-    assert.equal(text(one(nodes(blocks, node => node.type === 'Link' && node.props.to === '/history/blocks'), 'archive link')).trim(), 'View all blocks');
-    assert.equal(text(one(nodes(activity, node => node.type === 'Link' && node.props.to === '/transactions'), 'transactions link')).trim(), 'All transactions');
+    const allBlocks = one(nodes(blocks, node => node.type === 'Link' && node.props.to === '/history/blocks'), 'archive link');
+    assert.equal(text(allBlocks).trim(), 'View all'); assert.equal(allBlocks.props['aria-label'], 'View all blocks');
+    const allTransactions = one(nodes(activity, node => node.type === 'Link' && node.props.to === '/transactions'), 'transactions link');
+    assert.equal(text(allTransactions).trim(), 'View all'); assert.equal(allTransactions.props['aria-label'], 'View all transactions');
     assert.equal(one(byClass(activity, 'recent-stub'), 'maintained activity list').props['data-props'], '{}');
+    // A list heading is its title and its link: no caption under either.
+    for (const head of byClass(tree, 'home-list-head')) assert.deepEqual(kinds(head), ['h2', 'Link']);
     const rows = nodes(blocks, node => node.type === 'tr' && node.props.className === 'data-table-row');
     assert.ok(rows.length >= 5 && rows.length < 10, 'A short list, not the whole ten-block window');
-    assert.deepEqual(nodes(blocks, node => node.type === 'th').map(node => text(node).replace(/\s*\?$/, '').trim()), ['Block', 'Produced by', 'Transactions', 'Time']);
+    assert.deepEqual(nodes(blocks, node => node.type === 'th').map(text), ['Block', 'Produced by', 'Transactions', 'Time']);
     assert.equal(nodes(rows[0], node => node.type === 'Link' && node.props.to === '/block/187447').length, 1);
     const producer = one(nodes(rows[0], node => node.type === 'Link' && node.props.to === '/account/' + proposer), 'producer link');
     assert.equal(text(producer), '86TZ…mkB1'); assert.equal(producer.props.translate, 'no'); assert.equal(producer.props.title, proposer);
+    // "Produced by" already says who these are: no tag is repeated on every row, even though the kit has one to give.
+    assert.equal(byClass(tree, 'name-tag').length, 0); assert.equal(kit.calls.tags, 0); assert.doesNotMatch(text(blocks), /Validator/);
+    for (const row of rows) assert.deepEqual(kinds(byClass(row, 'home-col-wide')[0]), ['Link']);
     // A block's time keeps its date; a count reads as a number in its column and as a phrase on a phone.
     assert.match(text(rows[0].children.at(-1)), /secs ago/); assert.match(text(rows[0].children.at(-1)), /20\d\d/);
     assert.deepEqual(rows.slice(0, 3).map(row => text(byClass(row, 'home-count-phrase')[0])), ['0 transactions', '3 transactions', '1 transaction']);
     assert.deepEqual(rows.slice(0, 3).map(row => text(byClass(row, 'home-col-count')[0])), ['0', '3', '1']);
     assert.doesNotMatch(page, /TXS|Live Chain|POH|10 Blocks/i);
+
+    // Nothing a reader can see says "about", "estimate" or explains the obvious, and nothing announces a status.
+    assert.doesNotMatch(page, NOTES);
+    assert.ok(!everyString(tree).includes('≈'), 'No "≈" in any text or attribute');
+    assert.equal(nodes(tree, node => node.props.role === 'status').length, 0);
+    for (const gone of ['home-cue', 'home-kicker', 'home-note', 'home-updated', 'home-approx', 'home-market', 'home-network']) assert.equal(byClass(tree, gone).length, 0, gone);
   } finally { ui.dispose(); }
 });
 
 test('without a money store the market cap is the existing dollar figure and no price is invented', async () => {
   const ui = harness({api: {blocks: async () => blockRows(3), stats: async () => liveStats}});
   try {
-    ui.render(); const tree = await ui.settled(), market = one(byClass(tree, 'home-market'), 'market strip');
+    ui.render(); const tree = await ui.settled(), figures = figuresOf(tree);
     assert.equal(compactUSD(liveStats.market_cap_quote_raw, 6), '$2.87M');
-    assert.equal(statValue(market, 'Market cap'), '≈ $2.87M');
-    assert.match(statValue(market, 'XRS price'), /^— Not available right now$/);
-    assert.equal(statValue(market, 'Circulating supply'), '201.87M XRS');
+    assert.equal(statValue(figures, 'Market cap'), '$2.87M');
+    assert.equal(statValue(figures, 'XRS price'), '— Not available right now');
+    assert.equal(statValue(figures, 'Circulating supply'), '201.87M XRS');
+    assert.equal(text(byClass(statCell(figures, 'Total staked'), 'home-stat-sub')[0]), '', 'No value is made up for the stake');
+    assert.ok(!everyString(tree).includes('≈')); assert.doesNotMatch(text(tree), NOTES);
     // No producers reported: the table falls back to the block hash, marked as chain data.
     const blocks = one(byClass(tree, 'home-blocks'), 'blocks panel');
-    assert.deepEqual(nodes(blocks, node => node.type === 'th').map(node => text(node).trim()), ['Block', 'Hash', 'Transactions', 'Time']);
+    assert.deepEqual(nodes(blocks, node => node.type === 'th').map(text), ['Block', 'Hash', 'Transactions', 'Time']);
     const hash = one(byClass(nodes(blocks, node => node.type === 'tr' && node.props.className === 'data-table-row')[0], 'home-col-hash'), 'hash cell');
     assert.equal(text(hash), '01'.repeat(32)); assert.equal(hash.props.translate, 'no');
     assert.equal(nodes(tree, node => node.type === 'Link' && String(node.props.to).startsWith('/account/')).length, 0);
@@ -251,49 +296,72 @@ test('without a money store the market cap is the existing dollar figure and no 
 test('a market cap that is not in six-decimal units is never sent through the currency conversion', async () => {
   const kit = stubKit(), ui = harness({kit: kit.create, api: {stats: async () => ({...liveStats, market_cap_quote_raw: '287343051479300', market_cap_quote_decimals: 8, supply_stale: true})}});
   try {
-    ui.render(); const tree = await ui.settled(), market = one(byClass(tree, 'home-market'), 'market strip');
+    ui.render(); const tree = await ui.settled(), figures = figuresOf(tree);
     assert.deepEqual(kit.calls.fromUsdMicros, []);
-    assert.equal(statValue(market, 'Market cap'), '≈ $2.87M');
-    // A supply feed held past its expiry is said to be delayed, in words and on both figures that depend on it,
-    // without adding a line: a cell keeps its height whatever its state.
-    assert.equal(text(one(byClass(market, 'home-cue'), 'market cue')), 'Estimates. Market cap and supply are delayed.');
-    const cap = one(byClass(statCell(market, 'Market cap'), 'fiat'), 'market cap estimate');
-    assert.equal(cap.props['data-stale'], 'true'); assert.equal(cap.props.title, 'Delayed: the last verified figure is shown.');
-    const supply = byClass(statCell(market, 'Circulating supply'), 'home-stat-value')[0];
-    assert.match(supply.props.className, /(^| )is-delayed( |$)/); assert.equal(supply.props.title, 'Delayed: the last verified figure is shown.');
-    assert.equal(byClass(market, 'home-stat-sub').length, 0);
+    assert.equal(statValue(figures, 'Market cap'), '$2.87M');
+    // A supply feed held past its expiry keeps showing both figures it feeds. Only their hover titles say so:
+    // no line is added and no word on the page changes.
+    const cap = one(byClass(statCell(figures, 'Market cap'), 'fiat'), 'market cap value');
+    assert.equal(text(cap), '$2.87M'); assert.equal(cap.props['data-stale'], 'true'); assert.equal(cap.props.title, DELAYED);
+    assert.equal(statValue(figures, 'Circulating supply'), '201.87M XRS');
+    assert.equal(byClass(statCell(figures, 'Circulating supply'), 'home-stat-value')[0].props.title, DELAYED);
+    assert.equal(byClass(statCell(figures, 'Market cap'), 'home-stat-sub').length, 0); assert.equal(byClass(statCell(figures, 'Circulating supply'), 'home-stat-sub').length, 0);
+    assert.doesNotMatch(text(tree), NOTES); assert.ok(!everyString(tree).includes('≈'));
+  } finally { ui.dispose(); }
+});
+
+test('a figure from an older price keeps showing, with its age in the hover title only', async () => {
+  const kit = stubKit({stale: true}), ui = harness({kit: kit.create, api: {stats: async () => liveStats}});
+  try {
+    ui.render(); const tree = await ui.settled(), figures = figuresOf(tree);
+    assert.equal(statValue(figures, 'XRS price'), '€0.01310'); assert.equal(statValue(figures, 'Market cap'), '€2.64M');
+    for (const label of ['XRS price', 'Market cap']) {
+      const value = one(byClass(statCell(figures, label), 'fiat'), label + ' value');
+      assert.equal(value.props['data-stale'], 'true'); assert.equal(value.props.title, 'From the XRS/xUSDC pool price.');
+    }
+    assert.doesNotMatch(text(tree), NOTES);
+    const css = readFileSync(new URL('../src/styles/70-home.css', import.meta.url), 'utf8');
+    assert.match(css, /\.home-stats \.fiat\[data-stale="true"\]\{text-decoration:none;cursor:inherit\}/, 'An older figure is not underlined on the home page');
   } finally { ui.dispose(); }
 });
 
 test('a price the kit cannot stand behind is unavailable, not zero', async () => {
   const kit = stubKit({price: false}), ui = harness({kit: kit.create, api: {stats: async () => ({...liveStats, market_cap_quote_raw: undefined, circulating_supply: undefined})}});
   try {
-    ui.render(); const tree = await ui.settled(), market = one(byClass(tree, 'home-market'), 'market strip');
-    for (const label of ['XRS price', 'Market cap', 'Circulating supply']) assert.equal(statValue(market, label), '— Not available right now');
-    assert.equal(byClass(market, 'fiat').length, 0); assert.doesNotMatch(text(market), /[0-9]/);
-    assert.equal(text(byClass(statCell(tree, 'Total staked'), 'home-stat-sub')[0]), '', 'The staked value keeps its line but shows no estimate');
+    ui.render(); const tree = await ui.settled(), figures = figuresOf(tree);
+    for (const label of ['XRS price', 'Market cap', 'Circulating supply']) {
+      assert.equal(statValue(figures, label), '— Not available right now');
+      assert.doesNotMatch(text(statCell(figures, label)), /[0-9]/, label + ' shows no digit');
+    }
+    assert.equal(byClass(figures, 'fiat').length, 0); assert.doesNotMatch(text(figures), /[$€]/);
+    assert.equal(statValue(figures, 'Total staked'), '3,000 XRS');
+    assert.equal(text(byClass(statCell(figures, 'Total staked'), 'home-stat-sub')[0]), '', 'The staked value keeps its line but shows no figure');
   } finally { ui.dispose(); }
 });
 
-test('Testnet shows network facts, says its coins have no value and shows no fiat anywhere', async () => {
+test('Testnet shows the network figures alone: no prices, no note and no fiat anywhere', async () => {
   const kit = stubKit(), ui = harness({network: 'testnet', kit: kit.create, api: {blocks: async () => blockRows(4, {proposer}),
-    stats: async () => ({current_slot: 187447, total_transactions: 9, total_accounts: 4, total_staked: 5000000000, num_validators: 2})}});
+    stats: async () => ({current_slot: 187447, total_transactions: 9, total_accounts: 4, total_staked: 5000000000, num_validators: 2,
+      circulating_supply: '201870584986301008', market_cap_quote_raw: '2873430514793', market_cap_quote_decimals: 6})}});
   try {
     ui.render(); const tree = await ui.settled(), page = text(tree);
-    assert.equal(byClass(tree, 'home-market').length, 0);
-    assert.doesNotMatch(page, /XRS price|Market cap|Circulating supply|Estimates/);
-    const note = one(byClass(tree, 'home-note'), 'Testnet note');
-    assert.match(text(note), /You are viewing Testnet\./); assert.match(text(note), /Testnet coins are for practice and have no value/);
+    const figures = figuresOf(tree);
+    assert.doesNotMatch(one(byClass(figures, 'home-stats'), 'figures grid').props.className, /is-mainnet/);
+    assert.deepEqual(labelsOf(figures), ['Latest block', 'Transactions', 'Wallets', 'Validators', 'Total staked']);
+    assert.doesNotMatch(page, /XRS price|Market cap|Circulating supply|Testnet|prices/);
+    // The welcome is followed directly by the figures: nothing is put where the prices would be.
+    assert.deepEqual(Array.from(tree.children, node => node.props.className.split(' ').at(-1)), ['home-welcome', 'home-figures', 'home-lists', 'home-next']);
+    assert.equal(byClass(tree, 'home-note').length, 0); assert.equal(nodes(tree, node => node.type === 'p').length, 2, 'Only the welcome sentence and the stand-in list are paragraphs');
     assert.deepEqual([kit.calls.useMoney, kit.calls.unitPrice, kit.calls.fromUsdMicros.length, kit.calls.fiat.length], [0, 0, 0, 0], 'Testnet never asks for a price');
-    assert.equal(byClass(tree, 'fiat').length, 0); assert.doesNotMatch(page, /[≈$€]/);
-    const network = one(byClass(tree, 'home-network'), 'network strip');
-    assert.equal(statValue(network, 'Latest block'), '187,447'); assert.equal(statValue(network, 'Transactions'), '9');
-    assert.equal(statValue(network, 'Wallets'), '4'); assert.equal(statValue(network, 'Validators'), '2'); assert.equal(statValue(network, 'Total staked'), '5 XRS');
-    assert.equal(byClass(statCell(network, 'Total staked'), 'home-stat-sub').length, 0);
+    assert.equal(byClass(tree, 'fiat').length, 0); assert.doesNotMatch(everyString(tree), /[≈$€]/); assert.doesNotMatch(page, NOTES);
+    assert.equal(statValue(figures, 'Latest block'), '187,447'); assert.equal(statValue(figures, 'Transactions'), '9');
+    assert.equal(statValue(figures, 'Wallets'), '4'); assert.equal(statValue(figures, 'Validators'), '2'); assert.equal(statValue(figures, 'Total staked'), '5 XRS');
+    assert.equal(byClass(statCell(figures, 'Total staked'), 'home-stat-sub').length, 0);
+    assert.deepEqual(hintsOf(tree), ['total-staked']);
     // The full archive is Mainnet only, so Testnet offers no link into it.
     assert.equal(nodes(tree, node => node.type === 'Link' && node.props.to === '/history/blocks').length, 0);
     assert.equal(nodes(tree, node => node.type === 'Link' && node.props.to === '/transactions').length, 1);
-    assert.match(text(one(byClass(tree, 'home-updated').filter(node => /Refreshes/.test(text(node))), 'refresh cue')), /every 30 seconds/);
+    assert.deepEqual(kinds(byClass(one(byClass(tree, 'home-blocks'), 'blocks panel'), 'home-list-head')[0]), ['h2']);
   } finally { ui.dispose(); }
 });
 
@@ -311,10 +379,12 @@ test('figures that are loading or unavailable are never shown as zero', async ()
 
     failStats(new Error('offline')); failBlocks(new Error('offline')); tree = await ui.settled();
     for (const value of values()) assert.equal(value, '— Not available right now');
+    for (const value of byClass(tree, 'home-stat-value')) assert.equal(text(one(byClass(value, 'home-missing'), 'dash')), '—');
     assert.doesNotMatch(byClass(tree, 'home-stats').map(text).join(' '), /[0-9]/, 'No digit stands in for a missing figure');
-    assert.equal(text(one(nodes(tree, node => node.props.role === 'status' && /figures/.test(text(node))), 'status note')), 'Network figures are updating. This page retries automatically.');
+    // The blocks list says once that it is waiting; the figures add no sentence of their own.
     assert.match(text(one(byClass(tree, 'home-blocks'), 'blocks panel')), /Recent blocks are updating\./);
-    assert.doesNotMatch(text(tree), /No blocks found/);
+    assert.doesNotMatch(text(figuresOf(tree)).replace(/Not available right now/g, ''), /[a-z]{4,} [a-z]{3,} [a-z]{3,}/, 'No sentence inside the figures panel');
+    assert.doesNotMatch(text(tree), /No blocks found/); assert.doesNotMatch(text(tree), NOTES);
   } finally { ui.dispose(); }
 });
 
@@ -326,11 +396,13 @@ test('a real zero is shown as zero, and the last good figures stay through a fai
     ui.render(); let tree = await ui.settled();
     for (const label of ['Transactions', 'Wallets', 'Validators']) assert.equal(statValue(tree, label), '0');
     assert.equal(statValue(tree, 'Total staked'), '0 XRS');
-    assert.equal(text(byClass(one(byClass(tree, 'home-network'), 'network strip'), 'home-cue')[0]), '');
+    const before = text(tree).replace(/\d+ secs? ago|just now/g, 'age');
     fail = true; ui.timer(30000); tree = await ui.settled();
     assert.equal(statValue(tree, 'Latest block'), '187,447'); assert.equal(statValue(tree, 'Total staked'), '0 XRS');
-    assert.equal(text(byClass(one(byClass(tree, 'home-network'), 'network strip'), 'home-cue')[0]), 'Showing the last figures received.');
-    assert.match(text(one(byClass(one(byClass(tree, 'home-blocks'), 'blocks panel'), 'home-updated'), 'updated cue')), /^Last updated /);
+    for (const label of ['Transactions', 'Wallets', 'Validators']) assert.equal(statValue(tree, label), '0');
+    // The page reads exactly as it did: the figures stay and no line appears to comment on them.
+    assert.equal(text(tree).replace(/\d+ secs? ago|just now/g, 'age'), before);
+    assert.equal(nodes(one(byClass(tree, 'home-blocks'), 'blocks panel'), node => node.type === 'tr' && node.props.className === 'data-table-row').length, 2);
   } finally { ui.dispose(); }
 });
 
@@ -339,8 +411,10 @@ test('the only links off the site are the three Xeris destinations, opened safel
     const ui = harness({network, kit: stubKit().create, api: {blocks: async () => blockRows(6, {proposer}), stats: async () => liveStats}});
     try {
       ui.render(); const tree = await ui.settled();
-      const next = one(byClass(tree, 'home-next'), 'next steps row');
-      assert.equal(text(nodes(next, node => node.type === 'h2')[0]), 'New to Xeris?');
+      const next = one(byClass(tree, 'home-next'), 'row of Xeris sites');
+      // A heading and the three links: no caption between them.
+      assert.deepEqual(kinds(next), ['h2', 'ul']);
+      assert.equal(text(next.children[0]), 'New to Xeris?'); assert.equal(next.props['aria-labelledby'], next.children[0].props.id);
       const anchors = nodes(tree, node => node.type === 'a');
       assert.deepEqual(anchors.map(node => node.props.href), LINKS);
       for (const anchor of anchors) {
@@ -349,6 +423,7 @@ test('the only links off the site are the three Xeris destinations, opened safel
         assert.match(text(anchor), /Opens in a new tab/);
       }
       assert.deepEqual(anchors.map(node => text(byClass(node, 'home-next-name')[0])), ['DEX', 'Launchpad', 'Xeris']);
+      assert.deepEqual(anchors.map(node => text(byClass(node, 'home-next-text')[0])), ['Swap one token for another', 'Discover and launch new tokens', 'Learn about the Xeris network']);
       // Nothing else on the page points off the site, in any attribute.
       const external = nodes(tree, node => Object.values(node.props).some(value => typeof value === 'string' && /^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(value)));
       assert.deepEqual(external.map(node => node.props.href), LINKS);
@@ -363,6 +438,9 @@ test('home styles take every colour from the design tokens and reach the built s
   assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|color-mix)\(/gi) || [], [], 'No literal colour: both themes read the same tokens');
   const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map(match => match[1]));
   assert.ok(used.size > 8);
+  // The page's own two variables carry a figure's length and its unit's width for the fitting rule: never a colour.
+  for (const local of ['--home-chars', '--home-unit']) assert.ok(used.delete(local), local + ' is expected');
+  assert.deepEqual([...css.matchAll(/(--home-[a-z-]+):([^;}]+)/g)].map(match => match[1] + ':' + match[2]), ['--home-unit:34px']);
   for (const name of used) {
     assert.match(name, /^--x-/, name + ' is not a design token');
     // The two shape tokens belong to the site's shape rule and always carry a fallback here.
@@ -375,4 +453,32 @@ test('home styles take every colour from the design tokens and reach the built s
   assert.equal((css.match(/animation:/g) || []).length, 1);
   const built = readFileSync(new URL('../dist/experience.css', import.meta.url), 'utf8');
   for (const rule of ['.home-panel{', '.home-stats{', '.home-lists{', '.home-next{']) assert.ok(built.includes(rule), 'Missing from the built stylesheet: ' + rule);
+});
+
+test('home styles draw no dot, pill, badge or shouting label, and stay readable at every age', () => {
+  const css = readFileSync(new URL('../src/styles/70-home.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Every corner is one of the site's two small shape tokens.
+  const corners = [...css.matchAll(/border(?:-[a-z]+){0,2}-radius:([^;}]+)/g)].map(match => match[1]);
+  assert.ok(corners.length >= 5);
+  for (const corner of corners) assert.match(corner, /^(?:var\(--x-radius(?:-small)?,[46]px\)|calc\(var\(--x-radius,6px\) - 1px\))$/, 'Unexpected corner: ' + corner);
+  // No drawn marks (a dot before a label, say), no capitals forced on a label and no wide letter-spacing.
+  assert.doesNotMatch(css, /::?(?:before|after)\b|[{;\s]content:/);
+  assert.doesNotMatch(css, /text-transform:(?!none)/);
+  for (const spacing of css.matchAll(/letter-spacing:(-?[\d.]+)em/g)) assert.ok(Number(spacing[1]) <= 0, 'Letter-spacing is never widened: ' + spacing[0]);
+  assert.doesNotMatch(css, /≈|name-tag|home-(?:kicker|cue|note|updated|approx)|is-delayed/);
+  // Type: nothing under 13px, and line heights with room.
+  const sizes = [...css.matchAll(/font:[^;}]*?\b(\d+(?:\.\d+)?)px\//g), ...css.matchAll(/font-size:(\d+(?:\.\d+)?)px/g)].map(match => Number(match[1]));
+  assert.ok(sizes.length > 15); assert.ok(Math.min(...sizes) >= 13, 'Smallest text is ' + Math.min(...sizes) + 'px');
+  // The one size that is not a fixed pixel value is a long figure fitted to its cell: never over the full size, never under 15px.
+  const fitted = '@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}';
+  assert.equal(css.split(fitted).length, 2, 'Expected the fitted figure rule exactly once');
+  assert.doesNotMatch(css.replace(fitted, ''), /font(?:-size)?:[^;}]*\d(?:em|rem|%|cqw)[,)/;}]/, 'Every other size is a fixed pixel value');
+  assert.match(css, /#root \.home-welcome h1\{[^}]*font:800 clamp\(28px,3\.4vw,40px\)\/1\.15/, 'The headline scales between two fixed sizes');
+  assert.match(css, /\.home-stat-value\{[^}]*container-type:inline-size[^}]*white-space:nowrap;text-overflow:ellipsis\}/);
+  const figure = /\.home-stat-value\{[^}]*font:700 (\d+)px\/(\d+)px/.exec(css), label = /\.home-stat-label\{[^}]*font:500 (\d+)px\/([\d.]+)/.exec(css);
+  assert.ok(Number(figure[1]) >= 24 && Number(figure[2]) >= Number(figure[1]) * 1.3); assert.ok(Number(label[1]) >= 13 && Number(label[2]) >= 1.4);
+  assert.match(css, /\.home-stat-value\{[^}]*font-variant-numeric:tabular-nums/);
+  // Targets a finger can hit.
+  for (const target of [/\.home-more\{[^}]*min-height:44px/, /#root \.home-table td a\{[^}]*min-height:44px/, /\.home-next-links a\{[^}]*min-height:(?:4[4-9]|[5-9]\d)px/])
+    assert.match(css, target);
 });
