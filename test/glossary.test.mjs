@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import {GLOSSARY, glossaryEntry, createGlossary} from '../src/glossary.mjs';
 
 const REQUIRED = ['block', 'slot', 'transaction', 'signature', 'address', 'balance', 'xrs', 'xusdc', 'fiat-value', 'market-cap',
@@ -153,7 +154,8 @@ test('each entry is a term, one short plain sentence and one to three sentences 
       assert.equal(entry[field], entry[field].trim(), `${id}.${field} has stray space`);
       assert.doesNotMatch(entry[field], /[<>{}\n\t]| {2}/, `${id}.${field} must be plain text`);
     }
-    assert.ok(entry.term.length >= 2 && entry.term.length <= 24, `${id} term length`);
+    // A term is the label the reader clicked, so it can be as long as the longest label ("Lifetime receiving wallets").
+    assert.ok(entry.term.length >= 2 && entry.term.length <= 26, `${id} term length`);
     assert.ok(!terms.has(entry.term), `${id} repeats the term "${entry.term}"`); terms.add(entry.term);
     assert.ok(entry.short.length >= 20 && entry.short.length <= 110, `${id} short is ${entry.short.length} characters`);
     assert.match(entry.short, /^[A-Z"'].*\.$/, `${id} short is a sentence`);
@@ -211,6 +213,50 @@ test('money and status entries say where figures come from, in plain words', () 
   assert.match(text('archive'), /Mainnet/); assert.match(text('live-node'), /only recent transactions/);
   // The outcome labels a reader sees map straight onto ids: 'outcome-' + label in lower case.
   for (const label of ['Confirmed', 'Included', 'Failed', 'Partial', 'Recorded', 'Success']) assert.equal(GLOSSARY['outcome-' + label.toLowerCase()].term, label);
+});
+
+test('the token pages\' words each have an entry, and every id those pages ask for exists', () => {
+  // Design 1.9: new, reused and changed entries.
+  for (const id of ['lifetime-tokens', 'token-order', 'xeris-list', 'network-token', 'lookalike-token', 'lifetime-issued', 'supply-limit',
+    'mint-authority', 'launchpad', 'launch-goal', 'pool-price', 'price-floor', 'token-value', 'holders-count', 'in-pools', 'token-movements',
+    'wallet-tokens', 'receiving-wallets', 'total-supply', 'token-id', 'decimals']) assert.ok(Object.hasOwn(GLOSSARY, id), `missing glossary entry: ${id}`);
+  // The ids the pages pass to term(), hint() or a header's hint, read from their source, so a new bubble cannot point at nothing.
+  const asked = new Set();
+  for (const file of ['token-views.mjs', 'market-views.mjs', 'money-views.mjs', 'wallet-views.mjs', 'history-views.mjs', 'navigation.mjs']) {
+    const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    for (const match of source.matchAll(/\b(?:term|hint)\(\s*'([a-z0-9-]+)'|\bhint:\s*'([a-z0-9-]+)'/g)) asked.add(match[1] ?? match[2]);
+  }
+  assert.ok(asked.has('xeris-list') && asked.has('holders-count'), 'the scan finds the token pages\' ids');
+  for (const id of asked) assert.ok(Object.hasOwn(GLOSSARY, id), `a page asks for the glossary id ${id}, which has no entry`);
+  // The design's own words for these entries.
+  assert.deepEqual(GLOSSARY['xeris-list'].short, 'Tokens the Xeris team has checked.');
+  assert.match(GLOSSARY['xeris-list'].long, /"Made by the Xeris network" marks the network's own tokens\. "Checked by Xeris" marks a project token whose ID the team has confirmed\. Anyone can copy a name or a symbol, but no one can copy an ID\.$/);
+  assert.deepEqual(GLOSSARY['receiving-wallets'], {term: 'Lifetime receiving wallets', short: 'Different wallets that received it.',
+    long: "How many different wallets have received this token in a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here."});
+  assert.deepEqual(GLOSSARY['lifetime-issued'], {term: 'Lifetime issued', short: 'Everything ever issued.',
+    long: 'All the units ever issued, including any burned since. Total supply is what exists now.'});
+  assert.deepEqual(GLOSSARY['token-value'], {term: 'Token value', short: 'What its pool would pay now.',
+    long: 'The value is what the pool would pay for this amount right now, after its fee. A large amount moves the price, so it is worth less per token than a small one.'});
+  assert.equal(GLOSSARY['holders-count'].long, 'Wallets only. Tokens sitting in a pool are not counted as held by a wallet.');
+  assert.match(GLOSSARY['token-id'].long, /^Anyone can copy a name or a symbol\. No one can copy an ID/);
+  // Whole-life counts say "Lifetime".
+  for (const id of ['lifetime-tokens', 'lifetime-issued', 'receiving-wallets']) assert.match(GLOSSARY[id].term, /^Lifetime /, id);
+});
+
+test('token amounts are explained in whole tokens, with raw units only as the fallback', () => {
+  for (const id of ['token-transfer', 'token-mint', 'token-burn']) {
+    assert.match(GLOSSARY[id].long, /whole tokens, with the token's symbol/, id);
+    assert.doesNotMatch(GLOSSARY[id].long, /Any amount on the row is in raw units/, id);
+  }
+  assert.match(GLOSSARY['token-transfer'].long, /If the symbol or decimals cannot be read, it is in raw units/);
+  assert.match(GLOSSARY['raw-units'].long, /only when its decimals cannot be read/);
+  // The Pools page has no "fee tier" any more.
+  assert.doesNotMatch(words(GLOSSARY['pool-fee']), /fee tier/i);
+  // Nothing on a token says verified, scam, safe, risk, locked, audit, freeze, trending or market cap (design 0.2, 2.4).
+  for (const id of ['xeris-list', 'network-token', 'lookalike-token', 'supply-limit', 'mint-authority', 'launchpad', 'launch-goal', 'pool-price',
+    'price-floor', 'token-value', 'holders-count', 'in-pools', 'token-movements', 'wallet-tokens', 'receiving-wallets', 'lifetime-tokens', 'token-order']) {
+    assert.doesNotMatch(words(GLOSSARY[id]), /\b(?:verified|unverified|scam|spam|suspicious|safe|risk\w*|locked|audit\w*|freeze|renounced|trending|hot|market cap)\b/i, id);
+  }
 });
 
 test('glossaryEntry answers known ids and treats everything else as unknown', () => {
