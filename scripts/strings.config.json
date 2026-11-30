@@ -17,7 +17,7 @@
 
   "uiCalls": {"*": ["t", "say", "translated", "setText"], "src/explorer-api.mjs": ["error", "onNotice"]},
 
-  "sentenceParts": {"module": "src/plain.mjs", "describe": "describeActivity", "outcome": "outcomeSentence", "wallet": false, "note": "wallet:false matches the transaction page, the only caller. Set it to true if a wallet view starts passing {wallet}, which adds the 'This wallet …' parts."},
+  "sentenceParts": {"module": "src/plain.mjs", "describe": "describeActivity", "sources": "sentenceSources", "outcome": "outcomeSentence", "wallet": false, "note": "wallet:false matches the transaction page, the only caller. Set it to true if a wallet view starts passing {wallet}, which adds the 'This wallet …' parts."},
 
   "bundle": {"file": "dist/assets/explorer-ui.js", "start": [";const{stats:", "function hs("], "skip": [["function df(", "function Qo("]], "note": "start: where the application views begin in the compiled bundle. skip: the class-name library that sits inside that region."},
 
@@ -84,7 +84,6 @@
     {"match": "^Instruction (\\d+)$", "example": "Instruction 2", "replace": "Instruction $1"},
     {"match": "^Activity for (\\S+)$", "example": "Activity for 8TfDYQe6ceub…UzxgAr8Tj", "replace": "Activity for $1"},
     {"match": "^, one of (\\d+) actions in this transaction$", "example": ", one of 3 actions in this transaction", "replace": ", one of $1 actions in this transaction"},
-    {"match": "^(.+), one of (\\d+) actions in this transaction$", "example": "to itself, one of 3 actions in this transaction", "replace": "$1, one of $2 actions in this transaction"},
     {"match": "^Validator · (.+)$", "example": "Validator · Alpha", "replace": "Validator · $1"},
     {"match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$", "example": "Showing 100 core and recent tokens from 1,240 registered tokens. Direct token links open exact records. 1,012 historical records are unavailable in this view.", "replace": "Showing $1 core and recent tokens from $2 registered tokens. Direct token links open exact records. $3 historical records are unavailable in this view."},
     {"match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$", "example": "Showing 100 core and recent tokens from 1,240 registered tokens. Direct token links open exact records.", "replace": "Showing $1 core and recent tokens from $2 registered tokens. Direct token links open exact records."},
@@ -120,7 +119,7 @@
     {"text": "Loading blocks…", "note": "src/bootstrap.mjs `Loading ${viewName}…` (one per first path segment) and src/history-views.mjs `Loading ${title.toLowerCase()}…`"},
     {"text": "Loading history…"},
     {"text": "Loading transactions…"},
-    {"text": "Loading tx…"},
+    {"text": "Loading transaction…"},
     {"text": "Loading block…"},
     {"text": "Loading balances…"},
     {"text": "Loading account…"},
@@ -130,7 +129,8 @@
     {"text": "Loading contracts…"},
     {"text": "Loading contract…"},
     {"text": "Loading validators…"},
-    {"text": "Loading stats…"},
+    {"text": "Loading statistics…"},
+    {"text": "Loading the archive…"},
     {"text": "Wallet ↑", "note": "wallet list: a sortable column heading with its direction mark (found by the crawl)", "keep": true},
     {"text": "Wallet ↓", "keep": true},
     {"text": "First recorded ↑", "keep": true},
@@ -155,7 +155,14 @@
     {"text": "Less than a minute old", "note": "only ever inside 'Source: verified stored snapshot. …'"},
     {"text": "The returned record does not match this page", "note": "thrown after the read; views show their own message"},
     {"text": "Invalid block slot", "note": "thrown before any read; never reaches the notice"},
-    {"text": "raw units", "note": "a cell of the CSV download, which is not page text"}
+    {"text": "raw units", "note": "a cell of the CSV download, which is not page text"},
+    {"text": "Live", "note": "src/bootstrap.mjs STATUS_WORDS: only ever shown after the network name ('Mainnet Beta · Live'), see expansions"},
+    {"text": "Data delayed"},
+    {"text": "Verification required"},
+    {"text": "the archive", "note": "src/bootstrap.mjs VIEW_NAMES: only ever inside 'Loading the archive…'"},
+    {"text": "Fiat", "note": "src/experience.mjs part(): a component name, never page text"},
+    {"text": "Hint"},
+    {"text": "Term"}
   ],
 
   "untranslatable": [

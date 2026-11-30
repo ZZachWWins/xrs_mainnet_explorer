@@ -1,6 +1,6 @@
 # Xeris network explorer
 
-Public, read-only explorer prepared for `ZZachWWins/xrs_mainnet_explorer` and Netlify. **Testnet is the current default.** Users can select Mainnet or Testnet at the top of every page.
+Public, read-only explorer prepared for `ZZachWWins/xrs_mainnet_explorer` and Netlify. **The explorer opens on Mainnet.** Visitors can switch between Mainnet and Testnet in the footer of every page.
 
 ## Security status
 
@@ -18,7 +18,7 @@ npm run dev
 
 Preview: `http://127.0.0.1:8770`. Explicit deep links use `?network=mainnet` or `?network=testnet`. Netlify should import this repository using the committed `netlify.toml`: build `python3 build.py`, publish `dist`, functions `netlify/functions`. Deploy the **repository**, including its read-only function; dragging only `dist` into hosting omits the API proxy.
 
-To switch the launch default later, edit the single `DEFAULT_NETWORK` constant in `src/network.mjs`, rebuild, test, and redeploy. Explicit saved network links remain unchanged. No network selection is persisted in browser storage; the only chain data kept there is public, immutable reference data (verified archive pages for outage recovery and settled block times). Switching networks performs a document reload, clearing React state and all in-memory requests. Internal links, history navigation, and copied deep links retain the network query.
+The network a visitor lands on is the single `DEFAULT_NETWORK` constant in `src/network.mjs` (Mainnet). To change it, edit that constant, rebuild, test, and redeploy. Explicit saved network links remain unchanged. No network selection is persisted in browser storage; the only chain data kept there is public, immutable reference data (verified archive pages for outage recovery and settled block times). Switching networks performs a document reload, clearing React state and all in-memory requests. Internal links, history navigation, and copied deep links retain the network query.
 
 ## Data boundaries
 
@@ -115,7 +115,7 @@ activate archive views only after a valid chain-bound coverage response. Unpubli
 or unavailable coverage explicitly falls back to the live endpoint's recent view.
 An activated archive returning 404 stays “record not in this archive”; it never
 silently substitutes another endpoint or claims an empty complete history. Explicit
-live-record links remain available. Testnet is still the default and never contacts
+live-record links remain available. Mainnet is the default. Testnet never contacts
 the Mainnet archive. Coverage, captured tip and gaps remain visible on archive views;
 newer activity may be outside that snapshot. Archive loading states reuse the named
 loading circle. Each mounted archive view retains at most 20 recently used pages;

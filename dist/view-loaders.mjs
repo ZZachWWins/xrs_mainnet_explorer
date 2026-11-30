@@ -56,7 +56,7 @@ export function loadTransactionsView(api, page, emit) {
 }
 
 export function dashboardLoader(api, emit) {
-  let active = true, pending = false;
+  let active = true, pending = false, timing = 0;
   return {
     async refresh() {
       if (!active || pending) return;
@@ -65,12 +65,15 @@ export function dashboardLoader(api, emit) {
         await Promise.allSettled([
           api.blocks().then(rows => { if (active) emit.blocks(rows); }).catch(error => { if (active) emit.blocksError(error); }),
           api.stats().then(value => { if (active) emit.stats(value); }).catch(error => { if (active) emit.statsError(error); }),
-          api.transactions(1, 5).then(async value => {
+          api.transactions(1, 5).then(value => {
             if (!Array.isArray(value.data)) throw new Error('Recent transactions are unavailable');
             if (!active) return;
-            const rows = value.data.slice(0, 5); emit.transactions(rows);
-            const enriched = await enrichTransactionTimes(api, rows, () => active);
-            if (active) emit.transactions(enriched);
+            const rows = value.data.slice(0, 5), call = ++timing, current = () => active && call === timing;
+            emit.transactions(rows);
+            // Block times are paced and can back off for a minute; they finish on their own
+            // and never hold the next refresh. Only the newest rows are completed.
+            void enrichTransactionTimes(api, rows, current).then(enriched => { if (current()) emit.transactions(enriched); })
+              .catch(error => { if (current()) emit.transactionsError(error); });
           }).catch(error => { if (active) emit.transactionsError(error); }),
         ]);
       } finally { pending = false; }

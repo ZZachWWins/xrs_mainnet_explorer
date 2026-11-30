@@ -69,7 +69,8 @@ function numberFormat(locale, currency, digits, compact) {
   let format = formatters.get(key);
   if (!format) {
     const options = {minimumFractionDigits: digits, maximumFractionDigits: digits,
-      ...(currency.kind === 'fiat' ? {style: 'currency', currency: currency.code} : {}),
+      // US dollars always carry the plain "$" sign, in every language (not "US$").
+      ...(currency.kind === 'fiat' ? {style: 'currency', currency: currency.code, ...(currency.code === 'USD' ? {currencyDisplay: 'narrowSymbol'} : {})} : {}),
       ...(compact ? {notation: 'compact', compactDisplay: 'short'} : {})};
     try { format = new Intl.NumberFormat(locale, options); } catch { format = new Intl.NumberFormat('en-US', options); }
     if (formatters.size >= 300) formatters.clear();
@@ -130,13 +131,33 @@ export function formatMoney(micros, code, options) {
   } catch { return DASH; }
 }
 
-/** "2026-11-30" -> "Nov 30, 2026"; null unless it is a real calendar day. */
-function dayText(value) {
+/** The UTC calendar day "2026-11-30" names, or null unless it is a real day. */
+function calendarDay(value) {
   const match = typeof value === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
   if (!match) return null;
   const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return null;
-  return new Intl.DateTimeFormat('en-US', {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'}).format(date);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
+}
+
+// The rate's day is written in the reader's locale ("Nov 30, 2026", "30. Nov. 2026"), because the
+// sentence around it is translated on the page; a locale Intl rejects falls back to en-US.
+const dayFormats = new Map();
+function dayFormat(locale) {
+  const tag = typeof locale === 'string' && locale && locale.length <= 35 ? locale : 'en-US';
+  let format = dayFormats.get(tag);
+  if (!format) {
+    const options = {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'};
+    try { format = new Intl.DateTimeFormat(tag, options); } catch { format = new Intl.DateTimeFormat('en-US', options); }
+    if (dayFormats.size >= 50) dayFormats.clear();
+    dayFormats.set(tag, format);
+  }
+  return format;
+}
+/** "2026-11-30" -> "Nov 30, 2026" in en-US; null unless it is a real calendar day. */
+function dayText(value, locale) {
+  const date = calendarDay(value);
+  if (!date) return null;
+  try { return dayFormat(locale).format(date); } catch { return null; }
 }
 
 const timeMs = value => typeof value === 'string' && /^\d{1,16}$/.test(value) ? Number(value) : Number.isSafeInteger(value) && value > 0 ? value : null;
@@ -157,8 +178,7 @@ function readRates(data) {
     if (parsed) { table.set(code, parsed); signature += `${code}:${parsed.int}/${parsed.scale},`; }
   }
   if (!table.size) return null;
-  const asOfText = dayText(data.asOf);
-  return {table, signature, asOf: asOfText ? data.asOf : null, asOfText, stale: data.stale === true};
+  return {table, signature, asOf: calendarDay(data.asOf) ? data.asOf : null, stale: data.stale === true};
 }
 
 const interval = (value, fallback) => Number.isFinite(value) && value > 0 ? value : fallback;
@@ -295,7 +315,8 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     else text += `${withAge && known ? `, updated ${age}` : ''}.`;
     if (currency === BASE_CURRENCY) return text;
     if (!rateFor(currency)) return `${text} Shown in US dollars because no ${currency} rate is available right now.`;
-    return `${text} ${currency} uses ${rates.asOfText ? `the reference rate of ${rates.asOfText}` : 'a reference exchange rate'}${ratesStale() ? ', which may be out of date' : ''}.`;
+    const day = dayText(rates.asOf, tag());
+    return `${text} ${currency} uses ${day ? `the reference rate of ${day}` : 'a reference exchange rate'}${ratesStale() ? ', which may be out of date' : ''}.`;
   }
   /** n/d is an exact whole-dollar amount. Null when there is no price to stand behind it. */
   function estimate(n, d, {compact = false, minSignificant} = {}) {

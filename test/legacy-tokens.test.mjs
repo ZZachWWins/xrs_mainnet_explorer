@@ -47,3 +47,17 @@ test('unrouteable historical IDs are explicitly counted, not silently represente
   assert.equal(result.total, 4); assert.equal(result.omitted_count, 3);
   assert.equal(result.truncated, true); assert.deepEqual(result.data.map(row => row.token_id), ['valid']);
 });
+
+test('a registry body with an unclosed string is refused in linear time', async () => {
+  // Every later quote would restart a scan to the end of the body if grammar were not checked first.
+  const text = '{"success":true,"data":[' + '"' + '\\"'.repeat(80_000);
+  const started = performance.now();
+  assert.throws(() => projectLegacyTokens(text, {limit: 100}));
+  assert.ok(performance.now() - started < 500, 'refused quickly');
+  // The proxy answers before its own deadline instead of being held by the scan.
+  const {proxyResponse} = await import('../src/proxy.mjs');
+  const response = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens'), {timeoutMs: 1000,
+    fetchImpl: async () => new Response(text, {headers: {'content-type': 'application/json'}})});
+  assert.equal(response.status, 502);
+  assert.ok(performance.now() - started < 1000);
+});

@@ -216,3 +216,12 @@ test('optional enrichment cannot impose its shorter deadline on a primary block 
   assert.equal((await enrichment).slot, 35000);
   assert.equal((await detail).slot, 35000);
 });
+
+test('the proxy passes on at most a one-minute Retry-After, whatever the node asks for', async () => {
+  const now = Date.parse('2026-11-23T00:00:00Z');
+  for (const [asked, relayed] of [['999999999', '60'], ['86400', '60'], ['61', '60'], ['60', '60'], ['7', '7'], ['Tue, 24 Nov 2026 00:00:00 GMT', '60'], ['Mon, 23 Nov 2026 00:00:30 GMT', '30']]) {
+    const response = await proxyResponse(new Request('https://explorer.example/networks/mainnet/v2/stats'), {
+      now: () => now, fetchImpl: async () => new Response('busy', {status: 429, headers: {'Retry-After': asked}})});
+    assert.equal(response.status, 429); assert.equal(response.headers.get('retry-after'), relayed, asked);
+  }
+});

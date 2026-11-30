@@ -9,6 +9,13 @@ test('the single configurable default drives otherwise-unqualified links', () =>
   assert.equal(selectedNetwork('https://example.com/block/27201'), DEFAULT_NETWORK);
   assert.equal(selectedNetwork('https://example.com/?network=mainnet'), 'mainnet');
 });
+test('a visitor who names no network starts on Mainnet', () => {
+  assert.equal(DEFAULT_NETWORK, 'mainnet');
+  for (const address of ['https://example.com/', 'https://example.com/account/abc', 'https://example.com/tx/abc?page=2#top'])
+    assert.equal(selectedNetwork(address), 'mainnet');
+  // Testnet is still one click away and keeps its own links.
+  assert.equal(selectedNetwork('https://example.com/?network=testnet'), 'testnet');
+});
 test('unknown and duplicate network selections fail closed', () => {
   for (const query of ['network=', 'network=other', 'network=mainnet&network=testnet', 'network=MAINNET']) {
     assert.throws(() => selectedNetwork('https://example.com/?' + query));
@@ -334,4 +341,14 @@ test('legacy token details request exact ID instead of requiring it in limited l
   const fixture = apiFixture('testnet', {'/v2/tokens?token_id=older_token': {success: true, data: [{token_id: 'older_token', decimals: 6}], coverage: 'exact_token'}});
   assert.equal((await createExplorerAPI('testnet', fixture).token('older_token')).decimals, 6);
   assert.equal(fixture.calls.at(-1), '/networks/testnet/v2/tokens?token_id=older_token');
+});
+
+test('a page path that starts with two slashes never becomes a link to another host', () => {
+  for (const href of ['https://explorer.example//attacker.example/explorer', 'https://explorer.example/\\attacker.example/explorer',
+    'https://explorer.example///\\attacker.example/explorer']) {
+    const link = networkLink(href, 'mainnet', href);
+    assert.equal(link, '/attacker.example/explorer?network=mainnet');
+    assert.equal(new URL(link, 'https://explorer.example/').origin, 'https://explorer.example');
+  }
+  assert.equal(networkLink('/', 'testnet', 'https://explorer.example//x'), '/?network=testnet');
 });

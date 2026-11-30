@@ -138,3 +138,21 @@ test('a rate-limited archive host is reported as a bounded retry, or answered fr
   const stored=await createHistoryFunction({adapter:fixture().adapter,fetchImpl:busy({}),clock:()=>now})(new Request('https://explorer.example/api/history/block/101'));
   assert.equal(stored.status,200);assert.equal(stored.headers.get('retry-after'),null);assert.equal((await stored.json()).coverage.source,'blobs');
 });
+test('after a cloud failure the older stored snapshot can confirm a record but never report it missing',async()=>{
+  const busy=async()=>new Response('busy',{status:429,headers:{'content-type':'text/plain','retry-after':'5'}});
+  for(const [fetchImpl,retryAfter] of [[busy,'5'],[offline,null]]){
+    const {handle}=handler(fetchImpl);
+    // Slot 102 and this signature are newer than the snapshot, which only knows slot 101.
+    for(const path of ['/api/history/block/102','/api/history/transaction/'+'1'.repeat(63)+'2','/api/history/search?q=102']){
+      const result=await request(handle,path);
+      assert.equal(result.status,503,path);assert.equal(result.headers.get('retry-after'),retryAfter,path);assert.equal(result.body.error.code,'archive_unavailable');assert.equal(result.body.coverage,null);
+    }
+    assert.equal((await request(handle,'/api/history/block/101')).status,200);
+  }
+  // The browser keeps showing its own copy of the record instead of calling it missing.
+  let healthy=true;const {handle}=handler(async()=>healthy?response(payload({...block,slot:101})):busy());
+  const values=new Map(),cacheStorage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  const client=createHistoryClient('mainnet',{cacheStorage,now:()=>now,fetchImpl:(path,init)=>handle(new Request('https://explorer.example'+path,init))});
+  assert.equal((await client.record('block','101')).coverage.stale,false);healthy=false;
+  const kept=await client.record('block','101');assert.equal(kept.data.slot,101);assert.equal(kept.coverage.stale,true);
+});

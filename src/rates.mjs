@@ -5,7 +5,7 @@
 // as current.
 import {BASE_CURRENCY, RATE_CODES} from './currencies.mjs';
 
-const DAY_MS = 86_400_000, MAX_BYTES = 262_144, MAX_STORED_CHARS = 65_536;
+const DAY_MS = 86_400_000, MAX_AGE_MS = 7 * DAY_MS, MAX_BYTES = 262_144, MAX_STORED_CHARS = 65_536;
 const CODE = /^[A-Z0-9]{2,10}$/, DATE = /^\d{4}-\d{2}-\d{2}$/;
 const NUMBER = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d{1,4}))?$/, PLAIN = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 
@@ -142,7 +142,9 @@ export function createRatesClient({fetchImpl = globalThis.fetch, storage = null,
   return Object.freeze({
     load() {
       // Callers that ask at the same moment share one request.
-      return inflight ||= read().then(rates => { remember(rates); return rates; })
+      // A table dated more than a week ago means its source stopped publishing: never shown as current.
+      return inflight ||= read().then(rates => { remember(rates);
+        return !rates.stale && Date.parse(rates.asOf + 'T00:00:00Z') < now() - MAX_AGE_MS - DAY_MS ? Object.freeze({...rates, stale: true}) : rates; })
         .catch(() => { try { return kept(); } catch { return null; } })
         .finally(() => { inflight = null; });
     },

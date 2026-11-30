@@ -14,7 +14,8 @@ test('ambiguous, oversized, unsafe and malformed search terms remain in the form
 
 import {createNavigation,activeSection,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
 import {readFile} from 'node:fs/promises';
-function navigationHarness(pathname='/',network) {
+// Tests of the shared header run on Testnet unless they name a network; null leaves it unnamed.
+function navigationHarness(pathname='/',network='testnet') {
   const state=[],refs=[],effects=[],pending=[];let stateAt=0,refAt=0,effectAt=0;
   const location={pathname},navigations=[];
   const React={
@@ -111,6 +112,8 @@ test('sections use plain words in reading order, and Mainnet names its block arc
   const shared=[['/balances','Wallets'],['/tokens','Tokens'],['/pools','Pools'],['/validators','Validators'],['/contracts','Contracts'],['/stats','Network']];
   assert.deepEqual(sections('testnet'),[['/','Overview'],['/transactions','Transactions'],...shared]);
   assert.deepEqual(sections(),sections('testnet'));
+  // A header that is not told its network is the explorer's default one, Mainnet.
+  assert.deepEqual(sections(null),sections('mainnet'));
   assert.deepEqual(sections('mainnet'),[['/','Overview'],['/transactions','Transactions'],['/history/blocks','Blocks'],...shared]);
 });
 
@@ -441,6 +444,23 @@ test('pasting an explorer link into the field leaves only its identifier and nev
   assert.equal(prevented,0);assert.equal(one(harness.render(),node=>node.type==='input').props.value,'');
 });
 
+test('on a narrow screen the field shows a hint short enough to fit, and still speaks the full one',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
+  const shown=matchMedia=>{
+    if(matchMedia===undefined)delete globalThis.matchMedia;else Object.defineProperty(globalThis,'matchMedia',{value:matchMedia,configurable:true,writable:true});
+    const input=one(navigationHarness().render(),node=>node.type==='input');
+    return [input.props.placeholder,input.props['aria-label']];
+  };
+  const full='Search by wallet address, transaction or block number';
+  try {
+    assert.deepEqual(shown(query=>({matches:query==='(max-width: 520px)'})),['Search the network',full]);
+    assert.deepEqual(shown(()=>({matches:false})),[full,full]);
+    // A browser without the question, or one that throws, keeps the full hint.
+    assert.deepEqual(shown(undefined),[full,full]);
+    assert.deepEqual(shown(()=>{throw new Error('no media queries');}),[full,full]);
+  } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+});
+
 test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
   const run=(matchMedia,value)=>{
@@ -452,7 +472,9 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
   };
   try {
     const queries=[];
-    assert.deepEqual(run(query=>{queries.push(query);return{matches:true};},'27201'),[1,1]);assert.deepEqual(queries,['(pointer: coarse)']);
+    assert.deepEqual(run(query=>{queries.push(query);return{matches:true};},'27201'),[1,1]);
+    // The header also asks once whether the screen is narrow; the keyboard question is the pointer one.
+    assert.deepEqual(queries.filter(query=>query!=='(max-width: 520px)'),['(pointer: coarse)']);
     // A search that opens nothing leaves the reader in the field with the explanation.
     assert.deepEqual(run(()=>({matches:true}),'not this'),[0,0]);
     assert.deepEqual(run(()=>({matches:false}),'27201'),[0,1]);

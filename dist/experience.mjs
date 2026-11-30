@@ -4,7 +4,6 @@
 // module only removes its own feature.
 import {setTimeLocale} from './chain-time.mjs';
 
-const load = async path => { try { return await import(path); } catch { return null; } };
 const attempt = create => { try { return create() ?? null; } catch { return null; } };
 const storageOrNull = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 
@@ -37,53 +36,133 @@ function createKit(React, parts) {
     shortAddress: plain?.shortAddress || base.shortAddress});
 }
 
-/**
- * Loads whatever experience modules are present and returns a kit factory for views.
- * Never rejects. `kit(React)` is safe to call before or after this resolves.
- */
-export async function startExperience({api, network, document = globalThis.document, location = globalThis.location, networkLink = href => href} = {}) {
-  const storage = storageOrNull();
-  const names = ['money', 'money-views', 'rates', 'theme', 'i18n', 'glossary', 'plain', 'labels', 'footer', 'site-links'];
-  const [moneyModule, moneyViews, ratesModule, themeModule, i18nModule, glossary, plain, labelsModule, footer, links] =
-    await Promise.all(names.map(name => load(`./${name}.mjs`)));
-  const i18n = i18nModule?.createI18n ? attempt(() => i18nModule.createI18n({storage, document})) : null;
-  const locale = () => attempt(() => i18n?.locale?.()) || globalThis.navigator?.language || 'en-US';
-  // Dates and ages follow the chosen language; an English reader keeps their own regional format.
-  setTimeLocale(() => { const chosen = attempt(() => i18n?.language?.()); return chosen && chosen !== 'en' ? locale() : (globalThis.navigator?.language?.startsWith('en') ? globalThis.navigator.language : 'en-US'); });
-  const rates = ratesModule?.createRatesClient ? attempt(() => ratesModule.createRatesClient({storage})) : null;
-  const money = moneyModule?.createMoney ? attempt(() => moneyModule.createMoney({
-    loadPrice: () => api.accountPrice(), loadRates: () => rates ? rates.load() : null, storage, locale, document})) : null;
-  const theme = themeModule?.createTheme && globalThis.XerisThemeCore
-    ? attempt(() => themeModule.createTheme({storage, document, location, locale})) : null;
-  // Name tags are a nicety: their reads are quiet, and skip the large token registry.
-  const tagSources = {validators: () => api.validators({optional: true}), pools: () => api.pools({optional: true})};
-  const labels = labelsModule?.createLabels ? attempt(() => labelsModule.createLabels({api: tagSources})) : null;
-  attempt(() => { money?.start(); void money?.refresh(); });
-  attempt(() => theme?.start());
-  attempt(() => { void labels?.load(); });
-  // Tags refresh themselves when the reader comes back to the tab (the module honours its own time-to-live).
-  attempt(() => document?.addEventListener?.('visibilitychange', () => { if (!document.hidden) void labels?.load(); }));
-  attempt(() => { if (i18n && document?.body) i18n.observe(document.body); });
-  // The XRS price sits at the very top of every page and follows the chosen currency.
-  attempt(() => {
-    const slot = document?.getElementById?.('network-price');
-    if (!slot || !money) return;
-    const label = document.createElement('span'), value = document.createElement('strong');
-    label.textContent = 'XRS'; label.setAttribute('translate', 'no'); value.setAttribute('translate', 'no');
-    slot.replaceChildren(label, value);
-    const paint = () => {
-      const price = attempt(() => money.unitPrice());
-      slot.hidden = !price?.text;
-      if (price?.text) { value.textContent = price.text; slot.title = price.title || ''; slot.setAttribute('aria-label', `XRS price ${price.text}`); }
-    };
-    money.subscribe(paint); paint();
+// A kit whose members follow the layer as its modules arrive. Each component renders
+// the current implementation as a child, so the hooks a component calls never
+// change between renders, and a value drawn before a module arrived repaints itself.
+function createLiveKit(React, layer) {
+  const h = React.createElement;
+  let builtAt = -1, current = fallbackKit();
+  const now = () => {
+    if (builtAt !== layer.version()) { builtAt = layer.version(); current = attempt(() => createKit(React, layer.parts())) || fallbackKit(); }
+    return current;
+  };
+  // Re-renders the caller when a module arrives or the money store changes.
+  const useLayer = () => {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => layer.subscribe(() => seen(value => value + 1)), []);
+  };
+  const part = name => {
+    const Part = props => { useLayer(); return h(now()[name], props); };
+    Object.defineProperty(Part, 'name', {value: 'Xeris' + name});
+    return Part;
+  };
+  return Object.freeze({
+    get money() { return now().money; }, get labels() { return now().labels; },
+    get i18n() { return now().i18n; }, get theme() { return now().theme; },
+    t: (source, params) => now().t(source, params),
+    useMoney() { useLayer(); return now().money; },
+    Fiat: part('Fiat'), XrsWithFiat: part('XrsWithFiat'), Term: part('Term'), Hint: part('Hint'), NameTag: part('NameTag'),
+    get describeActivity() { return now().describeActivity; },
+    outcomeSentence: (...args) => now().outcomeSentence(...args),
+    shortAddress: (...args) => now().shortAddress(...args),
   });
-  const parts = {money, labels, i18n, theme, moneyViews, glossary, plain}, kits = new WeakMap();
+}
+
+const MODULES = ['money', 'money-views', 'rates', 'theme', 'i18n', 'glossary', 'plain', 'labels', 'footer', 'site-links'];
+
+/**
+ * Loads each experience module on its own and starts its feature when it arrives.
+ * Returns at once and never throws: {kit, ready, money, theme, i18n, labels, rates}.
+ * `kit(React)` is safe to call at any time; `ready` settles once the modules views
+ * read have arrived or passed their own deadline (a later one still takes effect).
+ */
+export function startExperience({api, network, document = globalThis.document, location = globalThis.location, networkLink = href => href,
+  importModule = path => import(path), deadlineMs = 3000,
+  setTimeout: wait = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout} = {}) {
+  const storage = storageOrNull();
+  const parts = {money: null, labels: null, i18n: null, theme: null, moneyViews: null, glossary: null, plain: null};
+  let version = 0, rates = null;
+  const listeners = new Set();
+  const notify = () => { for (const listener of [...listeners]) attempt(listener); };
+  const arrived = (key, value) => { if (value == null) return value; parts[key] = value; version++; notify(); return value; };
+  const layer = {version: () => version, parts: () => ({...parts}),
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; }};
+  const modules = Object.fromEntries(MODULES.map(name => [name,
+    Promise.resolve().then(() => importModule(`./${name}.mjs`)).catch(() => null)]));
+  // The value if it is there in time, otherwise null; the promise itself carries on.
+  const timely = (promise, ms = deadlineMs) => new Promise(resolve => {
+    const timer = wait(() => resolve(null), ms);
+    Promise.resolve(promise).then(value => { cancel(timer); resolve(value ?? null); }, () => { cancel(timer); resolve(null); });
+  });
+  const step = run => value => attempt(() => run(value));
+
+  const locale = () => attempt(() => parts.i18n?.locale?.()) || globalThis.navigator?.language || 'en-US';
+  // Dates and ages follow the chosen language; an English reader keeps their own regional format.
+  setTimeLocale(() => { const chosen = attempt(() => parts.i18n?.language?.()); return chosen && chosen !== 'en' ? locale() : (globalThis.navigator?.language?.startsWith('en') ? globalThis.navigator.language : 'en-US'); });
+
+  const i18nReady = modules.i18n.then(step(module => {
+    const i18n = module?.createI18n ? attempt(() => module.createI18n({storage, document})) : null;
+    if (!i18n) return null;
+    attempt(() => { if (document?.body) i18n.observe(document.body); });
+    // The tab title sits outside the page body, so it is watched on its own.
+    attempt(() => { const title = document?.querySelector?.('title'); if (title) i18n.observe(title); });
+    return arrived('i18n', i18n);
+  }));
+  const ratesReady = modules.rates.then(step(module => (rates = module?.createRatesClient ? attempt(() => module.createRatesClient({storage})) : null)));
+  // Money waits a moment for the rates table so the first values come in the chosen currency.
+  const moneyReady = Promise.all([modules.money, timely(ratesReady, Math.min(1000, deadlineMs))]).then(step(([module]) => {
+    const money = module?.createMoney ? attempt(() => module.createMoney({
+      loadPrice: () => api.accountPrice(), loadRates: () => rates ? rates.load() : null, storage, locale, document})) : null;
+    if (!money) return null;
+    attempt(() => { money.start(); void money.refresh(); });
+    attempt(() => money.subscribe(notify));
+    // Rates that arrive after the first refresh are used straight away.
+    if (rates === null) void ratesReady.then(late => { if (late) attempt(() => { void money.refresh(); }); });
+    // The XRS price sits at the very top of every page and follows the chosen currency.
+    attempt(() => {
+      const slot = document?.getElementById?.('network-price');
+      if (!slot) return;
+      const label = document.createElement('span'), value = document.createElement('strong');
+      label.textContent = 'XRS'; label.setAttribute('translate', 'no'); value.setAttribute('translate', 'no');
+      slot.replaceChildren(label, value);
+      const paint = () => {
+        const price = attempt(() => money.unitPrice());
+        slot.hidden = !price?.text;
+        if (price?.text) { value.textContent = price.text; slot.title = price.title || ''; slot.setAttribute('aria-label', `XRS price ${price.text}`); }
+      };
+      money.subscribe(paint); paint();
+    });
+    return arrived('money', money);
+  }));
+  const themeReady = modules.theme.then(step(module => {
+    const theme = module?.createTheme && globalThis.XerisThemeCore
+      ? attempt(() => module.createTheme({storage, document, location, locale})) : null;
+    attempt(() => theme?.start());
+    return arrived('theme', theme);
+  }));
+  // Name tags are a nicety: their reads are quiet, and skip the large token registry.
+  const labelsReady = modules.labels.then(step(module => {
+    const tagSources = {validators: () => api.validators({optional: true}), pools: () => api.pools({optional: true})};
+    const labels = module?.createLabels ? attempt(() => module.createLabels({api: tagSources})) : null;
+    if (!labels) return null;
+    attempt(() => { void labels.load(); });
+    // Tags refresh themselves when the reader comes back to the tab (the module honours its own time-to-live).
+    attempt(() => document?.addEventListener?.('visibilitychange', () => { if (!document.hidden) void labels.load(); }));
+    return arrived('labels', labels);
+  }));
+  const moneyViewsReady = modules['money-views'].then(step(module => arrived('moneyViews', module)));
+  const glossaryReady = modules.glossary.then(step(module => arrived('glossary', module)));
+  const plainReady = modules.plain.then(step(module => arrived('plain', module)));
+  // The footer mounts once; it uses whichever of money, theme and language made their deadline.
+  void Promise.all([modules.footer, timely(modules['site-links']), timely(moneyReady), timely(themeReady), timely(i18nReady)])
+    .then(step(([footer, links, money, theme, i18n]) => footer?.mountFooter?.({document, network, money, theme, i18n, storage, networkLink, location,
+      links: links?.SITE_LINKS || [], safeSiteLink: links?.safeSiteLink || (() => null)})));
+  const ready = Promise.all([i18nReady, moneyReady, labelsReady, moneyViewsReady, glossaryReady, plainReady].map(promise => timely(promise))).then(() => undefined);
+  const kits = new WeakMap();
   const kit = React => {
-    if (!kits.has(React)) kits.set(React, attempt(() => createKit(React, parts)) || fallbackKit());
+    if (!kits.has(React)) kits.set(React, attempt(() => createLiveKit(React, layer)) || fallbackKit());
     return kits.get(React);
   };
-  attempt(() => footer?.mountFooter?.({document, network, money, theme, i18n, storage, networkLink, location,
-    links: links?.SITE_LINKS || [], safeSiteLink: links?.safeSiteLink || (() => null)}));
-  return Object.freeze({money, theme, i18n, labels, rates, kit});
+  return Object.freeze({kit, ready, get money() { return parts.money; }, get theme() { return parts.theme; },
+    get i18n() { return parts.i18n; }, get labels() { return parts.labels; }, get rates() { return rates; }});
 }

@@ -1,7 +1,6 @@
 import {createHistoryBlobAdapter} from '../../services/history-index/blobs.mjs';
 import {createHistoryApiHandler} from '../../services/history-index/read-api.mjs';
-import {parsePublicJSON} from '../../src/network.mjs';
-import {validateCoverage} from '../../src/history-client.mjs';
+import {parseArchiveJSON, validateCoverage} from '../../src/history-client.mjs';
 
 const CHAIN='xeris-mainnet-v4', CLOUD='https://mainnetrpc.xerisweb.com/history';
 const MAX_BYTES=4_194_304, ID=/^[A-Za-z0-9_-]{1,128}$/, BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/;
@@ -79,7 +78,7 @@ async function readBody(result,signal=null){
   try{
     while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BYTES)throw new Error('Response too large');chunks.push(value);}
     const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
-    return parsePublicJSON(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    return parseArchiveJSON(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   }catch(error){cancel();throw error;}
   finally{signal?.removeEventListener('abort',cancel);}
 }
@@ -136,11 +135,12 @@ export function createHistoryFunction({adapter=createHistoryBlobAdapter({chainId
         // A continuation never changes data source. Explicit wrong-chain evidence
         // also fails closed, rather than being hidden behind a snapshot.
         if(error instanceof BindingError||selected.continuation)throw error;
-        if(!(error instanceof BusyError))return await blobs(selected);
-        // A stored snapshot can still answer; if it cannot, tell the browser when to retry.
+        // The stored snapshot is older than the cloud archive, so it can confirm that a
+        // record exists but never that it is missing. Anything but a 200 is reported as
+        // unavailable, with the wait the archive host asked for when it was busy.
         const stored=await blobs(selected).catch(()=>null);
-        if(stored&&stored.status!==503)return stored;
-        throw error;
+        if(stored?.status===200)return stored;
+        throw error instanceof BusyError?error:new Error('Historical archive unavailable');
       }
     }catch(error){
       const status=error instanceof RequestError?error.status:503;

@@ -9,8 +9,10 @@ const U64 = 18446744073709551615n;
 function losslessRegistry(text) {
   if (typeof text !== 'string' || text.length > LEGACY_REGISTRY_MAX_BYTES ||
       new TextEncoder().encode(text).length > LEGACY_REGISTRY_MAX_BYTES) throw new Error('Legacy registry exceeds size limit');
-  // Skip complete quoted strings, including escaped quotes. JSON.parse still
-  // validates grammar after unsafe integer lexemes have been preserved.
+  // Grammar is checked first: on an unclosed string the scan below would restart at
+  // every later quote and take quadratic time. On valid JSON every string is closed,
+  // so the scan skips complete quoted strings, including escaped quotes, in one pass.
+  JSON.parse(text);
   const protectedNumbers = text.replace(/"(?:\\[\s\S]|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g, token => {
     if (token[0] === '"') return token;
     if (!Number.isFinite(Number(token))) throw new Error('Nonfinite registry number');

@@ -51,3 +51,48 @@ test('a status is words and color: no dot and no box around the label', () => {
   // The override must stay last so nothing later can draw the dot or box again.
   assert.equal(files.at(-1), 'styles/90-shape.css');
 });
+
+test('a direction word and a lone figure are plain text, not boxed chips', () => {
+  const shape = readFileSync(new URL('styles/90-shape.css', root), 'utf8');
+  assert.match(shape, /\.activity-direction,[^{]*\{[^}]*padding:0;border:0;[^}]*background:none\}/);
+  assert.match(shape, /#root span\.w-fit\.rounded\.text-xs\.font-bold\{padding:0;[^}]*background:none/);
+  // The compiled fee figure is the only element these classes select.
+  const bundle = readFileSync(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+  const chips = [...bundle.matchAll(/className:"([^"]*)"/g)].map(match => match[1].split(/\s+/))
+    .filter(names => ['w-fit', 'rounded', 'text-xs', 'font-bold'].every(name => names.includes(name)));
+  assert.ok(chips.length >= 1);
+  for (const names of chips) assert.ok(names.includes('bg-brand-deep/50'));
+});
+
+test('controls and cards in the maintained stylesheets take their corners from the shape tokens', () => {
+  // Only a token, a square corner, a true circle, or the corner of a decoration drawn by a pseudo-element.
+  const token = /calc\(var\(--x-radius(?:-small|-card)?(?:,\d+px)?\)\s*-\s*1px\)|var\(--x-radius(?:-small|-card)?(?:,\d+px)?\)/g;
+  const allowed = value => value === '50%' || value.replace(token, '').trim().split(/\s+/).every(part => part === '' || part === '0');
+  const offenders = [];
+  for (const file of ['explorer.css', 'styles/40-footer.css', 'styles/45-header.css', 'styles/70-home.css']) {
+    for (const {selector, declarations} of rules(readFileSync(new URL(file, root), 'utf8'))) {
+      for (const radius of declarations.matchAll(/border(?:-[a-z]+){0,2}-radius\s*:\s*([^;]+)/g)) {
+        const value = radius[1].replace(/!important/, '').trim();
+        if (!allowed(value) && !/::?(?:before|after)\b/.test(selector)) offenders.push(`${file}: ${selector} { border-radius: ${value} }`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('content boxes are rounded boxes: one card corner, larger than a control and far from a pill', () => {
+  const shape = readFileSync(new URL('styles/90-shape.css', root), 'utf8');
+  const tokens = Object.fromEntries([...shape.matchAll(/--x-radius(-small|-card)?:(\d+)px/g)].map(([, name, px]) => [name || '', Number(px)]));
+  assert.deepEqual(Object.keys(tokens).sort(), ['', '-card', '-small']);
+  assert.ok(tokens['-small'] < tokens[''] && tokens[''] < tokens['-card'] && tokens['-card'] <= 12, JSON.stringify(tokens));
+  // On the overview every figure stands in its own rounded box, as do the lists and the three site links.
+  const home = readFileSync(new URL('styles/70-home.css', root), 'utf8');
+  for (const selector of ['.home-panel', '.home-stat', '.home-next-links a'])
+    assert.match(home, new RegExp(selector.replace(/[.\s]/g, match => match === '.' ? '\\.' : '\\s') + '\\{[^}]*border-radius:var\\(--x-radius-card,10px\\)'), selector);
+  assert.match(home, /\.home-stats\{[^}]*column-gap:var\(--home-gap\)/);
+  assert.doesNotMatch(home, /\.home-stats\{[^}]*gap:1px/);
+  // The same box shape on the other pages.
+  const base = readFileSync(new URL('explorer.css', root), 'utf8');
+  assert.match(base, /#root \.glass-card\{[^}]*border-radius:var\(--x-radius-card,10px\)/);
+  assert.match(base, /\.history-record-section,[^{]*\{[^}]*border-radius:var\(--x-radius-card,10px\)/);
+});

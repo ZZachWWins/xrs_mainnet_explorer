@@ -1,5 +1,6 @@
 // Public configuration. No wallet, signer, secret, arbitrary endpoint, or fallback.
-export const DEFAULT_NETWORK = 'testnet';
+// The network a visitor lands on when the address names none.
+export const DEFAULT_NETWORK = 'mainnet';
 export const NETWORKS = Object.freeze({
   mainnet: Object.freeze({name: 'Mainnet Beta', origin: 'https://mainnetrpc.xerisweb.com', chainId: 'xeris-mainnet-v4', checkpointSlot: 27201,
     checkpointHash: '0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3'}),
@@ -17,7 +18,13 @@ export function networkLink(input, network, base) {
   const url = new URL(input, base);
   if (url.origin !== new URL(base).origin) return url.href;
   url.searchParams.set('network', network);
-  return url.pathname + url.search + url.hash;
+  // A path such as "//other.example/x" would read as another host once returned
+  // as a relative reference, so leading slashes collapse to one.
+  return safePath(url.pathname) + url.search + url.hash;
+}
+/** The path with any run of leading slashes or backslashes reduced to a single "/". */
+export function safePath(pathname) {
+  return '/' + String(pathname ?? '').replace(/^[\\/]+/, '');
 }
 export function verifyCheckpoint(network, response) {
   const pinned = NETWORKS[network];

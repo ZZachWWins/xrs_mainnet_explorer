@@ -1,7 +1,8 @@
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
-   small corners; only true circles (icons, dots, spinners) are round. This file loads
-   last so it also corrects the original compiled interface. */
-:root{--x-radius:6px;--x-radius-small:4px}
+   small corners; boxes that hold content (a figure, a panel, a record) are rounded
+   boxes; only true circles (icons, dots, spinners) are round. This file loads last
+   so it also corrects the original compiled interface. */
+:root{--x-radius:6px;--x-radius-small:4px;--x-radius-card:10px}
 .name-tag{border-radius:var(--x-radius-small)}
 #root .rounded-full.py-2.px-4,#root .rounded-full.px-3.py-1,#root .rounded-full.py-1\.5{border-radius:var(--x-radius)}
 #root .h-1\.5.rounded-full,#root .h-full.rounded-full{border-radius:2px}
@@ -14,3 +15,9 @@
 .history-outcome.is-neutral{color:var(--x-text-dim)}
 /* No decorative dots: the network line is plain text. */
 #network-status::before{content:none}
+/* A name beside an address is plain quiet text, not a boxed label. */
+.name-tag{padding:0;border:0;background:none;font-weight:500;max-width:none}
+.name-tag.is-validator{color:var(--x-text-dim)}
+/* A direction word or a lone figure is plain text in its color, not a boxed chip. */
+.activity-direction,.activity-direction.is-in,.activity-direction.is-out,.activity-direction.is-other{display:inline;min-width:0;padding:0;border:0;border-radius:0;background:none}
+#root span.w-fit.rounded.text-xs.font-bold{padding:0;border-radius:0;background:none;font-size:14px;line-height:1.5}

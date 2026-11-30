@@ -438,12 +438,13 @@ test('home styles take every colour from the design tokens and reach the built s
   assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|color-mix)\(/gi) || [], [], 'No literal colour: both themes read the same tokens');
   const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map(match => match[1]));
   assert.ok(used.size > 8);
-  // The page's own two variables carry a figure's length and its unit's width for the fitting rule: never a colour.
-  for (const local of ['--home-chars', '--home-unit']) assert.ok(used.delete(local), local + ' is expected');
-  assert.deepEqual([...css.matchAll(/(--home-[a-z-]+):([^;}]+)/g)].map(match => match[1] + ':' + match[2]), ['--home-unit:34px']);
+  // The page's own variables carry a figure's length and its unit's width for the fitting rule, and the space
+  // between the figure boxes (less on a phone): never a colour.
+  for (const local of ['--home-chars', '--home-unit', '--home-gap']) assert.ok(used.delete(local), local + ' is expected');
+  assert.deepEqual([...css.matchAll(/(--home-[a-z-]+):([^;}]+)/g)].map(match => match[1] + ':' + match[2]), ['--home-gap:16px', '--home-unit:34px', '--home-gap:12px']);
   for (const name of used) {
     assert.match(name, /^--x-/, name + ' is not a design token');
-    // The two shape tokens belong to the site's shape rule and always carry a fallback here.
+    // The shape tokens belong to the site's shape rule and always carry a fallback here.
     if (/^--x-radius/.test(name)) assert.ok(!css.includes(`var(${name})`), name + ' needs its fallback');
     else assert.ok(tokens.includes(name + ':'), name + ' is not defined in 00-tokens.css');
   }
@@ -457,10 +458,14 @@ test('home styles take every colour from the design tokens and reach the built s
 
 test('home styles draw no dot, pill, badge or shouting label, and stay readable at every age', () => {
   const css = readFileSync(new URL('../src/styles/70-home.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  // Every corner is one of the site's two small shape tokens.
+  // Every corner is one of the site's shape tokens: a rounded box for a figure, a list or a site link,
+  // small corners for what sits inside one. A box with no frame of its own has square (0) corners.
   const corners = [...css.matchAll(/border(?:-[a-z]+){0,2}-radius:([^;}]+)/g)].map(match => match[1]);
   assert.ok(corners.length >= 5);
-  for (const corner of corners) assert.match(corner, /^(?:var\(--x-radius(?:-small)?,[46]px\)|calc\(var\(--x-radius,6px\) - 1px\))$/, 'Unexpected corner: ' + corner);
+  for (const corner of corners) assert.match(corner, /^(?:0|var\(--x-radius(?:-small)?,[46]px\)|var\(--x-radius-card,10px\))$/, 'Unexpected corner: ' + corner);
+  // The figures are separate rounded boxes, not cells of one table.
+  assert.ok(corners.filter(corner => corner === 'var(--x-radius-card,10px)').length >= 3);
+  assert.match(css, /\.home-stat\{[^}]*border:1px solid var\(--x-border-soft\);border-radius:var\(--x-radius-card,10px\)/);
   // No drawn marks (a dot before a label, say), no capitals forced on a label and no wide letter-spacing.
   assert.doesNotMatch(css, /::?(?:before|after)\b|[{;\s]content:/);
   assert.doesNotMatch(css, /text-transform:(?!none)/);

@@ -111,7 +111,7 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
-  field: 'Search by wallet address, transaction or block number'});
+  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network'});
 /** Every English phrase the header can show or speak, for language catalogs to cover. */
 export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), ...SECTIONS.map(([, label]) => label), ...TYPES.map(([, label]) => label),
   ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), SEARCH_FAILED])]);
@@ -181,7 +181,7 @@ const ICONS = Object.freeze({
   error: 'M10 2.75a7.25 7.25 0 1 0 0 14.5a7.25 7.25 0 0 0 0-14.5ZM10 6.3v4.4M10 13.35v.1',
 });
 
-export function createNavigation(React, Link, useLocation, useNavigate, {network = 'testnet'} = {}) {
+export function createNavigation(React, Link, useLocation, useNavigate, {network = 'mainnet'} = {}) {
   const h = React.createElement, mainnet = network === 'mainnet';
   const links = SECTIONS.filter(([to]) => mainnet || to !== BLOCKS);
   const icon = (name, className) => h('svg', {className, viewBox: '0 0 20 20', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
@@ -193,11 +193,24 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     return {history: mainnet, origin};
   };
   const touchKeyboard = () => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches === true; } catch { return false; } };
+  // On a phone the full hint would be cut off mid-word, so the field shows a shorter one there.
+  let narrowMedia;
+  const narrowScreen = () => {
+    if (narrowMedia === undefined) { try { narrowMedia = globalThis.matchMedia?.('(max-width: 520px)') || null; } catch { narrowMedia = null; } }
+    return narrowMedia;
+  };
   return function Navigation() {
     const location = useLocation(), navigate = useNavigate();
     const [open, setOpen] = React.useState(false), [query, setQuery] = React.useState(''),
       [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
+    const [narrow, setNarrow] = React.useState(narrowScreen()?.matches === true);
+    React.useEffect(() => {
+      const media = narrowScreen();
+      if (!media?.addEventListener) return undefined;
+      const follow = () => setNarrow(media.matches === true);
+      follow();media.addEventListener('change', follow);return () => media.removeEventListener('change', follow);
+    }, []);
     const section = activeSection(location.pathname, {blocks: mainnet});
     React.useEffect(() => {
       setOpen(false);setError(null);
@@ -265,7 +278,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         h('div',{className:'explorer-search-field'},
           h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
             icon('search','explorer-search-icon'),
-            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:LABELS.field,value:query,maxLength:512,
+            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:narrow?LABELS.fieldShort:LABELS.field,value:query,maxLength:512,
               onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),

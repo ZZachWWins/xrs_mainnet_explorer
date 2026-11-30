@@ -93,7 +93,7 @@ test('Mainnet search keeps live-capable slot, signature and account routes; only
 });
 test('build includes history routes and keeps source/SDK server-only with pinned dependency',async()=>{
   const bundle=await readFile(new URL('../dist/assets/explorer-ui.js',import.meta.url),'utf8');assert.match(bundle,/path:"\/history\/address\/:id"/);assert.match(bundle,/kind:"transaction",Fallback:av/);
-  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');assert.match(html,/data-network="testnet" aria-pressed="true"/);assert.doesNotMatch(html,/@netlify|history-index\/blobs/);
+  const html=await readFile(new URL('../dist/index.html',import.meta.url),'utf8');assert.match(html,/data-network="mainnet" aria-pressed="true"/);assert.match(html,/data-network="testnet" aria-pressed="false"/);assert.doesNotMatch(html,/@netlify|history-index\/blobs/);
   const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url)));const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url)));
   assert.equal(pkg.dependencies['@netlify/blobs'],'11.1.11');assert.equal(lock.packages['node_modules/@netlify/blobs'].version,'11.1.11');assert.ok(lock.packages['node_modules/@netlify/blobs'].integrity.startsWith('sha512-'));
 });

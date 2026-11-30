@@ -38,8 +38,10 @@ async function served(response, status = 200) {
   assert.equal(response.status, status);
   assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(response.headers.get('cache-control'), status === 200 ? 'public, max-age=900' : 'no-store');
-  return response.json();
+  const body = await response.json();
+  // Only a current answer may be kept by a shared cache; a stale one or an error never.
+  assert.equal(response.headers.get('cache-control'), status === 200 && !body.stale ? 'public, max-age=900' : 'no-store');
+  return body;
 }
 const unavailable = async response => assert.deepEqual(await served(response, 503), {error: {code: 'rates_unavailable'}});
 const refused = async answer => unavailable(await get(createRatesFunction({fetchImpl: source(answer).fetchImpl, clock: () => NOON})));
@@ -212,11 +214,14 @@ test('when the source fails the last good answer is served, marked stale, for at
     assert.deepEqual(await served(await get(handler)), {...DOCUMENT, stale: true});
     assert.equal(upstream.calls.length, calls);
   }
-  clock = NOON + 48 * HOUR; await unavailable(await get(handler)); assert.equal(upstream.calls.length, 5);
-  clock = NOON + 30 * DAY; await unavailable(await get(handler));
-  // A stale answer is never remembered as fresh, and recovery replaces it at once.
-  online = true;
-  assert.deepEqual(await served(await get(handler)), {...DOCUMENT, observed_at_ms: clock});
+  // The source failed a moment ago, so it is not asked again yet.
+  clock = NOON + 48 * HOUR; await unavailable(await get(handler)); assert.equal(upstream.calls.length, 4);
+  clock = NOON + 30 * DAY; await unavailable(await get(handler)); assert.equal(upstream.calls.length, 5);
+  // A stale answer is never remembered as fresh, and recovery replaces it once the pause has passed.
+  // The source's rows are still dated a month back, so the new answer says it is not current.
+  online = true; clock += MINUTE;
+  assert.deepEqual(await served(await get(handler)), {...DOCUMENT, observed_at_ms: clock, stale: true});
+  clock = NOON + 2 * HOUR; assert.deepEqual(await served(await get(handler)), {...DOCUMENT, observed_at_ms: clock});
   // A malformed answer is a failure like any other: the kept one is not replaced by it.
   const flaky = source((url, init, n) => n === 1 ? reply(ROWS) : reply([row('EUR', 0.5, '2026-11-30', 'GBP')]));
   let at = NOON; const guarded = createRatesFunction({fetchImpl: flaky.fetchImpl, clock: () => at});
@@ -235,13 +240,15 @@ test('requests that arrive together share one upstream call', async () => {
   gate.resolve(reply(ROWS));
   for (const response of await Promise.all(waiting)) assert.deepEqual(await served(response), DOCUMENT);
   assert.equal(upstream.calls.length, 1);
-  // A shared failure answers everyone once, and the next request starts a new call.
-  const broken = deferred(), failing = source((url, init, n) => n === 1 ? broken.promise : reply(ROWS)), second = createRatesFunction({fetchImpl: failing.fetchImpl, clock: () => NOON});
+  // A shared failure answers everyone once, and the first request after the pause starts a new call.
+  let clock = NOON;
+  const broken = deferred(), failing = source((url, init, n) => n === 1 ? broken.promise : reply(ROWS)), second = createRatesFunction({fetchImpl: failing.fetchImpl, clock: () => clock});
   const blocked = Array.from({length: 5}, () => get(second));
   await tick(); broken.reject(new Error('connection reset'));
   for (const response of await Promise.all(blocked)) await unavailable(response);
   assert.equal(failing.calls.length, 1);
-  assert.deepEqual(await served(await get(second)), DOCUMENT); assert.equal(failing.calls.length, 2);
+  clock = NOON + MINUTE;
+  assert.deepEqual(await served(await get(second)), {...DOCUMENT, observed_at_ms: clock}); assert.equal(failing.calls.length, 2);
 });
 
 test('if the source stops listing one currency, the others are still served from its full list', async () => {
@@ -479,8 +486,8 @@ test('the client accepts exactly what the function serves: fresh, stale, then it
   assert.deepEqual(await client.load(), {...fresh, stale: true}); assert.equal(seen.at(-1), 503);
   assert.deepEqual(await createRatesClient({fetchImpl, storage, now: () => clock}).load(), {...fresh, stale: true});
   clock = NOON + 7 * DAY; assert.equal(await client.load(), null);
-  // Source back: current again.
-  online = true;
+  // Source back: current again once the function's pause after the last failure has passed.
+  online = true; clock += MINUTE;
   assert.deepEqual(await client.load(), {...fresh, observedAtMs: clock}); assert.equal(seen.at(-1), 200);
 });
 
@@ -490,4 +497,35 @@ test('a client cannot be pointed away from its own origin', () => {
   for (const bad of [{storageKey: ''}, {storageKey: 5}, {timeoutMs: NaN}, {timeoutMs: -1}, {maxStaleMs: Infinity}, {maxStaleMs: '7'}]) assert.throws(() => createRatesClient(bad), TypeError);
   for (const path of ['/api/rates', '/.netlify/functions/rates']) assert.equal(typeof createRatesClient({path}).load, 'function');
   assert.equal(typeof createRatesClient().load, 'function');
+});
+
+test('after a failed refresh the source is left alone for a minute, or as long as it asks up to five', async () => {
+  let clock = NOON, answer = () => reply('', {status: 429, headers: {'retry-after': '3600'}});
+  const upstream = source(() => answer()), handler = createRatesFunction({fetchImpl: upstream.fetchImpl, clock: () => clock});
+  for (let i = 0; i < 50; i++) {
+    const response = await get(handler);
+    await unavailable(response);
+    assert.equal(response.headers.get('retry-after'), '300');
+  }
+  assert.equal(upstream.calls.length, 1);
+  clock = NOON + 5 * MINUTE; answer = () => reply(ROWS);
+  assert.deepEqual(await served(await get(handler)), {...DOCUMENT, observed_at_ms: clock}); assert.equal(upstream.calls.length, 2);
+  // Without a hint the pause is one minute; meanwhile the kept answer is served, stale and never shared.
+  clock += HOUR; answer = () => reply('', {status: 500});
+  for (let i = 0; i < 20; i++) assert.equal((await served(await get(handler))).stale, true);
+  assert.equal(upstream.calls.length, 3);
+  clock += MINUTE; answer = () => reply(ROWS);
+  assert.equal((await served(await get(handler))).stale, false); assert.equal(upstream.calls.length, 4);
+});
+
+test('a table dated more than a week before the clock is served as not current', async () => {
+  const old = await served(await get(createRatesFunction({fetchImpl: source(() => reply([row('EUR', 0.9, '2001-01-02')])).fetchImpl, clock: () => NOON})));
+  assert.deepEqual(old, {...DOCUMENT, as_of: '2001-01-02', rates: {EUR: '0.9'}, stale: true});
+  // A weekend or holiday gap is still current.
+  const week = await served(await get(createRatesFunction({fetchImpl: source(() => reply([row('EUR', 0.9, '2026-11-23')])).fetchImpl, clock: () => NOON})));
+  assert.equal(week.stale, false);
+  // The browser applies the same rule to a document that claims to be current.
+  const claimed = {...DOCUMENT, as_of: '2026-11-01', rates: {EUR: '0.9'}};
+  assert.equal((await createRatesClient({fetchImpl: page(claimed), now: () => NOON}).load()).stale, true);
+  assert.equal((await createRatesClient({fetchImpl: page({...claimed, as_of: '2026-11-23'}), now: () => NOON}).load()).stale, false);
 });

@@ -84,10 +84,12 @@ export function routeRequest(input, method = 'GET', body = null) {
   if (url.searchParams.has('token_id')) throw new Error('Exact legacy token lookup is Testnet only');
   return {network, url: NETWORKS[network].origin + path + url.search, method: 'GET', body: null};
 }
+// The node, or anything in front of it, chooses this value. A reader would not wait
+// longer than a minute, so a larger value is passed on as one minute.
 function retryAfterHeader(value, now) {
   if (typeof value !== 'string' || value.length > 128) return null;
   const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - now) / 1000);
-  return Number.isFinite(seconds) && seconds >= 0 ? String(Math.min(86_400, seconds)) : null;
+  return Number.isFinite(seconds) && seconds >= 0 ? String(Math.min(60, seconds)) : null;
 }
 export async function proxyResponse(request, {fetchImpl = fetch, timeoutMs, now = Date.now} = {}) {
   const headers = {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, max-age=0',
