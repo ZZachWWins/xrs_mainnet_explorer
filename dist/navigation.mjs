@@ -176,6 +176,9 @@ export function activeSection(pathname, {blocks = false} = {}) {
   for (const [section, detail] of [['/transactions', 'tx'], ['/balances', 'account'], ['/tokens', 'token'], ['/contracts', 'contract']]) {
     if (pathname === section || new RegExp(`^/${detail}/[^/]+$`).test(pathname)) return section;
   }
+  // One validator belongs to the validators list, and the watchlist to the wallets list.
+  if (/^\/validator\/[^/]+$/.test(pathname)) return '/validators';
+  if (pathname === '/watchlist') return '/balances';
   return ['/pools', '/validators', '/stats'].includes(pathname) ? pathname : null;
 }
 

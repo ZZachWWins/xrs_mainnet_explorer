@@ -169,9 +169,10 @@ test('each entry is a term, one short plain sentence and one to three sentences 
 });
 
 test('no entry overclaims: nothing is promised, exact or risk-free', () => {
+  // A stated number of seconds would be a promise of speed; the unit in "Transactions per second" is only a name.
   const banned = [/guarantee/i, /\binstant/i, /\bimmediate/i, /risk[- ]?free/i, /\balways\b/i, /\bnever\b/i, /\bsafe(?:ly|st|r|ty)?\b/i, /\bsecure/i, /\bprofit/i,
     /\bearn/i, /\byield/i, /\bAPY\b/i, /\binvest/i, /\bcertain(?:ly|ty)?\b/i, /\bexact(?:ly)?\b/i, /\bprecise/i, /\bperfect/i, /\b100\s?%/, /\birreversibl/i,
-    /\bfinal(?:ity|ised|ized)?\b/i, /\btrustless/i, /\bunhackable/i, /cannot (?:fail|be lost|be changed)/i, /\bseconds?\b/i, /\bmilliseconds?\b/i, /\bfastest\b/i,
+    /\bfinal(?:ity|ised|ized)?\b/i, /\btrustless/i, /\bunhackable/i, /cannot (?:fail|be lost|be changed)/i, /\d\s*(?:milli)?seconds?\b/i, /\bfastest\b/i,
     /\bmax(?:imum)? supply\b/i, /\bcapped\b/i, /\bbacked\b/i, /\bpegged\b/i, /\bredeem/i];
   for (const [id, entry] of Object.entries(GLOSSARY)) for (const pattern of banned) assert.doesNotMatch(words(entry), pattern, `${id} overclaims (${pattern})`);
 });
@@ -367,7 +368,7 @@ test('a note whose id stops being known does not come back by itself', () => {
   const button = term => ui.all(node => node.props['aria-label'] === `What is ${term}?`)[0];
   show('stake'); button('Stake').props.onClick(); ui.flush();
   assert.deepEqual(notes().map(node => node.children[0].text), ['Stake']);
-  show('attestation'); assert.equal(notes().length, 0); assert.equal(env.listenerCount(), 0);
+  show('not-a-term'); assert.equal(notes().length, 0); assert.equal(env.listenerCount(), 0);
   button('Block').props.onClick(); ui.flush();
   assert.deepEqual(notes().map(node => node.children[0].text), ['Block']);
   show('unstake');

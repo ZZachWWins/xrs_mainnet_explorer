@@ -151,6 +151,8 @@
     {"text": "Copy to address"},
     {"text": "Loading blocks…", "note": "src/bootstrap.mjs `Loading ${viewName}…` (one per first path segment) and src/history-views.mjs `Loading ${title.toLowerCase()}…`"},
     {"text": "Loading history…"},
+    {"text": "Loading validator…"},
+    {"text": "Loading the watchlist…"},
     {"text": "Loading transactions…"},
     {"text": "Loading transaction…"},
     {"text": "Loading block…"},
@@ -195,6 +197,7 @@
     {"text": "Data delayed"},
     {"text": "Verification required"},
     {"text": "the archive", "note": "src/bootstrap.mjs VIEW_NAMES: only ever inside 'Loading the archive…'"},
+    {"text": "the watchlist", "note": "src/bootstrap.mjs VIEW_NAMES: only ever inside 'Loading the watchlist…'"},
     {"text": "Fiat", "note": "src/experience.mjs part(): a component name, never page text"},
     {"text": "Hint"},
     {"text": "Term"}

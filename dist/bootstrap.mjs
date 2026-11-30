@@ -13,7 +13,7 @@ const NETWORK_NAMES = Object.freeze(['mainnet', 'testnet']);
 // The startup heading names the view from this fixed list; the address bar is never echoed.
 const VIEW_NAMES = Object.freeze({'': 'blocks', block: 'block', tx: 'transaction', transactions: 'transactions', account: 'account',
   balances: 'balances', tokens: 'tokens', token: 'token', contracts: 'contracts', contract: 'contract', pools: 'pools',
-  validators: 'validators', stats: 'statistics', history: 'the archive'});
+  validators: 'validators', validator: 'validator', watchlist: 'the watchlist', stats: 'statistics', history: 'the archive'});
 const CORE = Object.freeze(['./network.mjs', './explorer-api.mjs', './view-loaders.mjs', './navigation.mjs', './history-client.mjs',
   './history-views.mjs', './chain-time.mjs', './experience.mjs', './connection-recovery.mjs']);
 
@@ -55,6 +55,19 @@ export function showStartupFailure({document, location}) {
 // The Network page's own modules (its charts and live figures) are fetched only when the
 // page is opened, so no other page waits for them.
 const NETWORK_PAGE_WAIT_MS = 10_000;
+/**
+ * Pages kept as modules of their own, each fetched the first time one of its addresses is opened.
+ * `create(React, tools)` returns the page component, which is told which of its views to draw
+ * (`view`) and the compiled view to fall back to (`Fallback`).
+ */
+export const PAGE_MODULES = Object.freeze({
+  // Tokens, one token, pools, contracts and one contract.
+  XerisExplorerMarket: Object.freeze({module: './market-views.mjs', create: 'createMarketViews'}),
+  // The validators list and one validator.
+  XerisExplorerValidators: Object.freeze({module: './validator-views.mjs', create: 'createValidatorViews'}),
+  // The wallets list and the reader's own watchlist.
+  XerisExplorerWallets: Object.freeze({module: './wallets-views.mjs', create: 'createWalletsViews'}),
+});
 
 /**
  * A route whose page arrives later. `load()` resolves to the page component. Until then a
@@ -62,7 +75,7 @@ const NETWORK_PAGE_WAIT_MS = 10_000;
  * route shows `Fallback` (the compiled view) instead, so the explorer keeps working. A failed
  * load is not final: that visit to the page keeps the compiled view, and the next one tries again.
  */
-export function lazyRoute(React, load) {
+export function lazyRoute(React, load, {loading = 'Loading the network page…', className = 'network'} = {}) {
   const h = React.createElement;
   let page = null, pending = null;
   // Resolves to whether the page is there. After a failure nothing is remembered, so the next call loads afresh.
@@ -89,8 +102,8 @@ export function lazyRoute(React, load) {
     }, []);
     const Fallback = props?.Fallback ?? null;
     if (failed) return Fallback ? h(Fallback) : null;
-    if (!page) return h('main', {className: 'network', 'aria-busy': 'true'},
-      h('div', {className: 'view-loading', role: 'status'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), h('span', null, 'Loading the network page…')));
+    if (!page) return h('main', {className, 'aria-busy': 'true'},
+      h('div', {className: 'view-loading', role: 'status'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), h('span', null, loading)));
     return Guard ? h(Guard, {Fallback}, h(page, props)) : h(page, props);
   }
   Route.preload = begin;
@@ -326,6 +339,14 @@ if (network) {
   window.XerisExplorerNetwork = (React, Link, useNavigate) => lazyRoute(React, () => loadNetworkModule()
     .then(({createNetworkViews}) => createNetworkViews(React, Link, useNavigate, {api, history: historyClient, blockTimes, kit: kitFor(React), network, storage: timeStorage})));
   if (startupViewName(location.pathname) === 'statistics') void loadNetworkModule().catch(() => { /* the route shows the compiled view */ });
+  // The other pages kept as modules. Each gets the same tools; the bundle hands over its router's own hooks.
+  for (const [name, page] of Object.entries(PAGE_MODULES)) {
+    let loaded = null;
+    const load = () => loaded ??= withDeadline(importModule(page.module), NETWORK_PAGE_WAIT_MS, timers).catch(error => { loaded = null; throw error; });
+    window[name] = (React, Link, useNavigate, useParams, useLocation) => lazyRoute(React, () => load().then(module =>
+      module[page.create](React, {Link, useNavigate, useParams, useLocation, api, history: historyClient, blockTimes, kit: kitFor(React), network,
+        storage: timeStorage, importModule})), {loading: 'Loading…', className: 'history-view'});
+  }
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {

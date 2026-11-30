@@ -29,7 +29,8 @@ OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i
                     'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')
 # Modules of one page, published but never preloaded: bootstrap.mjs fetches them when that
 # page opens, so they cannot slow the first paint of any other page.
-PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs')
+PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs',
+                'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs')
 PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text', 'ui_numbers')
 # A classic script, so it still runs when the module graph cannot load at all.
 STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the loader turns into a short
@@ -276,6 +277,15 @@ def build(dist=DIST):
         # The Network page; the compiled view stays as its fallback. typeof keeps the route table
         # readable on its own (the route tests evaluate it without the page's constants).
         'path:"/stats",element:a.jsx(lv,{})': 'path:"/stats",element:a.jsx(typeof XerisNetworkRoute==="function"?XerisNetworkRoute:lv,{Fallback:lv})',
+        # Pages kept as modules of their own (src/bootstrap.mjs PAGE_MODULES). Each is told which view to draw,
+        # and keeps the compiled view as its fallback.
+        'path:"/tokens",element:a.jsx(iv,{})': 'path:"/tokens",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:iv,{view:"tokens",Fallback:iv})',
+        'path:"/token/:id",element:a.jsx(cv,{})': 'path:"/token/:id",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:cv,{view:"token",Fallback:cv})',
+        'path:"/contracts",element:a.jsx(uv,{})': 'path:"/contracts",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:uv,{view:"contracts",Fallback:uv})',
+        'path:"/contract/:id",element:a.jsx(dv,{})': 'path:"/contract/:id",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:dv,{view:"contract",Fallback:dv})',
+        'path:"/pools",element:a.jsx(pv,{})': 'path:"/pools",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:pv,{view:"pools",Fallback:pv})',
+        'path:"/validators",element:a.jsx(mv,{})': 'path:"/validators",element:a.jsx(typeof XerisValidatorsRoute==="function"?XerisValidatorsRoute:mv,{view:"validators",Fallback:mv})',
+        'path:"/balances",element:a.jsx(nv,{})': 'path:"/balances",element:a.jsx(typeof XerisWalletsRoute==="function"?XerisWalletsRoute:nv,{view:"wallets",Fallback:nv})',
     }
     for before, after in routes.items():
         if code.count(before) != 1: raise RuntimeError('Archive route boundary changed: ' + before)
@@ -283,13 +293,21 @@ def build(dist=DIST):
     extra = ','.join('a.jsx(Ce,{path:' + json.dumps(path) + ',element:a.jsx(XerisHistoryRoute,{kind:' + json.dumps(kind) + '})})'
         for path, kind in [('/history','blocks'),('/history/blocks','blocks'),('/history/transactions','transactions'),
             ('/history/block/:id','block'),('/history/transaction/:id','transaction'),('/history/address/:id','address')])
+    # Addresses the compiled bundle never had: one validator (a validator is a wallet, so the wallet page is its
+    # fallback) and the reader's watchlist (the wallets list is its fallback).
+    extra += (',a.jsx(Ce,{path:"/validator/:address",element:a.jsx(typeof XerisValidatorsRoute==="function"?XerisValidatorsRoute:ov,{view:"validator",Fallback:ov})})'
+              ',a.jsx(Ce,{path:"/watchlist",element:a.jsx(typeof XerisWalletsRoute==="function"?XerisWalletsRoute:nv,{view:"watchlist",Fallback:nv})})')
     anchor = 'a.jsxs(Wh,{children:['
     if code.count(anchor) != 1: raise RuntimeError('Archive router boundary changed')
     code = code.replace(anchor, anchor + extra + ',')
     # Qd is the bundle's useNavigate: a chart mark opens its block the way a link does.
     if code.count('function Qd(){let{isDataRoute:e}') != 1: raise RuntimeError('Navigation hook boundary changed')
     code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr),'
-        'XerisNetworkRoute=typeof window.XerisExplorerNetwork==="function"?window.XerisExplorerNetwork(v,A,Qd):({Fallback})=>a.jsx(Fallback,{});function hv(){', 1)
+        'XerisNetworkRoute=typeof window.XerisExplorerNetwork==="function"?window.XerisExplorerNetwork(v,A,Qd):({Fallback})=>a.jsx(Fallback,{}),'
+        # $r is the bundle's useParams and Dr its useLocation: a page module reads its own address with them.
+        'XerisPage=name=>typeof window[name]==="function"?window[name](v,A,Qd,$r,Dr):({Fallback})=>a.jsx(Fallback,{}),'
+        'XerisMarketRoute=XerisPage("XerisExplorerMarket"),XerisValidatorsRoute=XerisPage("XerisExplorerValidators"),'
+        'XerisWalletsRoute=XerisPage("XerisExplorerWallets");function hv(){', 1)
     # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
     # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
     for name in PATCH_MODULES:

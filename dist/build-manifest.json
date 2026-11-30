@@ -4,7 +4,7 @@
   "default_network": "mainnet",
   "read_only": true,
   "source_sha256": "89bf6570f6418a00dba59b2b4f6b5a141076e8b5bd95316bd103c14ee7e3df47",
-  "patched_ui_sha256": "41f761580f5cd11661f2881fc1bd15106962852add6af3dea71bf833b69e3bb7",
+  "patched_ui_sha256": "551e50c111594820086fd298844e4d978da4f01a68a72202f5c6b389fd57ee38",
   "asserted_ui_corrections": 243,
   "network_state": "URL query; no persisted data or cross-network fallback",
   "patch_modules": [
@@ -18,8 +18,8 @@
     "accounts.mjs": "2ebd4e4a688ce2b65df45bf53625ded9166053bd9a6a8754ad750bea03668931",
     "activity.mjs": "b9c10cb2f4db9f338283965a661aa8c0ee3faae2f243d6d8a5fb0cb0d79eac4e",
     "assets/explorer-ui.css": "8b0584ef629031c6d226e5a064967b9da8f82045ed72baabdae933a8e35b8f47",
-    "assets/explorer-ui.js": "41f761580f5cd11661f2881fc1bd15106962852add6af3dea71bf833b69e3bb7",
-    "bootstrap.mjs": "a85f447de88b7dc05199648cf6115131ec4aaf2dda69911ee34d9a8abc69e910",
+    "assets/explorer-ui.js": "551e50c111594820086fd298844e4d978da4f01a68a72202f5c6b389fd57ee38",
+    "bootstrap.mjs": "61d8bfade1c4d81abb51eaf1c42ae2c92703b5879a4d83e0ec308b2bd04b5119",
     "chain-time.mjs": "6005b457c6558d19c66112e40b5602beecb3ca9b01946d3302e3e509180a1ae1",
     "charts.mjs": "82e0dae3a020a81c8656d08aa5661a622728cd1c5c995c269ce36a136cad045c",
     "connection-recovery.mjs": "e0e42a04fd28671e433aa55289ce7696433fae6852ba32702c83d296d4f311b3",
@@ -30,7 +30,7 @@
     "explorer.css": "55e06096b214412af10f3dac99e013265df5b642af8d07e12b85707d30934cfe",
     "favicon.ico": "d951f8a121c9f65f89fbc992e259559d67862fc6c765e266d9ac26729c442e7d",
     "footer.mjs": "2fb668df364b1dd4a85623d5e107356540aa283593720a1b8da2c5684228c8dd",
-    "glossary.mjs": "15ac5b07f258a8aab5d056ab233ac176e0c676ac37c443c3c63b6bc66327aa81",
+    "glossary.mjs": "12704d3b7f782219ce427fca8aeb00e5d6eac271041a4961e80627eaaa241071",
     "history-client.mjs": "d7b2c4288f0c2244492fce7f4dc0522c7c5672972fd52f82fba87594873c17ec",
     "history-views.mjs": "71baf558c3df6887bf2ddcf34cc06e5dc5f7b03d63ac07ab1e2376a031a1c221",
     "i18n.mjs": "d573c18195c23cf2ac108e53a4c0c56202f5aed91b12cc0bd5ee8a1e3d9a8a1c",
@@ -52,9 +52,10 @@
     "locales/zh.json": "081143df42198ff1cb7a53b518d982dfc29f7b0ba0d6d013062ba641383154ed",
     "logos/logodark.png": "63cffb851db33a2aae86e371fadcb60b437399ef233652859476b3138837caf7",
     "logos/logolight.png": "36e919d13ff6a0b16265f55e088b705ee26f8e7cb9432173058e49a722e14167",
+    "market-views.mjs": "2bee775b4fc280648875f0895478f23c03e18d8254f6cee122a525622ce8d6a3",
     "money-views.mjs": "d40cb0339deacdc07f548bd77235c9f91f3528a9145688345f63c4649e7bfe22",
     "money.mjs": "c32917cae95f43239a41af9117e253a0f0a1ec5d22467c40295fb58d7ca21d5f",
-    "navigation.mjs": "6238275296a93b805c39b9ce4ad826062acc4eed1650a7e6efc92193d9837568",
+    "navigation.mjs": "0d5385b5d6aa54ff72704226326d4093817f6ff53ab152185eb914b7924a6467",
     "network-views.mjs": "9e8f5ab49d7010720989cf21d437bb737c2f4a268b1936a2d0b10f65b00ede8e",
     "network.mjs": "ed9380e84bb71ee44811b3b1b872ba28c02032497e272617e8c1536d67c07638",
     "numbers.mjs": "7a2d137f84cf110201911b217eb4377f4cd59d0a97f76a3cf25852f174e0113c",
@@ -65,8 +66,10 @@
     "telemetry.mjs": "44691eca9b1055407afebe0a1b7ef1a32f8871426c9463179b6525ca15402622",
     "theme-core.js": "36103d310e7013d3a6e5161230c73a8d04fdae8f2be38cf86713d5939962ce17",
     "theme.mjs": "0b0f9981da02f4c0f62477e492cba60535b689875168ed64bf816daf286c79d0",
+    "validator-views.mjs": "9d258812a6792a92ccba81ec9466fc21d30d4f38a2b1d920998101cdd42b1d62",
     "view-loaders.mjs": "04a15b9b59591120ad7c50fbe7c6ee20e4878fdae5fba72505c6f6a3456015f7",
     "wallet-insights.mjs": "1d70ec42d682e34cfee050ac1173b22695dd367ae3e7a4cd4942f93a06d0dad7",
-    "wallet-views.mjs": "4c2a2bdf41c21e233d0b28eb0edcce515f539f5cefe64a63cf9b2fdff7a94a4a"
+    "wallet-views.mjs": "4c2a2bdf41c21e233d0b28eb0edcce515f539f5cefe64a63cf9b2fdff7a94a4a",
+    "wallets-views.mjs": "69e79c85160e8b00d211e3ac9c8e35aefd15be329478a3c27071c27aae32b0c9"
   }
 }
