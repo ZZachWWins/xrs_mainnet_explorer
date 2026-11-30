@@ -1,0 +1,42 @@
+/* Values in the reader's currency and name tags that ui_money.py adds to the
+   recovered compiled views. Every colour is a design token, so the light and dark
+   themes stay in step. Where there is no value the amount stands alone and still
+   looks finished. Nothing here animates. */
+
+/* Wallet page: the address with its name tag beside it. */
+.wallet-identity{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;min-width:0;max-width:100%}
+.wallet-identity>div{min-width:0;max-width:100%}
+.wallet-identity .name-tag{flex:0 0 auto;margin-left:0}
+@media(min-width:768px){.wallet-identity{justify-content:flex-start}}
+
+/* Wallet page: the balance in the reader's currency, directly under the balance,
+   then the price of 1 XRS. The XRS amount stays the larger figure: it is what the
+   chain records. Where the balance card sits beside the facts card it keeps the
+   height of both lines before the price arrives, so the cards do not grow when it
+   does. In one column an empty line would only be a hole, so none is kept. */
+.wallet-value,.wallet-value-line,.wallet-value-rate{margin:0}
+#root .wallet-value-amount{color:var(--x-text);font:700 26px/36px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.wallet-value-rate{color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif}
+.wallet-value-rate:not(:empty){margin-top:2px}
+@media(min-width:768px){.wallet-value{min-height:60px}}
+@media(max-width:767px){#root .wallet-value-amount{font-size:22px;line-height:32px}}
+
+/* Wallet facts (stake, blocks proposed): the figure on the right, any value under it. */
+.wallet-fact{color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+
+/* A whole-XRS figure with its short value underneath (network totals). */
+.money-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.money-stack>.fiat-secondary{margin-inline-start:0}
+
+/* An amount with its value underneath keeps the height of both lines before the
+   price arrives, so a table row never grows when it does. Until then the amount
+   sits in the middle of that height, level with the rest of its row. */
+.xrs-with-fiat.stacked.value-room{display:inline-grid;align-content:start;min-height:calc(1lh + .125em + 1.35 * max(.8125em, 12px))}
+td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-room{align-content:center}
+
+/* Wallets list: the address and its name tag stay together, left of the copy button. */
+.accounts-identity{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.accounts-identity>a{min-width:0}
+.accounts-identity .name-tag{flex:0 0 auto;margin-left:0}
+/* The value column keeps its width while the price loads, so the other columns stay put. */
+@media(min-width:768px){.accounts-table td.accounts-usd{min-width:148px}}
