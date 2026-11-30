@@ -1351,9 +1351,9 @@ def valid_before(kind, before):
     return False
 
 
-# White space trimmed from the ends of search text: the space separators (Zs) and the
-# characters the site's String.prototype.trim also removes.
-SEARCH_SPACE = '\t\n\x0b\x0c\r  ﻿'
+# Unicode's White_Space characters that are not in category Zs (those are found by category).
+# U+FEFF is not white space.
+SEARCH_SPACE = '\t\n\x0b\x0c\r\x85\u2028\u2029'
 
 
 def search_trim(value):

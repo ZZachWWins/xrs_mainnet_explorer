@@ -91,7 +91,7 @@ test('IDs, cursors and searched text each have their own rule', () => {
 });
 test('searched text follows every case of the one written rule, token_search.json', () => {
   const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
-  assert.equal(vectors.length, 35);
+  assert.equal(vectors.length, 37);
   for (const {in: text, out} of vectors) assert.equal(searchText(text), out, JSON.stringify(text));
   // Over 1,024 UTF-16 units is refused before anything else, even when trimming would leave a name.
   assert.equal(searchText(' '.repeat(1020) + 'PEPE'), 'PEPE');

@@ -2,7 +2,7 @@
  "about": "The one rule for text that may be searched as a token name. The site (src/token-ids.mjs searchText) and the archive (services/history-index/token_tables.py) each implement these steps and must give every 'out' below for its 'in' (null: the text cannot be searched). Read by tests only; the archive host does not need this file.",
  "steps": [
   "1. Unicode NFKC.",
-  "2. Remove white space from both ends. If the text then starts with '$', remove that one '$' and remove white space from both ends again.",
+  "2. Remove white space from both ends. White space is Unicode's White_Space list (tab, line feed, vertical tab, form feed, carriage return, U+0085, U+2028, U+2029 and every space character); U+FEFF is not white space. If the text then starts with '$', remove that one '$' and remove white space from both ends again.",
   "3. The text must now be 1 to 64 characters (code points) long.",
   "4. Every character must be a letter (general category L), a digit (N), a space (U+0020), '_' or '-', or a combining mark of category Mn or Mc that comes right after a letter, a digit or another such mark.",
   "5. At least one character must be a letter or a digit.",
@@ -148,6 +148,14 @@
   },
   {
    "in": "\ud83d\ude00",
+   "out": null
+  },
+  {
+   "in": "\u0085PEPE\u2028",
+   "out": "PEPE"
+  },
+  {
+   "in": "\ufeffPEPE",
    "out": null
   }
  ]

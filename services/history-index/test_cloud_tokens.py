@@ -1100,12 +1100,14 @@ class RouteTests(unittest.TestCase):
 
     def test_the_search_text_follows_the_one_shared_rule(self):
         rule = json.loads((ROOT / 'token_search.json').read_text('utf-8'))
-        self.assertEqual(len(rule['vectors']), 35)
+        self.assertEqual(len(rule['vectors']), 37)
         for case in rule['vectors']:
             self.assertEqual(tokens.search_text(case['in']), case['out'], case['in'])
-        for value in (None, 5, ['PEPE'], 'a' * 1025, '\U0001f600' * 513, '\ud800a', '\x1cPEPE', 'PEPE\x85'):
+        for value in (None, 5, ['PEPE'], 'a' * 1025, '\U0001f600' * 513, '\ud800a', '\x1cPEPE', 'PEPE\ufeff'):
             self.assertIsNone(tokens.search_text(value), value)
         self.assertEqual(tokens.search_text(' ' * 1000 + 'PEPE' + ' ' * 20), 'PEPE')
+        # U+0085 is in Unicode's white-space list, as the site trims it; U+FEFF is not.
+        self.assertEqual(tokens.search_text('PEPE\x85'), 'PEPE')
         # The route searches with the text after the rule's second step.
         self.put([('another', 'QQQ', 'Moonbeam', 7), ('pepe1', 'PEPE', 'Pepe', 8)])
         with patch.object(tokens, 'search_text', wraps=tokens.search_text) as checked:

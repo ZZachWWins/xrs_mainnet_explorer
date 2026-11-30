@@ -350,7 +350,7 @@ test('the search text rule: loose (the browser) turns text into its searched for
 
 test('the archive client and the Function follow the shared name-search cases', async () => {
   const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
-  assert.equal(vectors.length, 35);
+  assert.equal(vectors.length, 37);
   const {handle, urls} = fn(path => path.startsWith('/tokens/search?q=') ? reply(envelope([], {more: false})) : archive()(path));
   for (const {in: text, out} of vectors) {
     const label = JSON.stringify(text);
