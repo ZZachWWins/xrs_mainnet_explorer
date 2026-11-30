@@ -10,7 +10,7 @@ test('search routes exact identifiers without a remote discovery request',()=>{
   assert.equal(searchDestination('4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL'),'/account/4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL');
 });
 test('ambiguous, oversized, unsafe and malformed search terms remain in the form',()=>{
-  for(const [value,scope] of [['plain','auto'],['<script>','token'],['../../path','contract'],['https://other.example','token'],['9007199254740992','block'],['0invalid','account'],['x'.repeat(129),'token']])assert.throws(()=>searchDestination(value,scope));
+  for(const [value,scope] of [['4p897nUzAxU9xbaQH69fa3','auto'],['Wrapped XRS','contract'],['<script>','token'],['../../path','contract'],['https://other.example','token'],['9007199254740992','block'],['0invalid','account'],['x'.repeat(129),'token']])assert.throws(()=>searchDestination(value,scope));
 });
 
 import {createNavigation,activeSection,pageTitle,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
@@ -111,7 +111,7 @@ test('the browser tab names the page: a section, a record, or the site itself on
 });
 test('search errors are associated with the field and clear on edits without navigating',()=>{
   const harness=navigationHarness();let tree=harness.render();
-  one(tree,node=>node.type==='input').props.onChange({target:{value:'ambiguous'}});tree=harness.render();one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+  one(tree,node=>node.type==='input').props.onChange({target:{value:'4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLo0'}});tree=harness.render();one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
   assert.equal(one(tree,node=>node.type==='input').props['aria-invalid'],true);assert.equal(one(tree,node=>node.props.role==='alert').props.id,'explorer-search-error');assert.deepEqual(harness.navigations,[]);
   one(tree,node=>node.type==='input').props.onChange({target:{value:'027201'}});tree=harness.render();
   assert.equal(one(tree,node=>node.type==='input').props['aria-invalid'],false);assert.equal(nodes(tree,node=>node.props.role==='alert').length,0);assert.deepEqual(harness.navigations,[]);
@@ -162,6 +162,8 @@ test('startup completion hands skip focus to content only while the loader still
 // ---- Plain-language sections, guided search and pasted links. All identifiers below are synthetic. ----
 const ADDRESS='4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL',SIGNATURE='Sig'.repeat(29),HASH='ab12'.repeat(16),ORIGIN='https://explorer.example';
 const SAME_EXPLORER_PATH=/^\/(?:block|account|tx|token|contract|history\/block)\/[A-Za-z0-9_-]{1,128}$/;
+// The Tokens page's name search: one q, percent-encoded, nothing else.
+const NAME_SEARCH_PATH=/^\/tokens\?q=(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-F]{2}){1,600}$/;
 const text=node=>typeof node==='string'?node:(node.children||[]).map(text).join(' ');
 const type=(harness,value)=>{one(harness.render(),node=>node.type==='input').props.onChange({target:{value}});return harness.render();};
 function withLocation(value,run){
@@ -237,14 +239,17 @@ test('the hint says what is missing, and submitting gives the same sentence as a
   const TIP='Looking for a token, contract or pool? Choose its type first.';
   for(const [value,scope,options,kind,message,tip,progress] of [
     [ADDRESS.slice(0,20),'auto',{},'partial','Wallet addresses are 32–44 characters.',TIP,{length:20,needed:32}],
-    ['usdc','auto',{},'partial','Wallet addresses are 32–44 characters.',TIP,{length:4,needed:32}],
-    ['plain','auto',{},'unclear','This is not a wallet address, transaction signature or block number.',TIP,null],
+    [ADDRESS.slice(0,31),'auto',{},'partial','Wallet addresses are 32–44 characters.',TIP,{length:31,needed:32}],
     [ADDRESS.slice(0,43)+'0','auto',{},'lookalike','Wallet addresses and transaction signatures never contain zero, capital O, capital I or lowercase L.','Please check for a typing mistake.',null],
     [SIGNATURE.slice(0,60),'auto',{},'between','Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).',null,null],
     [SIGNATURE+'Sig','auto',{},'tx-long','Too long for a transaction signature. They are 85–88 characters.',null,null],
     ['4p89…nLoL','auto',{},'shortened','This looks shortened. Paste the full wallet address or transaction signature.',null,null],
     ['4p89...nLoL','account',{},'shortened','This looks shortened. Paste the full wallet address or transaction signature.',null,null],
-    ['two words','auto',{},'characters','Wallet addresses and transaction signatures contain only letters and numbers.',null,null],
+    ['two.words','auto',{},'characters','Wallet addresses and transaction signatures contain only letters and numbers.',null,null],
+    ['two words!','auto',{},'characters','Wallet addresses and transaction signatures contain only letters and numbers.',null,null],
+    ['x'.repeat(40)+' y'.repeat(20),'auto',{},'characters','Wallet addresses and transaction signatures contain only letters and numbers.',null,null],
+    ['Wrapped XRS','contract',{},'id-characters','Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.',null,null],
+    ['Wrapped XRS','pool',{},'id-characters','Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.',null,null],
     [HASH,'auto',{},'hash-unavailable','Blocks cannot be found by their hash on this network.','Enter the block number instead.',null],
     ['ab'.repeat(32),'auto',{},'hash-unavailable','Blocks cannot be found by their hash on this network.','Enter the block number instead.',null],
     [ADDRESS.slice(0,31),'account',{},'account-short','Wallet addresses are 32–44 characters.',null,{length:31,needed:32}],
@@ -286,8 +291,8 @@ test('the hint is ready exactly when the search would open a page, and every pag
       const hint=searchHint(value,scope,options);let path=null,failure=null;
       try{path=searchDestination(value,scope,options);}catch(error){failure=error;}
       if(path!==null){
-        opened++;assert.equal(hint.ready,true);assert.match(path,SAME_EXPLORER_PATH);
-        assert.equal(new URL(path,ORIGIN).origin,ORIGIN);assert.equal(new URL(path,ORIGIN).pathname,path);
+        opened++;assert.equal(hint.ready,true);assert.match(path,path.startsWith('/tokens?')?NAME_SEARCH_PATH:SAME_EXPLORER_PATH);
+        const url=new URL(path,ORIGIN);assert.equal(url.origin,ORIGIN);assert.equal(url.pathname+url.search,path);
       } else {
         declined++;assert.ok(failure instanceof Error&&typeof failure.code==='string'&&failure.message.length>10);
         if(value.trim())assert.deepEqual([hint.ready,hint.kind,hint.message],[false,failure.code,failure.message]);else assert.equal(hint,null);
@@ -319,6 +324,16 @@ function referenceDestination(value,scope='auto',{history=false}={}) {
   if(scope==='pool')return `/contract/${encodeURIComponent(text)}`;
   return `/${scope}/${encodeURIComponent(scope==='block'?String(BigInt(text)):text)}`;
 }
+// The name-search rule of the design, written out on its own: only "Any type" or "Token"; letters of any script, digits, spaces,
+// "_" and "-" after one leading "$"; 1 to 64 characters; and never base58 text that could be an address typed with a typo.
+function referenceNameSearch(value,scope) {
+  if(scope!=='auto'&&scope!=='token')return null;
+  const raw=value.trim();
+  if(scope==='auto'&&/^[1-9A-HJ-NP-Za-km-z]+$/.test(raw)&&raw.length>=20)return null;
+  if(scope==='auto'&&/^[A-Za-z0-9]+$/.test(raw)&&raw.length>=32)return null;
+  let q=value.normalize('NFKC').trim();if(q.startsWith('$'))q=q.slice(1).trim();
+  return /^[\p{L}\p{N} _-]{1,64}$/u.test(q)?'/tokens?q='+encodeURIComponent(q):null;
+}
 test('typed identifiers are accepted or declined exactly as the original rules decide',()=>{
   const alphabet=['1','9','0','A','O','I','l','z','a','f','F','_','-',' ','.','…','/','%','é'];
   let seed=20261130;const next=bound=>{seed=(Math.imul(seed,1103515245)+12345)>>>0;return seed%bound;};
@@ -329,17 +344,19 @@ test('typed identifiers are accepted or declined exactly as the original rules d
     // Mostly identifier characters with the occasional look-alike or symbol.
     corpus.push(Array.from({length},()=>alphabet[next(8)===0?next(alphabet.length):[0,1,3,7,8,9][next(6)]]).join(''));
   }
-  let accepted=0,declined=0;
+  let accepted=0,declined=0,named=0;
   for(const value of corpus)for(const scope of ['auto','block','account','tx','token','contract','pool','nonsense','__proto__','constructor'])for(const history of [false,true])
     for(const origin of [undefined,ORIGIN]) {
       let expected=null,actual=null;
       try{expected=referenceDestination(value,scope,{history});}catch{expected=null;}
       try{actual=searchDestination(value,scope,{history,origin});}catch{actual=null;}
       if(/^https?:\/\//i.test(value.trim())){assert.equal(expected,null);assert.equal(actual,null);}
+      // A name search only ever takes text the identifier rules decline.
+      if(expected===null&&actual!==null){assert.equal(actual,referenceNameSearch(value,scope),JSON.stringify([value,scope,history]));named++;continue;}
       assert.equal(actual,expected,JSON.stringify([value,scope,history]));
       if(actual===null)declined++;else accepted++;
     }
-  assert.ok(accepted>300&&declined>3000,`${accepted} accepted, ${declined} declined`);
+  assert.ok(accepted>300&&declined>3000&&named>50,`${accepted} accepted, ${declined} declined, ${named} named`);
 });
 
 test('a pasted link to a page of this explorer is reduced to the identifier it names',()=>{
@@ -578,7 +595,7 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
     // The header also asks once whether the screen is narrow; the keyboard question is the pointer one.
     assert.deepEqual(queries.filter(query=>!/^\(max-width: \d+px\)$/.test(query)),['(pointer: coarse)']);
     // A search that opens nothing leaves the reader in the field with the explanation.
-    assert.deepEqual(run(()=>({matches:true}),'not this'),[0,0]);
+    assert.deepEqual(run(()=>({matches:true}),'not.this'),[0,0]);
     assert.deepEqual(run(()=>({matches:false}),'27201'),[0,1]);
     assert.deepEqual(run(()=>{throw new Error('unsupported');},'27201'),[0,1]);
     assert.deepEqual(run(undefined,'27201'),[0,1]);
@@ -653,4 +670,110 @@ test('the search hint is the longest wording that fits the field, whatever the l
   const copies = one(tree, node => node.props.className === 'explorer-search-hints');
   assert.equal(copies.props.hidden, true); assert.equal(copies.props['aria-hidden'], 'true');
   assert.deepEqual(copies.children.map(text), ['Search by wallet address, transaction or block number', 'Search the network', 'Search']);
+});
+
+// ---- Token names in the header search (design 1.1). Every name below is made up. ----
+const NAME_HINT='Press Enter to look for tokens with this name.',NAME_TIP='Or press Enter to look for tokens with this name.';
+test('names, names with spaces, a leading $ and any script go to the Tokens name search',()=>{
+  for(const [value,q] of [['Wrapped XRS','Wrapped XRS'],['  Pepe Coin ','Pepe Coin'],['$MVMNT','MVMNT'],['$PEPE','PEPE'],['$ pepe','pepe'],['ペペ','ペペ'],
+    ['Пепе','Пепе'],['хUSDC','хUSDC'],['ＰＥＰＥ','PEPE'],['MVMNT','MVMNT'],['usdc','usdc'],['plain','plain'],['MVMNT0','MVMNT0'],['Moon_Dog 2','Moon_Dog 2'],
+    ['moon-dog x','moon-dog x'],['a','a'],['Pepe '.repeat(12)+'Coin','Pepe '.repeat(12)+'Coin'],['1 2','1 2'],[ADDRESS.slice(0,19),ADDRESS.slice(0,19)]]) {
+    const path=searchDestination(value);
+    assert.equal(path,'/tokens?q='+encodeURIComponent(q),value);assert.match(path,NAME_SEARCH_PATH);
+    assert.equal(new URL(path,ORIGIN).searchParams.get('q'),q,value);
+    // The Token type sends the same text there too; Contract and Pool never do.
+    if(!/^[A-Za-z0-9_-]+$/.test(value.trim()))assert.equal(searchDestination(value,'token'),path,value);
+    for(const scope of ['contract','pool','account','tx','block']) {
+      let opened=null;try{opened=searchDestination(value,scope);}catch{opened=null;}
+      assert.ok(opened===null||!opened.startsWith('/tokens'),`${scope}: ${value}`);
+    }
+  }
+  for(const value of ['Wrapped XRS','$PEPE','ペペ','Pepe Coin','MVMNT0']) {
+    assert.deepEqual({...searchHint(value)},{ready:true,kind:'name',message:NAME_HINT,tip:null,progress:null},value);
+  }
+  // A full token ID still opens the token, and the other identifiers their pages.
+  assert.equal(searchDestination('lp_mvmnt_764612'),'/token/lp_mvmnt_764612');
+  assert.equal(searchDestination('xeris_usdc'),'/token/xeris_usdc');
+  assert.equal(searchDestination('MVMNT','token'),'/token/MVMNT');
+  assert.equal(searchDestination(ADDRESS),'/account/'+ADDRESS);
+  assert.equal(searchDestination('27201'),'/block/27201');
+});
+
+test('address typos and text a name search cannot take keep their errors',()=>{
+  const LOOKALIKE='Wallet addresses and transaction signatures never contain zero, capital O, capital I or lowercase L.';
+  for(const [value,code,message] of [
+    // A 44-character address with a zero in it.
+    [ADDRESS.slice(0,43)+'0','lookalike',LOOKALIKE],[ADDRESS.slice(0,10)+'0'+ADDRESS.slice(11),'lookalike',LOOKALIKE],[ADDRESS.slice(0,31)+'I','lookalike',LOOKALIKE],
+    [SIGNATURE.slice(0,60),'between','Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).'],
+    [SIGNATURE+'Sig','tx-long','Too long for a transaction signature. They are 85–88 characters.'],
+    [ADDRESS.slice(0,20),'partial','Wallet addresses are 32–44 characters.'],[ADDRESS.slice(0,31),'partial','Wallet addresses are 32–44 characters.'],
+    ['pe.pe','characters','Wallet addresses and transaction signatures contain only letters and numbers.'],
+    ['<b>PEPE</b>','characters','Wallet addresses and transaction signatures contain only letters and numbers.'],
+    ['$$PEPE','characters','Wallet addresses and transaction signatures contain only letters and numbers.'],
+    ['x'.repeat(65)+' y','characters','Wallet addresses and transaction signatures contain only letters and numbers.'],
+    ['4p89…nLoL','shortened','This looks shortened. Paste the full wallet address or transaction signature.'],
+    ['https://other.example/token/pepe','link-foreign','Only links from this explorer can be opened here.'],
+  ]) {
+    assert.throws(()=>searchDestination(value),error=>error.code===code&&error.message===message,value);
+    const hint=searchHint(value);assert.equal(hint.ready,false,value);assert.equal(hint.kind,code,value);
+  }
+  // A block hash where blocks cannot be found by hash keeps its own advice.
+  assert.throws(()=>searchDestination(HASH),{code:'hash-unavailable'});
+  // With Contract or Pool chosen, a name is an error as before.
+  for(const scope of ['contract','pool'])assert.throws(()=>searchDestination('Wrapped XRS',scope),{code:'id-characters'});
+});
+
+test('short partial text keeps its words and count, and a second line says Enter looks for a name',()=>{
+  const hint=searchHint('PEPE');
+  assert.deepEqual({...hint,progress:{...hint.progress}},{ready:true,kind:'partial',message:'Wallet addresses are 32–44 characters.',tip:NAME_TIP,progress:{length:4,needed:32}});
+  assert.equal(searchHint(ADDRESS.slice(0,19)).tip,NAME_TIP);
+  assert.equal(searchHint(ADDRESS.slice(0,20)).tip,'Looking for a token, contract or pool? Choose its type first.');
+  const harness=navigationHarness();let tree=type(harness,'PEPE');
+  const assist=one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||''));
+  assert.equal(assist.props.className,'explorer-search-assist is-help');
+  assert.equal(text(one(tree,node=>node.props.role==='status')),'Wallet addresses are 32–44 characters. '+NAME_TIP);
+  assert.equal(text(one(tree,node=>node.props.className==='explorer-search-count')),'4 / 32');
+  one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+  assert.deepEqual(harness.navigations,['/tokens?q=PEPE']);
+});
+
+test('typing a name reads nothing; Enter opens the name search with focus and aria as before',()=>{
+  const originalFetch=globalThis.fetch,originalXHR=globalThis.XMLHttpRequest,asked=[];
+  globalThis.fetch=(...args)=>{asked.push(args);throw new Error('no read while typing');};
+  globalThis.XMLHttpRequest=function(){asked.push('xhr');throw new Error('no read while typing');};
+  try {
+    const harness=navigationHarness('/','mainnet');let tree=harness.render();
+    const input=()=>one(tree,node=>node.type==='input');
+    for(const step of ['W','Wr','Wrapped','Wrapped ','Wrapped X','Wrapped XRS']){tree=type(harness,step);assert.equal(input().props['aria-invalid'],false);}
+    assert.equal(text(one(tree,node=>node.props.role==='status')),NAME_HINT);
+    assert.equal(one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||'')).props.className,'explorer-search-assist is-ready');
+    assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props.type,'search');
+    assert.equal(input().props['aria-label'],'Search by wallet address, transaction or block number');assert.equal(input().props['aria-keyshortcuts'],'/');
+    assert.equal(one(tree,node=>node.type==='form').props.role,'search');
+    assert.equal(nodes(tree,node=>node.type==='kbd').length,1);
+    assert.deepEqual(asked,[]);assert.deepEqual(harness.navigations,[]);
+    let prevented=0;
+    one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){prevented++;}});tree=harness.render();
+    assert.equal(prevented,1);assert.deepEqual(harness.navigations,['/tokens?q=Wrapped%20XRS']);
+    assert.equal(input().props.value,'');assert.equal(input().props['aria-invalid'],false);assert.equal(nodes(tree,node=>node.props.role==='alert').length,0);
+    // The Token type takes names too; with Contract chosen the same text is an error in the alert, as before.
+    one(tree,node=>node.type==='select').props.onChange({target:{value:'token'}});tree=type(harness,'$PEPE');
+    one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+    assert.deepEqual(harness.navigations.slice(1),['/tokens?q=PEPE']);
+    one(tree,node=>node.type==='select').props.onChange({target:{value:'contract'}});tree=type(harness,'Wrapped XRS');
+    one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+    assert.equal(harness.navigations.length,2);assert.equal(input().props['aria-describedby'],'explorer-search-error');assert.equal(input().props['aria-invalid'],true);
+    assert.deepEqual(asked,[]);
+  } finally {
+    if(originalFetch===undefined)delete globalThis.fetch;else globalThis.fetch=originalFetch;
+    if(originalXHR===undefined)delete globalThis.XMLHttpRequest;else globalThis.XMLHttpRequest=originalXHR;
+  }
+  assert.ok(HEADER_TEXT.includes(NAME_HINT)&&HEADER_TEXT.includes(NAME_TIP));
+});
+
+test('the header module still imports nothing that reads the network',async()=>{
+  const source=await readFile(new URL('../src/navigation.mjs',import.meta.url),'utf8');
+  const imports=[...source.matchAll(/^import .* from '([^']+)';$/gm)].map(match=>match[1]).sort();
+  assert.deepEqual(imports,['./activity.mjs','./network.mjs','./numbers.mjs','./token-ids.mjs']);
+  assert.doesNotMatch(source,/\bfetch\(|XMLHttpRequest|explorer-api|history-client/);
 });
