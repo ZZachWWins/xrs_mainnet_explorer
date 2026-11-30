@@ -17,10 +17,11 @@ Exit code `0` clean, `1` failures found, `2` the run could not be carried out
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--out <dir>` | `$QA_MATRIX_OUT`, else `<tmp>/xeris-qa-matrix` | Where `report.json` and `shots/` go |
-| `--pages a,b` | sixteen Mainnet pages (nine list pages on Testnet) | Paths to load |
+| `--pages a,b` | nineteen Mainnet pages (thirteen on Testnet; see [Pages](#pages)) | Paths to load |
 | `--themes light,dark` | both | Themes to force |
 | `--widths 1360,820,390` | all three | Viewport widths in CSS px (480 and below is treated as a phone) |
 | `--network mainnet\|testnet` | `mainnet` | Added to every address as `?network=` |
+| `--stand-in` | off | The site runs against a stand-in Mainnet node (a large stand-in token registry): also load the pages whose records exist only there |
 | `--currency EUR` | reader's default | Saved currency choice |
 | `--lang es` | reader's default | Saved language choice |
 | `--shots` | off | Full-page screenshot per load: `<out>/shots/<page>__<theme>__<width>.png` |
@@ -31,8 +32,35 @@ Exit code `0` clean, `1` failures found, `2` the run could not be carried out
 | `--top <n>` | 8 | Offenders listed per check in the console summary |
 | `--tolerate-upstream` | off | Report 429/5xx from the data proxy as warnings |
 
-A full default run is 72 loads and takes about 7 minutes (longer when the public
+A full default run is 114 loads and takes about 11 minutes (longer when the public
 node is busy, because such loads are tried a second time).
+
+## Pages
+
+Every page is loaded by its address, with `?network=` added. The default lists hold
+only pages whose records exist on that network's real node, so a page that is missing
+there never fails a run against the live network.
+
+- **Mainnet** (19): Overview, Transactions, one wallet, one transaction, one block,
+  Wallets, the watchlist, Tokens, the xUSDC token, Pools, Contracts, the XRS / xUSDC
+  pool, Validators, one validator, Network, the archive's blocks, and three token
+  pages that exist at any size: the Xeris list (`/tokens?show=list`), a token search
+  (`/tokens?q=MVMNT`, which on Mainnet says "Name search is not available right now"
+  until the archive has its token routes) and a later page of the Tokens list opened
+  from a shared link (`/tokens?after=xeris_usdc`).
+- **Testnet** (13): the nine list pages, plus the Xeris list, a token search
+  (`/tokens?q=MVMNT`), a launch token (`/token/lp_mvmnt_764612`) and a pool that is
+  not the price pool (`/contract/lp_mvmnt_764612_xrs_pool`). Testnet's node does not
+  page, so there is no later page of the Tokens list there.
+- **Stand-in** (`--stand-in`, 24): the Mainnet pages plus records that exist only in
+  the stand-in node: its MVMNT launch (`/token/lp_zmvmnt_764612`), its pool
+  (`/contract/lp_zmvmnt_764612_xrs_pool`), a copy of xUSDC (`/token/copy_xusdc`), a
+  search that finds it beside the real one (`/tokens?q=xUSDC`) and a later Tokens page
+  (`/tokens?after=aaa_first`). Its 300 pools also give `/pools` a pager.
+
+Once the real Mainnet lists more than 25 pools, add a later page of Pools with
+`--pages` (`/pools?after=<the 25th pool's ID>`), or move it into the Mainnet list.
+To look at one page only, pass it with `--pages`.
 
 ## How a load works
 
