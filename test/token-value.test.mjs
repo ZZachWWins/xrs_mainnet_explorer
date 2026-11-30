@@ -2,7 +2,7 @@
 // and the holder add-up guard. Synthetic pools only; no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pickPricePool, unitPrice, saleValue, holdersAddUp, tokenPrice, ratioText, FLOOR_XRS_RAW, QUOTE_DECIMALS, NO_PRICE_REASONS}
+import {pickPricePool, unitPrice, saleValue, holdersAddUp, holdersCheck, tokenPrice, ratioText, xrsQuoteFromPool, FLOOR_XRS_RAW, QUOTE_DECIMALS, NO_PRICE_REASONS}
   from '../src/token-value.mjs';
 
 const XRS = 1_000_000_000n, USDC = 1_000_000n;
@@ -87,7 +87,7 @@ test('the open pool with the largest quote side at or above the floor gives the 
   assert.equal(pickPricePool([atFloor]).pool, atFloor);
   assert.deepEqual(pickPricePool([{...atFloor, reserve_b: String(FLOOR_XRS_RAW - 1n)}], {complete: true}), {none: 'too-small', complete: true});
   // The owner can set another floor.
-  assert.equal(pickPricePool([atFloor], {floorXrsRaw: 2_000n * XRS}).none, 'too-small');
+  assert.equal(pickPricePool([atFloor], {complete: true, floorXrsRaw: 2_000n * XRS}).none, 'too-small');
   // Without a token ID, the side that is not wXRS or xUSDC is the token.
   assert.equal(pickPricePool([MVMNT_POOL]).pool, MVMNT_POOL);
   assert.equal(pickPricePool([MVMNT_POOL], {tokenId: MVMNT}).pool, MVMNT_POOL);
@@ -105,21 +105,35 @@ test('every case with no price names its reason, and an incomplete list never sa
   const hop = pool('hop', MVMNT, 'other_token', 1_000n, 5_000n * XRS);
   assert.deepEqual(pickPricePool([hop], {complete: true, tokenId: MVMNT}), {none: 'no-pool', complete: true});
   assert.deepEqual(pickPricePool([hop], {complete: false, tokenId: MVMNT}), {none: 'not-found', complete: false});
-  // Closed, or open but empty on either side.
+  // Closed, or open but empty on either side: said only of a complete list.
   assert.equal(pickPricePool([{...MVMNT_POOL, is_active: false}], {complete: true}).none, 'closed');
   assert.equal(pickPricePool([{...MVMNT_POOL, reserve_b: '0'}], {complete: true}).none, 'closed');
-  assert.equal(pickPricePool([{...MVMNT_POOL, reserve_a: '0'}]).none, 'closed');
+  assert.equal(pickPricePool([{...MVMNT_POOL, reserve_a: '0'}], {complete: true}).none, 'closed');
   // Under the floor beats closed: the reason names the pool that is open.
-  assert.equal(pickPricePool([{...MVMNT_POOL, id: 'shut', is_active: false}, pool('tiny', MVMNT, 'xrs_native', 10n, 5n * XRS)]).none, 'too-small');
-  // An xUSDC pool cannot be measured without the XRS price: not found, never "too small".
-  assert.equal(pickPricePool([pool('u', 'xeris_usdc', MVMNT, 500n * USDC, 1n)]).none, 'not-found');
-  // A malformed pool supports no claim at all.
-  for (const bad of [{...MVMNT_POOL, fee_bps: 10_000}, {...MVMNT_POOL, reserve_a: '-5'}, {...MVMNT_POOL, id: ''}, {...MVMNT_POOL, token_b: MVMNT}, 'pool', null])
+  const tiny = pool('tiny', MVMNT, 'xrs_native', 10n, 5n * XRS);
+  assert.equal(pickPricePool([{...MVMNT_POOL, id: 'shut', is_active: false}, tiny], {complete: true}).none, 'too-small');
+  // An incomplete list says neither "too small" nor "closed": a larger open pool may be on a page
+  // that was not read (stage 1 and Testnet).
+  for (const found of [[tiny], [{...MVMNT_POOL, is_active: false}], [{...MVMNT_POOL, reserve_a: '0'}], [{...MVMNT_POOL, id: 'shut', is_active: false}, tiny]])
+    assert.deepEqual(pickPricePool(found, {tokenId: MVMNT}), {none: 'not-found', complete: false});
+  // A priced pool on page 2 gives "No price found." even when page 1 holds a small one of the same token.
+  const pageOne = [tiny], pageTwo = pool('wflb_big', MVMNT, 'xrs_native', 1_000n, 50_000n * XRS);
+  assert.deepEqual(pickPricePool(pageOne), {none: 'not-found', complete: false});
+  assert.equal(pickPricePool([...pageOne, pageTwo], {complete: true}).pool, pageTwo);
+  // An xUSDC pool cannot be measured without the XRS price: not found, never "too small", even in a complete list.
+  assert.deepEqual(pickPricePool([pool('u', 'xeris_usdc', MVMNT, 500n * USDC, 1n)], {complete: true}), {none: 'not-found', complete: true});
+  // A pool that pairs the token with wXRS or xUSDC but whose figures cannot be read supports no claim:
+  // never "not traded", "closed" or "too small".
+  for (const bad of [{...MVMNT_POOL, fee_bps: 10_000}, {...MVMNT_POOL, fee_bps: -1}, {...MVMNT_POOL, reserve_a: '-5'}, {...MVMNT_POOL, reserve_b: '1.5'},
+    {...MVMNT_POOL, id: ''}, {...MVMNT_POOL, is_active: false, reserve_b: 'x'}])
+    assert.deepEqual(pickPricePool([bad], {complete: true}), {none: 'not-found', complete: true}, JSON.stringify(bad));
+  // Entries that are not pools of this token at all leave a complete list with no wXRS or xUSDC pool.
+  for (const bad of [{...MVMNT_POOL, token_b: MVMNT}, 'pool', null])
     assert.equal(pickPricePool([bad], {complete: true}).none, 'no-pool', JSON.stringify(bad));
   // A pool listed twice is counted once.
   assert.equal(pickPricePool([MVMNT_POOL, {...MVMNT_POOL, reserve_b: '1'}]).pool, MVMNT_POOL);
   // Every reason is one of the four the page has words for.
-  for (const answer of [pickPricePool([]), pickPricePool([], {complete: true}), pickPricePool([{...MVMNT_POOL, is_active: false}])])
+  for (const answer of [pickPricePool([]), pickPricePool([], {complete: true}), pickPricePool([{...MVMNT_POOL, is_active: false}], {complete: true})])
     assert.ok(NO_PRICE_REASONS.includes(answer.none));
 });
 
@@ -135,9 +149,14 @@ test('the holder add-up guard trips when holders and pools hold more than exists
   const u64 = '18446744073709551615';
   assert.equal(holdersAddUp(u64, [u64, '1'], []), false);
   assert.equal(holdersAddUp(String(2n * BigInt(u64)), [u64, u64]), true);
-  // Anything malformed is no support for showing balances.
-  for (const args of [[null, []], ['10', 'x'], ['10', ['1.5']], ['10', [-1]], ['abc', ['1']], ['10', ['1'], null]])
+  // Anything malformed is no support for showing balances, and no support for saying the list adds
+  // up to more than exists either: its own answer, so the page does not show that sentence.
+  for (const args of [[null, []], ['10', 'x'], ['10', ['1.5']], ['10', [-1]], ['abc', ['1']], ['10', ['1'], null], ['10', ['20', 'x']]]) {
     assert.equal(holdersAddUp(...args), false, JSON.stringify(args));
+    assert.equal(holdersCheck(...args), 'unreadable', JSON.stringify(args));
+  }
+  assert.equal(holdersCheck('1000', ['400', '300'], ['301']), 'too-many');
+  assert.equal(holdersCheck('1000', ['400', '300'], ['300']), 'adds-up');
 });
 
 test('money is allowed only on Mainnet, for a token that is not a network lookalike, from a fresh read', () => {
@@ -155,4 +174,34 @@ test('money is allowed only on Mainnet, for a token that is not a network lookal
   // No price passes the reason through; bad decimals find no price.
   assert.deepEqual(tokenPrice([], {...options, complete: true}), {none: 'no-pool', complete: true});
   assert.deepEqual(tokenPrice([MVMNT_POOL], {...options, decimals: 40}), {none: 'not-found', complete: false});
+});
+
+test('without an XRS price, an xUSDC pool is measured with the XRS / xUSDC pool\'s own reserves', () => {
+  // Testnet: money has no XRS price. 20,000 xUSDC is far above the floor at 1 XRS = 0.01423 xUSDC.
+  const COIN = 'coin_1', usdcPool = pool('pool_COIN_xeris_usdc_100', COIN, 'xeris_usdc', 4_878_048_780n * USDC, 20_000n * USDC);
+  const xrsPool = {pool_id: 'xrs-xusdc-mainnet-v1', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: 100_000_000n * XRS, reserve_b: 1_423_000n * USDC,
+    fee_bps: 30, is_active: true};
+  const quote = xrsQuoteFromPool(xrsPool);
+  assert.deepEqual(quote, {numerator: String(1_423_000n * USDC), denominator: String(100_000_000n * XRS)});
+  // Either way round gives the same quote; a closed, empty or other pool gives none.
+  assert.deepEqual(xrsQuoteFromPool({...xrsPool, token_a: 'xeris_usdc', token_b: 'xrs_native', reserve_a: xrsPool.reserve_b, reserve_b: xrsPool.reserve_a}), quote);
+  for (const bad of [{...xrsPool, is_active: false}, {...xrsPool, reserve_b: 0n}, {...xrsPool, token_b: 'abc_1'}, {...xrsPool, reserve_a: '1.5'}, null])
+    assert.equal(xrsQuoteFromPool(bad), null, String(bad && JSON.stringify(bad, (k, v) => typeof v === 'bigint' ? String(v) : v)));
+  assert.equal(pickPricePool([usdcPool], {xrsQuote: quote}).pool, usdcPool);
+  // tokenPrice takes the pool's state when the XRS price is missing: the pool-terms price is shown,
+  // and on Testnet no money.
+  const options = {tokenId: COIN, decimals: 6, xrsQuote: null, xrsPool, network: 'testnet'};
+  const answer = tokenPrice([usdcPool], options);
+  assert.equal(answer.pool, usdcPool);
+  assert.ok(equal(answer.price, {n: 20_000n, d: 4_878_048_780n}));
+  assert.equal(ratioText(answer.price.n, answer.price.d), '0.0000041');
+  assert.equal(answer.price.quoteSideRaw, String(20_000n * USDC));
+  assert.equal(answer.via, null);
+  // Without either source the pool cannot be measured, and no price is found.
+  assert.equal(tokenPrice([usdcPool], {...options, xrsPool: null}).none, 'not-found');
+  // A well-formed money price is used before the pool's reserves.
+  // A pool where 1 XRS costs 100,000 xUSDC puts 20,000 xUSDC under the floor.
+  const under = {...xrsPool, reserve_b: 10n ** 19n};
+  assert.equal(tokenPrice([usdcPool], {...options, xrsQuote: XRS_QUOTE, xrsPool: under}).pool, usdcPool);
+  assert.equal(tokenPrice([usdcPool], {...options, xrsPool: under}).none, 'not-found');
 });

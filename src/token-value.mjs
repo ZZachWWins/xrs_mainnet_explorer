@@ -44,10 +44,10 @@ function xrsRatio(quote) {
 }
 
 /**
- * The pool's two sides seen from `tokenId`: {token, quote, tokenRaw, quoteRaw, fee}, or null when the
- * pool does not pair this token with wXRS or xUSDC, or its figures are not well formed.
+ * Whether the pool pairs `tokenId` with wXRS or xUSDC, judged by its two token IDs alone:
+ * {token, quote, tokenIsA}, or null. Without `tokenId`, the side that is not wXRS or xUSDC.
  */
-function sides(pool, tokenId) {
+function pairing(pool, tokenId) {
   if (!pool || typeof pool !== 'object') return null;
   const a = pool.token_a, b = pool.token_b;
   if (typeof a !== 'string' || typeof b !== 'string' || a === b) return null;
@@ -55,10 +55,36 @@ function sides(pool, tokenId) {
   if (typeof tokenId !== 'string' || !tokenId) return null;
   const tokenIsA = a === tokenId, other = tokenIsA ? b : a;
   if (!tokenIsA && b !== tokenId || !isQuote(other)) return null;
+  return {token: tokenId, quote: other, tokenIsA};
+}
+
+/**
+ * The pool's two sides seen from `tokenId`: {token, quote, tokenRaw, quoteRaw, fee, active}, or null
+ * when the pool does not pair this token with wXRS or xUSDC, or its reserves are not well formed.
+ */
+function sides(pool, tokenId) {
+  const pair = pairing(pool, tokenId);
+  if (!pair) return null;
   const reserveA = raw(pool.reserve_a), reserveB = raw(pool.reserve_b);
   if (reserveA === null || reserveB === null) return null;
-  return {token: tokenId, quote: other, tokenRaw: tokenIsA ? reserveA : reserveB, quoteRaw: tokenIsA ? reserveB : reserveA,
+  return {token: pair.token, quote: pair.quote, tokenRaw: pair.tokenIsA ? reserveA : reserveB, quoteRaw: pair.tokenIsA ? reserveB : reserveA,
     fee: goodFee(pool.fee_bps) ? pool.fee_bps : null, active: pool.is_active === true};
+}
+
+/**
+ * The XRS price in the form pickPricePool takes ({numerator, denominator}: raw xUSDC per raw XRS),
+ * worked out from the live reserves of the XRS / xUSDC pool itself ({token_a, token_b, reserve_a,
+ * reserve_b, is_active}, either way round). For measuring an xUSDC side against the floor when money
+ * has no XRS price (Testnet, or a failed price read); it is one fixed read whatever the number of
+ * tokens. Null unless the pool is open and holds both sides.
+ */
+export function xrsQuoteFromPool(pool) {
+  if (!pool || typeof pool !== 'object' || pool.is_active !== true) return null;
+  const reserveA = raw(pool.reserve_a), reserveB = raw(pool.reserve_b);
+  if (!reserveA || !reserveB) return null;
+  if (pool.token_a === XRS_TOKEN && pool.token_b === USDC_TOKEN) return {numerator: String(reserveB), denominator: String(reserveA)};
+  if (pool.token_a === USDC_TOKEN && pool.token_b === XRS_TOKEN) return {numerator: String(reserveA), denominator: String(reserveB)};
+  return null;
 }
 
 /** The quote side in raw XRS units: wXRS as it is, xUSDC through the XRS price. Null when xUSDC has no price to compare with. */
@@ -71,14 +97,17 @@ function quoteSideXrs(side, ratio) {
  * Chooses the pool that may price a token (5.1). `candidates` are the pools found holding it, each
  * {id, token_a, token_b, reserve_a, reserve_b, fee_bps, is_active} with live reserves from the node
  * (`pool_id` or `contract_id` may stand for `id`). Options: `complete` (true only when the list is the
- * archive's complete one), `xrsQuote` (the live XRS price {numerator, denominator}, raw xUSDC per raw
- * XRS, used to measure an xUSDC side), `floorXrsRaw` (default 1,000 XRS) and `tokenId` (the token being
- * priced; without it, the side that is not wXRS or xUSDC).
+ * archive's complete one), `xrsQuote` (the XRS price {numerator, denominator}, raw xUSDC per raw
+ * XRS, used to measure an xUSDC side: money.xrsQuote(), or, when that is null, xrsQuoteFromPool() of
+ * the XRS / xUSDC pool's live reserves), `floorXrsRaw` (default 1,000 XRS) and `tokenId` (the token
+ * being priced; without it, the side that is not wXRS or xUSDC).
  *
  * Returns {pool, complete} for the open pool with the largest quote side at or above the floor, or
- * {none, complete} where none is 'no-pool' (the complete list has no wXRS or xUSDC pool), 'not-found'
- * (none found in an incomplete list, or an xUSDC pool that cannot be measured without the XRS price),
- * 'too-small' (every open one is under the floor) or 'closed' (every one found is closed or empty).
+ * {none, complete}. An incomplete list never supports a claim about the pools it did not hold, so
+ * without a price its answer is always 'not-found'. A complete list answers 'no-pool' (no pool pairs
+ * the token with wXRS or xUSDC), 'too-small' (every open one is under the floor), 'closed' (every one
+ * is closed or empty), or 'not-found' when a pool that pairs it cannot be judged: an xUSDC side with
+ * no XRS price to measure it by, or figures that are not well formed.
  */
 export function pickPricePool(candidates, {complete = false, xrsQuote = null, floorXrsRaw = FLOOR_XRS_RAW, tokenId} = {}) {
   complete = complete === true;
@@ -86,11 +115,16 @@ export function pickPricePool(candidates, {complete = false, xrsQuote = null, fl
   let best = null, open = 0, unmeasured = 0, paired = 0;
   const seen = new Set();
   for (const pool of Array.isArray(candidates) ? candidates : []) {
-    const id = poolId(pool), side = id && !seen.has(id) ? sides(pool, tokenId) : null;
-    // A pool whose figures are not well formed supports no claim, not even "closed".
-    if (!side || side.fee === null) continue;
-    seen.add(id);
+    // Not a pool of this token against wXRS or xUSDC at all: it says nothing about the price.
+    if (!pairing(pool, tokenId)) continue;
+    const id = poolId(pool);
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
     paired++;
+    const side = sides(pool, tokenId);
+    // It does pair the token, but a pool whose figures are not well formed cannot be judged:
+    // neither "not traded", nor "closed", nor "too small".
+    if (!id || !side || side.fee === null) { unmeasured++; continue; }
     if (!side.active || side.tokenRaw <= 0n || side.quoteRaw <= 0n) continue;
     open++;
     const size = quoteSideXrs(side, ratio);
@@ -100,8 +134,9 @@ export function pickPricePool(candidates, {complete = false, xrsQuote = null, fl
     if (!best || size > best.size || size === best.size && id < best.id) best = {pool, size, id};
   }
   if (best) return {pool: best.pool, complete};
-  if (!paired) return {none: complete ? 'no-pool' : 'not-found', complete};
-  if (unmeasured) return {none: 'not-found', complete};
+  // A pool on a page that was not read may still price the token.
+  if (!complete || unmeasured) return {none: 'not-found', complete};
+  if (!paired) return {none: 'no-pool', complete};
   return {none: open ? 'too-small' : 'closed', complete};
 }
 
@@ -129,21 +164,30 @@ export function saleValue(pool, tokenId, amountRaw) {
 }
 
 /**
- * The one add-up guard (1.3): true only when every figure is well formed and the balances read so
- * far plus the known pool reserves do not exceed the current supply. When it is false, no balance,
- * share, top-10 sentence or value of a holding is shown for the token.
+ * The one add-up guard (1.3), with the reason: 'adds-up' when every figure is well formed and the
+ * balances read so far plus the known pool reserves do not exceed the current supply; 'too-many'
+ * when they do, the one case for "The network's list of holders for this token adds up to more than
+ * exists, so the balances are not shown."; 'unreadable' when a figure is not well formed, which
+ * supports no sentence at all (balances, shares and values are still left out, but that sentence is
+ * not shown).
+ */
+export function holdersCheck(supplyRaw, balancesRaw, poolReservesRaw = []) {
+  const supply = bigRaw(supplyRaw);
+  if (supply === null || !Array.isArray(balancesRaw) || !Array.isArray(poolReservesRaw)) return 'unreadable';
+  const amounts = [...balancesRaw, ...poolReservesRaw].map(bigRaw);
+  if (amounts.includes(null)) return 'unreadable';
+  let total = 0n;
+  for (const amount of amounts) if ((total += amount) > supply) return 'too-many';
+  return 'adds-up';
+}
+
+/**
+ * true only when holdersCheck() says 'adds-up'. When it is false, no balance, share, top-10 sentence
+ * or value of a holding is shown for the token; the "adds up to more than exists" sentence is shown
+ * only when holdersCheck() says 'too-many', never for an input that could not be read.
  */
 export function holdersAddUp(supplyRaw, balancesRaw, poolReservesRaw = []) {
-  const supply = bigRaw(supplyRaw);
-  if (supply === null || !Array.isArray(balancesRaw) || !Array.isArray(poolReservesRaw)) return false;
-  let total = 0n;
-  for (const value of [...balancesRaw, ...poolReservesRaw]) {
-    const amount = bigRaw(value);
-    if (amount === null) return false;
-    total += amount;
-    if (total > supply) return false;
-  }
-  return true;
+  return holdersCheck(supplyRaw, balancesRaw, poolReservesRaw) === 'adds-up';
 }
 
 /**
@@ -151,8 +195,12 @@ export function holdersAddUp(supplyRaw, balancesRaw, poolReservesRaw = []) {
  * Otherwise {pool, price: unitPrice(...), via}, where `via` ({pool, quote}) is what money.fromRatio
  * and the Fiat view take, or null when only the pool's terms may be shown: a network lookalike, a
  * network other than Mainnet, or reserves that are a kept copy rather than a fresh read.
+ * `xrsPool` (the XRS / xUSDC pool's live state) measures an xUSDC side when `xrsQuote` is missing,
+ * so a token traded only against xUSDC keeps its pool-terms price without an XRS price; money
+ * stays off then all the same, because money.fromRatio gives nothing without a price.
  */
-export function tokenPrice(candidates, {tokenId, decimals, complete, xrsQuote, floorXrsRaw, network = 'mainnet', lookalike = false, stale = false} = {}) {
+export function tokenPrice(candidates, {tokenId, decimals, complete, xrsQuote, xrsPool, floorXrsRaw, network = 'mainnet', lookalike = false, stale = false} = {}) {
+  if (!xrsRatio(xrsQuote)) xrsQuote = xrsQuoteFromPool(xrsPool);
   const choice = pickPricePool(candidates, {complete, xrsQuote, floorXrsRaw, tokenId});
   if (!choice.pool) return choice;
   const price = unitPrice(choice.pool, tokenId, decimals);
