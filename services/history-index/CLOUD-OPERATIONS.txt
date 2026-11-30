@@ -78,6 +78,7 @@ LOOPBACK HTTP (127.0.0.1:56003; GET only)
   /history/transaction/{signature}
   /history/address/{address}[?cursor=...]
   /history/accounts[?cursor=...]
+  /history/daily              Kept daily summary; no identifier, no query.
   /history/search?q={slot-or-hash-or-signature-or-address}
 
 Malformed pagination cursors return HTTP400. Cursors whose indexed snapshot
@@ -136,10 +137,79 @@ hash is present in this verified index. Use an operator-controlled temporary
 snapshot; no persistent broader node-directory ACL is required. Do not copy a
 live SQLite file directly, guess success from inclusion, or alter L1 state.
 
+DAILY SUMMARY (/history/daily)
+
+One small answer with a row per UTC day, from the first indexed block's day
+to the tip's day, so charts do not need many reads. Each day gives its first
+and last slot, blocks produced, blocks per producer, transactions by stored
+outcome (confirmed, partial, failed, unknown) and by instruction kind as
+wire.py names them, XRS moved by native transfers whose instruction is known
+to have run (a decimal string), native amounts still waiting on an outcome,
+token transfers per token id, active signers, signers seen for the first
+time, and whether a later day has begun. Unknown is never counted as success.
+Blocks with no timestamp are counted apart under "undated", never put in a
+day. A calendar day with no block at all is listed with zero figures. The
+answer carries the same generation and coverage as every other route, plus
+data.complete_through_slot, which equals coverage.tip.slot.
+
+The summary is kept in four derived tables (daily, daily_blocks,
+daily_signers, daily_dirty) and metadata key daily_state. It is updated in
+the same SQLite transaction as each refresh's block writes, before coverage
+and generation are published. A reorganisation recomputes the replaced days;
+an outcome imported later (by the refresh or by the offline receipt tools) or
+a block time filled in later marks its day to be recomputed on the next
+refresh. A request only reads the kept rows; it never scans blocks.
+
+First start on an existing index: the tables are created empty and the
+summary is built behind a watermark, at most 20,000 blocks (and 3 seconds)
+per refresh. A 191,000-block index therefore takes about ten refreshes,
+roughly 8 minutes. Until the watermark reaches the tip, /history/daily
+answers HTTP 503 with error.code "not_ready" and a "daily" object giving
+status, complete_through_slot and tip_slot; every other route is unchanged.
+A failure inside the summary code is rolled back to a savepoint, marks the
+summary unavailable (the route answers 503) and never fails the refresh or
+any other route; the next refresh rebuilds the summary from nothing in the
+same bounded steps. A failed refresh rolls the summary back with it.
+
+COMPATIBILITY. This code opens an index written by the earlier code and adds
+the four tables. The EARLIER code cannot open an index this code has touched:
+its table check refuses it ("unrelated index database"). To go back to the
+earlier code, stop the service, remove the summary, then install the old files:
+
+  sudo -u xeris-archive python3 -c 'import sqlite3; d = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3"); d.execute("DELETE FROM metadata WHERE key = ?", ("daily_state",)); d.commit(); d.executescript("DROP TABLE IF EXISTS daily; DROP TABLE IF EXISTS daily_blocks; DROP TABLE IF EXISTS daily_signers; DROP TABLE IF EXISTS daily_dirty;"); d.close()'
+
+REDEPLOY STEPS (in this order)
+
+1. Take a consistent backup first (the service may keep running):
+     sudo -u xeris-archive python3 -c 'import sqlite3; s = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3"); t = sqlite3.connect("/var/lib/xeris-explorer-history/index-before-daily.sqlite3"); s.backup(t); t.close(); s.close()'
+2. Copy the four files cloud_archive.py, history_index.py, wire.py and
+   receipt_effects.py from services/history-index into /opt/xeris/history-index
+   (root-owned, as before). There is no new file and no new dependency.
+3. Restart the unit (use the name it was installed under), for example:
+     sudo systemctl restart xeris-cloud-archive
+4. Check the service is healthy, then watch the summary build:
+     curl -s http://127.0.0.1:56003/health
+     curl -s http://127.0.0.1:56003/history/daily | head -c 600
+   While building, the second line shows "complete_through_slot" rising by up
+   to 20,000 each refresh. When it answers HTTP 200, data.days[-1] is today.
+5. Add the public route to the reviewed reverse proxy on mainnetrpc.xerisweb.com,
+   beside the existing /history/... routes, GET only, no query string:
+     GET /history/daily  ->  http://127.0.0.1:56003/history/daily
+   If the proxy is nginx, the line is:
+     location = /history/daily { limit_except GET { deny all; } proxy_pass http://127.0.0.1:56003/history/daily; }
+   If it is Caddy:
+     handle /history/daily { reverse_proxy 127.0.0.1:56003 }
+   Keep the same rate limit as the other history routes. Then check:
+     curl -s https://mainnetrpc.xerisweb.com/history/daily | head -c 300
+6. Deploy the site (the "main" branch on Netlify). The steps may happen in any
+   order: until the service, the proxy and the site all have the route, the
+   browser's history.daily() resolves to null and pages keep their present reads.
+
 NETLIFY BLOBS
 
 The existing history-index export and integrity-checked Blob publisher remain
 the separate public immutable-copy path. Export from a consistent SQLite backup
 of the activated archive generation, preserving declared coverage/generation.
-No Blob credentials are loaded by this service. Do not replace the live network
+No Blob credentials are loaded by this service. Exports do not include the
+daily summary; the stored-copy reader answers 503 for /daily. Do not replace the live network
 identity check with an old static archive checkpoint by itself.

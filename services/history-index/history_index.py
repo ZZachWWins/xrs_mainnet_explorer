@@ -22,6 +22,10 @@ CHECKPOINT_HASH='0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf
 NODES=['droplet','mac_auxiliary','mac_treasury']
 HEX=re.compile(r'^[0-9a-f]{64}$')
 PAGE_SIZE=100
+TABLES={'metadata','blocks','transactions','addresses','reorgs'}
+# The daily summary kept by cloud_archive.py. An index written before it existed has
+# none of these tables and still opens; they are created together or not at all.
+DAILY_TABLES={'daily','daily_blocks','daily_signers','daily_dirty'}
 
 def canonical(value):return json.dumps(json_safe(value),sort_keys=True,separators=(',',':'),allow_nan=False)
 def readonly(path):
@@ -97,7 +101,7 @@ class Index:
         require(not self.path.is_symlink(),'index symlink rejected');self.path.parent.mkdir(parents=True,exist_ok=True)
         self.db=sqlite3.connect(self.path);self.db.row_factory=sqlite3.Row
         names={r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if names and names!={'metadata','blocks','transactions','addresses','reorgs'}:
+        if names and names not in (TABLES,TABLES|DAILY_TABLES):
             self.db.close();raise ValueError('unrelated index database')
         if names and self.meta('chain_id')!=CHAIN:
             self.db.close();raise ValueError('wrong chain index')
@@ -108,6 +112,17 @@ class Index:
         CREATE INDEX IF NOT EXISTS tx_order ON transactions(slot DESC,position DESC,signature);
         CREATE TABLE IF NOT EXISTS addresses(address TEXT NOT NULL,signature TEXT NOT NULL REFERENCES transactions(signature) ON DELETE CASCADE,PRIMARY KEY(address,signature));
         CREATE TABLE IF NOT EXISTS reorgs(id TEXT PRIMARY KEY,data TEXT NOT NULL);''')
+        # One transaction, so a crash never leaves a partial set the check above refuses.
+        # daily_dirty lists slots whose stored outcome or time changed after ingest.
+        self.db.executescript('''BEGIN;
+        CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS daily_blocks(slot INTEGER PRIMARY KEY,day TEXT);
+        CREATE INDEX IF NOT EXISTS daily_blocks_day ON daily_blocks(day,slot);
+        CREATE TABLE IF NOT EXISTS daily_signers(address TEXT PRIMARY KEY,slot INTEGER NOT NULL,day TEXT);
+        CREATE INDEX IF NOT EXISTS daily_signers_day ON daily_signers(day);
+        CREATE INDEX IF NOT EXISTS daily_signers_slot ON daily_signers(slot);
+        CREATE TABLE IF NOT EXISTS daily_dirty(slot INTEGER PRIMARY KEY);
+        COMMIT;''')
         self.db.execute('INSERT OR IGNORE INTO metadata VALUES(?,?)',('chain_id',CHAIN))
         require(self.meta('chain_id')==CHAIN,'wrong chain index');self.db.commit()
     def meta(self,key):
@@ -129,7 +144,8 @@ class Index:
         if old:
             require(all(old[k]==block[k] for k in ('hash','previous_hash','merkle_root','transactions')),'canonical conflict; explicit suffix replacement required')
             old['sources']=sorted(set(old['sources']+block['sources']))
-            if old.get('poh_timestamp') is None:old['poh_timestamp']=block.get('poh_timestamp')
+            if old.get('poh_timestamp') is None and block.get('poh_timestamp') is not None:
+                old['poh_timestamp']=block['poh_timestamp'];self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(slot,))
             self.db.execute('UPDATE blocks SET data=? WHERE slot=?',(canonical(old),slot));return False
         previous=self.db.execute('SELECT slot,hash FROM blocks WHERE slot<? ORDER BY slot DESC LIMIT 1',(slot,)).fetchone()
         following=self.db.execute('SELECT slot,parent FROM blocks WHERE slot>? ORDER BY slot LIMIT 1',(slot,)).fetchone()
@@ -159,6 +175,7 @@ class Index:
             if tx['receipt']['source']=='three-node-observer' and source!='three-node-observer':return
         tx.update(status=status,receipt={'source':source,'evidence':json_safe(value)})
         self.db.execute('UPDATE transactions SET data=? WHERE signature=?',(canonical(tx),signature))
+        self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(tx['slot'],))
         for field in ('from','to'):
             address=value.get('transaction',{}).get(field)
             if type(address) is str and re.fullmatch(r'[1-9A-HJ-NP-Za-km-z]{32,44}',address):self.db.execute('INSERT OR IGNORE INTO addresses VALUES(?,?)',(address,signature))

@@ -56,6 +56,54 @@ Public transaction responses (`/history/transactions`, `/history/address/<addres
 when a response is built, so stored signed records and exports are byte-for-byte
 unchanged. Explorers can show a date for every row without one block lookup per row.
 
+## Daily summary
+
+`GET /history/daily` (browsers: `/.netlify/functions/history/daily`) answers one small
+document with a row per UTC day, from the first indexed block's day to the tip's day:
+
+```json
+{"generation": "<64 hex>", "coverage": {"...": "as every route", "tip": {"slot": 191809}},
+ "data": {"complete_through_slot": 191809, "undated": {"blocks": 0, "transactions": 0},
+  "days": [{"day": "2026-11-23", "first_slot": 1, "last_slot": 26954, "blocks": 26954,
+    "proposers": {"<address>": 9000},
+    "transactions": {"total": 3, "confirmed": 2, "partial": 0, "failed": 0, "unknown": 1},
+    "kinds": {"native_transfer": 3, "token_transfer": 0, "...": 0},
+    "xrs_moved_raw": "20000000000", "xrs_unknown_raw": "0",
+    "token_transfers": {"xeris_usdc": {"total": 1, "confirmed": 1}},
+    "active": 2, "new": 2, "finished": true}]}}
+```
+
+- Outcomes are counted as stored. `xrs_moved_raw` sums `amount_raw` of native-transfer
+  instructions known to have run (confirmed transactions, and the instructions that ran in
+  partial ones); `xrs_unknown_raw` holds those still waiting on an outcome. Both are decimal
+  strings, summed with Python integers.
+- `kinds` counts a transaction once under each instruction kind it contains, with the names
+  `wire.py` gives; every known kind is present, zeros included.
+- `active` is the number of distinct transaction signers that day and `new` how many of them
+  signed for the first time in the indexed history. The `addresses` table is not used: it
+  also holds program ids.
+- A block with no usable `poh_timestamp` is counted under `undated`, never in a day. A day
+  with no block at all is listed with zero figures and null slots. Only the last day has
+  `finished: false`.
+- Every block and transaction is counted once: the days plus `undated` add up to
+  `coverage.counts`.
+
+The summary lives in four derived tables (`daily`, `daily_blocks`, `daily_signers`,
+`daily_dirty`) and the metadata key `daily_state`, and is updated by `cloud_archive.py`
+inside each refresh's transaction, before coverage and generation are published. Replaced
+blocks are uncounted and recounted; an outcome or block time that arrives later marks its
+slot in `daily_dirty` (from `Index._receipt` and `Index._put`, so the offline import
+commands are covered too) and its day is recomputed on the next refresh. On an index
+without the summary, the first refreshes build it behind a watermark, 20,000 blocks per
+refresh, and the route answers 503 `not_ready` (with progress in `daily`) until it reaches
+the tip. A failure in the summary code never fails a refresh: it is rolled back, marked
+unavailable, and rebuilt from nothing by the next refresh.
+
+`Index` accepts an index with exactly the original five tables, or those plus the four
+summary tables; anything else is still refused. The earlier code refuses an index the new
+code has opened. CLOUD-OPERATIONS.txt has the redeploy steps, the reverse-proxy line, and
+the command that removes the summary before going back to the earlier code.
+
 ## Local commands
 
 Run from the workspace root. These commands write only to `work/explorer-history-index`.
@@ -208,6 +256,11 @@ between addresses/routes. There are no mutation routes.
 python3 -m unittest discover -s work/sites/xeris-mainnet-explorer/services/history-index -p 'test_*.py' -v
 node --test work/sites/xeris-mainnet-explorer/services/history-index/*.test.mjs
 ```
+
+From the repository root the same suites are
+`python3 -B -m unittest discover -s services/history-index -p 'test_*.py'` and
+`node --test services/history-index/*.test.mjs`; `npm test` covers the Function, the
+stored-copy reader and the browser client, including the daily route.
 
 Tests use temporary synthetic public data/in-memory storage, without connecting to
 nodes or Netlify. They cover wire/Merkle/header integrity, receipt identity,

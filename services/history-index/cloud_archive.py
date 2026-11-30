@@ -8,6 +8,7 @@ retains old public history marked stale, and disables the network-identity gate.
 import argparse
 import base64
 from collections import deque
+import datetime
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -49,6 +50,25 @@ RECEIPT_BATCH = 4
 RECEIPT_SECONDS = 4
 RECEIPT_RESPONSE = 256 * 1024
 RECEIPT_ID = 'xeris-archive-receipt-v1'
+DAILY_VERSION = 1
+# Blocks the daily summary takes on in one refresh, and the time it may spend. The
+# first build over an existing archive therefore runs over several refreshes.
+DAILY_STEP_BLOCKS = 20_000
+DAILY_STEP_SECONDS = 3
+DAILY_CHUNK = 1000
+# More changed days than this in one refresh (after an offline import, say) rebuilds
+# the summary in bounded steps rather than recomputing every day at once.
+DAILY_MAX_CHANGED_DAYS = 64
+DAILY_MAX_SPAN = 10_000
+DAILY_OUTCOMES = ('confirmed', 'partial', 'failed', 'unknown')
+# Every kind wire.py names. A kind a later decoder adds is counted as well.
+DAILY_KINDS = ('native_transfer', 'token_transfer', 'token_mint', 'token_burn', 'contract_call',
+               'contract_deploy', 'wrap_xrs', 'unwrap_xrs', 'unparsed_instruction')
+DAILY_KIND = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
+DAILY_TOKEN = re.compile(r'^[\x21-\x7e]{1,128}$')
+DAILY_AMOUNT = re.compile(r'^(?:0|[1-9][0-9]{0,19})$')
+# Timestamps are milliseconds; a time in the year 10000 or later is not a day.
+DAILY_LAST_MS = 253_402_300_800_000
 
 
 class CursorError(ValueError):
@@ -160,6 +180,183 @@ def fetch_receipt(signature, slot, *, deadline):
     value = parse(result.stdout)
     require(type(value) is dict and set(value) == {'receipt', 'block'}, 'invalid native receipt reader result')
     return value
+
+
+def utc_day(stamp):
+    """The UTC day of a block time, or None when the block has no usable time."""
+    if type(stamp) is not int or not 0 < stamp < DAILY_LAST_MS:
+        return None
+    return (datetime.date(1970, 1, 1) + datetime.timedelta(days=stamp // 86_400_000)).isoformat()
+
+
+def daily_figures(index, day):
+    """Recompute one day from its stored rows, or None when it holds no block.
+
+    Outcomes are counted as stored, and an unknown outcome is never counted as a
+    success: XRS moved sums only native transfers whose instruction is known to have
+    run. Active wallets are the transactions' signers, not every listed address.
+    """
+    first, last, count = index.db.execute(
+        'SELECT min(slot),max(slot),count(*) FROM daily_blocks WHERE day=?', (day,)).fetchone()
+    if not count:
+        return None
+    proposers = {}
+    for proposer, blocks in index.db.execute(
+            "SELECT json_extract(b.data,'$.proposer'),count(*) FROM daily_blocks d JOIN blocks b ON b.slot=d.slot "
+            'WHERE d.day=? GROUP BY 1', (day,)):
+        if type(proposer) is str and ACCOUNT.fullmatch(proposer):
+            proposers[proposer] = blocks
+    outcomes = dict.fromkeys(DAILY_OUTCOMES, 0)
+    kinds = dict.fromkeys(DAILY_KINDS, 0)
+    tokens, signers, moved, unknown = {}, set(), 0, 0
+    for (raw,) in index.db.execute(
+            'SELECT t.data FROM daily_blocks d JOIN transactions t ON t.slot=d.slot WHERE d.day=?', (day,)):
+        tx = json.loads(raw)
+        status = tx.get('status') if tx.get('status') in DAILY_OUTCOMES else 'unknown'
+        outcomes[status] += 1
+        if type(tx.get('signer')) is str and ACCOUNT.fullmatch(tx['signer']):
+            signers.add(tx['signer'])
+        ran = []
+        if status == 'partial':
+            try:
+                ran = [item['ok'] is True for item in tx['receipt']['evidence']['meta']['instructionOutcomes']]
+            except (KeyError, TypeError):
+                ran = []
+        seen = set()
+        for position, instruction in enumerate(tx.get('instructions') or []):
+            decoded = instruction.get('decoded') if type(instruction) is dict else None
+            decoded = decoded if type(decoded) is dict else {}
+            kind = decoded.get('type')
+            kind = kind if type(kind) is str and DAILY_KIND.fullmatch(kind) else 'unparsed_instruction'
+            seen.add(kind)
+            succeeded = status == 'confirmed' or position < len(ran) and ran[position]
+            amount = decoded.get('amount_raw')
+            if kind == 'native_transfer' and type(amount) is str and DAILY_AMOUNT.fullmatch(amount):
+                if succeeded:
+                    moved += int(amount)
+                elif status == 'unknown':
+                    unknown += int(amount)
+            token = decoded.get('token_id')
+            if kind == 'token_transfer' and type(token) is str and DAILY_TOKEN.fullmatch(token):
+                counted = tokens.setdefault(token, {'total': 0, 'confirmed': 0})
+                counted['total'] += 1
+                counted['confirmed'] += 1 if succeeded else 0
+        # A transaction counts once under each kind it contains.
+        for kind in seen:
+            kinds[kind] = kinds.get(kind, 0) + 1
+    new = index.db.execute('SELECT count(*) FROM daily_signers WHERE day=?', (day,)).fetchone()[0]
+    return {'day': day, 'first_slot': first, 'last_slot': last, 'blocks': count, 'proposers': proposers,
+            'transactions': {'total': sum(outcomes.values()), **outcomes}, 'kinds': kinds,
+            'xrs_moved_raw': str(moved), 'xrs_unknown_raw': str(unknown), 'token_transfers': tokens,
+            'active': len(signers), 'new': new}
+
+
+def update_daily(index, reorg_slot=None, budget=None):
+    """Bring the daily summary up to the blocks committed in this transaction.
+
+    The caller holds the writer transaction. Every block at or below the watermark
+    through_slot is counted. One call takes on at most DAILY_STEP_BLOCKS new blocks,
+    so the first build over a large existing archive runs over several refreshes,
+    and the route answers not ready until the watermark reaches the tip.
+    reorg_slot is the common ancestor when this refresh replaced blocks.
+    """
+    deadline = time.monotonic() + (DAILY_STEP_SECONDS if budget is None else budget)
+    revision = int(index.meta('revision') or 0)
+    state = parse(index.meta('daily_state') or 'null')
+    usable = (type(state) is dict and state.get('version') == DAILY_VERSION
+              and state.get('status') in ('building', 'ready') and type(state.get('through_slot')) is int
+              and type(state.get('revision')) is int)
+    # A replacement this call was not told about, or more than one, starts again.
+    if usable and state['revision'] != (revision - 1 if reorg_slot is not None else revision):
+        usable = False
+    db, changed = index.db, set()
+
+    def reset():
+        for table in ('daily', 'daily_blocks', 'daily_signers', 'daily_dirty'):
+            db.execute('DELETE FROM ' + table)
+        changed.clear()
+        return 0
+    through = state['through_slot'] if usable else reset()
+    if reorg_slot is not None and reorg_slot < through:
+        changed.update(day for (day,) in db.execute('SELECT DISTINCT day FROM daily_blocks WHERE slot>?', (reorg_slot,)))
+        db.execute('DELETE FROM daily_blocks WHERE slot>?', (reorg_slot,))
+        db.execute('DELETE FROM daily_signers WHERE slot>?', (reorg_slot,))
+        through = reorg_slot
+    # Outcomes that arrived later, and times filled in later, for blocks already counted.
+    # Later blocks are counted with their current values when the watermark reaches them.
+    for (slot,) in db.execute('SELECT slot FROM daily_dirty WHERE slot<=? ORDER BY slot', (through,)).fetchall():
+        old = db.execute('SELECT day FROM daily_blocks WHERE slot=?', (slot,)).fetchone()
+        stamp = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot=?", (slot,)).fetchone()
+        if old:
+            changed.add(old[0])
+        if stamp is None:
+            db.execute('DELETE FROM daily_blocks WHERE slot=?', (slot,))
+            continue
+        day = utc_day(stamp[0])
+        changed.add(day)
+        db.execute('INSERT OR REPLACE INTO daily_blocks VALUES(?,?)', (slot, day))
+        db.execute('UPDATE daily_signers SET day=? WHERE slot=?', (day, slot))
+    db.execute('DELETE FROM daily_dirty')
+    if len(changed) > DAILY_MAX_CHANGED_DAYS:
+        through = reset()
+    taken = 0
+    while taken < DAILY_STEP_BLOCKS and time.monotonic() < deadline:
+        rows = db.execute("SELECT slot,json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot>? ORDER BY slot LIMIT ?",
+                          (through, min(DAILY_CHUNK, DAILY_STEP_BLOCKS - taken))).fetchall()
+        if not rows:
+            break
+        days = {slot: utc_day(stamp) for slot, stamp in rows}
+        db.executemany('INSERT OR REPLACE INTO daily_blocks VALUES(?,?)', days.items())
+        # Blocks are taken in slot order, so the row kept is each signer's first signing.
+        db.executemany('INSERT OR IGNORE INTO daily_signers VALUES(?,?,?)', [
+            (signer, slot, days[slot]) for slot, signer in db.execute(
+                "SELECT slot,json_extract(data,'$.signer') FROM transactions WHERE slot>? AND slot<=? "
+                'ORDER BY slot,position', (through, rows[-1][0])).fetchall()
+            if type(signer) is str and ACCOUNT.fullmatch(signer)])
+        changed.update(days.values())
+        through, taken = rows[-1][0], taken + len(rows)
+    for day in sorted(day for day in changed if day is not None):
+        figures = daily_figures(index, day)
+        if figures is None:
+            db.execute('DELETE FROM daily WHERE day=?', (day,))
+        else:
+            db.execute('INSERT OR REPLACE INTO daily VALUES(?,?)', (day, h.canonical(figures)))
+    tip = db.execute('SELECT max(slot) FROM blocks').fetchone()[0]
+    undated = {'blocks': db.execute('SELECT count(*) FROM daily_blocks WHERE day IS NULL').fetchone()[0],
+               'transactions': db.execute('SELECT count(*) FROM daily_blocks d JOIN transactions t ON t.slot=d.slot '
+                                          'WHERE d.day IS NULL').fetchone()[0]}
+    state = {'version': DAILY_VERSION, 'status': 'ready' if tip is not None and through == tip else 'building',
+             'through_slot': through, 'tip_slot': tip, 'revision': revision, 'undated': undated}
+    index.setmeta('daily_state', h.canonical(state))
+    return state
+
+
+def daily_answer(index, coverage):
+    """The kept summary for one read snapshot, or None while it is not ready."""
+    state = parse(index.meta('daily_state') or 'null')
+    tip = coverage.get('tip')
+    if not (type(state) is dict and state.get('version') == DAILY_VERSION and state.get('status') == 'ready'
+            and tip and state.get('through_slot') == tip['slot'] and state.get('revision') == coverage.get('revision')):
+        progress = state if type(state) is dict else {}
+        return None, {'status': progress.get('status', 'building'),
+                      'complete_through_slot': progress.get('through_slot'), 'tip_slot': tip['slot'] if tip else None}
+    stored = [json.loads(raw) for (raw,) in index.db.execute('SELECT data FROM daily ORDER BY day')]
+    days = []
+    if stored:
+        first, last = (datetime.date.fromisoformat(stored[i]['day']) for i in (0, -1))
+        require(0 <= (last - first).days < DAILY_MAX_SPAN, 'daily summary span exceeds bound')
+        by_day = {value['day']: value for value in stored}
+        for offset in range((last - first).days + 1):
+            day = (first + datetime.timedelta(days=offset)).isoformat()
+            # A calendar day with no block at all is shown as an empty finished day.
+            value = by_day.get(day) or {
+                'day': day, 'first_slot': None, 'last_slot': None, 'blocks': 0, 'proposers': {},
+                'transactions': {'total': 0, **dict.fromkeys(DAILY_OUTCOMES, 0)},
+                'kinds': dict.fromkeys(DAILY_KINDS, 0), 'xrs_moved_raw': '0', 'xrs_unknown_raw': '0',
+                'token_transfers': {}, 'active': 0, 'new': 0}
+            value['finished'] = offset < (last - first).days
+            days.append(value)
+    return {'complete_through_slot': state['through_slot'], 'days': days, 'undated': state['undated']}, None
 
 
 class CloudArchive:
@@ -500,8 +697,10 @@ class CloudArchive:
                                 break
                             else:
                                 break
+                        reorg_slot = None
                         if change is not None:
                             index.replace_suffix(common['slot'], common['hash'], records[change:])
+                            reorg_slot = common['slot']
                         else:
                             for block, txs in records:
                                 index._put(block, txs)
@@ -521,6 +720,9 @@ class CloudArchive:
                         if receipt_refresh is not None:
                             index.setmeta('cloud_receipt_cursor', h.canonical(receipt_refresh['cursor']))
                             index.setmeta('cloud_receipt_refresh', h.canonical(receipt_refresh))
+                        # Same transaction as the blocks and outcomes it counts, and
+                        # before coverage, so one generation's summary and tip agree.
+                        self.keep_daily(index, reorg_slot)
                         verified = self.now()
                         next_anchor = boundaries[0] if len(boundaries) > STABLE_RECORDS else anchor
                         generation = {'tip': {'slot': last_slot, 'hash': last_hash},
@@ -542,6 +744,28 @@ class CloudArchive:
                     return generation
             finally:
                 index.close()
+
+    @staticmethod
+    def keep_daily(index, reorg_slot):
+        """Optional: a summary failure is recorded and never fails the refresh.
+
+        Its writes roll back to a savepoint, the summary is marked unavailable (the
+        route answers not ready), and the next refresh rebuilds it in steps.
+        """
+        try:
+            with h.atomic(index.db):
+                return update_daily(index, reorg_slot)
+        except Exception:
+            if not index.db.in_transaction:
+                # SQLite itself ended the refresh transaction (disk full, I/O
+                # error); carrying on would no longer commit as one step.
+                raise
+            try:
+                with h.atomic(index.db):
+                    index.setmeta('daily_state', h.canonical({'version': DAILY_VERSION, 'status': 'unavailable'}))
+            except Exception:
+                pass
+            return None
 
     def checkpoint(self):
         # A healthy background publication can supersede a native read. Retry
@@ -630,6 +854,12 @@ class CloudArchive:
                 result['data'] = coverage
             elif kind == 'accounts':
                 result.update(self.accounts(index, coverage, limit, cursor))
+            elif kind == 'daily':
+                data, progress = daily_answer(index, coverage)
+                result['data'] = data
+                if data is None:
+                    result['daily'] = progress
+                    result['error'] = {'code': 'not_ready', 'message': 'The daily summary is not ready yet.'}
             elif kind in ('block', 'transaction'):
                 result['data'] = index.block(identifier) if kind == 'block' else index.transaction(identifier)
                 if kind == 'transaction' and result['data'] is not None:
@@ -742,13 +972,16 @@ class CloudArchive:
                 require(set(params) == {'q'}, 'search query required')
                 result = self.historical('search', params['q'][0])
                 return (404 if result.get('data') is None else 200), result
-            match = re.fullmatch(r'/history/(coverage|blocks|transactions|block|transaction|address|accounts)(?:/([A-Za-z0-9_-]{1,128}))?', url.path)
+            match = re.fullmatch(r'/history/(coverage|blocks|transactions|block|transaction|address|accounts|daily)(?:/([A-Za-z0-9_-]{1,128}))?', url.path)
             if not match:
                 return 404, {'error': 'Unknown history endpoint'}
             kind, identifier = match.groups()
             require((identifier is not None) == (kind in ('block', 'transaction', 'address')), 'invalid identifier')
             require(not params or kind in ('blocks', 'transactions', 'address', 'accounts'), 'cursor not supported')
             result = self.historical(kind, identifier, cursor=params.get('cursor', [None])[0])
+            if kind == 'daily' and result['data'] is None:
+                # Not built yet (or being rebuilt): a temporary state, not a missing record.
+                return 503, result
             return (404 if result.get('data') is None else 200), result
         except CursorError as error:
             return error.status, {'error': {'code': 'cursor_expired' if error.status == 410 else 'invalid_cursor',
