@@ -380,7 +380,10 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // Token routes are asked for only once /coverage has shown the archive serves them
   // (`coverage.tokens`). A fresh answer from the archive itself settles it for the visit;
   // a kept or stored copy is trusted for a minute only. An archive that answers a token
-  // route with not_deployed is not asked again during the visit.
+  // route with not_deployed is not asked again during the visit. Only a route without query
+  // keys other than `cursor` can teach that: an archive older than the token routes refuses
+  // `q` and `ids` before it looks at the path, as a plain 503, so a search or a names read
+  // there is unavailable (null, asked again only after the wait it gives), not not_deployed.
   let tokenGate=null,coverageRead=null,notDeployed=false,metaCoverage=null;const metaKept=new Map();
   // A copy from the stored snapshot is always marked stale (validateCoverage refuses one that is
   // not), as is a kept copy, so `stale` alone tells a fresh answer from the archive.

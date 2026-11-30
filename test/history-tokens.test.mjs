@@ -443,6 +443,40 @@ test('an archive older than its token routes makes every method null, and it is 
   assert.deepEqual(asked, ['/coverage', '/tokens/newest']);
 });
 
+// The archive deployed today checks query keys before it matches the path (only `q` on
+// /history/search, else only `cursor`), so a search or a names read is refused as a plain 503
+// there, not as an unknown endpoint. Copied from its dispatch() here.
+const olderArchive = path => {
+  const url = new URL('https://x.invalid' + path), allowed = url.pathname === '/search' ? ['q'] : ['cursor'];
+  if (path === '/coverage') return reply({generation, coverage: coverage(), data: null});
+  if ([...url.searchParams.keys()].some(key => !allowed.includes(key))) return reply({error: 'Archive request unavailable'}, 503, {'retry-after': '2'});
+  return reply({error: 'Unknown history endpoint'}, 404);
+};
+test('on the archive deployed today, search and names are unavailable; only a path-only route teaches not_deployed', async () => {
+  const {handle} = fn(olderArchive);
+  for (const path of ['/tokens/search?q=MVMNT', '/tokens/meta?ids=xeris_usdc']) {
+    const result = await call(handle, '/api/history' + path);
+    assert.equal(result.status, 503, path);
+    assert.equal(result.body.error.code, 'archive_unavailable', path);
+    assert.equal(result.headers.get('retry-after'), '2', path);
+  }
+  for (const path of ['/tokens/newest', '/token/lp_mvmnt_764612', '/tokens/receivers?cursor=' + Buffer.from(JSON.stringify({v: 1, source: 'cloud', key: 'tokens/receivers:', cursor: innerCursor([2, 'xeris_usdc'])})).toString('base64url')])
+    assert.equal((await call(handle, '/api/history' + path)).body.error.code, 'not_deployed', path);
+  // In the browser: a search is null (the page says search is not available), asked again only after the wait;
+  // once a path-only route has answered not_deployed, nothing more is asked in the visit.
+  let clock = now;
+  const {client, asked} = browser(olderArchive, {clock: () => clock});
+  assert.equal(await client.tokenSearch('MVMNT'), null);
+  assert.equal(await client.tokenSearch('MVMNT'), null);
+  assert.deepEqual(asked, ['/coverage', '/tokens/search?q=MVMNT']);
+  assert.equal(await client.tokenRoutesAvailable(), true);
+  assert.equal(await client.tokenRecord('lp_mvmnt_764612'), null);
+  assert.equal(await client.tokenRoutesAvailable(), false);
+  clock += 10_000;
+  assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));
+  assert.deepEqual(asked, ['/coverage', '/tokens/search?q=MVMNT', '/token/lp_mvmnt_764612']);
+});
+
 test('a table still being counted gives notReady with how far it has come, and is not asked again before the wait', async () => {
   let clock = now, reads = 0;
   const progress = {status: 'building', complete_through_slot: 4000, tip_slot: 5000, swept_tokens: 3, registry_count: 2};
