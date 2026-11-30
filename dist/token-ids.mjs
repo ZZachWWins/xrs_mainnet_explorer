@@ -54,14 +54,28 @@ export function sortsBefore(a, b) {
   return x.length < y.length;
 }
 
-// The name-search rule (Q12): trimmed, NFKC, one leading "$" removed, then 1 to 64 characters,
-// each a letter or digit of any script, a space, "_" or "-".
-const QUERY = /^[\p{L}\p{N} _-]{1,64}$/u;
+// The name-search rule, the one written down in services/history-index/token_search.json (the
+// archive must follow the same steps), and the only copy of it on the site: NFKC; white space removed
+// from both ends, then one leading "$" and the white space after it; then 1 to 64 characters,
+// each a letter or digit of any script, a space, "_" or "-", or a mark of kind Mn or Mc (the
+// vowel signs and points of Hindi, Thai, Hebrew and other scripts, which NFKC leaves separate)
+// right after a letter, a digit or another such mark; and at least one letter or digit. Text over
+// 1,024 UTF-16 units, or broken text (a lone surrogate), is refused before anything else.
+// White space is Unicode's own list (White_Space), not String.prototype.trim's, which also
+// removes U+FEFF.
+const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
+const NAME = /^(?:[\p{L}\p{N}][\p{Mn}\p{Mc}]*|[ _-])+$/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
-/** The text a name search uses for what a visitor typed, or null when it cannot be searched. */
+/**
+ * The text a name search uses for what a visitor typed, or null when it cannot be searched. The
+ * result is what is sent, compared and used as the address of a shared answer, so a text is
+ * already in its searched form exactly when searchText(text) === text.
+ */
 export function searchText(text) {
-  if (typeof text !== 'string' || text.length > 1024) return null;
-  let value = text.normalize('NFKC').trim();
-  if (value.startsWith('$')) value = value.slice(1).trim();
-  return QUERY.test(value) && Array.from(value).length <= 64 ? value : null;
+  if (typeof text !== 'string' || text.length > 1024 || LONE_SURROGATE.test(text)) return null;
+  let value = text.normalize('NFKC').replace(EDGE_SPACE, '');
+  if (value.startsWith('$')) value = value.slice(1).replace(EDGE_SPACE, '');
+  const size = Array.from(value).length;
+  return size >= 1 && size <= 64 && NAME.test(value) && LETTER_OR_DIGIT.test(value) ? value : null;
 }
