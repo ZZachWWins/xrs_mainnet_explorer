@@ -472,6 +472,25 @@ test('a launch whose contract made another token is not shown as this token\'s l
   unmount();
 });
 
+test('the Xeris list entries are read at most 3 at a time', async () => {
+  const entries = Array.from({length: 10}, (_, index) => ({token_id: 'chk_' + index, kind: 'checked', symbol: 'CK' + index, name: 'Checked ' + index, decimals: 9,
+    mint_authority: OTHER, added: '2026-11-30'}));
+  const verified = createVerifiedTokens({networks: {mainnet: entries}, hidden: {mainnet: []}});
+  const rows = entries.map(entry => ({token_id: entry.token_id, name: entry.name, symbol: entry.symbol, decimals: 9, current_supply: 1, max_supply: 2, mint_authority: OTHER, created_slot: 5}));
+  let inFlight = 0, peak = 0;
+  const base = fakeApi({count: 5, extra: rows});
+  const api = {...base, async token(id) {
+    inFlight++; peak = Math.max(peak, inFlight);
+    await new Promise(resolve => setTimeout(resolve, 1));
+    try { return await base.token(id); } finally { inFlight--; }
+  }};
+  const {tree, unmount} = await settle('tokens', {api, verified});
+  await flush();
+  assert.ok(peak > 1 && peak <= 3, 'peak of ' + peak + ' reads at once');
+  assert.ok(words(tree).includes('CK9') || words(tree).includes('CK0'));
+  unmount();
+});
+
 test('holders that add up to more than exists show no balance, no share and the one sentence that says why', async () => {
   const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
   const section = all(tree, cls('market-holders-section'))[0];
