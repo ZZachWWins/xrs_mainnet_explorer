@@ -277,6 +277,26 @@ test('the reader\'s locale shapes the numbers, and a broken locale falls back sa
   assert.equal(thrower.money.value(1000n * XRS).text, '$14.23');
 });
 
+test('the reference rate\'s day is written in the reader\'s locale, with a safe fallback', async () => {
+  let tag = 'de-DE';
+  const {money} = await ready({locale: () => tag});
+  money.setCurrency('EUR');
+  const day = locale => new Intl.DateTimeFormat(locale, {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'}).format(new Date(Date.UTC(2026, 10, 30)));
+  const title = text => `Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of ${text}.`;
+  assert.notEqual(day('de-DE'), 'Nov 30, 2026');                        // the check below would prove nothing otherwise
+  assert.equal(money.value(1000n * XRS).title, title(day('de-DE')));
+  assert.ok(money.describe().endsWith(`EUR uses the reference rate of ${day('de-DE')}.`));
+  tag = 'ja-JP';                                                         // a language change is read on the next title, not cached
+  assert.equal(money.value(1000n * XRS).title, title(day('ja-JP')));
+  for (const broken of ['not a locale', null, 42, 'x'.repeat(40)]) {
+    tag = broken;
+    assert.equal(money.value(1000n * XRS).title, title('Nov 30, 2026'));
+  }
+  const thrower = await ready({locale: () => { throw Error('no navigator'); }});
+  thrower.money.setCurrency('EUR');
+  assert.equal(thrower.money.value(1000n * XRS).title, title('Nov 30, 2026'));
+});
+
 test('switching currency tells every subscriber, is remembered, and ignores unknown codes', async () => {
   const storage = memoryStorage();
   const {money, state} = await ready({storage});
@@ -967,4 +987,14 @@ test('the views render text only and the styles use only the shared colour token
   for (const selector of ['.fiat{', '.fiat-secondary{', '.xrs-with-fiat']) assert.ok(rules.includes(selector), selector);
   assert.match(rules, /\.fiat\{[^}]*tabular-nums/);
   assert.match(rules, /\.fiat-secondary\{[^}]*color:var\(--x-text-dim\)/);
+});
+
+test('US dollars show the plain dollar sign in every language', () => {
+  for (const locale of ['en-US', 'es-ES', 'pt-BR', 'fr-FR', 'de-DE', 'zh-CN', 'ja-JP', 'ko-KR', 'ru-RU', 'hi-IN', 'id-ID', 'vi-VN', 'tr-TR', 'it-IT']) {
+    const text = formatMoney(2_850_000n, 'USD', {locale});
+    assert.match(text, /\$/, locale); assert.doesNotMatch(text, /US\$|USD|\$US/, locale);
+  }
+  assert.equal(formatMoney(2_850_000n, 'USD', {locale: 'en-US'}), '$2.85');
+  // Other dollar currencies keep their own distinguishing symbol.
+  assert.match(formatMoney(2_850_000n, 'CAD', {locale: 'en-US'}), /CA\$/);
 });

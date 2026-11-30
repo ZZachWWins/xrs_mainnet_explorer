@@ -269,6 +269,7 @@ const NON_UI_KEY_PATTERN = /^(?:aria-(?!label$)|data-(?!label$)|stroke-|on[A-Z])
 const IDENTIFIER_KEYS = new Set(['key', 'id', 'type', 'role', 'to', 'href', 'src', 'path', 'rel', 'target', 'method', 'mode', 'credentials', 'cache', 'redirect',
   'code', 'kind', 'htmlFor', 'for', 'dateTime', 'popover', 'scope', 'focusable', 'fill', 'stroke', 'color', 'lang', 'autoComplete', 'autoCapitalize', 'autoCorrect',
   'enterKeyHint', 'inputMode', 'reason']);
+const INLINE_TAGS = new Set(['span', 'strong', 'b', 'em', 'i', 'mark', 'small', 'a']);
 const SKIPPED_TAGS = new Set(['code', 'pre', 'script', 'style', 'noscript', 'template', 'time', 'svg', 'path']);
 // Calls whose arguments are never text for the reader (alert() is a browser dialog the page cannot translate).
 const NON_UI_CALLS = new Set(['includes', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'split', 'join', 'replace', 'replaceAll', 'test', 'exec', 'match', 'matchAll',
@@ -312,7 +313,7 @@ function looksLikeText(text) {
 /**
  * Reads one file (or one region of the bundle) and returns its candidate texts:
  *   {kind: 'static'|'dynamic', text, verdict: 'ui'|'maybe', pos}
- * dynamic text has ${} where a value goes. `settings`: uiCalls, proseFile, deadCode.
+ * dynamic text has ${} where a value goes. `settings`: uiCalls, proseFile, deadCode, splitHeadings (an array that collects headings split into words and a styled element).
  */
 function analyzeJS(source, settings = {}) {
   const tree = parseJS(source);
@@ -582,6 +583,7 @@ function analyzeJS(source, settings = {}) {
         if (args[1].length === 1 && isGroup(args[1][0], '{')) inner = object(args[1][0], derive(inner, 'maybe'), true);
         else generic(args[1], derive(inner, 'maybe'));
       }
+      if (/^h[1-6]$/.test(tag) && settings.splitHeadings) splitHeading(FACTORIES_WITH_CHILDREN.has(name) ? args.slice(2) : propChildren(args[1]));
       if (FACTORIES_WITH_CHILDREN.has(name)) run(args.slice(2), inner);
       else for (const extra of args.slice(2)) generic(extra, derive(inner, 'no'));
       return;
@@ -595,6 +597,31 @@ function analyzeJS(source, settings = {}) {
     else if (NON_UI_CALLS.has(name) || /^(?:[A-Z]\w*)?Error$/.test(name)) verdicts = args.map(() => 'no');   // new Error(…), not setError(…)
     else verdicts = args.map(() => inherit(context).verdict);
     args.forEach((arg, i) => generic(arg, derive(context, verdicts[i])));
+  }
+  // A heading written as words plus a styled inline element ("Latest " + <span>Transactions</span>) is translated
+  // piece by piece, so no language can reorder it. Icons are components, not inline tags, and are not counted.
+  function propChildren(props) {
+    if (!props || props.length !== 1 || !isGroup(props[0], '{')) return [];
+    for (const property of splitTop(props[0].kids, [','])) {
+      if (!isWord(property[0], 'children') || !isP(property[1], ':')) continue;
+      const value = property.slice(2);
+      return value.length === 1 && isGroup(value[0], '[') ? splitTop(value[0].kids, [',']) : [value];
+    }
+    return [];
+  }
+  function inlineElement(item) {
+    for (let i = 0; i < item.length; i++) {
+      const node = item[i];
+      if (node.k !== 'id' || !(FACTORIES_WITH_CHILDREN.has(node.v) || FACTORIES_WITH_PROPS.has(node.v)) || !isGroup(item[i + 1], '(')) continue;
+      const first = splitTop(item[i + 1].kids, [','])[0] || [];
+      return first.length === 1 && first[0].k === 'str' && INLINE_TAGS.has(first[0].v.toLowerCase());
+    }
+    return false;
+  }
+  function splitHeading(items) {
+    // "Status: " + <span>value</span> is a label and its value, which every language keeps in that order.
+    const words = items.find(item => item.length === 1 && item[0].k === 'str' && /\p{L}/u.test(item[0].v) && !/:\s*$/.test(item[0].v));
+    if (words && items.some(item => item !== words && inlineElement(item))) settings.splitHeadings.push({pos: words[0].pos, text: words[0].v});
   }
   /** Children of one element. Neighbouring text children are shown, and translated, as one run. */
   function run(items, context) {
@@ -720,7 +747,8 @@ async function sentenceParts(settings) {
         row.direction = direction === undefined ? (from === wallet && target.to === wallet ? 'self' : from === wallet ? 'out' : target.to === wallet ? 'in' : null) : direction;
         const said = describe(row, wallet ? {wallet} : undefined);
         for (const part of Array.isArray(said?.parts) ? said.parts : []) {
-          if (part?.type === 'text' || (part?.type === 'amount' && part.native !== true)) collect(part.value);
+          // A note ("…, one of 3 actions in this transaction") is shown as its own run, like a text part.
+          if (part?.type === 'text' || part?.type === 'note' || (part?.type === 'amount' && part.native !== true)) collect(part.value);
         }
       }
   }
@@ -739,7 +767,7 @@ async function buildCatalog(rules, config) {
     if (!dynamic.has(text)) dynamic.set(text, {fixed, origins: new Set()});
     dynamic.get(text).origins.add(origin);
   };
-  const leftOut = new Map();
+  const leftOut = new Map(), splitHeadings = [];
   const take = (candidates, file, source, offset = 0) => {
     for (const candidate of candidates) {
       const origin = source === null ? file : `${file}:${offset ? '@' + (candidate.pos + offset) : lineOf(source, candidate.pos)}`;
@@ -783,11 +811,12 @@ async function buildCatalog(rules, config) {
         else notes.push(`${bundleFile}: skip range "${open}" … "${close}" was not found`);
       }
       for (const [left, right] of blank) region = region.slice(0, left) + ' '.repeat(right - left) + region.slice(right);
-      const settings = {uiCalls: config.uiCalls[bundleFile] || [], deadCode: true, dead: deadFunctions};
+      const settings = {uiCalls: config.uiCalls[bundleFile] || [], deadCode: true, dead: deadFunctions, splitHeadings: []};
       take(analyzeJS(region, settings), bundleFile, region, from);
       deadFunctions = settings.dead;
+      for (const {pos, text} of settings.splitHeadings) splitHeadings.push(`${JSON.stringify(text)}   ${bundleFile}:@${pos + from}`);
     }
-    const inputs = ['build.py', 'ui_reliability.py', 'ui_money.py', 'ui_home.py', 'vendor/assets/index-xu2oldtt.js'].map(name => path.join(ROOT, name)).filter(file => fs.existsSync(file));
+    const inputs = ['build.py', 'ui_reliability.py', 'ui_money.py', 'ui_home.py', 'ui_text.py', 'vendor/assets/index-xu2oldtt.js'].map(name => path.join(ROOT, name)).filter(file => fs.existsSync(file));
     const built = fs.statSync(bundlePath).mtimeMs, newer = inputs.filter(file => fs.statSync(file).mtimeMs > built).map(relative);
     if (newer.length) notes.push(`${bundleFile} is older than ${newer.join(', ')}: run "python3 build.py" and extract again to pick up their text`);
   } else notes.push(`${bundleFile} does not exist: run "python3 build.py" first; the compiled views were not read`);
@@ -941,7 +970,7 @@ async function buildCatalog(rules, config) {
   for (const pattern of compiled) if (origins.has(pattern.example)) notes.push(`pattern example "${pattern.example}" is also an exact string; the exact string wins`);
 
   for (const key of [...leftOut.keys()]) if (origins.has(rules.normalizeSource(key)) || dynamic.has(key)) leftOut.delete(key);
-  return {strings, patterns, compiled, origins, removed, dynamic, open, notes, problems, unused, scanned, missingFiles, deadFunctions, leftOut, unanchored, dropped};
+  return {strings, patterns, compiled, origins, removed, dynamic, open, notes, problems, unused, scanned, missingFiles, deadFunctions, leftOut, unanchored, dropped, splitHeadings};
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1229,6 +1258,7 @@ list('PROBLEMS', catalog.problems);
 list('TEXT THE PAGE CANNOT TRANSLATE AS WRITTEN (left out of the catalog)', catalog.dropped);
 list('ASSEMBLED TEXT WITH NO PATTERN (add a pattern, write the strings out in "include", or add an "ignoreDynamic" entry with the reason)',
   catalog.open, entry => `${JSON.stringify(entry.text)}   ${entry.origins.slice(0, 2).join(', ')}`);
+list('HEADINGS SPLIT INTO WORDS AND A STYLED ELEMENT (translated word by word; render each as one text, see ui_text.py)', catalog.splitHeadings);
 list('CONFIG ENTRIES THAT MATCH NOTHING ANY MORE (safe to delete)', catalog.unused);
 list('PATTERNS AND INCLUDED STRINGS THAT FIT NO ASSEMBLED TEXT FOUND IN THE CODE (probably left over from an earlier wording: delete them, or mark them "keep": true)', catalog.unanchored);
 if (catalog.notes.length) { console.log('\nNotes:'); for (const note of catalog.notes) console.log('  ' + note); }
