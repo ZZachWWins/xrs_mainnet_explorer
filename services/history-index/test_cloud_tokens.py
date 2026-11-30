@@ -841,7 +841,7 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(self.rows('SELECT token_id,absent_at_slot FROM token_absent'), [('ghost', 1)])
         exact = [c for c in self.node.calls if 'limit=1&' in c]
         self.assertEqual(len(exact), 1)
-        self.assertEqual(exact[0], '/v2/tokens?limit=1&after=' + 'ghoss'.ljust(128, 'z'))
+        self.assertEqual(exact[0], '/v2/tokens?limit=1&after=ghoss' + '%F4%8F%BF%BF' * 32)
         with history.atomic(self.index.db):
             tokens.queue_token(self.index.db, 'ghost', 1)
         self.assertFalse(self.rows('SELECT 1 FROM token_queue'))
@@ -849,17 +849,130 @@ class MirrorTests(unittest.TestCase):
             tokens.queue_token(self.index.db, 'ghost', 2)
         self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [('token', 'ghost')])
 
-    def test_an_exact_read_finds_one_token_by_the_id_just_below_it(self):
-        self.assertEqual(tokens.just_below('xeris_usdc'), 'xeris_usdb'.ljust(128, 'z'))
-        self.assertEqual(tokens.just_below('ab-'), 'ab')
-        self.assertIsNone(tokens.just_below('-'))
-        self.assertEqual(tokens.just_below('a0'), 'a-'.ljust(128, 'z'))
-        self.assertEqual(tokens.just_below('a'), '_'.ljust(128, 'z'))
-        ids = sorted(['a', 'a-', 'a0', 'ab', 'ab-', 'xeris_usdb', 'xeris_usdbz', 'xeris_usdc', 'xeris_usdc-', 'Z', '_'])
+    def test_the_cursor_just_below_an_id_is_the_sites_rule(self):
+        top = '\U0010ffff' * 32
+        self.assertEqual(tokens.just_below('xeris_usdc'), 'xeris_usdb' + top)
+        self.assertEqual(tokens.just_below('ab-'), 'ab,' + top)
+        self.assertEqual(tokens.just_below('-'), ',' + top)
+        self.assertEqual(tokens.just_below('a0'), 'a/' + top)
+        self.assertEqual(tokens.just_below('A'), '@' + top)
+        self.assertEqual(tokens.just_below('a'), '`' + top)
+        self.assertEqual(tokens.just_below('_'), '^' + top)
+        self.assertEqual(tokens.list_path('tokens', 1, tokens.just_below('-')), '/v2/tokens?limit=1&after=%2C' + '%F4%8F%BF%BF' * 32)
+        for bad in ('', 'a b', 'xeris_usdb~', 'a' * 129, None, 5):
+            with self.assertRaises(ValueError):
+                tokens.just_below(bad)
+        # Whatever other characters the node's IDs hold, the first ID after the cursor is the token itself.
+        ids = ['-', 'a', 'a-', 'a0', 'ab', 'ab-', 'xeris_usdb', 'xeris_usdbz', 'xeris_usdb~', 'xeris_usdb{', 'xeris_usdbé',
+               'xeris_usdb中', 'xeris_usdb\U0001f600', 'xeris_usdb ', 'xeris_usdb\U0010ffff', 'xeris_usdc', 'xeris_usdc-',
+               'Z', '_', ',', ',\U0010ffff\U0010ffff', '', ' ']
+        ordered = sorted(ids, key=lambda i: i.encode())
         for ident in ids:
-            below = tokens.just_below(ident)
-            following = [i for i in ids if below is None or i > below]
-            self.assertEqual(following[0], ident)
+            if tokens.TOKEN_ID.fullmatch(ident):
+                below = tokens.just_below(ident)
+                self.assertEqual([i for i in ordered if tokens.sorts_before(below, i)][0], ident)
+                self.assertTrue(tokens.sorts_before(below, ident))
+
+    def test_ids_made_to_sit_just_under_a_real_one_do_not_hide_it(self):
+        for ident in ('xeris_usdb~', 'xeris_usdb{', 'xeris_usdbé', 'xeris_usdb中', 'xeris_usdbzzzz', 'xeris_usdb '):
+            self.node.token(ident, 'xUSDC', 'Xeris USD Coin')
+        with history.atomic(self.index.db):
+            tokens.queue(self.index.db, 'token', 'xeris_usdc', 1)
+        staged = tokens.read_node(self.index, self.node)
+        self.assertEqual([(s['id'], s['row']['token_id']) for s in staged if s['read'] == 'token'], [('xeris_usdc', 'xeris_usdc')])
+        self.assertEqual([c for c in self.node.calls if 'after=xeris' in c],
+                         ['/v2/tokens?limit=1&after=xeris_usdb' + '%F4%8F%BF%BF' * 32])
+
+    def exact(self, ident):
+        return tokens.exact_token(lambda path: self.node(path), ident)
+
+    def test_an_id_made_of_the_cursors_padding_is_looked_past(self):
+        cursor = 'xeris_usdb' + '%F4%8F%BF%BF' * 32
+        self.node.token('xeris_usdb' + '\U0010ffff' * 40, 'P', 'Padding')
+        self.assertEqual(self.exact('xeris_usdc')['token_id'], 'xeris_usdc')
+        self.assertEqual(self.node.calls, ['/v2/tokens?limit=1&after=' + cursor, '/v2/tokens?limit=100&after=' + cursor])
+        # A row past the ID proves it absent; so does the end of the list.
+        self.node.token('ghoss' + '\U0010ffff' * 33, 'P', 'Padding')
+        self.assertIsNone(self.exact('ghost'))
+        self.node.token('zzy' + '\U0010ffff' * 33, 'P', 'Padding')
+        self.assertIsNone(self.exact('zzz'))
+        self.assertIsNone(self.exact('zzzz'))
+
+    def test_a_token_the_answers_do_not_reach_stays_unknown_and_queued(self):
+        for n in range(100):
+            self.node.token('xeris_usdb' + '\U0010ffff' * 32 + '%03d' % n, 'P', 'Padding')
+        with self.assertRaises(ValueError):
+            self.exact('xeris_usdc')
+
+        def unread(path, timeout=None):
+            if path.startswith('/v2/tokens?limit=1&'):
+                raise tokens.NodeMissing(path)
+            return self.node(path, timeout)
+
+        def garbage(path, timeout=None):
+            if path.startswith('/v2/tokens?limit=1&'):
+                return {'data': ['xeris_usdc']}
+            return self.node(path, timeout)
+        for node in (self.node, unread, garbage):
+            with history.atomic(self.index.db):
+                tokens.queue(self.index.db, 'token', 'xeris_usdc', 1)
+            staged = [s for s in tokens.read_node(self.index, node) if s['read'] != 'page']
+            self.assertEqual(staged[0], {'read': 'failed', 'kind': 'token', 'id': 'xeris_usdc'})
+            # Only the exact read's own answer is written: the token is neither absent nor gone from the queue.
+            with history.atomic(self.index.db):
+                tokens.update_token_mirror(self.index, staged)
+            self.assertFalse(self.rows('SELECT 1 FROM token_absent'))
+            self.assertEqual(self.rows("SELECT kind,id FROM token_queue WHERE id='xeris_usdc'"), [('token', 'xeris_usdc')])
+
+    def test_the_sweep_goes_on_past_ids_written_with_any_characters(self):
+        for n in range(250):
+            self.node.token('p%03d' % n, 'P', 'Plain')
+        odd = ('p098 é', 'p150 x', 'p196~', 'pé', 'q中', 'q\U0001f600')
+        for ident in odd:
+            self.node.token(ident, 'O', 'Odd')
+        ordered = sorted(self.node.tokens, key=lambda i: i.encode())
+        self.assertEqual((ordered[99], ordered[199]), ('p098 é', 'p196~'))
+        state = self.refresh()
+        self.assertEqual(state['cycles_completed'], 1)
+        pages = [c for c in self.node.calls if c.startswith('/v2/tokens')]
+        self.assertEqual(pages, ['/v2/tokens?limit=100', '/v2/tokens?limit=100&after=p098%20%C3%A9',
+                                 '/v2/tokens?limit=100&after=p196~'])
+        kept = dict(self.rows('SELECT token_id,odd_id FROM token_registry'))
+        self.assertTrue(all(kept.get('p%03d' % n) == 0 for n in range(250)))
+        # Such rows are kept only by the odd-ID rule: printable ones marked odd, others not at all.
+        self.assertEqual({i: kept.get(i) for i in odd},
+                         {'p098 é': None, 'p150 x': 1, 'p196~': 1, 'pé': None, 'q中': None, 'q\U0001f600': None})
+        self.assertEqual(len(kept), 256)
+        # The next refresh starts the list again rather than stopping or looping.
+        self.node.calls.clear()
+        self.assertEqual(self.refresh()['cycles_completed'], 2)
+        self.assertEqual([c for c in self.node.calls if c.startswith('/v2/tokens')][0], '/v2/tokens?limit=100')
+
+    def test_a_cursor_is_any_well_formed_text_without_control_characters(self):
+        for good in ('a', 'p098 é', 'xeris_usdb~', '\U0010ffff' * 128, 'x' * 256, '中', ' '):
+            self.assertTrue(tokens.is_cursor_text(good), good)
+        for bad in ('', 'x' * 257, '\U0010ffff' * 129, 'a\tb', 'a\x00', 'a\x7f', 'a\x85', '\ud800', 'a\udc00', None, 5):
+            self.assertFalse(tokens.is_cursor_text(bad), bad)
+        # A cursor that does not move on ends the sweep rather than loop.
+        def stuck(path, timeout=None):
+            answer = self.node(path, timeout)
+            if path.startswith('/v2/tokens'):
+                answer['next_after'] = 'p é' if 'after' not in path else 'a'
+            return answer
+        staged = [s for s in tokens.read_node(self.index, stuck) if s['read'] == 'page' and s['list'] == 'tokens']
+        self.assertEqual([(s['after'], s['next']) for s in staged], [(None, 'p é'), ('p é', None)])
+
+    def test_a_row_too_big_to_read_is_passed_whatever_its_id_holds(self):
+        for n in range(30):
+            self.node.token('m%03d' % n, 'M', 'M')
+        self.node.token('m004 é"\\', 'M', 'M')
+        self.node.huge.add('m004 é"\\')
+        staged = tokens.read_node(self.index, self.node)
+        with history.atomic(self.index.db):
+            tokens.update_token_mirror(self.index, staged)
+        self.assertEqual(self.rows('SELECT list,after,skipped_id FROM token_unreadable'), [('tokens', 'm004', 'm004 é"\\')])
+        self.assertIn('/v2/tokens?limit=100&after=m004%20%C3%A9%22%5C', self.node.calls)
+        self.assertEqual(self.rows("SELECT count(*) FROM token_registry WHERE token_id LIKE 'm%'"), [(30,)])
 
     def test_only_rows_that_changed_rewrite_the_search_table(self):
         self.refresh()

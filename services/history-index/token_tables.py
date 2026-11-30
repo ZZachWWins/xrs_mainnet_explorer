@@ -181,18 +181,44 @@ def fold(text):
     return text
 
 
-def just_below(token_id):
-    """The largest ID of at most 128 characters that sorts just below token_id, or None.
+# The node lists IDs in the byte order of their UTF-8 text and does not keep them to the
+# usual characters (Testnet has IDs with spaces), so one token is read after a cursor that
+# leaves no room between itself and the token: the ID with its last character lowered by
+# one byte, then the character whose bytes sort above every other, many times over. Only
+# an ID that itself holds that run can sort in between, and the exact read looks past those.
+TOP, TOP_RUN = '\U0010ffff', 32
+# A list cursor: 1 to 256 UTF-16 units of well-formed text with no control characters.
+CURSOR_UNITS = 256
+_CONTROL = re.compile('[\x00-\x1f\x7f-\x9f]')
 
-    The node's list answers the token after a cursor, so asking for the token after
-    this one reads exactly token_id, whatever else the list holds.
+
+def just_below(token_id):
+    """The cursor just below token_id, as the site's justBelow: after=<it> starts at token_id.
+
+    Never None; raises ValueError for text that is not a token ID.
     """
     if type(token_id) is not str or not TOKEN_ID.fullmatch(token_id):
-        return None
-    position = ID_ORDER.index(token_id[-1])
-    if position == 0:
-        return token_id[:-1] or None
-    return (token_id[:-1] + ID_ORDER[position - 1]).ljust(128, 'z')
+        raise ValueError('not a token ID')
+    return token_id[:-1] + chr(ord(token_id[-1]) - 1) + TOP * TOP_RUN
+
+
+def utf16_units(value):
+    return sum(2 if ord(c) > 0xFFFF else 1 for c in value)
+
+
+def is_cursor_text(value):
+    """True for a list cursor: any well-formed text of 1 to 256 UTF-16 units, no control characters.
+
+    The node gives the last ID of a page as the cursor of the next, and its IDs are not kept
+    to the usual characters, so refusing one would end a sweep at the first odd ID.
+    """
+    return (type(value) is str and 1 <= len(value) and utf16_units(value) <= CURSOR_UNITS
+            and not _CONTROL.search(value) and not any(0xD800 <= ord(c) <= 0xDFFF for c in value))
+
+
+def sorts_before(a, b):
+    """True when a sorts before b in the byte order of their UTF-8 text (the node's list order)."""
+    return a.encode('utf-8', 'surrogatepass') < b.encode('utf-8', 'surrogatepass')
 
 
 # ---- Opening: the search table --------------------------------------------------------
@@ -293,6 +319,9 @@ def decoded_instructions(tx):
 
 
 def queue(db, kind, ident, slot):
+    # Only an ID the node's routes can carry is ever read one at a time.
+    if type(ident) is not str or not TOKEN_ID.fullmatch(ident):
+        return
     db.execute('INSERT OR IGNORE INTO token_queue(kind,id,slot) VALUES(?,?,?)', (kind, ident, slot))
 
 
@@ -832,8 +861,55 @@ def list_path(name, limit, after):
 
 
 def first_id(prefix, field):
-    match = re.search(rb'"' + field.encode() + rb'"\s*:\s*"([\x20-\x21\x23-\x5b\x5d-\x7e]{1,128})"', prefix)
-    return match.group(1).decode() if match else None
+    """The first row's ID in the start of an answer too big to read, when it is a valid cursor."""
+    match = re.search(rb'"' + field.encode() + rb'"\s*:\s*("(?:[^"\\\x00-\x1f]|\\.){1,3072}")', prefix)
+    if not match:
+        return None
+    try:
+        ident = json.loads(match.group(1).decode('utf-8'))
+    except ValueError:
+        return None
+    return ident if is_cursor_text(ident) else None
+
+
+# Rows read past IDs that sit between an exact read's cursor and its token (as the site).
+EXACT_SCAN = 100
+
+
+def list_rows(value):
+    return value.get('data') if type(value) is dict else None
+
+
+def exact_token(get, ident):
+    """One token by its exact ID: its row, or None when the node's list proves it absent.
+
+    Raises ValueError when the answers prove neither, so the token stays queued. The first
+    row after the cursor just below the ID is the token, or a row that sorts after it (the
+    token is absent), or a row made of the cursor's own padding that sorts before it: then
+    one wider read from the same cursor looks past such rows, as the site's token() does.
+    """
+    after = just_below(ident)
+    data = list_rows(get(list_path('tokens', 1, after)))
+    if type(data) is not list:
+        raise ValueError('invalid token list')
+    if not data:
+        return None
+    row = data[0]
+    if type(row) is not dict or type(row.get('token_id')) is not str:
+        raise ValueError('invalid token row')
+    if row['token_id'] == ident:
+        return row
+    if not sorts_before(row['token_id'], ident):
+        return None
+    wide = list_rows(get(list_path('tokens', EXACT_SCAN, after)))
+    if type(wide) is not list or not all(type(r) is dict and type(r.get('token_id')) is str for r in wide):
+        raise ValueError('invalid token list')
+    for entry in wide:
+        if entry['token_id'] == ident:
+            return entry
+    if len(wide) < EXACT_SCAN or any(not sorts_before(r['token_id'], ident) for r in wide):
+        return None
+    raise ValueError('token not reached')
 
 
 def read_node(index, fetch, clock=time.monotonic):
@@ -864,26 +940,25 @@ def read_node(index, fetch, clock=time.monotonic):
     for kind, ident in db.execute('SELECT kind,id FROM token_queue ORDER BY rowid LIMIT ?', (EXACT_READS,)).fetchall():
         if not room():
             break
-        share -= 1
+        before = reads
         try:
             if kind == 'token':
-                below = just_below(ident)
-                value = get(list_path('tokens', 1, below))
-                data = value.get('data') if type(value) is dict else None
-                found = data[0] if type(data) is list and data and type(data[0]) is dict else None
-                staged.append({'read': 'token', 'id': ident,
-                               'row': found if found and found.get('token_id') == ident else None})
+                # Only a row past the ID, or the end of the list, says the token is absent;
+                # anything else, a list route the node says is missing included, leaves it queued.
+                staged.append({'read': 'token', 'id': ident, 'row': exact_token(get, ident)})
             else:
-                value = get('/v2/contract/' + quote(ident, safe=''))
+                try:
+                    value = get('/v2/contract/' + quote(ident, safe=''))
+                except NodeMissing:
+                    value = None
                 staged.append({'read': 'contract', 'id': ident, 'value': value})
             rows += 1
-        except NodeMissing:
-            staged.append({'read': 'token' if kind == 'token' else 'contract', 'id': ident,
-                           'row': None, 'value': None})
         except TimeoutError:
             break
         except Exception:
             staged.append({'read': 'failed', 'kind': kind, 'id': ident})
+        finally:
+            share -= max(1, reads - before)
     # The sweep: unused exact reads pass to it, shared out in the same proportions.
     extra = max(0, share)
     for name, count in SWEEP_READS.items():
@@ -916,13 +991,17 @@ def read_node(index, fetch, clock=time.monotonic):
             found = value.get(field) if type(value) is dict else None
             if type(found) is not list:
                 break
-            found = [row for row in found[:limit] if type(row) is dict][:STAGED_ROWS - rows]
+            whole = [row for row in found[:limit] if type(row) is dict]
+            found = whole[:STAGED_ROWS - rows]
             rows += len(found)
             following = value.get('next_after')
-            if len(found) and len(value.get(field)) > limit:
+            if len(found) and (len(value.get(field)) > limit or len(found) < len(whole)):
+                # A page cut here (by the limit or the staging bound) goes on after its last kept row.
                 following = found[-1].get(LIST_ROUTES[name][2])
-            following = following if type(following) is str and LISTED_ID.fullmatch(following) else None
-            if following is not None and after is not None and following <= after:
+            # Any well-formed ID is a cursor (sent on percent-encoded); such a row is still
+            # kept only by the odd-ID rule, but it never ends or loops the sweep.
+            following = following if is_cursor_text(following) else None
+            if following is not None and after is not None and not sorts_before(after, following):
                 # A cursor that does not move on ends this sweep rather than loop.
                 following = None
             staged.append({'read': 'page', 'list': name, 'after': after, 'rows': found, 'next': following})
@@ -1125,9 +1204,11 @@ def update_token_mirror(index, staged, reorg_slot=None):
         read = item['read']
         if read == 'token':
             db.execute("DELETE FROM token_queue WHERE kind='token' AND id=?", (item['id'],))
-            fields = registry_fields(item['row']) if item.get('row') else None
-            if fields:
-                mirror.token(fields)
+            # None is staged only when the node's list proved the token absent (exact_token).
+            if item.get('row') is not None:
+                fields = registry_fields(item['row'])
+                if fields:
+                    mirror.token(fields)
             else:
                 db.execute('INSERT OR REPLACE INTO token_absent VALUES(?,?,?)', (item['id'], tip, tip))
         elif read == 'contract':
