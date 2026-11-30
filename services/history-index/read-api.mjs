@@ -67,6 +67,11 @@ function routeFor(url, basePath) {
   if (url.pathname !== basePath && !url.pathname.startsWith(basePath + '/')) throw new HttpError(404, 'unknown_route', 'Unknown history endpoint.');
   const path = url.pathname.slice(basePath.length);
   if (path.includes('%') || path.length > 256) invalid('Invalid endpoint path.');
+  if (/^\/(?:tokens|token|pool)(?:\/|$)/.test(path) || /^\/address\/[^/]+\/tokens$/.test(path)) {
+    // The token tables are kept only by the live archive service, like the daily summary.
+    // A stored snapshot has none, so every token route answers unavailable, before reading anything.
+    throw new HttpError(503, 'archive_unavailable', 'Token tables are not part of stored snapshots.');
+  }
   if (path === '/daily') {
     // Kept only by the live archive service. A stored snapshot has no summary, so it
     // answers unavailable (before reading anything) rather than some other shape.

@@ -210,3 +210,18 @@ test('construction has no storage side effects and an explicit custom base path 
   assert.throws(() => createHistoryApiHandler({ adapter, basePath: '../history' }));
   assert.throws(() => createHistoryApiHandler({ adapter: {} }));
 });
+
+test('every token route answers unavailable before any stored file is read', async () => {
+  const { adapter, state } = fakeAdapter(), handler = createHistoryApiHandler({ adapter });
+  for (const path of ['/tokens/newest', '/tokens/receivers?cursor=abc', '/tokens/search?q=MVMNT', '/tokens/meta?ids=a,b',
+    `/tokens/maker/${address}`, '/token/xeris_usdc', '/token/xeris_usdc/moves', '/pool/xrs-xusdc-mainnet-v1/prices',
+    `/address/${address}/tokens`, '/tokens', '/token/a/b/c']) {
+    const { response, body } = await request(handler, '/api/history' + path);
+    assert.equal(response.status, 503, path);
+    assert.equal(body.error.code, 'archive_unavailable', path);
+    assert.equal(body.data, undefined, path);
+  }
+  assert.deepEqual(state.calls, []);
+  // An ordinary address page is still read from storage.
+  assert.equal((await request(handler, `/api/history/address/${address}`)).response.status, 200);
+});
