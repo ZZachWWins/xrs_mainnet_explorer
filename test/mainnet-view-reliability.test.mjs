@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {fallbackKit} from '../src/experience.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -37,7 +38,7 @@ function harness(name,api={},params={}){
   const selected={...defaults,...api};
   Object.assign(scope,{Date:class extends Date{static now(){return clock}},setInterval:(callback,delay)=>{const id=++timerId;timers.set(id,{callback,delay});return id;},clearInterval:id=>timers.delete(id),a:{jsx,jsxs:jsx},v:React,A:'Link',$r:()=>params,console:{error(){},warn(){},log(){}},
     window:{XerisExplorerAPI:selected,XerisExplorerFormat:rawUnits,XerisExplorerViews:loaders,
-      XerisExplorerNavigation:()=>()=>null,XerisExplorerHistory:()=>()=>null},
+      XerisExplorerNavigation:()=>()=>null,XerisExplorerHistory:()=>()=>null,XerisExplorerKit:()=>fallbackKit()},
     uf:selected.balances,Ur:selected.tokens,ag:selected.contracts,cg:selected.pools,ng:selected.account,yc:selected.accountTransactions,og:selected.contract,tn:selected.block});
   vm.runInNewContext(componentSource+';globalThis.__testedView='+name,scope,{timeout:1000});
   return{render(){for(let pass=0;pass<10;pass++){dirty=false;at=refAt=effectAt=0;const tree=scope.__testedView();while(pending.length)pending.shift()();if(!dirty)return tree;}assert.fail('View did not settle after synchronous effect updates');},

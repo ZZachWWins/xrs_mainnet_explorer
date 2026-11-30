@@ -5,6 +5,7 @@ import {createNavigation} from './navigation.mjs';
 import {createHistoryClient} from './history-client.mjs';
 import {createHistoryViews} from './history-views.mjs';
 import {createBlockTimes} from './chain-time.mjs';
+import {startExperience, fallbackKit} from './experience.mjs';
 import {createConnectionRecovery, createFreshnessState} from './connection-recovery.mjs';
 
 const status = document.getElementById('network-status');
@@ -161,7 +162,17 @@ if (network) {
     async slot => { const block = await api.block(slot, {optional: true}); return block?.slot === slot ? block.poh_timestamp : null; },
   ]});
   window.XerisExplorerBlockTimes = blockTimes;
-  window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes});
+  // Optional experience layer (currency values, theme, language, help, footer). Views
+  // ask for a kit; until the layer is ready, or if it is missing, they get one that
+  // renders exactly as before.
+  const plainKit = fallbackKit();
+  let experience = null;
+  window.XerisExplorerKit = React => experience ? experience.kit(React) : plainKit;
+  const experienceReady = Promise.race([
+    startExperience({api, network, networkLink: href => networkLink(href, network, location.href)}).then(value => { experience = value; }).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 4000)),
+  ]);
+  window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes, kit: window.XerisExplorerKit(React)});
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {
@@ -211,7 +222,7 @@ if (network) {
     const mounted = new MutationObserver(() => { if (root.childElementCount) { finishStartup(); mounted.disconnect(); } });
     mounted.observe(root, {childList: true});
     root.replaceChildren();
-    const attempt = import(`/assets/explorer-ui.js?boot=${connectionEpoch}`).then(() => {
+    const attempt = experienceReady.then(() => import(`/assets/explorer-ui.js?boot=${connectionEpoch}`)).then(() => {
       explorerMounted = true; archiveMounted = false; connectionPanel = connectionButton = connectionMessage = null; rewriteLinks();
     }).catch(() => {
       mounted.disconnect();

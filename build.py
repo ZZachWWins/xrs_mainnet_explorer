@@ -27,6 +27,14 @@ def build():
     shutil.copyfile(VENDOR / 'assets/index-bamvo4ap.css', DIST / 'assets/explorer-ui.css')
     for filename in ('accounts.mjs', 'network.mjs', 'explorer-api.mjs', 'bootstrap.mjs', 'explorer.css', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs', 'history-views.mjs', 'connection-recovery.mjs', 'activity.mjs', 'chain-time.mjs'):
         shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
+    # Experience modules are optional at runtime; publish the ones that exist.
+    shutil.copyfile(ROOT / 'src/experience.mjs', DIST / 'experience.mjs')
+    for filename in ('currencies.mjs', 'site-links.mjs', 'money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs',
+                     'languages.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs', 'footer.mjs'):
+        if (ROOT / 'src' / filename).exists():
+            shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
+    if (ROOT / 'locales').is_dir():
+        shutil.copytree(ROOT / 'locales', DIST / 'locales', dirs_exist_ok=True)
     # Maintained component styles live in src/styles and are concatenated in name
     # order: tokens first, so both themes read one palette.
     styles = sorted((ROOT / 'src/styles').glob('*.css'))
@@ -163,7 +171,7 @@ def build():
     anchor = 'a.jsxs(Wh,{children:['
     if code.count(anchor) != 1: raise RuntimeError('Archive router boundary changed')
     code = code.replace(anchor, anchor + extra + ',')
-    code = code.replace('function hv(){', 'const XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
+    code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
     # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
     # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
     for name in ('ui_money', 'ui_home'):
