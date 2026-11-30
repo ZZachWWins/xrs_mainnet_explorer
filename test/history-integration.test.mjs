@@ -151,7 +151,7 @@ test('a link to the live view of a transaction the node no longer keeps shows it
   const tree=await ui.settled({kind:'transaction',Fallback});
   assert.equal(asked,1);assert.equal(archived,1);assert.equal(findNodes(tree,n=>n.type===Fallback).length,0);
   // The page is named after its record, and the archive's copy fills it.
-  assert.equal(findNodes(tree,n=>n.props?.title===`Transaction ${'4'.repeat(6)}…${'4'.repeat(6)}`).length,1);assert.doesNotMatch(textOf(tree),/Not found|could not|Try again/);
+  assert.equal(findNodes(tree,n=>n.props?.title===`Transaction ${'4'.repeat(6)}\u2060…\u2060${'4'.repeat(6)}`).length,1);assert.doesNotMatch(textOf(tree),/Not found|could not|Try again/);
   // The record offers no link back to the live view it could not come from.
   assert.equal(findNodes(tree,n=>n.type==='Link'&&/source=live/.test(n.props.to||'')).length,0);
 });

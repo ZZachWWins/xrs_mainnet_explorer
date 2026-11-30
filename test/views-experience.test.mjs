@@ -6,7 +6,7 @@
 import test, {afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createHistoryViews, blockPageWindow, csvCell, activityCsv, collectActivity, saveTextFile, CSV_COLUMNS, EXPORT_ROW_CAP} from '../src/history-views.mjs';
+import {createHistoryViews, blockPageWindow, blockPageSlots, readBlockSlots, blockFromNode, transactionFromNode, LIVE_BLOCK_WINDOW, csvCell, activityCsv, collectActivity, saveTextFile, CSV_COLUMNS, EXPORT_ROW_CAP} from '../src/history-views.mjs';
 import {activityFromArchive, activityFromLive, createActivityFeed} from '../src/activity.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {fallbackKit} from '../src/experience.mjs';
@@ -120,7 +120,7 @@ const walletView = (client, api, options = {}) => mount(React => {
 });
 const recordView = (client, kind, id, options = {}) => mount(React => {
   const View = createHistoryViews(React, 'Link', () => ({pathname: `/history/${kind}/${id}`, search: ''}), client,
-    {api: liveApi([]), blockTimes: quietTimes(), kit: options.kit === null ? null : kitFor(React, options)});
+    {api: liveApi([]), blockTimes: quietTimes(), kit: options.kit === null ? null : kitFor(React, options), slotReadGapMs: 0});
   return () => React.createElement(View, {kind});
 });
 
@@ -452,7 +452,9 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     // The page top: the way back to Transactions, what the record is, and its full signature with a copy button.
     const head = find(tree, withClass('record-head'))[0];
     assert.deepEqual(find(head, node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/transactions', 'Back to Transactions']]);
-    assert.deepEqual(headings(tree, 'h1'), [`Transaction ${transfer.signature.slice(0, 6)}…${transfer.signature.slice(-6)}`]);
+    // The shortened signature in the heading is held in one piece (word joiners around its "…"), so a phone never
+    // breaks the line inside it; the browser tab keeps the plain text.
+    assert.deepEqual(headings(tree, 'h1'), [`Transaction ${transfer.signature.slice(0, 6)}\u2060…\u2060${transfer.signature.slice(-6)}`]);
     assert.equal(clean(find(head, withClass('record-id'))[0]), transfer.signature);
     assert.equal(find(head, withClass('page-copy')).length, 1);
     assert.deepEqual(helpMarks(head), ['signature']);
@@ -473,6 +475,7 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.equal(find(step, node => node.type === 'dt').length, 0);
     assert.match(text(step), /Decoded fields/);
     // The built-in program is named in words, with its row of 1s kept in the link's title and the copy button.
+    // On a plain XRS transfer it is the "System program", with the bubble that describes exactly that.
     assert.deepEqual(find(step, node => node.type === 'Link').map(node => [node.props.to, text(node), node.props.title]), [['/account/' + SYSTEM, 'System program', SYSTEM]]);
     assert.deepEqual(helpMarks(step), ['system-program']);
     const values = find(tree, withClass('fiat'));
@@ -493,7 +496,9 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.equal(find(headline, withClass('fiat')).length, 0, 'a token amount is never given a value');
     const tree = await token.ready();
     assert.doesNotMatch(text(tree), /≈|\$/);
-    assert.deepEqual(helpMarks(tree), ['signature', 'outcome-confirmed', 'token-transfer', 'signer', 'instruction', 'system-program'], 'raw units and the token carry no help mark');
+    assert.deepEqual(helpMarks(tree), ['signature', 'outcome-confirmed', 'token-transfer', 'signer', 'instruction'], 'raw units, the token and the built-in program carry no help mark');
+    // The same program under a token transfer is not a plain XRS transfer, so it is the "Built-in program", with no bubble.
+    assert.deepEqual(find(find(tree, withClass('history-instruction'))[0], node => node.type === 'Link' && node.props.title === SYSTEM).map(text), ['Built-in program']);
   } finally { token.dispose(); }
   const swap = archived(3, 970, {decoded: {type: 'contract_call', contract_id: 'pool-1', method: 'swap'}, status: 'weird'});
   const contract = recordView(archiveClient([swap]), 'transaction', swap.signature);
@@ -503,6 +508,12 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.equal(clean(find(tree, withClass('history-outcome'))[0]), 'Recorded ?');
     assert.deepEqual(helpMarks(find(tree, withClass('history-outcome'))[0]), ['outcome-recorded']);
     assert.equal(find(tree, withClass('history-outcome'))[0].props.className, 'history-outcome is-neutral');
+    // A contract call runs under the built-in program too: it is named "Built-in program" and never given the
+    // bubble that says the program only carries plain XRS transfers.
+    const step = find(tree, withClass('history-instruction'))[0];
+    assert.deepEqual(find(find(step, withClass('history-program'))[0], node => node.type === 'Link').map(node => [text(node), node.props.title]), [['Built-in program', SYSTEM]]);
+    assert.deepEqual(helpMarks(step), []);
+    assert.ok(!helpMarks(tree).includes('system-program'));
   } finally { contract.dispose(); }
 });
 
@@ -548,7 +559,10 @@ test('a sentence part that is not a safe identifier is shown as text, never turn
 
 test('a block page names its block, says in one sentence when it was produced and what it holds, and says each fact once', async () => {
   const block = {slot: 77, hash: 'c'.repeat(64), previous_hash: 'd'.repeat(64), proposer: VALIDATOR, transaction_count: 1, transactions: [signature(1)], poh_timestamp: AT};
-  const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), record: async () => ({coverage, data: block}), page: async () => ({coverage, data: [block], cursor: null})};
+  // The archive's tip is 23 blocks ahead: the node still holds this block.
+  const near = {...coverage, tip: {slot: 100, hash: 'b'.repeat(64)}, counts: {blocks: 100, transactions: 10}};
+  const blockClient = tip => ({network: 'mainnet', readiness: async () => ({ready: true, coverage: tip}), record: async () => ({coverage: tip, data: block}), page: async () => ({coverage: tip, data: [block], cursor: null})});
+  const client = blockClient(near);
   const page = {title: 'Xeris Mainnet Beta Explorer'};
   const detail = mount(React => {
     const View = createHistoryViews(React, 'Link', () => ({pathname: '/block/77', search: ''}), client,
@@ -588,6 +602,73 @@ test('a block page names its block, says in one sentence when it was produced an
     assertCalm(tree);
   } finally { detail.dispose(); }
   assert.equal(page.title, 'Xeris Mainnet Beta Explorer', 'leaving the page gives the tab its own name back');
+  // A block far behind the tip has left the node, so the node's copy is not offered: the link would only reload this page.
+  for (const [tip, offered] of [[77 + LIVE_BLOCK_WINDOW - 1, true], [77 + LIVE_BLOCK_WINDOW, false], [5000, false]]) {
+    const far = {...coverage, tip: {slot: tip, hash: 'b'.repeat(64)}, counts: {blocks: tip, transactions: 10}};
+    const old = mount(React => {
+      const View = createHistoryViews(React, 'Link', () => ({pathname: '/block/77', search: ''}), blockClient(far), {api: liveApi([]), blockTimes: quietTimes(), kit: kitFor(React)});
+      return () => React.createElement(View, {kind: 'block'});
+    });
+    try {
+      const tree = await old.ready(), raw = find(tree, withClass('history-raw'))[0];
+      assert.deepEqual(find(raw, node => node.type === 'Link').map(node => node.props.to), offered ? ['/block/77?source=live'] : [], `tip ${tip}`);
+      assert.doesNotMatch(text(raw), offered ? /^$/ : /read from the node/);
+    } finally { old.dispose(); }
+  }
+});
+
+test('a block or transaction too new for the archive is drawn like any other, from the node', async () => {
+  const Fallback = () => null;
+  const nodeBlock = {slot: 1005, hash: 'e'.repeat(64), merkle_root: 'f'.repeat(64), nonce: '9540691196319778694', proposer: VALIDATOR, poh_timestamp: AT, transaction_count: 1, transactions: [signature(7)]};
+  const nodeTx = {signature: signature(7), block_slot: 1005, block_hash: 'e'.repeat(64), from: WALLET, to: OTHER, amount: 36000000000, amount_xrs: 36, status: 'confirmed', tx_type: 'native_transfer',
+    confirmations: 3, details: null, instructions: [{index: 0, status: 'confirmed'}], poh_timestamp: AT};
+  const notIndexed = async () => { throw Object.assign(new Error('not yet'), {code: 'NOT_INDEXED', coverage}); };
+  const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), record: notIndexed, page: async () => assert.fail('no list')};
+  const api = {...liveApi([]), block: async slot => slot === 1005 ? nodeBlock : null, transaction: async id => id === nodeTx.signature ? nodeTx : null};
+  const open = (kind, pathname, search = '') => mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname, search}), client, {api, blockTimes: quietTimes(), kit: kitFor(React)});
+    return () => React.createElement(View, {kind, Fallback});
+  });
+  for (const search of ['', '?source=live']) {
+    const ui = open('block', '/block/1005', search);
+    try {
+      const tree = await ui.ready();
+      assert.equal(find(tree, node => node.type === Fallback).length, 0, 'never the old page');
+      const head = find(tree, withClass('record-head'))[0];
+      assert.deepEqual(find(head, withClass('record-back')).map(clean), ['Back to Blocks']);
+      assert.deepEqual(headings(tree, 'h1'), ['Block 1,005']);
+      assert.equal(clean(find(head, withClass('record-id'))[0]), 'e'.repeat(64));
+      // The block before it is opened by number; the node does not say what follows yet.
+      assert.deepEqual(find(head, withClass('history-adjacent-link')).map(node => [node.props.to, clean(node)]), [['/block/1004', '← Block 1,004']]);
+      assert.match(clean(find(tree, withClass('block-sentence'))[0]), /^Produced on .+, with 1 transaction\.$/);
+      // The node does not report the previous block's hash, and no row says something untrue about it.
+      assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Produced by ?']);
+      assert.doesNotMatch(text(tree), /N\/A|Back to Dashboard|Block Hash|Parent Hash|Processed at|First produced block/);
+      assert.deepEqual(helpMarks(tree), ['hash', 'proposer']);
+      const raw = find(tree, withClass('history-raw'))[0];
+      assert.equal(clean(raw.children[0]), 'Raw node record');
+      assert.match(text(raw), /9540691196319778694/, 'the raw record is the node answer as it came');
+      assert.deepEqual(find(raw, node => node.type === 'Link'), [], 'no link to the node from the node');
+      assertCalm(tree);
+    } finally { ui.dispose(); }
+  }
+  const ui = open('transaction', '/tx/' + nodeTx.signature);
+  try {
+    const tree = await ui.ready();
+    assert.equal(find(tree, node => node.type === Fallback).length, 0);
+    assert.deepEqual(find(find(tree, withClass('record-head'))[0], withClass('record-back')).map(clean), ['Back to Transactions']);
+    assert.equal(clean(find(tree, withClass('tx-headline'))[0]), 'AAAAAA…AAAAAA sent 36 XRS $72.00 to BBBBBB…BBBBBB');
+    assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer ?', 'Instructions']);
+    // The node names no signer and no program, so neither is made up.
+    assert.deepEqual(find(tree, node => node.type === 'dt').map(node => clean(node).replace(' ?', '')), ['From', 'To', 'Instructions']);
+    assert.equal(find(tree, withClass('history-program')).length, 0);
+    assert.equal(clean(find(tree, withClass('history-raw'))[0].children[0]), 'Raw node record');
+    assertCalm(tree);
+  } finally { ui.dispose(); }
+  // A node answer that is not a whole record still hands over to the old view rather than drawing a page of dashes.
+  assert.equal(blockFromNode({slot: 7}), null); assert.equal(transactionFromNode({signature: signature(1)}), null);
+  assert.deepEqual(transactionFromNode({...nodeTx, amount: '164524476557855331', tx_type: 'contract_call', details: {contract_id: 'pool-1', method: 'swap', note: '<b>'}}).instructions[0].decoded,
+    {type: 'contract_call', from: WALLET, to: OTHER, contract_id: 'pool-1', method: 'swap', amount_raw: '164524476557855331'});
 });
 
 test('the Blocks list shows 25 blocks a page with the same pager as Transactions, and two bubbles on its headings', async () => {
@@ -595,7 +676,9 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
   const reads = [];
   const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}),
     page: async (kind, cursor) => { reads.push(cursor); const start = cursor ? Number(cursor) : 0; return {coverage, data: blocks.slice(start, start + 100), cursor: start + 100 < blocks.length ? String(start + 100) : null, snapshot_tip: {slot: 1000}}; },
-    record: async () => refuse('no record')};
+    // The last pages are read block by block, by number.
+    record: async (kind, slot) => { assert.equal(kind, 'block'); assert.equal(typeof slot, 'number'); slotReads.push(slot); return {coverage, data: {slot, hash: String(slot).padStart(64, '0'), proposer: VALIDATOR, transaction_count: 0, transactions: [], poh_timestamp: AT}}; }};
+  const slotReads = [];
   const list = recordView(client, 'blocks', 'blocks', {tags: {[VALIDATOR]: 'Validator · Atlas'}});
   try {
     let tree = await list.ready();
@@ -607,7 +690,9 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
     assert.deepEqual(helpMarks(find(tree, node => node.type === 'thead')[0]), ['hash', 'proposer']);
     assert.equal(bodyRows(tree).length, 25);
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
-    assert.match(clean(find(tree, withClass('history-pagination'))[0]), /^First Previous Page 1 of 40 Next$/);
+    // Like Transactions: First and Previous on the left, Next and Last on the right.
+    assert.match(clean(find(tree, withClass('history-pagination'))[0]), /^First Previous Page 1 of 40 Next Last$/);
+    assert.deepEqual(find(find(tree, withClass('history-pagination'))[0], withClass('is-end'))[0].children.map(clean), ['Next', 'Last']);
     // A validator is not tagged "Validator" on every row; a block with nothing in it shows a quiet 0.
     assert.deepEqual(find(bodyRows(tree)[0], withClass('name-tag')).map(text), []);
     assert.deepEqual(bodyRows(tree).slice(0, 2).map(row => find(row, withClass('block-cell-count'))[0].props.className), ['history-number block-cell-count', 'history-number block-cell-count is-zero']);
@@ -624,7 +709,7 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
     assert.equal(bodyRows(tree).length, 25); assert.equal(clean(find(bodyRows(tree)[0], withClass('block-cell-number'))[0]), '925');
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Loading blocks…'); assert.equal(find(tree, withClass('view-loading')).length, 0);
     assert.equal(find(tree, withClass('history-pagination')).length, 2);
-    assert.ok(find(tree, node => node.type === 'button' && ['First', 'Previous', 'Next'].includes(clean(node))).every(node => node.props['aria-disabled'] === 'true'));
+    assert.ok(find(tree, node => node.type === 'button' && ['First', 'Previous', 'Next', 'Last'].includes(clean(node))).every(node => node.props['aria-disabled'] === 'true'));
     assert.deepEqual(find(tree, withClass('activity-refreshing')).length, 1);
     button(tree, 'Next').props.onClick(); tree = await list.ready();
     // The fifth page of 25 is the first of the archive's second page of 100.
@@ -636,6 +721,20 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
     button(tree, 'First').props.onClick(); tree = await list.ready();
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
     assertCalm(tree);
+    // Last: the archive numbers its blocks 1 to 1,000 with no gap, so the last page is blocks 25 down to 1, read by number.
+    assert.deepEqual(slotReads, []);
+    button(tree, 'Last').props.onClick(); tree = await list.ready(10);
+    assert.deepEqual(slotReads, Array.from({length: 25}, (_, i) => 25 - i));
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 976–1,000 of 1,000 blocks');
+    assert.deepEqual(bodyRows(tree).map(row => clean(find(row, withClass('block-cell-number'))[0])).slice(0, 2).concat(clean(find(bodyRows(tree).at(-1), withClass('block-cell-number'))[0])), ['25', '24', '1']);
+    assert.match(clean(find(tree, withClass('history-pagination'))[0]), /^First Previous Page 40 of 40 Next Last$/);
+    assert.equal(button(tree, 'Next').props['aria-disabled'], 'true'); assert.equal(button(tree, 'Last').props['aria-disabled'], 'true');
+    // Previous from there reads the page before it the same way.
+    slotReads.length = 0; button(tree, 'Previous').props.onClick(); tree = await list.ready(10);
+    assert.deepEqual([slotReads[0], slotReads.at(-1), slotReads.length], [50, 26, 25]);
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 951–975 of 1,000 blocks');
+    button(tree, 'First').props.onClick(); tree = await list.ready();
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
     // The list comes first; what the archive covers is one closed line after it.
     const main = find(tree, node => node.type === 'main')[0], order = main.children.map(node => node.props.className || node.type);
     assert.deepEqual(order, ['page-head', 'activity-toolbar', 'history-pagination activity-pagination', 'div', 'history-pagination activity-pagination', 'history-coverage']);
@@ -643,6 +742,18 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
     assert.deepEqual(main.children[3].children.map(node => node.props.className), ['history-table-wrap history-list-wrap']);
     assert.equal(main.children.at(-1).type, 'details');
   } finally { list.dispose(); }
+});
+
+test('on a phone the Blocks cards keep their two bubbles in a key row, and the pager is laid out as the Transactions one', async () => {
+  const css = await readFile(new URL('../src/explorer.css', import.meta.url), 'utf8');
+  const phone = [...css.matchAll(/@media screen and \(max-width:767px\)\{([\s\S]*?)\n\}/g)].map(match => match[1]).join('\n');
+  assert.match(phone, /\.history-block-table thead\{display:block\}/);
+  assert.match(phone, /\.history-block-table thead tr\{display:flex;/);
+  assert.match(phone, /\.history-block-table thead th\{display:none;/);
+  assert.match(phone, /\.history-block-table thead th\.has-hint\{display:block\}/);
+  const pager = /@media screen and \(max-width:660px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] || '';
+  assert.match(pager, /\.history-view>\.history-pagination\.activity-pagination>span\{grid-column:1\/-1;grid-row:1\}/);
+  assert.match(pager, /\.history-pagination-controls\{grid-row:2;display:grid;grid-template-columns:1fr 1fr/);
 });
 
 test('blockPageWindow cuts each archive page of 100 into four pages of 25', () => {
@@ -655,6 +766,22 @@ test('blockPageWindow cuts each archive page of 100 into four pages of 25', () =
   assert.deepEqual(blockPageWindow({stack: [first, second], part: 1, rows: 30, cursor: null, total: 130}),
     {part: 1, start: 25, end: 30, first: 126, last: 130, index: 5, hasPrevious: true, hasNext: false, pageCount: 6});
   assert.equal(blockPageWindow({stack: [first], part: 9, rows: 0}).first, 0);
+});
+
+test('the last Blocks pages are counted down from the tip, only for an archive with every block from 1 and no gap', async () => {
+  const whole = {indexed_from: 1, gaps: []};
+  assert.deepEqual(blockPageSlots({tip: 1000, coverage: whole, index: 39}), Array.from({length: 25}, (_, i) => 25 - i));
+  assert.deepEqual(blockPageSlots({tip: 1010, coverage: whole, index: 40}), Array.from({length: 10}, (_, i) => 10 - i));
+  assert.deepEqual(blockPageSlots({tip: 1000, coverage: whole, index: 0}).slice(0, 2), [1000, 999]);
+  assert.equal(blockPageSlots({tip: 1000, coverage: whole, index: 40}), null);
+  assert.equal(blockPageSlots({tip: 1000, coverage: {indexed_from: 5, gaps: []}, index: 0}), null);
+  assert.equal(blockPageSlots({tip: 1000, coverage: {indexed_from: 1, gaps: [{from: 3, to: 4}]}, index: 0}), null);
+  // Read two at a time; a block that does not match its number fails the whole page.
+  let open = 0, most = 0;
+  const client = {record: async (kind, slot) => { open++; most = Math.max(most, open); await tick(); open--; return {data: {slot}}; }};
+  assert.deepEqual((await readBlockSlots(client, [5, 4, 3, 2, 1], {gapMs: 0})).map(row => row.slot), [5, 4, 3, 2, 1]);
+  assert.equal(most, 2);
+  await assert.rejects(readBlockSlots({record: async () => ({data: {slot: 9}})}, [3], {gapMs: 0}));
 });
 
 test('the transactions page opens with its title, bubble and one sentence; a wallet activity page with the record heading', async () => {

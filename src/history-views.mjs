@@ -11,6 +11,13 @@ const ACTIVITY_PAGE_SIZE=25;
 // The archive hands out blocks 100 at a time; the list shows them 25 to a page, like Transactions.
 const BLOCK_PAGE_SIZE=25;
 const SYSTEM_PROGRAM='11111111111111111111111111111111';
+// The built-in program carries every instruction on Mainnet; only a plain XRS transfer is what its bubble describes.
+const PLAIN_TRANSFERS=['native_transfer','legacy_transfer'];
+// The node keeps about its newest 1,000 blocks, and the archive tip trails the node by up to about 30. A block
+// this close to the archive tip can still be read from the node, so only such a block offers the node's copy.
+export const LIVE_BLOCK_WINDOW=950;
+// Blocks read one by one (the last pages of the Blocks list) are asked for two at a time, a little apart.
+const SLOT_READS_AT_ONCE=2,SLOT_READ_GAP_MS=120;
 const REFRESH_MS=20_000;
 const TIME_RETRIES=4,TIME_RETRY_MS=21_000;
 // A download or a filter walks the whole history once. The archive is walked in full up
@@ -44,6 +51,68 @@ export function adjacentArchivedSlots(slot,coverage) {
 /** True when the live node answered that it does not hold a record, as opposed to not answering. */
 export function notHeld(error) {
   return error?.retryable!==true&&(['RECORD_UNAVAILABLE','RECORD_MISMATCH','INVALID_IDENTIFIER','NOT_FOUND'].includes(error?.code)||error?.status===404);
+}
+
+const NODE_ID=/^[A-Za-z0-9_-]{1,128}$/,NODE_TYPE=/^[a-z][a-z0-9_]{0,39}$/;
+const nodeId=value=>typeof value==='string'&&NODE_ID.test(value)?value:null;
+const nodeRaw=value=>Number.isSafeInteger(value)&&value>=0?String(value):typeof value==='string'&&/^(?:0|[1-9]\d{0,19})$/.test(value)?value:null;
+const nodeTime=value=>Number.isSafeInteger(value)&&value>0?value:typeof value==='string'&&/^\d{1,16}$/.test(value)?Number(value):null;
+
+/**
+ * A block as the live node serves it (/v2/block/slot/N), in the archive's field names, so the block
+ * page draws it the same way. The node does not report the previous block's hash. Null when the answer
+ * is not a usable block.
+ */
+export function blockFromNode(value) {
+  if(!value||typeof value!=='object'||!Number.isSafeInteger(value.slot)||value.slot<1||!nodeId(value.hash))return null;
+  const transactions=(Array.isArray(value.transactions)?value.transactions:[]).filter(signature=>nodeId(signature));
+  return{slot:value.slot,hash:value.hash,proposer:nodeId(value.proposer),poh_timestamp:nodeTime(value.poh_timestamp),
+    previous_hash:nodeId(value.previous_hash),transaction_count:transactions.length,transactions};
+}
+
+/**
+ * A transaction as the live node serves it (/v2/tx/SIG), in the archive's field names: one instruction of
+ * the node's type, with its sender, recipient and raw amount. The node names no signer and no program.
+ * Null when the answer is not a usable transaction.
+ */
+export function transactionFromNode(value) {
+  if(!value||typeof value!=='object'||!nodeId(value.signature)||!Number.isSafeInteger(value.block_slot)||value.block_slot<0)return null;
+  const details=value.details&&typeof value.details==='object'&&!Array.isArray(value.details)?value.details:{};
+  const decoded={type:typeof value.tx_type==='string'&&NODE_TYPE.test(value.tx_type)?value.tx_type:'unknown'};
+  for(const [field,read] of [['from',value.from],['to',value.to],['token_id',details.token_id],['contract_id',details.contract_id],['method',details.method]])if(nodeId(read))decoded[field]=read;
+  const amount=nodeRaw(value.amount);if(amount!==null)decoded.amount_raw=amount;
+  return{signature:value.signature,slot:value.block_slot,status:typeof value.status==='string'?value.status:null,block_time_ms:nodeTime(value.poh_timestamp),
+    block_hash:nodeId(value.block_hash),instructions:[{index:0,program_id:null,decoded}]};
+}
+
+/** The record the node answered with, in the archive's shape, or null. */
+export const recordFromNode=(kind,value)=>kind==='block'?blockFromNode(value):kind==='transaction'?transactionFromNode(value):null;
+
+/**
+ * The slots shown on one page of the Blocks list when it is read block by block. Only an archive that holds
+ * every block from 1 to its tip, with no gap, numbers its blocks this plainly, so only then is this used:
+ * page `index` (0 is the newest) of `size` blocks under the list's `tip`. Null otherwise.
+ */
+export function blockPageSlots({tip,coverage,index,size=BLOCK_PAGE_SIZE}) {
+  if(!Number.isSafeInteger(tip)||tip<1||coverage?.indexed_from!==1||!Array.isArray(coverage?.gaps)||coverage.gaps.length>0||!Number.isSafeInteger(index)||index<0)return null;
+  const top=tip-index*size;
+  if(top<1)return null;
+  return Array.from({length:Math.min(size,top)},(_,i)=>top-i);
+}
+
+/** Reads the given block slots from the archive, a few at a time, newest first. A failed read rejects. */
+export async function readBlockSlots(client,slots,{atOnce=SLOT_READS_AT_ONCE,gapMs=SLOT_READ_GAP_MS,active=()=>true,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
+  const found=new Array(slots.length);let next=0;
+  const worker=async()=>{
+    while(next<slots.length&&active()){
+      const at=next++,slot=slots[at],value=await client.record('block',slot);
+      if(value?.data?.slot!==slot)throw Object.assign(new Error('The block does not match its slot'),{code:'RECORD_MISMATCH'});
+      found[at]=value.data;
+      if(gapMs>0&&next<slots.length)await pause(gapMs);
+    }
+  };
+  await Promise.all(Array.from({length:Math.max(1,Math.min(atOnce,slots.length))},worker));
+  return found.filter(Boolean);
 }
 
 export function loadHistoryRoute(client, {kind, id, cursor}, emit) {
@@ -180,7 +249,7 @@ export function blockPageWindow({stack,part,rows,cursor=null,size=BLOCK_PAGE_SIZ
     pageCount:Number.isSafeInteger(total)&&total>0?Math.max(1,Math.ceil(total/size)):null};
 }
 
-export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path),document:page=globalThis.document}={}) {
+export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path),document:page=globalThis.document,slotReadGapMs=SLOT_READ_GAP_MS}={}) {
   const h=React.createElement;
   // The experience kit adds values in the reader's currency, glossary help and name tags.
   // Each piece renders nothing when its feature is missing, so every view reads the same without it.
@@ -395,7 +464,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
 
   // First / Previous / "Page 2 of 5" / Next / Last. `jumpLast` is false where the last page cannot be
-  // reached in one step (the archive hands out blocks only from the newest end).
+  // reached in one step.
   function pagerNav({label,index,pageCount,hasNext,busy,go,jumpLast=true}) {
     const last=pageCount&&jumpLast?pageCount-1:null;
     // A button that cannot be used right now is marked unavailable but stays in place and keeps the keyboard's
@@ -652,18 +721,29 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
 
   // Stepping to the block before or after is the main way around a block page, so each step is a
   // full-height link beside the heading.
-  function AdjacentBlocks({value,coverage}) {
-    const {previous,next,previousState,nextState}=adjacentArchivedSlots(value.slot,coverage);
+  // A block read from the node is newer than the archive: the one before it is opened by its number, and the
+  // one after it may not exist yet.
+  function AdjacentBlocks({value,coverage,fromNode=false}) {
+    const {previous,next,previousState,nextState}=fromNode
+      ?{previous:value.slot>1?value.slot-1:null,next:null,previousState:value.slot>1?'available':'boundary',nextState:'unavailable'}
+      :adjacentArchivedSlots(value.slot,coverage);
     return h('nav',{className:'history-adjacent','aria-label':'Previous and next block'},
-      previous!==null?link('/history/block/'+previous,`← Block ${numeric(previous)}`,{className:'history-adjacent-link',rel:'prev'}):h('span',{className:'history-adjacent-end'},previousState==='boundary'?'First block':'Previous block not available'),
+      previous!==null?link((fromNode?'/block/':'/history/block/')+previous,`← Block ${numeric(previous)}`,{className:'history-adjacent-link',rel:'prev'}):h('span',{className:'history-adjacent-end'},previousState==='boundary'?'First block':'Previous block not available'),
       next!==null?link('/history/block/'+next,`Block ${numeric(next)} →`,{className:'history-adjacent-link',rel:'next'}):h('span',{className:'history-adjacent-end'},nextState==='boundary'?'Latest block':'Next block not available'));
   }
 
   // The program an instruction ran. The built-in one is named in words; its row of 1s stays in the link's title and the copy.
-  function Program({value}) {
+  // It carries every instruction on Mainnet, so it is the "System program" with its bubble only on a plain XRS
+  // transfer, the one thing that bubble describes; under a contract call, a mint or a wrap it is the "Built-in program".
+  function Program({value,type=null}) {
     if(!value)return null;
-    if(value===SYSTEM_PROGRAM)return h('span',{className:'history-identifier-row history-program'},
-      h('span',{className:'glossary-term'},link('/account/'+value,'System program',{title:value}),hint('system-program')),h(CopyButton,{value,label:'Copy program address'}));
+    if(value===SYSTEM_PROGRAM){
+      const plain=PLAIN_TRANSFERS.includes(type);
+      return h('span',{className:'history-identifier-row history-program'},
+        plain?h('span',{className:'glossary-term'},link('/account/'+value,'System program',{title:value}),hint('system-program'))
+          :link('/account/'+value,'Built-in program',{title:value}),
+        h(CopyButton,{value,label:'Copy program address'}));
+    }
     return h(Identifier,{value,to:'/account/'+value,compact:true,label:'Copy program address',tag:true});
   }
 
@@ -681,7 +761,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     }
     return h('article',{className:'history-instruction'},
       h('div',{className:'history-instruction-heading'},h('div',null,h('span',null,`Instruction ${instruction.index+1}`),h('h3',null,instructionLabel(decoded))),
-        h(Program,{value:instruction.program_id})),
+        h(Program,{value:instruction.program_id,type:decoded.type})),
       facts.length?h('dl',{className:'history-facts'},...facts.map(([label,value])=>details(label,value))):null,
       h('details',null,h('summary',null,'Decoded fields'),h('pre',null,JSON.stringify(decoded,null,2))));
   }
@@ -762,7 +842,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   };
 
   // The body of one block or one transaction, under its RecordHeader. Each fact is said once.
-  function record(kind,value,livePath) {
+  // `raw` is the record exactly as its source sent it; `fromNode` is true when that source is the live node.
+  function record(kind,value,{livePath=null,raw=value,fromNode=false}={}) {
     if(kind==='block'){
       const count=Number.isSafeInteger(value.transaction_count)?value.transaction_count:Array.isArray(value.transactions)?value.transactions.length:null;
       const list=Array.isArray(value.transactions)?value.transactions:[];
@@ -771,11 +852,13 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
           h('p',{className:'block-sentence'},h(BlockSentence,{slot:value.slot,known:value.poh_timestamp,count})),
           h('dl',{className:'history-details'},
             details('Produced by',value.proposer?h(Identifier,{value:value.proposer,to:'/account/'+value.proposer,label:'Copy validator address',tag:true}):'—','proposer'),
-            details('Previous block hash',value.previous_hash?h(Identifier,{value:value.previous_hash,to:'/history/block/'+value.previous_hash,label:'Copy previous block hash'}):'First produced block'))),
+            // Every block after the first has one before it; the node alone does not say its hash, so then the row is left out.
+            value.previous_hash?details('Previous block hash',h(Identifier,{value:value.previous_hash,to:'/history/block/'+value.previous_hash,label:'Copy previous block hash'}))
+              :value.slot===1?details('Previous block hash','First produced block'):null)),
         h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Transactions')),
           list.length?h('ol',{className:'history-record-list'},...list.map((signature,index)=>h('li',{key:signature},h('span',null,String(index+1).padStart(2,'0')),
             h(Identifier,{value:signature,to:'/tx/'+signature,compact:true,label:'Copy transaction signature'})))):h('p',{className:'history-empty-inline'},'No transactions in this block.')),
-        rawRecord('Raw archive record',value,{live:livePath?livePath+'?source=live':null}));
+        rawRecord(fromNode?'Raw node record':'Raw archive record',raw,{live:livePath?livePath+'?source=live':null}));
     }
     const summary=activityFromArchive(value),amount=transactionValue(value),effects=Array.isArray(value.effects)?value.effects:[];
     const instructions=Array.isArray(value.instructions)?value.instructions:[];
@@ -794,12 +877,12 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
           details('From',summary.from?h(Identifier,{value:summary.from,to:'/account/'+summary.from,label:'Copy sender address',tag:true}):'—'),
           details('To',summary.to?h(Identifier,{value:summary.to,to:(summary.toKind==='contract'?'/contract/':'/account/')+summary.to,label:'Copy recipient',tag:true}):'—'),
           (!told||effects.length>1)&&details('Amount',amountNode(amount)),
-          details('Signer',h(Identifier,{value:value.signer,to:'/account/'+value.signer,label:'Copy signer address',tag:true}),'signer'),
+          value.signer&&details('Signer',h(Identifier,{value:value.signer,to:'/account/'+value.signer,label:'Copy signer address',tag:true}),'signer'),
           details('Instructions',numeric(instructions.length),'instruction'))),
       effects.length>0&&h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Results')),h(Effects,{effects})),
       h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Instructions')),
         ...instructions.map(instruction=>h(Instruction,{instruction,told:lone,key:instruction.index}))),
-      rawRecord('Signed wire data and raw record',value,{wire:typeof value.wire_base64==='string'?value.wire_base64:null}));
+      rawRecord(fromNode?'Raw node record':'Signed wire data and raw record',raw,{wire:!fromNode&&typeof value.wire_base64==='string'?value.wire_base64:null}));
   }
 
   const FIRST_PAGE=Object.freeze({cursor:null,offset:0,index:0});
@@ -808,16 +891,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const id=location.pathname.split('/').filter(Boolean).at(-1);
     const wantsLive=Boolean(Fallback)&&new URLSearchParams(location.search).get('source')==='live';
     const [pages,setPages]=React.useState({key,stack:[FIRST_PAGE],part:0}),[stored,setState]=React.useState({status:'loading'}),[retry,setRetry]=React.useState(0);
+    // The last pages of the Blocks list are read block by block: `jump` is {index, tip}, the page and the tip it counts from.
+    const [slotted,setSlotted]=React.useState({key:null,status:'idle'}),[restarted,setRestarted]=React.useState(null);
     const cache=React.useRef(new Map()),shown=React.useRef(null),keep=useFocusKeeper();
     const isActivity=kind==='transactions'||kind==='address';
     const stack=pages.key===key?pages.stack:[FIRST_PAGE],part=pages.key===key?pages.part:0,cursor=stack.at(-1).cursor,cacheKey=key+':'+(cursor||'first');
+    const jump=pages.key===key&&pages.jump?pages.jump:null,jumpKey=jump?`${key}:${jump.tip}:${jump.index}:${retry}`:null;
     const state=stored.key===cacheKey?stored:{status:'loading'};
     // One record can be on the live node, in the archive, or in both: the node keeps only its newest
     // records and the archive runs a little behind it. So before either view gives up, the other source
     // is asked, and a reader who opens a record gets it from whichever one has it.
     const isBlock=kind==='block',isTransaction=kind==='transaction',isRecord=isTransaction||isBlock&&/^\d+$/.test(id);
     const canAsk=Boolean(Fallback)&&mainnet&&isRecord&&typeof(kind==='transaction'?api?.transaction:api?.block)==='function';
-    const [asked,setAsked]=React.useState({key:null,held:null}),askKey=key+':'+retry;
+    const [asked,setAsked]=React.useState({key:null,held:null,value:null}),askKey=key+':'+retry;
     // true: the node has it. false: the node answered that it does not. 'unknown': it could not be asked. null: asking.
     const held=asked.key===askKey?asked.held:null;
     const live=wantsLive&&!(canAsk&&held===false);
@@ -827,9 +913,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     React.useEffect(()=>{
       if(!asking)return undefined;
       let active=true;
-      const settle=value=>{if(active)setAsked({key:askKey,held:value});};
+      const settle=(held,value=null)=>{if(active)setAsked({key:askKey,held,value});};
       Promise.resolve().then(()=>kind==='transaction'?api.transaction(id,{optional:true}):api.block(Number(id),{optional:true}))
-        .then(value=>settle(Boolean(value)),error=>settle(notHeld(error)?false:'unknown'));
+        .then(value=>settle(Boolean(value),value),error=>settle(notHeld(error)?false:'unknown'));
       return()=>{active=false;};
     },[askKey,asking]);
     React.useEffect(()=>{
@@ -840,22 +926,44 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       setState({status:'loading',key:cacheKey});
       return loadHistoryRoute(client,{kind,id,cursor},value=>{
         // A later page of a list whose snapshot has since been replaced cannot be read again: the list starts over from its newest page.
-        if(value.status==='error'&&value.error?.code==='EXPIRED'&&cursor){cache.current.clear();setPages({key,stack:[FIRST_PAGE],part:0});return;}
+        if(value.status==='error'&&value.error?.code==='EXPIRED'&&cursor){cache.current.clear();setRestarted(key);setPages({key,stack:[FIRST_PAGE],part:0});return;}
         const tagged={...value,key:cacheKey};
         if(value.status==='ready'){cache.current.set(cacheKey,tagged);while(cache.current.size>MAX_CACHED_PAGES)cache.current.delete(cache.current.keys().next().value);}
         setState(tagged);
       });
     },[key,cursor,live,retry]);
+    React.useEffect(()=>{
+      if(!jumpKey)return undefined;
+      const slots=blockPageSlots({tip:jump.tip,coverage:jump.coverage,index:jump.index});
+      if(!slots){setSlotted({key:jumpKey,status:'error'});return undefined;}
+      let active=true;setSlotted({key:jumpKey,status:'loading'});
+      readBlockSlots(client,slots,{gapMs:slotReadGapMs,active:()=>active})
+        .then(rows=>{if(active)setSlotted(rows.length===slots.length?{key:jumpKey,status:'ready',rows}:{key:jumpKey,status:'error'});},()=>{if(active)setSlotted({key:jumpKey,status:'error'});});
+      return()=>{active=false;};
+    },[jumpKey]);
     // A record page is named after its record ("Block 186,363", "Transaction 2DbuhM…X2Moqz"); the header gives the browser tab the same name.
-    const loaded=(isBlock||isTransaction)&&state.status==='ready'?state.response?.data||null:null;
+    // The node's own answer, in the archive's shape, for a record the node holds and the archive may not yet.
+    const fromNode=held===true?recordFromNode(kind,asked.value):null;
+    const archived=(isBlock||isTransaction)&&state.status==='ready'?state.response?.data||null:null;
+    const loaded=archived||(live||missing?fromNode:null);
     const shortSlot=/^\d{1,15}$/.test(id)?Number(id):null;
     const recordTitle=isTransaction?`Transaction ${shortIdentifier(loaded?.signature||id)}`
       :isBlock?(Number.isSafeInteger(loaded?.slot)?`Block ${numeric(loaded.slot)}`:shortSlot!==null?`Block ${numeric(shortSlot)}`:'Block'):null;
+    // On the page the shortened signature stays in one piece: a phone breaks the line before it, never inside it.
+    const headingTitle=isTransaction&&recordTitle?recordTitle.replace('…','\u2060…\u2060'):recordTitle;
+    const recordTop=(value,fromLive=false,coverage=null)=>{
+      const recordId=isBlock?value?.hash||(shortSlot===null?id:null):value?.signature||id;
+      return h(PK.RecordHeader,{back:isBlock?{to:'/history/blocks',label:'Back to Blocks'}:{to:'/transactions',label:'Back to Transactions'},icon:isBlock?'block':'transaction',
+        title:headingTitle,id:recordId,copyLabel:isBlock?'Copy block hash':'Copy transaction signature',tag:recordId?hint(isBlock?'hash':'signature'):null,
+        aside:isBlock&&value?h(AdjacentBlocks,{value,coverage,fromNode:fromLive}):null});
+    };
+    // A record the node holds and the archive does not yet is drawn like any other, from the node's answer.
+    const nodePage=()=>h('main',{className:'history-view'},recordTop(fromNode,true),record(kind,fromNode,{raw:asked.value,fromNode:true}));
     if(live){
       // While the node is being asked, the page waits rather than showing a view that may have nothing to show.
       if(canAsk&&held===null)return h('main',{className:'history-view','aria-busy':true},
         h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,loadingText[kind]||loadingText.blocks)));
-      return h(Fallback);
+      return fromNode?nodePage():h(Fallback);
     }
     if(isActivity&&(mainnet||api)){
       return h('main',{className:'history-view'},
@@ -868,35 +976,55 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(client.network!=='mainnet')return Fallback?h(Fallback):h('main',{className:'history-view'},h('h1',null,'Historical archive'),h('p',null,'The archive covers Mainnet. Choose Mainnet to browse its full history.'));
     // From here on the page is a Mainnet archive page: the block list, one block or one transaction.
     const response=state.response,isList=!isBlock&&!isTransaction;
-    const livePath=isBlock&&/^\d+$/.test(id)?'/block/'+id:null;
-    // Too new for the archive, but the live node has it: its view is shown until the archive catches up.
-    if(missing&&canAsk&&held===true)return h(Fallback);
+    // The node's copy of a block is offered only while the node can still hold it.
+    const tipSlot=response?.coverage?.tip?.slot;
+    const livePath=isBlock&&Number.isSafeInteger(archived?.slot)&&Number.isSafeInteger(tipSlot)&&tipSlot-archived.slot<LIVE_BLOCK_WINDOW?'/block/'+archived.slot:null;
+    // Too new for the archive, but the live node has it: the node's answer fills the same page until the archive catches up.
+    if(missing&&canAsk&&held===true)return fromNode?nodePage():h(Fallback);
     const waiting=state.status==='loading'||missing&&canAsk&&held===null;
     if(state.status==='unavailable'&&Fallback)return h(React.Fragment,null,
       h('aside',{className:'history-fallback',role:'status'},h('strong',null,'History is updating. '),'Recent network activity remains visible.'),h(Fallback));
     // The top of the page: a list's title with its bubble and one sentence, or a record's way back, name and full identifier.
-    const recordId=isBlock?loaded?.hash||(shortSlot===null?id:null):isTransaction?loaded?.signature||id:null;
     const top=isList?h(PK.PageHeader,{title:'Blocks',hint:'block',lede:'Each block is a batch of transactions added to the chain, newest first.'})
-      :h(PK.RecordHeader,{back:isBlock?{to:'/history/blocks',label:'Back to Blocks'}:{to:'/transactions',label:'Back to Transactions'},icon:isBlock?'block':'transaction',
-        title:recordTitle,id:recordId,copyLabel:isBlock?'Copy block hash':'Copy transaction signature',tag:recordId?hint(isBlock?'hash':'signature'):null,
-        aside:isBlock&&loaded?h(AdjacentBlocks,{value:loaded,coverage:response?.coverage}):null});
+      :recordTop(archived,false,response?.coverage);
     // Each archive page of up to 100 blocks is shown 25 at a time, the same as Transactions. `busy` draws a
     // page that is being replaced: its rows stay, and its pager keeps its place but cannot be used.
     const listBody=(response,stack,part,busy)=>{
       const total=Number.isSafeInteger(response.coverage?.counts?.blocks)?response.coverage.counts.blocks:null;
       const at=blockPageWindow({stack,part,rows:response.data.length,cursor:response.cursor,total});
+      // The archive hands out pages only from the newest end. Its blocks are numbered 1 to its tip with no gap,
+      // so the last page (and each one before it, from there) is read block by block from those numbers.
+      const tip=Number.isSafeInteger(response.snapshot_tip?.slot)?response.snapshot_tip.slot:response.coverage?.tip?.slot;
+      const reachable=Boolean(jump)||blockPageSlots({tip,coverage:response.coverage,index:0})!==null;
+      const pageCount=jump?Math.ceil(jump.tip/BLOCK_PAGE_SIZE):reachable?Math.ceil(tip/BLOCK_PAGE_SIZE):at.pageCount;
+      const toSlots=index=>setPages({key,stack:[FIRST_PAGE],part:0,jump:{index,tip:jump?.tip??tip,coverage:jump?.coverage??response.coverage}});
       const go=target=>{
+        // The pressed button may be gone when the page has drawn again (a failed read replaces the list): focus is handed on.
+        keep();if(restarted)setRestarted(null);
         if(target<=0)return setPages({key,stack:[FIRST_PAGE],part:0});
+        if(jump)return toSlots(Math.min(target,pageCount-1));
+        if(reachable&&target>=pageCount-1)return toSlots(pageCount-1);
         if(target<at.index)return at.part>0?setPages({key,stack,part:at.part-1}):setPages({key,stack:stack.slice(0,-1),part:-1});
         if(at.end<response.data.length)return setPages({key,stack,part:at.part+1});
         if(response.cursor)return setPages({key,stack:[...stack,{cursor:response.cursor,offset:(stack.at(-1).offset||0)+response.data.length,index:at.index+1}],part:0});
         return undefined;
       };
-      const pager=at.hasPrevious||at.hasNext?pagerNav({label:'Block pages',index:at.index,pageCount:at.pageCount,hasNext:at.hasNext,busy,go,jumpLast:false}):null;
-      const range=!response.data.length?'':total!==null?`Showing ${numeric(at.first)}–${numeric(at.last)} of ${numeric(total)} blocks`:`Showing ${numeric(at.first)}–${numeric(at.last)} blocks`;
+      const read=jump?(slotted.key===jumpKey?slotted:{status:'loading'}):null,reading=Boolean(read&&read.status==='loading');
+      const rows=jump?read.rows||[]:response.data.slice(at.start,at.end);
+      const index=jump?jump.index:at.index,first=jump?jump.index*BLOCK_PAGE_SIZE+1:at.first,last=jump?first+rows.length-1:at.last;
+      const hasNext=jump?jump.index<pageCount-1:at.hasNext;
+      const pager=index>0||hasNext?pagerNav({label:'Block pages',index,pageCount,hasNext,busy:busy||reading,go,jumpLast:reachable||Boolean(jump)}):null;
+      const shownTotal=jump?jump.tip:reachable?tip:total;
+      const range=!rows.length?'':shownTotal!==null?`Showing ${numeric(first)}–${numeric(last)} of ${numeric(shownTotal)} blocks`:`Showing ${numeric(first)}–${numeric(last)} blocks`;
+      const list=reading?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,loadingText.blocks))
+        :read&&read.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'History is updating'),h('p',null,'Please try again in a moment.'),
+          h('button',{type:'button',onClick:()=>{keep();setRetry(value=>value+1);}},'Try again'))
+        :rows.length?h('div',{className:busy?'activity-refreshing':null},blockTable(rows)):h('section',{className:'history-state'},h('h2',null,'No blocks on this page'));
       return h(React.Fragment,null,
         range&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range',role:'status'},busy?loadingText.blocks:range)),
-        response.data.length?h(React.Fragment,null,pager,h('div',{className:busy?'activity-refreshing':null},blockTable(response.data.slice(at.start,at.end))),pager):h('section',{className:'history-state'},h('h2',null,'No blocks on this page')),
+        // Said once, after a later page could no longer be read and the list went back to its start.
+        restarted===key&&!busy&&!jump?h('p',{className:'activity-scope',role:'status'},'New blocks arrived while this list was open, so it starts again from the newest block.'):null,
+        pager,list,rows.length?pager:null,
         // How much of the chain the archive holds is said once, at the end of the list.
         Coverage({value:response.coverage,snapshot:response.snapshot_tip}));
     };
@@ -913,7 +1041,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,state.error.code==='NOT_INDEXED'?'Not found':'History is updating'),
         h('p',null,state.error.code==='NOT_INDEXED'?'Check that the number, hash or signature is complete and that you are on the right network.':'Please try again in a moment.'),
         h('button',{type:'button',onClick:()=>{keep();cache.current.clear();if(state.error?.code==='EXPIRED')setPages({key,stack:[FIRST_PAGE],part:0});setRetry(value=>value+1);}},'Try again')):
-      isList?body:record(kind,response.data,livePath));
+      isList?body:record(kind,response.data,{livePath}));
   }
   // The wallet's charts are their own module, fetched the first time a reader opens them, so
   // the list never waits for them and keeps working when they cannot be loaded.
