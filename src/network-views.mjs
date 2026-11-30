@@ -129,7 +129,7 @@ export const NETWORK_TEXT = Object.freeze([
   '1 transaction does not have a time yet.', 'Transactions on each of the last 14 days', 'Transactions counted so far',
   'Transactions per day, newest first', 'Date', 'Counted', 'All counted', 'Still counting',
   // Validators, supply and value
-  'Validators', 'Validators and their stake', 'Validator', 'Stake', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Producing',
+  'Validators', 'Validators and their stake', 'Validator', 'Staked', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Producing',
   'No blocks in this range', 'Supply and value', 'Staking and wallets', 'XRS price', 'Price over time', 'Market cap', 'Circulating supply', 'Total staked', 'Wallets',
   'Delayed: the last verified figure is shown.',
 ]);
@@ -434,7 +434,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
       !rows.length ? h('p', {className: 'network-waiting'}, freshness(validators).kind === 'unavailable' ? 'Waiting for the network to answer…' : 'Loading…')
       : h('div', {className: 'network-table-wrap'}, h('table', {className: 'network-table'},
         h('caption', {className: 'home-sr'}, 'Validators and their stake'),
-        h('thead', null, h('tr', null, head('Validator'), head('Stake', {className: 'is-numeric'}), head(h(K.Term, {id: 'stake-share'}, 'Share of stake'), {className: 'is-numeric'}),
+        h('thead', null, h('tr', null, head('Validator'), head('Staked', {className: 'is-numeric'}), head(h(K.Term, {id: 'stake-share'}, 'Share of stake'), {className: 'is-numeric'}),
           head('Blocks in this range'), head(h(K.Term, {id: 'blocks-proposed'}, 'Lifetime blocks'), {className: 'is-numeric'}), head('Status'))),
         h('tbody', null, ...rows.map(row => {
           // The same color as the validator's lane and share; past the fourth color, the muted key and its name.
@@ -445,7 +445,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
               h(Link, {to: '/validator/' + row.address, className: 'network-link network-address', title: row.address, translate: 'no'}, shortAddress(row.address)),
               // In a table of validators the plain "Validator" tag says nothing; a name the owner gave is shown.
               (tagName(row.address) || 'Validator') !== 'Validator' ? h(K.NameTag, {address: row.address}) : null)),
-            cell('Stake', stake === null ? '—' : h('span', {className: 'network-money'},
+            cell('Staked', stake === null ? '—' : h('span', {className: 'network-money'},
               num(stake + ' XRS'),
               mainnet && row.stake ? h(K.Fiat, {raw: row.stake, compact: true, className: 'fiat-secondary'}) : null), 'is-numeric'),
             cell('Share of stake', finite(row.stakeShare) ? num(formatPercent(row.stakeShare, {locale: lang, digits: 1})) : '—', 'is-numeric'),

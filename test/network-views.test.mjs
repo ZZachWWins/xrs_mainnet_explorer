@@ -619,7 +619,7 @@ test('counts since the first block say so: lifetime transactions on the named ne
   const main = page();
   assert.match(words(all(main.tree, cls('network-stat'))[5]), /^Lifetime transactions114On Xeris Mainnet Beta/);
   const heads = all(section(main.tree, 'Validators'), node => node.type === 'th' && node.props.scope === 'col').map(words);
-  assert.deepEqual(heads, ['Validator', 'Stake', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Status']);
+  assert.deepEqual(heads, ['Validator', 'Staked', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Status']);
   assert.ok(all(section(main.tree, 'Validators'), node => node.type === 'td' && node.props['data-label'] === 'Lifetime blocks').length === 3);
   assert.doesNotMatch(words(main.tree), /All-time/);
   main.unmount();

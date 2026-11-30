@@ -188,7 +188,7 @@ test('the list: the shared heading, three figure boxes, and a table with no stat
   assert.deepEqual(all(tree, cls('validators-stat')).map(words), ['Validators3', 'Total staked3,000 XRS$3000000000000',
     'Lifetime blocks proposed192,469On Xeris Mainnet Beta']);
   const heads = all(all(tree, node => node.type === 'thead')[0], node => node.type === 'th').map(words);
-  assert.deepEqual(heads, ['Validator', 'Stake', 'Share of stake', 'Lifetime blocks proposed', 'Latest block']);
+  assert.deepEqual(heads, ['Validator', 'Staked', 'Share of stake', 'Lifetime blocks proposed', 'Latest block']);
   const body = all(tree, node => node.type === 'tbody')[0];
   const rows = all(body, node => node.type === 'tr');
   assert.equal(rows.length, 3);
@@ -243,7 +243,7 @@ test('one validator: the record heading, six figures, its blocks as marks and it
   assert.equal(all(tree, cls('validators-wallet'))[0].props.href, '/account/' + B);
   const figures = all(tree, cls('validators-stat')).map(words);
   assert.equal(figures.length, 6);
-  assert.equal(figures[0], 'Stake1,000 XRS$1000000000000');
+  assert.equal(figures[0], 'Staked1,000 XRS$1000000000000');
   assert.equal(figures[1], 'Share of stake33.3%');
   assert.match(figures[2], /^Latest block.*Block 191,999$/);
   assert.equal(figures[3], 'Lifetime blocks proposed64,284On Xeris Mainnet Beta');
@@ -321,7 +321,7 @@ test('when only the newest blocks could not be read, those parts offer to try ag
   assert.deepEqual(alert.children.map(words), ['Blocks could not be loaded', 'The network could not be reached.', 'Try again']);
   const figures = all(record.tree, cls('validators-stat')).map(words);
   assert.equal(figures.length, 6, 'the validator’s own figures still show');
-  assert.equal(figures[0], 'Stake1,000 XRS$1000000000000');
+  assert.equal(figures[0], 'Staked1,000 XRS$1000000000000');
   all(alert, node => node.type === 'button')[0].props.onClick();
   record.draw(); await flush(); await flush(); record.draw();
   assert.equal(record.telemetry.made.length, 2, 'Try again starts a fresh store');
