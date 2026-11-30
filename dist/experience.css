@@ -577,7 +577,9 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search-assist{position:absolute;z-index:5;top:calc(100% + 6px);left:0;right:0;box-sizing:border-box;display:none;align-items:flex-start;gap:10px;padding:10px 12px;
   border:1px solid var(--x-border);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);
   font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:left;pointer-events:none;animation:explorer-assist-arrive .14s ease-out both}
-.explorer-search-field:focus-within .explorer-search-assist,.explorer-search-assist.is-error{display:flex}
+/* Guidance and errors show while the field is in use. After that the red edge marks a rejected entry, so the
+   box never sits over the section links below it. */
+.explorer-search-field:focus-within .explorer-search-assist{display:flex}
 .explorer-search-assist.is-idle{padding:0;border:0;background:none;box-shadow:none;animation:none}
 .explorer-search-assist p{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}
 .explorer-search-assist p>span{display:block}

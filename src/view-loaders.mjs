@@ -62,20 +62,23 @@ export function dashboardLoader(api, emit) {
       if (!active || pending) return;
       pending = true;
       try {
-        await Promise.allSettled([
+        const reads = [
           api.blocks().then(rows => { if (active) emit.blocks(rows); }).catch(error => { if (active) emit.blocksError(error); }),
           api.stats().then(value => { if (active) emit.stats(value); }).catch(error => { if (active) emit.statsError(error); }),
-          api.transactions(1, 5).then(value => {
-            if (!Array.isArray(value.data)) throw new Error('Recent transactions are unavailable');
-            if (!active) return;
-            const rows = value.data.slice(0, 5), call = ++timing, current = () => active && call === timing;
-            emit.transactions(rows);
-            // Block times are paced and can back off for a minute; they finish on their own
-            // and never hold the next refresh. Only the newest rows are completed.
-            void enrichTransactionTimes(api, rows, current).then(enriched => { if (current()) emit.transactions(enriched); })
-              .catch(error => { if (current()) emit.transactionsError(error); });
-          }).catch(error => { if (active) emit.transactionsError(error); }),
-        ]);
+        ];
+        // Recent transactions are read only for a caller that shows them. The overview lists its own
+        // (history-views.mjs RecentActivity), so it asks for none and the node is spared the read.
+        if (typeof emit.transactions === 'function') reads.push(api.transactions(1, 5).then(value => {
+          if (!Array.isArray(value.data)) throw new Error('Recent transactions are unavailable');
+          if (!active) return;
+          const rows = value.data.slice(0, 5), call = ++timing, current = () => active && call === timing;
+          emit.transactions(rows);
+          // Block times are paced and can back off for a minute; they finish on their own
+          // and never hold the next refresh. Only the newest rows are completed.
+          void enrichTransactionTimes(api, rows, current).then(enriched => { if (current()) emit.transactions(enriched); })
+            .catch(error => { if (current()) emit.transactionsError?.(error); });
+        }).catch(error => { if (active) emit.transactionsError?.(error); }));
+        await Promise.allSettled(reads);
       } finally { pending = false; }
     },
     dispose() { active = false; },

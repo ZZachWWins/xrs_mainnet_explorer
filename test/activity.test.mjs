@@ -333,6 +333,11 @@ test('the wallet page lists every transaction with its date and time, direction 
   try {
     const tree = await ui.ready(), rows = find(tree, n => n.type === 'tr').slice(1);
     assert.equal(rows.length, 4); assert.match(text(tree), /Showing 1–4 of 4 transactions/); assert.match(text(tree), /Full history through block 1,000, plus 1 newer transaction\./);
+    // The visible range line is not a live region: the list refreshes itself every few seconds and must not be read out
+    // each time. A hidden status carries the same words, and changes only when the reader changes what is listed.
+    const range = find(tree, n => n.props?.className === 'activity-range')[0], spoken = find(tree, n => n.props?.className === 'sr-only' && n.props.role === 'status');
+    assert.equal(range.props.role, undefined); assert.equal(text(range), 'Showing 1–4 of 4 transactions');
+    assert.equal(spoken.length, 1); assert.equal(text(spoken[0]), 'Showing 1–4 of 4 transactions');
     // Every row has a real <time> with a full date; none is left as N/A or a bare clock time.
     const times = rows.map(row => find(row, n => n.type === 'time')[0]);
     assert.ok(times.every(Boolean)); assert.ok(times.every(node => /^2026-11-(20|28|29)T/.test(node.props.dateTime) && / UTC$/.test(node.props.title)));

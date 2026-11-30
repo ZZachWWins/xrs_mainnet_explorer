@@ -200,15 +200,6 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     async slot=>api?(await api.block(slot,{optional:true}))?.poh_timestamp:null]});
   const loadingText={blocks:'Loading blocks…',block:'Loading block…',transaction:'Loading transaction…'};
   const link=(to,text,props={})=>h(Link,{to,...props},text);
-  // The browser tab names the record the page shows ("Block 186,363 · Xeris Mainnet Beta Explorer").
-  function useTabTitle(text) {
-    React.useEffect(()=>{
-      if(typeof text!=='string'||!text||!page||typeof page.title!=='string')return undefined;
-      const before=page.title;
-      attempt(()=>{page.title=`${text} · ${before}`;});
-      return()=>attempt(()=>{page.title=before;});
-    },[text]);
-  }
   const duration=value=>value==null?'—':value<60_000?'Less than a minute old':value<3_600_000?`${Math.floor(value/60_000)} minutes old`:value<86_400_000?`${Math.floor(value/3_600_000)} hours old`:`${Math.floor(value/86_400_000)} days old`;
   // Counts and amounts are written by the same writer, in the reader's own grouping, so the two always
   // use the same separators and no number can be misread by a factor of 1,000.
@@ -407,11 +398,31 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // reached in one step (the archive hands out blocks only from the newest end).
   function pagerNav({label,index,pageCount,hasNext,busy,go,jumpLast=true}) {
     const last=pageCount&&jumpLast?pageCount-1:null;
+    // A button that cannot be used right now is marked unavailable but stays in place and keeps the keyboard's
+    // focus: a disabled button would drop focus to the top of the page the moment it was pressed.
+    const step=(text,off,target)=>h('button',{type:'button','aria-disabled':off?'true':undefined,onClick:()=>{if(!off)go(target);}},text);
     return h('nav',{className:'history-pagination activity-pagination','aria-label':label},
-      h('div',{className:'history-pagination-controls'},h('button',{type:'button',disabled:busy||index===0,onClick:()=>go(0)},'First'),h('button',{type:'button',disabled:busy||index===0,onClick:()=>go(index-1)},'Previous')),
+      h('div',{className:'history-pagination-controls'},step('First',busy||index===0,0),step('Previous',busy||index===0,index-1)),
       h('span',null,`Page ${numeric(index+1)}${pageCount?` of ${numeric(pageCount)}`:''}`),
-      h('div',{className:'history-pagination-controls is-end'},h('button',{type:'button',disabled:busy||!hasNext,onClick:()=>go(index+1)},'Next'),
-        last!==null&&h('button',{type:'button',disabled:busy||index>=last,onClick:()=>go(last)},'Last')));
+      h('div',{className:'history-pagination-controls is-end'},step('Next',busy||!hasNext,index+1),
+        last!==null&&step('Last',busy||index>=last,last)));
+  }
+  // A control the page removes once it is pressed ("Try again" gives way to the list it asked for) would
+  // leave the keyboard at the top of the document. `keep()` is called by such a control; when the page
+  // has drawn again and focus has nowhere to be, it moves to the page content.
+  function useFocusKeeper() {
+    const pressed=React.useRef(null),drawn=React.useRef(0);
+    drawn.current++;
+    // Looked at after every draw of the page that holds the control.
+    React.useEffect(()=>{
+      const from=pressed.current;
+      if(!from||!page)return;
+      const active=attempt(()=>page.activeElement);
+      if(active===from&&from.isConnected!==false)return;
+      pressed.current=null;
+      if(!active||active===page.body||active.isConnected===false)attempt(()=>{page.getElementById('explorer-content')?.focus({preventScroll:true});});
+    },[drawn.current]);
+    return()=>{pressed.current=attempt(()=>page?.activeElement)||null;};
   }
 
   /**
@@ -424,7 +435,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
     const [view,setView]=React.useState({feed,index:0,retry:0}),[stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
     const [choice,setChoice]=React.useState({way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
-    const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0);
+    const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0),spoken=React.useRef({key:null,text:''}),keep=useFocusKeeper();
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
     const index=view.feed===feed?view.index:0,key=index+':'+view.retry,now=useNow();
     latest.current={feed,index,key};
@@ -571,6 +582,10 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const range=!result?'':filtering?(!matches||matches.length===0?''
         :choice.way==='in'?`Showing ${first}–${last} of ${found} received transaction${plural}`:`Showing ${first}–${last} of ${found} sent transaction${plural}`)
       :rows.length===0?'':`Showing ${numeric(from)}–${numeric(to)}${result.total!==null?` of ${numeric(result.total)}`:''} transaction${result.total===1?'':'s'}`;
+    // The range is read out only when the reader changes what is listed (another page, a filter) or the list
+    // first arrives. The list's own refresh every few seconds changes the visible line without a word.
+    const spokenKey=[index,choice.way,filterIndex].join(':');
+    if(range&&spoken.current.key!==spokenKey&&(filtering?Boolean(matches):state.status==='ready'))spoken.current={key:spokenKey,text:range};
     // A filter covers the history that could be read; when that is not all of it, one line says what it covers.
     const scope=!matches?null:all.data.capped?`This filter covers the newest ${numeric(all.data.rows.length)} transactions.`
       :all.data.mode!=='archive'?'This filter covers recent transactions only.'
@@ -595,17 +610,17 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const table=list=>h(ActivityTable,{rows:list,wallet:address,timeFor,settled:clock.settled,now});
     const body=state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'Transactions could not be loaded'),
         h('p',null,'The network could not be reached.'),
-        h('button',{type:'button',onClick:()=>setView({feed,index,retry:view.retry+1})},'Try again')):
+        h('button',{type:'button',onClick:()=>{keep();setView({feed,index,retry:view.retry+1});}},'Try again')):
       !result?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,address?'Loading this wallet’s transactions…':'Loading transactions…')):
       filtering?(
         all.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'The filter could not be applied'),
           h('p',null,'This wallet’s full history could not be loaded.'),
-          h('div',{className:'history-state-actions'},h('button',{type:'button',onClick:()=>setChoice(value=>({...value,retry:value.retry+1}))},'Try again'),
-            h('button',{type:'button',className:'history-quiet-action',onClick:()=>pick('all')},'Show all transactions'))):
+          h('div',{className:'history-state-actions'},h('button',{type:'button',onClick:()=>{keep();setChoice(value=>({...value,retry:value.retry+1}));}},'Try again'),
+            h('button',{type:'button',className:'history-quiet-action',onClick:()=>{keep();pick('all');}},'Show all transactions'))):
         !matches?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),
           h('span',null,all.loaded?`Reading the full history to filter it: ${numeric(all.loaded)} transactions so far`:'Reading the full history to filter it…')):
         matches.length===0?h('section',{className:'history-state'},h('h2',null,choice.way==='in'?'No received transactions':'No sent transactions'),
-          h('button',{type:'button',className:'history-quiet-action',onClick:()=>pick('all')},'Show all transactions')):
+          h('button',{type:'button',className:'history-quiet-action',onClick:()=>{keep();pick('all');}},'Show all transactions')):
         h(React.Fragment,null,filterPager,table(picked),filterPager)):
       rows.length===0?h('section',{className:'history-state'},h('h2',null,result.mode!=='archive'?'No recent transactions':address?'This wallet has no transactions':'No transactions found')):
       h(React.Fragment,null,pager,h('div',{className:busy?'activity-refreshing':null},table(rows)),pager);
@@ -613,8 +628,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       overview,
       state.status!=='error'&&actions,
       state.status!=='error'&&saving,
-      result&&state.status!=='error'&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range',role:'status'},range),h('p',{className:'activity-source'+(result.gap||result.mode==='live'&&client.network==='mainnet'?' is-limited':'')},...source,
-        result.mode==='live'&&client.network==='mainnet'&&h('button',{type:'button',className:'activity-inline-action',onClick:()=>setVersion(value=>value+1)},'Load full history'))),
+      result&&state.status!=='error'&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range'},range),h('p',{className:'sr-only',role:'status'},spoken.current.text),
+        h('p',{className:'activity-source'+(result.gap||result.mode==='live'&&client.network==='mainnet'?' is-limited':'')},...source,
+        result.mode==='live'&&client.network==='mainnet'&&h('button',{type:'button',className:'activity-inline-action',onClick:()=>{keep();setVersion(value=>value+1);}},'Load full history'))),
       scope&&state.status!=='error'&&h('p',{className:'activity-scope',role:'status'},scope),
       body);
   }
@@ -792,7 +808,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const id=location.pathname.split('/').filter(Boolean).at(-1);
     const wantsLive=Boolean(Fallback)&&new URLSearchParams(location.search).get('source')==='live';
     const [pages,setPages]=React.useState({key,stack:[FIRST_PAGE],part:0}),[stored,setState]=React.useState({status:'loading'}),[retry,setRetry]=React.useState(0);
-    const cache=React.useRef(new Map());
+    const cache=React.useRef(new Map()),shown=React.useRef(null),keep=useFocusKeeper();
     const isActivity=kind==='transactions'||kind==='address';
     const stack=pages.key===key?pages.stack:[FIRST_PAGE],part=pages.key===key?pages.part:0,cursor=stack.at(-1).cursor,cacheKey=key+':'+(cursor||'first');
     const state=stored.key===cacheKey?stored:{status:'loading'};
@@ -805,7 +821,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     // true: the node has it. false: the node answered that it does not. 'unknown': it could not be asked. null: asking.
     const held=asked.key===askKey?asked.held:null;
     const live=wantsLive&&!(canAsk&&held===false);
-    const missing=!live&&state.status==='error'&&state.error?.code==='NOT_INDEXED';
+    // The archive has no such record yet, or cannot be asked right now: either way the node may still hold it.
+    const missing=!live&&state.status==='error'&&(state.error?.code==='NOT_INDEXED'||state.error?.code==='UNAVAILABLE');
     const asking=canAsk&&(wantsLive||missing);
     React.useEffect(()=>{
       if(!asking)return undefined;
@@ -822,17 +839,18 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       }
       setState({status:'loading',key:cacheKey});
       return loadHistoryRoute(client,{kind,id,cursor},value=>{
+        // A later page of a list whose snapshot has since been replaced cannot be read again: the list starts over from its newest page.
+        if(value.status==='error'&&value.error?.code==='EXPIRED'&&cursor){cache.current.clear();setPages({key,stack:[FIRST_PAGE],part:0});return;}
         const tagged={...value,key:cacheKey};
         if(value.status==='ready'){cache.current.set(cacheKey,tagged);while(cache.current.size>MAX_CACHED_PAGES)cache.current.delete(cache.current.keys().next().value);}
         setState(tagged);
       });
     },[key,cursor,live,retry]);
-    // A record page is named after its record ("Block 186,363", "Transaction 2DbuhM…X2Moqz"), in its heading and in the browser tab.
+    // A record page is named after its record ("Block 186,363", "Transaction 2DbuhM…X2Moqz"); the header gives the browser tab the same name.
     const loaded=(isBlock||isTransaction)&&state.status==='ready'?state.response?.data||null:null;
     const shortSlot=/^\d{1,15}$/.test(id)?Number(id):null;
     const recordTitle=isTransaction?`Transaction ${shortIdentifier(loaded?.signature||id)}`
       :isBlock?(Number.isSafeInteger(loaded?.slot)?`Block ${numeric(loaded.slot)}`:shortSlot!==null?`Block ${numeric(shortSlot)}`:'Block'):null;
-    useTabTitle(kind==='blocks'?'Blocks':kind==='transactions'?'Transactions':kind==='address'?'Wallet transactions':recordTitle);
     if(live){
       // While the node is being asked, the page waits rather than showing a view that may have nothing to show.
       if(canAsk&&held===null)return h('main',{className:'history-view','aria-busy':true},
@@ -862,9 +880,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       :h(PK.RecordHeader,{back:isBlock?{to:'/history/blocks',label:'Back to Blocks'}:{to:'/transactions',label:'Back to Transactions'},icon:isBlock?'block':'transaction',
         title:recordTitle,id:recordId,copyLabel:isBlock?'Copy block hash':'Copy transaction signature',tag:recordId?hint(isBlock?'hash':'signature'):null,
         aside:isBlock&&loaded?h(AdjacentBlocks,{value:loaded,coverage:response?.coverage}):null});
-    let body=null;
-    if(!waiting&&state.status==='ready'&&isList){
-      // Each archive page of up to 100 blocks is shown 25 at a time, the same as Transactions.
+    // Each archive page of up to 100 blocks is shown 25 at a time, the same as Transactions. `busy` draws a
+    // page that is being replaced: its rows stay, and its pager keeps its place but cannot be used.
+    const listBody=(response,stack,part,busy)=>{
       const total=Number.isSafeInteger(response.coverage?.counts?.blocks)?response.coverage.counts.blocks:null;
       const at=blockPageWindow({stack,part,rows:response.data.length,cursor:response.cursor,total});
       const go=target=>{
@@ -874,21 +892,27 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         if(response.cursor)return setPages({key,stack:[...stack,{cursor:response.cursor,offset:(stack.at(-1).offset||0)+response.data.length,index:at.index+1}],part:0});
         return undefined;
       };
-      const pager=at.hasPrevious||at.hasNext?pagerNav({label:'Block pages',index:at.index,pageCount:at.pageCount,hasNext:at.hasNext,busy:false,go,jumpLast:false}):null;
+      const pager=at.hasPrevious||at.hasNext?pagerNav({label:'Block pages',index:at.index,pageCount:at.pageCount,hasNext:at.hasNext,busy,go,jumpLast:false}):null;
       const range=!response.data.length?'':total!==null?`Showing ${numeric(at.first)}–${numeric(at.last)} of ${numeric(total)} blocks`:`Showing ${numeric(at.first)}–${numeric(at.last)} blocks`;
-      body=h(React.Fragment,null,
-        range&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range',role:'status'},range)),
-        response.data.length?h(React.Fragment,null,pager,blockTable(response.data.slice(at.start,at.end)),pager):h('section',{className:'history-state'},h('h2',null,'No blocks on this page')),
+      return h(React.Fragment,null,
+        range&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range',role:'status'},busy?loadingText.blocks:range)),
+        response.data.length?h(React.Fragment,null,pager,h('div',{className:busy?'activity-refreshing':null},blockTable(response.data.slice(at.start,at.end))),pager):h('section',{className:'history-state'},h('h2',null,'No blocks on this page')),
         // How much of the chain the archive holds is said once, at the end of the list.
         Coverage({value:response.coverage,snapshot:response.snapshot_tip}));
-    }
+    };
+    let body=null;
+    if(!waiting&&state.status==='ready'&&isList){shown.current={key,response,stack,part};body=listBody(response,stack,part,false);}
+    // While another page of the same list loads, the page before it stays on screen, so the pressed button
+    // keeps its place and its focus, and the page does not jump.
+    const kept=waiting&&isList&&shown.current?.key===key&&shown.current.response.data.length?shown.current:null;
     return h('main',{className:'history-view','aria-busy':waiting},
       top,
+      kept?listBody(kept.response,kept.stack,kept.part,true):
       waiting?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,loadingText[kind]||loadingText.blocks)):
       state.status==='unavailable'?h('section',{className:'history-state',role:'status'},h('h2',null,'History is updating'),h('p',null,'Recent activity is on the overview.'),link('/','Open overview',{className:'history-primary-action'})):
       state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,state.error.code==='NOT_INDEXED'?'Not found':'History is updating'),
         h('p',null,state.error.code==='NOT_INDEXED'?'Check that the number, hash or signature is complete and that you are on the right network.':'Please try again in a moment.'),
-        h('button',{type:'button',onClick:()=>{cache.current.clear();setRetry(value=>value+1);}},'Try again')):
+        h('button',{type:'button',onClick:()=>{keep();cache.current.clear();if(state.error?.code==='EXPIRED')setPages({key,stack:[FIRST_PAGE],part:0});setRetry(value=>value+1);}},'Try again')):
       isList?body:record(kind,response.data,livePath));
   }
   // The wallet's charts are their own module, fetched the first time a reader opens them, so

@@ -114,7 +114,7 @@ test('ready view renders honest coverage, records, paging, and never stale recor
   const block={slot:47625,hash:'b'.repeat(64),transaction_count:0,transactions:[],proposer:'1'.repeat(32),poh_timestamp:1795545129854};
   const client={network:'mainnet',readiness:async()=>({ready:true}),page:async()=>({...body([block]),cursor:'next_cursor'}),record:async()=>body({...block,slot:1})};
   const ui=viewHarness(client);ui.render();await tick();await tick();let tree=ui.render();assert.match(textOf(tree),/Archive coverage\s+Blocks 1–47,625/);assert.match(textOf(tree),/Transactions\s+16/);assert.match(textOf(tree),/47,625/);
-  const next=findNodes(tree,n=>n.type==='button'&&textOf(n)==='Next')[0];assert.equal(next.props.disabled,false);next.props.onClick();ui.render();await tick();await tick();assert.match(textOf(ui.render()),/Page 2/);
+  const next=findNodes(tree,n=>n.type==='button'&&textOf(n)==='Next')[0];assert.equal(next.props.disabled,undefined,'a pager button is never disabled, so it never drops focus');assert.equal(next.props['aria-disabled'],undefined);next.props.onClick();ui.render();await tick();await tick();assert.match(textOf(ui.render()),/Page 2/);
   ui.location.pathname='/history/block/1';tree=ui.render({kind:'block'});assert.match(textOf(tree),/Loading block…/);assert.doesNotMatch(textOf(tree),/47,625/);
   await tick();await tick();tree=ui.render({kind:'block'});assert.match(textOf(tree),/No transactions in this block/);
 });
@@ -190,6 +190,65 @@ test('a transaction too new for the archive is shown from the live node, and onl
   // Without a live node to ask (no api), the archive's answer stands as before.
   ui=recordHarness({client,api:null,pathname:'/tx/'+SIGNATURE_A});
   assert.match(textOf(await ui.settled({kind:'transaction',Fallback})),/Not found/);
+});
+
+test('a record the archive cannot answer for right now is shown from the live node when the node has it',async()=>{
+  const Fallback=()=>null,down=()=>Object.assign(new Error('History is temporarily unavailable'),{code:'UNAVAILABLE'});
+  const client={network:'mainnet',readiness:async()=>({ready:true}),record:async()=>{throw down();}};
+  // The node has it: its view, never "History is updating" for good.
+  let ui=recordHarness({client,api:{transaction:async()=>({signature:SIGNATURE_A}),block:async()=>null},pathname:'/tx/'+SIGNATURE_A});
+  assert.equal((await ui.settled({kind:'transaction',Fallback})).type,Fallback);
+  ui=recordHarness({client,api:{transaction:async()=>null,block:async slot=>({slot})},pathname:'/block/7'});
+  assert.equal((await ui.settled({kind:'block',Fallback})).type,Fallback);
+  // The node does not hold it either: the page says history is updating (not "Not found") and offers another try.
+  let asks=0;
+  ui=recordHarness({client,api:{transaction:async()=>{asks++;throw unavailable();},block:async()=>null},pathname:'/tx/'+SIGNATURE_A});
+  const tree=await ui.settled({kind:'transaction',Fallback});
+  assert.equal(asks,1);assert.match(textOf(tree),/History is updating/);assert.doesNotMatch(textOf(tree),/Not found/);
+  assert.equal(findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again').length,1);
+});
+
+test('a later page of Blocks whose snapshot expired starts the list again from its newest page',async()=>{
+  const expired=()=>Object.assign(new Error('This archive page expired.'),{code:'EXPIRED'});
+  const block=slot=>({slot,hash:'a'.repeat(64),transaction_count:0,proposer:'1'.repeat(32),block_time_ms:1795545129854});
+  const cursors=[];let dead=false;
+  const client={network:'mainnet',readiness:async()=>({ready:true}),page:async(kind,cursor)=>{
+    cursors.push(cursor??null);
+    if(cursor&&dead)throw expired();
+    return {...body(Array.from({length:100},(_,index)=>block(1000-index-(cursor?100:0)))),cursor:cursor?null:'next-page'};
+  }};
+  const ui=recordHarness({client,api:null,pathname:'/history/blocks'});
+  let tree=await ui.settled({kind:'blocks'});
+  assert.match(textOf(tree),/1,000/);
+  // Walk to the last part of the first hundred, then on to the next hundred, whose cursor has died meanwhile.
+  const press=async label=>{const button=findNodes(tree,n=>n.type==='button'&&textOf(n)===label&&!n.props.disabled&&!n.props['aria-disabled'])[0];assert.ok(button,label);button.props.onClick();tree=await ui.settled({kind:'blocks'});};
+  for(let step=0;step<3;step++)await press('Next');
+  dead=true;await press('Next');
+  // No error is left on the page and no dead cursor is asked for twice: the list is back on its newest page.
+  assert.doesNotMatch(textOf(tree),/History is updating|Try again/);assert.match(textOf(tree),/1,000/);
+  assert.equal(cursors.filter(cursor=>cursor==='next-page').length,1);
+});
+
+test('a Try again button that gives way to what it asked for hands the keyboard to the page content',async()=>{
+  const Fallback=()=>null,original=globalThis.document,focused=[],pageBody={},pressedButton={isConnected:true};let active=pageBody;
+  globalThis.document={body:pageBody,get activeElement(){return active;},getElementById:id=>{assert.equal(id,'explorer-content');return{focus:options=>focused.push(options)};}};
+  try{
+    let found=false;
+    const answer=body(archivedTransaction);
+    const client={network:'mainnet',readiness:async()=>({ready:true}),record:async()=>{if(!found)throw notIndexed();return answer;}};
+    const ui=recordHarness({client,api:{transaction:async()=>{throw unavailable();},block:async()=>null},pathname:'/tx/'+SIGNATURE_A});
+    let tree=await ui.settled({kind:'transaction',Fallback});
+    assert.match(textOf(tree),/Not found/);assert.deepEqual(focused,[],'drawing the page takes no focus');
+    // The reader tabs to Try again and presses it; the archive now has the record, so the button is gone when the page draws again.
+    active=pressedButton;found=true;
+    findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again')[0].props.onClick();
+    ui.render({kind:'transaction',Fallback});assert.deepEqual(focused,[],'while the pressed button is still there, focus stays on it');
+    pressedButton.isConnected=false;active=pageBody;
+    tree=await ui.settled({kind:'transaction',Fallback});
+    assert.doesNotMatch(textOf(tree),/Not found/);assert.deepEqual(focused,[{preventScroll:true}],'focus moves to the content once, not on every draw');
+    // A reader who moved focus somewhere else in the meantime is left alone.
+    active={isConnected:true};await ui.settled({kind:'transaction',Fallback});assert.equal(focused.length,1);
+  }finally{if(original===undefined)delete globalThis.document;else globalThis.document=original;}
 });
 
 test('only a definite answer from the node counts as not holding a record',()=>{

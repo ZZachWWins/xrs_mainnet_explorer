@@ -1,6 +1,10 @@
 // The explorer header: wordmark, exact-identifier search with live guidance, and the
 // section links. Search never asks the network anything: it only recognises the shape
 // of what was typed and routes to that page of this explorer.
+import {NETWORKS} from './network.mjs';
+import {shortIdentifier} from './activity.mjs';
+import {localCount} from './numbers.mjs';
+
 const PUBLIC_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const HEX64 = /^[0-9a-fA-F]{64}$/, DIGITS = /^\d+$/, PLAIN = /^[A-Za-z0-9]+$/, SHORTENED = /…|\.{2,}/;
@@ -188,6 +192,30 @@ export function activeSection(pathname, {blocks = false} = {}) {
   return ['/pools', '/validators', '/stats'].includes(pathname) ? pathname : null;
 }
 
+// What each kind of record is called in a heading and in the browser tab.
+const RECORD_WORDS = Object.freeze({account: 'Wallet', address: 'Wallet', tx: 'Transaction', transaction: 'Transaction', block: 'Block',
+  token: 'Token', contract: 'Contract', validator: 'Validator'});
+const LIST_TITLES = Object.freeze({...Object.fromEntries(SECTIONS.filter(([to]) => to !== '/')), '/history': 'Blocks', '/history/transactions': 'Transactions', '/watchlist': 'Watchlist'});
+/**
+ * What the browser tab calls a page: the section's name ("Transactions") or the record it shows
+ * ("Block 186,363", "Wallet 8TfDYQ…gAr8Tj"), so tabs, bookmarks and history entries can be told apart.
+ * Null for the overview, which carries the site's own name. `count` writes a block number.
+ */
+export function pageTitle(pathname, {count = value => String(value)} = {}) {
+  if (typeof pathname !== 'string' || !pathname || pathname.length > 400) return null;
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+  if (path === '/') return null;
+  if (Object.hasOwn(LIST_TITLES, path)) return LIST_TITLES[path];
+  const record = /^\/(account|tx|block|token|contract|validator)\/([^/]+)$/.exec(path) || /^\/history\/(address|transaction|block)\/([^/]+)$/.exec(path);
+  if (!record) return 'Page not found';
+  const word = RECORD_WORDS[record[1]];
+  let id = record[2];
+  try { id = decodeURIComponent(id); } catch { return word; }
+  if (!PUBLIC_ID.test(id)) return word;
+  if (word === 'Block' && /^\d{1,15}$/.test(id)) return `${word} ${count(Number(id))}`;
+  return `${word} ${shortIdentifier(id)}`;
+}
+
 const ICONS = Object.freeze({
   search: 'M9 3.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11ZM13.1 13.1l3.4 3.4',
   menu: 'M3.5 6h13M3.5 10h13M3.5 14h13',
@@ -200,6 +228,7 @@ const ICONS = Object.freeze({
 
 export function createNavigation(React, Link, useLocation, useNavigate, {network = 'mainnet'} = {}) {
   const h = React.createElement, mainnet = network === 'mainnet';
+  const siteTitle = `Xeris ${(NETWORKS[network] || NETWORKS.mainnet).name} Explorer`;
   const links = SECTIONS.filter(([to]) => mainnet || to !== BLOCKS);
   const icon = (name, className) => h('svg', {className, viewBox: '0 0 20 20', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
     strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false'}, h('path', {d: ICONS[name]}));
@@ -247,11 +276,20 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       return () => { for (const query of watched) query.removeEventListener('change', follow); for (const observer of observers) observer.disconnect(); };
     }, []);
     const section = activeSection(location.pathname, {blocks: mainnet});
+    const firstPage = React.useRef(true);
     React.useEffect(() => {
       setOpen(false);setError(null);
-      if (keyboardNavigation.current) {
+      const page = globalThis.document, first = firstPage.current;
+      firstPage.current = false;
+      // The browser tab names the page. Both parts are written in English; the page's translator rewrites them.
+      try { const label = pageTitle(location.pathname, {count: localCount}); if (page) page.title = label ? `${label} · ${siteTitle}` : siteTitle; } catch { /* the tab keeps its title */ }
+      // After a page change, focus that was on a control the old page took with it moves to the new content,
+      // so the keyboard and a screen reader carry on from there. An ordinary first load takes no focus.
+      let lost = false;
+      try { const active = page?.activeElement; lost = !first && (!active || active === page.body || active.isConnected === false); } catch { lost = false; }
+      if (keyboardNavigation.current || lost) {
         keyboardNavigation.current = false;
-        document.getElementById('explorer-content')?.focus({preventScroll:true});
+        try { page?.getElementById('explorer-content')?.focus({preventScroll:true}); } catch { /* focus is a nicety */ }
       }
     }, [location.pathname]);
     React.useEffect(()=>{

@@ -108,6 +108,7 @@ function harness(name, {api = {}, params = {}, kit = stubKit()} = {}) {
   const jsx = (type, props, key) => element(type, props, key);
   if (typeof kit === 'function') kit = kit(React);
   Object.assign(scope, {a: {jsx, jsxs: jsx}, v: React, A: 'Link', $r: () => params, console: {error() {}, warn() {}, log() {}},
+    document: {hidden: false, addEventListener() {}, removeEventListener() {}},
     q: value => value ? typeof value === 'string' ? value : Array.from(value).map(byte => byte.toString(16).padStart(2, '0')).join('') : '',
     Qo: (...parts) => parts.filter(Boolean).join(' '),
     setInterval: (callback, delay) => { const id = ++timerId; timers.set(id, {callback, delay, repeat: true}); return id; }, clearInterval: id => timers.delete(id),

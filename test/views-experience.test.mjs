@@ -558,8 +558,8 @@ test('a block page names its block, says in one sentence when it was produced an
     assert.deepEqual(headings(tree, 'h1'), ['Block 77']);
     assert.equal(clean(find(head, withClass('record-id'))[0]), 'c'.repeat(64));
     assert.equal(find(tree, withClass('history-breadcrumb')).length, 0, 'no breadcrumb');
-    // The browser tab follows the heading.
-    assert.equal(page.title, 'Block 77 · Xeris Mainnet Beta Explorer');
+    // The header names the browser tab from the address; the page itself leaves the title alone.
+    assert.equal(page.title, 'Xeris Mainnet Beta Explorer');
     // The previous and next blocks sit beside the heading, as full-height links.
     assert.deepEqual(find(head, withClass('history-adjacent-link')).map(node => [node.props.to, clean(node)]),
       [['/history/block/76', '← Block 76'], ['/history/block/78', 'Block 78 →']]);
@@ -606,7 +606,22 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
     // A validator is not tagged "Validator" on every row; a block with nothing in it shows a quiet 0.
     assert.deepEqual(find(bodyRows(tree)[0], withClass('name-tag')).map(text), []);
     assert.deepEqual(bodyRows(tree).slice(0, 2).map(row => find(row, withClass('block-cell-count'))[0].props.className), ['history-number block-cell-count', 'history-number block-cell-count is-zero']);
-    for (let step = 0; step < 4; step++) { button(tree, 'Next').props.onClick(); tree = await list.ready(); }
+    // On the first page, First and Previous cannot be used. They are marked unavailable but never disabled, so a
+    // button that was just pressed keeps the keyboard's focus; pressing one does nothing.
+    for (const label of ['First', 'Previous']) { const off = button(tree, label); assert.equal(off.props['aria-disabled'], 'true'); assert.equal('disabled' in off.props, false); off.props.onClick(); }
+    tree = list.render(); assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
+    assert.equal(button(tree, 'Next').props['aria-disabled'], undefined);
+    for (let step = 0; step < 3; step++) { button(tree, 'Next').props.onClick(); tree = await list.ready(); }
+    // The next press needs the archive's next hundred. While it loads, the page before stays on screen: the same
+    // rows, both pagers in place but unavailable, and the status line says what is happening. No spinner takes over.
+    button(tree, 'Next').props.onClick(); tree = list.render();
+    assert.equal(find(tree, node => node.type === 'main')[0].props['aria-busy'], true);
+    assert.equal(bodyRows(tree).length, 25); assert.equal(clean(find(bodyRows(tree)[0], withClass('block-cell-number'))[0]), '925');
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Loading blocks…'); assert.equal(find(tree, withClass('view-loading')).length, 0);
+    assert.equal(find(tree, withClass('history-pagination')).length, 2);
+    assert.ok(find(tree, node => node.type === 'button' && ['First', 'Previous', 'Next'].includes(clean(node))).every(node => node.props['aria-disabled'] === 'true'));
+    assert.deepEqual(find(tree, withClass('activity-refreshing')).length, 1);
+    button(tree, 'Next').props.onClick(); tree = await list.ready();
     // The fifth page of 25 is the first of the archive's second page of 100.
     assert.deepEqual(reads, [null, '100']);
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 101–125 of 1,000 blocks');
@@ -618,7 +633,9 @@ test('the Blocks list shows 25 blocks a page with the same pager as Transactions
     assertCalm(tree);
     // The list comes first; what the archive covers is one closed line after it.
     const main = find(tree, node => node.type === 'main')[0], order = main.children.map(node => node.props.className || node.type);
-    assert.deepEqual(order, ['page-head', 'activity-toolbar', 'history-pagination activity-pagination', 'history-table-wrap history-list-wrap', 'history-pagination activity-pagination', 'history-coverage']);
+    assert.deepEqual(order, ['page-head', 'activity-toolbar', 'history-pagination activity-pagination', 'div', 'history-pagination activity-pagination', 'history-coverage']);
+    // The table sits in a plain holder that only dims while another page loads.
+    assert.deepEqual(main.children[3].children.map(node => node.props.className), ['history-table-wrap history-list-wrap']);
     assert.equal(main.children.at(-1).type, 'details');
   } finally { list.dispose(); }
 });

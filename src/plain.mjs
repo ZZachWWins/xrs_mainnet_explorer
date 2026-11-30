@@ -85,7 +85,7 @@ function amountOf(row, xrs) {
     return {type: 'amount', value: text, raw: exact ? row.amountRaw : null, native: true};
   }
   const units = row.native === true ? null : RAW_TEXT.exec(text);
-  return units && {type: 'amount', value: `${units[1].replace(/\B(?=(\d{3})+$)/g, ',')} ${units[1] === '1' ? 'unit' : 'units'}`, raw: null, native: false};
+  return units && {type: 'amount', value: `${units[1].replace(/\B(?=(\d{3})+$)/g, ',')} ${units[1] === '1' ? 'raw unit' : 'raw units'}`, raw: null, native: false};
 }
 function tokens(row) {
   const amount = amountOf(row, false), token = id(row.token) ? {type: 'token', value: id(row.token)} : null;

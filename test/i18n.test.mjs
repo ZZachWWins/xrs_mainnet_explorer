@@ -227,6 +227,24 @@ test('a pattern that could keep the browser busy for minutes on one ordinary lin
   assert.equal(translate('ab '.repeat(60) + '!'), null);
 });
 
+test('a text joined by middle dots with no translation of its own is translated part by part', () => {
+  const catalog = validateCatalog({code: 'de', strings: {Transactions: 'Transaktionen', 'Xeris Mainnet Beta Explorer': 'Xeris Mainnet Beta Explorer (DE)', 'Mainnet Beta · Live': 'Mainnet Beta · Aktuell', Validator: 'Validator (DE)'},
+    patterns: [{match: '^Block (\\d[\\d.,]*)$', replace: 'Block Nr. $1'}, {match: '^Validator · (.+)$', replace: 'Prüfer · $1'}]}, 'de');
+  const {translate} = createTranslator(catalog);
+  // A browser tab's name: the page, then the site.
+  assert.equal(translate('Transactions · Xeris Mainnet Beta Explorer'), 'Transaktionen · Xeris Mainnet Beta Explorer (DE)');
+  assert.equal(translate('Block 186,363 · Xeris Mainnet Beta Explorer'), 'Block Nr. 186,363 · Xeris Mainnet Beta Explorer (DE)');
+  // A part with no translation (a record's own name) stays exactly as written.
+  assert.equal(translate('Wallet 8TfDYQ…gAr8Tj · Xeris Mainnet Beta Explorer'), 'Wallet 8TfDYQ…gAr8Tj · Xeris Mainnet Beta Explorer (DE)');
+  // A translation of the whole text, exact or by pattern, always comes first.
+  assert.equal(translate('Mainnet Beta · Live'), 'Mainnet Beta · Aktuell');
+  assert.equal(translate('Validator · Alpha'), 'Prüfer · Alpha');
+  // Nothing to translate in any part, or too many parts: the caller keeps its own text.
+  assert.equal(translate('Alpha · Beta'), null);
+  assert.equal(translate('Transactions · Transactions · Transactions · Transactions · Transactions'), null);
+  assert.equal(translate('Transactions · Transactions · Transactions · Transactions'), 'Transaktionen · Transaktionen · Transaktionen · Transaktionen');
+});
+
 test('a pattern always has to match the whole text, even when it lists alternatives', () => {
   const {translate} = createTranslator(validateCatalog({code: 'es', patterns: [{match: '^Sent|Received$', replace: 'Movimiento'}, {match: '^\\p{Lu}{3} price$', replace: 'Precio'}]}, 'es'));
   assert.equal(translate('Sent'), 'Movimiento'); assert.equal(translate('Received'), 'Movimiento');

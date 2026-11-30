@@ -12,7 +12,7 @@ test('ambiguous, oversized, unsafe and malformed search terms remain in the form
   for(const [value,scope] of [['plain','auto'],['<script>','token'],['../../path','contract'],['https://other.example','token'],['9007199254740992','block'],['0invalid','account'],['x'.repeat(129),'token']])assert.throws(()=>searchDestination(value,scope));
 });
 
-import {createNavigation,activeSection,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
+import {createNavigation,activeSection,pageTitle,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
 import {readFile} from 'node:fs/promises';
 // Tests of the shared header run on Testnet unless they name a network; null leaves it unnamed.
 function navigationHarness(pathname='/',network='testnet') {
@@ -47,14 +47,45 @@ test('Escape closes an open menu and returns focus; a closed menu does not captu
   tree.props.onKeyDown({key:'Escape',preventDefault(){prevented++;}});tree=harness.render();
   assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-expanded'],false);assert.equal(focused,1);assert.equal(prevented,1);
 });
-test('only explicit keyboard route selection focuses content and polling rerenders never refocus',()=>{
-  const original=globalThis.document,calls=[];globalThis.document={getElementById:id=>{assert.equal(id,'explorer-content');return{focus:options=>calls.push(options)};}};
+test('a keyboard page change, or one that took the focused control with it, focuses the content; a first load and polling never do',()=>{
+  const original=globalThis.document,calls=[],body={},link={isConnected:true};let active=body;
+  globalThis.document={body,title:'',get activeElement(){return active;},getElementById:id=>{assert.equal(id,'explorer-content');return{focus:options=>calls.push(options)};}};
   try {
+    // An ordinary first load: nothing is focused and the page takes no focus.
     const harness=navigationHarness();let tree=harness.render();assert.equal(calls.length,0);
+    active=link;
     one(tree,node=>node.type==='Link'&&node.props.to==='/tokens').props.onClick(click());harness.location.pathname='/tokens';tree=harness.render();assert.deepEqual(calls,[{preventScroll:true}]);
     harness.render();harness.render();assert.equal(calls.length,1);
+    // A mouse click on a link that stays on the page keeps focus where it is.
     one(tree,node=>node.type==='Link'&&node.props.to==='/pools').props.onClick(click(1));harness.location.pathname='/pools';tree=harness.render();assert.equal(calls.length,1);
     one(tree,node=>node.type==='Link'&&node.props.to==='/contracts').props.onClick(click(0,{metaKey:true}));harness.location.pathname='/contracts';harness.render();assert.equal(calls.length,1);
+    // A link inside the old page was followed and went with it: focus is nowhere, so it moves to the new content.
+    active=body;harness.location.pathname='/account/owner';harness.render();assert.equal(calls.length,2);
+    active={isConnected:false};harness.location.pathname='/tx/signature';harness.render();assert.equal(calls.length,3);
+    active=body;harness.render();assert.equal(calls.length,3);
+  } finally {if(original===undefined)delete globalThis.document;else globalThis.document=original;}
+});
+test('the browser tab names the page: a section, a record, or the site itself on the overview',()=>{
+  const WALLET='8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj',SIG='4X7ngt3tpK7KzymDm3YH6ZKcPJ8oAuF6h9mijty188evNrUirKB3v6D87pe4jFKow8DRuLaTAdvT4k6bJMepAcU9';
+  const count=value=>value.toLocaleString('en-US');
+  for(const [path,title] of [['/',null],['/transactions','Transactions'],['/history/blocks','Blocks'],['/history','Blocks'],['/history/transactions','Transactions'],['/balances','Wallets'],
+    ['/tokens','Tokens'],['/tokens/','Tokens'],['/pools','Pools'],['/validators','Validators'],['/contracts','Contracts'],['/stats','Network'],['/watchlist','Watchlist'],
+    ['/account/'+WALLET,'Wallet 8TfDYQ…gAr8Tj'],['/history/address/'+WALLET,'Wallet 8TfDYQ…gAr8Tj'],['/tx/'+SIG,'Transaction 4X7ngt…epAcU9'],['/history/transaction/'+SIG,'Transaction 4X7ngt…epAcU9'],
+    ['/block/186363','Block 186,363'],['/history/block/186363','Block 186,363'],['/block/'+'ab12'.repeat(16),'Block ab12ab…12ab12'],['/block/0','Block 0'],
+    ['/token/xeris_usdc','Token xeris_usdc'],['/contract/xrs-xusdc-mainnet-v1','Contract xrs-xu…net-v1'],['/validator/'+WALLET,'Validator 8TfDYQ…gAr8Tj'],
+    ['/account/%E0%A4%A','Wallet'],['/account/a%20b','Wallet'],['/nope','Page not found'],['/account','Page not found'],['/account/a/b','Page not found']])
+    assert.equal(pageTitle(path,{count}),title,path);
+  assert.equal(pageTitle('/contract/xrs-xusdc-mainnet-v1'),'Contract xrs-xu…net-v1');
+  assert.equal(pageTitle('/block/186363'),'Block 186363');
+  for(const odd of [null,undefined,7,'','x'.repeat(401)])assert.equal(pageTitle(odd),null);
+  // The header writes the name into the tab on every page change, ahead of the site's own name for that network.
+  const original=globalThis.document,body={};globalThis.document={body,title:'',activeElement:{isConnected:true},getElementById:()=>null};
+  try {
+    const harness=navigationHarness('/','mainnet');harness.render();assert.equal(globalThis.document.title,'Xeris Mainnet Beta Explorer');
+    harness.location.pathname='/transactions';harness.render();assert.equal(globalThis.document.title,'Transactions · Xeris Mainnet Beta Explorer');
+    harness.location.pathname='/block/186363';harness.render();assert.match(globalThis.document.title,/^Block 186[,.\u00a0\u202f ]?363 · Xeris Mainnet Beta Explorer$/);
+    harness.location.pathname='/';harness.render();assert.equal(globalThis.document.title,'Xeris Mainnet Beta Explorer');
+    const test=navigationHarness('/tokens','testnet');test.render();assert.equal(globalThis.document.title,'Tokens · Xeris Testnet Explorer');
   } finally {if(original===undefined)delete globalThis.document;else globalThis.document=original;}
 });
 test('search errors are associated with the field and clear on edits without navigating',()=>{

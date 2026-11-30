@@ -126,13 +126,14 @@ function fill(text, params) {
   });
 }
 
+const JOINED = ' · ', MAX_JOINED_PARTS = 4;
 /** (normalized key, patternsOnly) -> translation or null. Null when there is nothing to look up in. */
 function createLookup(catalog) {
   const strings = catalog?.strings instanceof Map ? catalog.strings : null;
   const patterns = Array.isArray(catalog?.patterns) ? catalog.patterns.filter(entry => entry?.regex instanceof RegExp && typeof entry.replace === 'string') : [];
   if (!strings?.size && !patterns.length) return null;
   const remembered = new Map();
-  return (key, patternsOnly = false) => {
+  const whole = (key, patternsOnly = false) => {
     const exact = patternsOnly ? undefined : strings?.get(key);
     if (typeof exact === 'string' && exact) return exact;
     if (!patterns.length || key.length > MAX_PATTERN_INPUT) return null;
@@ -148,6 +149,18 @@ function createLookup(catalog) {
     if (remembered.size >= REMEMBERED_PATTERN_RESULTS) remembered.delete(remembered.keys().next().value);
     remembered.set(key, result);
     return result;
+  };
+  // A text made of parts joined by " · " ("Transactions · Xeris Mainnet Beta Explorer", a browser tab's
+  // name) that has no translation of its own is translated part by part. A part with no translation
+  // stays as written, so a record's own name or number is never touched.
+  return (key, patternsOnly = false) => {
+    const found = whole(key, patternsOnly);
+    if (found !== null || !key.includes(JOINED)) return found;
+    const pieces = key.split(JOINED);
+    if (pieces.length > MAX_JOINED_PARTS || pieces.some(piece => !piece.trim())) return null;
+    let changed = false;
+    const text = pieces.map(piece => { const part = whole(piece, patternsOnly); if (part !== null) changed = true; return part ?? piece; }).join(JOINED);
+    return changed ? text : null;
   };
 }
 

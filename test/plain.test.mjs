@@ -65,7 +65,7 @@ test('the wording a reader sees for the common cases', () => {
   assert.equal(say('unstake', xrs(1000)).headline, 'A1b2cc…cc9xYz unstaked 1,000 XRS');
   assert.equal(say('contract_call', pool).headline, 'A1b2cc…cc9xYz used the contract pool-1');
   assert.equal(say('contract_deploy').headline, 'A1b2cc…cc9xYz created a contract');
-  assert.equal(say('token_transfer', {...toC, ...units(500)}).headline, `A1b2cc…cc9xYz transferred 500 units of token ${TOKEN} to C3d4ee…ee7wVu`);
+  assert.equal(say('token_transfer', {...toC, ...units(500)}).headline, `A1b2cc…cc9xYz transferred 500 raw units of token ${TOKEN} to C3d4ee…ee7wVu`);
   assert.equal(say('wrap_xrs', xrs(10)).headline, 'A1b2cc…cc9xYz wrapped 10 XRS');
   assert.equal(say('governance_vote', toC).headline, 'A1b2cc…cc9xYz made a transaction');
   assert.equal(say(null).headline, 'A1b2cc…cc9xYz made a transaction');
@@ -73,7 +73,7 @@ test('the wording a reader sees for the common cases', () => {
 
 // Every kind the feed produces, seen with no wallet, by its sender, by its recipient, as a
 // transfer to oneself, and by a wallet that is neither side.
-const post = 'a post-quantum transfer', hidden = 'a private transfer', token500 = `500 units of token ${TOKEN}`;
+const post = 'a post-quantum transfer', hidden = 'a private transfer', token500 = `500 raw units of token ${TOKEN}`;
 const actor = what => ({none: `${sA} ${what}`, out: `This wallet ${what}`, in: `${sA} ${what}`, self: `This wallet ${what}`});
 const KINDS = {
   native_transfer: {extra: {...toC, ...xrs(200)}, none: `${sA} sent 200 XRS to ${sC}`, out: `This wallet sent 200 XRS to ${sC}`, in: `This wallet received 200 XRS from ${sA}`, self: 'This wallet moved 200 XRS to itself', verbs: ['sent', 'sent', 'received', 'moved']},
@@ -122,7 +122,7 @@ test('parts let a view link addresses, contracts and tokens and price the amount
     {type: 'address', value: A}, {type: 'text', value: ' sent '}, {type: 'amount', value: '200 XRS', raw: '200000000000', native: true},
     {type: 'text', value: ' to '}, {type: 'address', value: C}]});
   assert.deepEqual(say('token_transfer', {...toC, ...units(1500)}, C).parts, [
-    {type: 'text', value: 'This wallet received '}, {type: 'amount', value: '1,500 units', raw: null, native: false},
+    {type: 'text', value: 'This wallet received '}, {type: 'amount', value: '1,500 raw units', raw: null, native: false},
     {type: 'text', value: ' of token '}, {type: 'token', value: TOKEN}, {type: 'text', value: ' from '}, {type: 'address', value: A}]);
   assert.deepEqual(say('contract_call', pool, A).parts, [{type: 'text', value: 'This wallet used the contract '}, {type: 'contract', value: 'pool-1'}]);
   // The wallet being viewed is plain text, never a link to the page the reader is already on.
@@ -144,7 +144,7 @@ test('an amount the row does not state is never written, and is never relabelled
   assert.equal(say('native_transfer', toC).headline, `${sA} sent XRS to ${sC}`); assert.equal(say('native_transfer', toC, C).headline, `This wallet received XRS from ${sA}`);
   assert.equal(say('stake').headline, `${sA} staked XRS`); assert.equal(say('unwrap_xrs', {}, A).headline, 'This wallet unwrapped XRS');
   assert.equal(say('token_transfer', {...toC, token: TOKEN}).headline, `${sA} transferred units of token ${TOKEN} to ${sC}`);
-  assert.equal(say('token_transfer', {...toC, ...units(500), token: null}).headline, `${sA} transferred 500 units of a token to ${sC}`);
+  assert.equal(say('token_transfer', {...toC, ...units(500), token: null}).headline, `${sA} transferred 500 raw units of a token to ${sC}`);
   assert.equal(say('token_transfer', toC).headline, `${sA} transferred tokens to ${sC}`); assert.equal(say('token_transfer', toC, C).headline, `This wallet received tokens from ${sA}`);
   assert.equal(say('token_mint', toC).headline, `${sA} created tokens for ${sC}`); assert.equal(say('token_burn').headline, `${sA} destroyed tokens`);
   // Values that are not an amount this explorer formats are left out rather than repeated or repaired.
@@ -175,9 +175,9 @@ test('a stated amount is repeated exactly, and its raw value is passed on only w
   }
   // Token amounts are whole raw units: grouped for reading, singular when one, never scaled or given a raw XRS value.
   const tokenAmount = n => amountPart(say('token_transfer', {...toC, ...units(n), amountRaw: '777'}));
-  assert.deepEqual(tokenAmount('1'), {type: 'amount', value: '1 unit', raw: null, native: false});
-  assert.equal(tokenAmount('0').value, '0 units'); assert.equal(tokenAmount('999').value, '999 units'); assert.equal(tokenAmount('1000').value, '1,000 units');
-  assert.equal(tokenAmount('1500000').value, '1,500,000 units'); assert.equal(tokenAmount('18446744073709551615').value, '18,446,744,073,709,551,615 units');
+  assert.deepEqual(tokenAmount('1'), {type: 'amount', value: '1 raw unit', raw: null, native: false});
+  assert.equal(tokenAmount('0').value, '0 raw units'); assert.equal(tokenAmount('999').value, '999 raw units'); assert.equal(tokenAmount('1000').value, '1,000 raw units');
+  assert.equal(tokenAmount('1500000').value, '1,500,000 raw units'); assert.equal(tokenAmount('18446744073709551615').value, '18,446,744,073,709,551,615 raw units');
 });
 
 test('rows straight from the feed read correctly, for the archive and for the live node', () => {
@@ -186,9 +186,9 @@ test('rows straight from the feed read correctly, for the archive and for the li
   const sent = archive({type: 'native_transfer', from: A, to: C, amount_raw: '19581200000000'}, A);
   assert.equal(sent.headline, `This wallet sent 19,581.2 XRS to ${sC}`); assert.equal(amountPart(sent).raw, '19581200000000');
   assert.equal(archive({type: 'native_transfer', from: A, to: C, amount_raw: '5000000000'}, C).headline, `This wallet received 5 XRS from ${sA}`);
-  assert.equal(archive({type: 'token_transfer', token_id: TOKEN, from: A, to: C, amount_raw: '500'}).headline, `${sA} transferred 500 units of token ${TOKEN} to ${sC}`);
-  assert.equal(archive({type: 'token_mint', token_id: TOKEN, to: C, amount_raw: '1'}).headline, `${sA} created 1 unit of token ${TOKEN} for ${sC}`);
-  assert.equal(archive({type: 'token_burn', token_id: TOKEN, from: A, amount_raw: '40'}, A).headline, `This wallet destroyed 40 units of token ${TOKEN}`);
+  assert.equal(archive({type: 'token_transfer', token_id: TOKEN, from: A, to: C, amount_raw: '500'}).headline, `${sA} transferred 500 raw units of token ${TOKEN} to ${sC}`);
+  assert.equal(archive({type: 'token_mint', token_id: TOKEN, to: C, amount_raw: '1'}).headline, `${sA} created 1 raw unit of token ${TOKEN} for ${sC}`);
+  assert.equal(archive({type: 'token_burn', token_id: TOKEN, from: A, amount_raw: '40'}, A).headline, `This wallet destroyed 40 raw units of token ${TOKEN}`);
   assert.equal(archive({type: 'wrap_xrs', amount_raw: '10000000000'}).headline, `${sA} wrapped 10 XRS`);
   assert.equal(archive({type: 'unwrap_xrs', amount_raw: '2500000000'}, A).headline, 'This wallet unwrapped 2.5 XRS');
   assert.equal(archive({type: 'contract_call', contract_id: 'pool-1', method: 'swap'}, A).headline, 'This wallet used the contract pool-1');
@@ -241,8 +241,8 @@ test('missing, odd or hostile fields fall back to a safe sentence and never thro
   assert.equal(say('native_transfer', xrs(200)).headline, `${sA} sent 200 XRS`);
   assert.equal(say('native_transfer', {from: '', signer: '', ...toC, ...xrs(200)}).headline, `${sC} received 200 XRS`);
   assert.equal(say('native_transfer', {from: '', signer: '', ...xrs(200)}).headline, 'A transaction was made');
-  assert.equal(say('token_mint', {from: '', signer: '', ...toC, ...units(9)}).headline, `${sC} received 9 units of token ${TOKEN}`);
-  assert.equal(say('token_mint', {from: '', signer: '', ...toC, ...units(9)}, C).headline, `This wallet received 9 units of token ${TOKEN}`);
+  assert.equal(say('token_mint', {from: '', signer: '', ...toC, ...units(9)}).headline, `${sC} received 9 raw units of token ${TOKEN}`);
+  assert.equal(say('token_mint', {from: '', signer: '', ...toC, ...units(9)}, C).headline, `This wallet received 9 raw units of token ${TOKEN}`);
   assert.equal(say('stake', {from: '', signer: '', ...xrs(5)}).headline, 'A transaction was made');
   assert.equal(say('stake', {from: '', ...xrs(5)}).headline, `${sA} staked 5 XRS`);
   // An unknown kind names whoever signed it, and says when the wallet being viewed was the other party.
@@ -256,7 +256,7 @@ test('missing, odd or hostile fields fall back to a safe sentence and never thro
     assert.equal(wellFormed(say('native_transfer', {from: bad, signer: bad, ...toC, ...xrs(200)})).headline, `${sC} received 200 XRS`);
     assert.equal(wellFormed(say('contract_call', {to: bad, toKind: 'contract'})).headline, `${sA} used a contract`);
     assert.equal(wellFormed(say('contract_deploy', {to: bad, toKind: 'contract'})).headline, `${sA} created a contract`);
-    assert.equal(wellFormed(say('token_transfer', {...toC, ...units(500), token: bad})).headline, `${sA} transferred 500 units of a token to ${sC}`);
+    assert.equal(wellFormed(say('token_transfer', {...toC, ...units(500), token: bad})).headline, `${sA} transferred 500 raw units of a token to ${sC}`);
     assert.equal(wellFormed(describeActivity(row('native_transfer', {...toC, ...xrs(200)}), {wallet: bad})).headline, `${sA} sent 200 XRS to ${sC}`);
   }
   // A contract is not a wallet: it is never used as the recipient of a transfer or read as "this wallet".
@@ -282,7 +282,7 @@ test('whatever the row holds, the parts are the headline and the sentence stays 
         // An amount appears only as the row's own figure, and only one of them.
         if (part) {
           assert.equal(result.parts.filter(item => item.type === 'amount').length, 1);
-          assert.equal(part.native ? part.value : part.value.replace(/,/g, '').replace(/ units?$/, ' raw units'), input.amount);
+          assert.equal(part.native ? part.value : part.value.replace(/,/g, '').replace(/ raw units?$/, ' raw units'), input.amount);
           assert.equal(part.native, input.native === true);
         }
         for (const item of result.parts) {
@@ -640,7 +640,7 @@ test('a translated sentence puts the same parts in that language\'s own order', 
   assert.deepEqual(sent.parts[4], {type: 'amount', value: '200 XRS', raw: '200000000000', native: true});
   // A phrase inside the sentence is translated as a phrase and laid out in its own order too.
   const token = describeActivity(row('token_transfer', {...units(5000), ...toC}), {t});
-  assert.equal(token.headline, `${sA}が${sC}にトークン${TOKEN}の5,000 unitsを送金しました`);
+  assert.equal(token.headline, `${sA}が${sC}にトークン${TOKEN}の5,000 raw unitsを送金しました`);
   assert.deepEqual(token.parts.map(part => part.type), ['address', 'text', 'address', 'text', 'token', 'text', 'amount', 'text']);
   // The closing note stays its own part after the sentence.
   const noted = describeActivity(row('native_transfer', {...xrs(200), ...toC, type: 'Native transfer +2'}), {t});

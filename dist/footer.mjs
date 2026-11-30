@@ -278,8 +278,8 @@ export function mountFooter({document = globalThis.document, network, money = nu
     if (content) {
       const brand = piece(() => h('div', {className: 'site-footer-brand'},
         h('h2', {className: 'site-footer-name'}, internal('/', {className: 'site-footer-home'},
-          h('img', {className: 'site-footer-mark is-on-dark', src: '/logos/logodark.png', alt: '', width: 32, height: 32, decoding: 'async'}),
-          h('img', {className: 'site-footer-mark is-on-light', src: '/logos/logolight.png', alt: '', width: 32, height: 32, decoding: 'async'}),
+          h('img', {className: 'site-footer-mark is-on-dark', src: '/logos/logodark.png', alt: '', width: 32, height: 32, decoding: 'async', loading: 'lazy'}),
+          h('img', {className: 'site-footer-mark is-on-light', src: '/logos/logolight.png', alt: '', width: 32, height: 32, decoding: 'async', loading: 'lazy'}),
           h('span', {translate: 'no'}, 'Xeris Explorer'))),
         h('p', {className: 'site-footer-lead'}, 'Look up any block, transaction, wallet or token on the Xeris network.')));
 

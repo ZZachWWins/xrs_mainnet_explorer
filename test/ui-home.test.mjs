@@ -78,7 +78,11 @@ function harness({network = 'mainnet', kit = () => fallbackKit(), api = {}} = {}
     block: async () => null, accountPrice: async () => null, ...api};
   const History = () => null;
   History.RecentActivity = function RecentActivity(props) { return jsx('p', {className: 'recent-stub', 'data-props': JSON.stringify(props), children: 'Recent activity list'}); };
-  Object.assign(scope, {a: {jsx, jsxs: jsx}, v: React, A: 'Link', console: {error() {}, warn() {}, log() {}},
+  // The page itself: only whether the tab is hidden, and who listens for that changing.
+  const page = {hidden: false, watchers: new Set(),
+    addEventListener(type, listener) { assert.equal(type, 'visibilitychange'); this.watchers.add(listener); },
+    removeEventListener(type, listener) { assert.equal(type, 'visibilitychange'); this.watchers.delete(listener); }};
+  Object.assign(scope, {a: {jsx, jsxs: jsx}, v: React, A: 'Link', console: {error() {}, warn() {}, log() {}}, document: page,
     q: value => typeof value === 'string' ? value : '',
     setInterval: (callback, delay) => { const id = ++timerId; timers.set(id, {callback, delay}); return id; }, clearInterval: id => timers.delete(id),
     window: {XerisExplorerAPI: selected, XerisExplorerFormat: rawUnits, XerisExplorerUSD: compactUSD, XerisExplorerViews: loaders,
@@ -96,6 +100,7 @@ function harness({network = 'mainnet', kit = () => fallbackKit(), api = {}} = {}
     },
     async settled() { await tick(); await tick(); await tick(); return this.render(); },
     timer(delay) { for (const timer of [...timers.values()]) if (timer.delay === delay) timer.callback(); },
+    page, show(visible) { page.hidden = !visible; for (const watcher of [...page.watchers]) watcher(); },
     dispose() { for (const self of instances.values()) for (const effect of self.effects) effect?.cleanup?.(); },
   };
 }
@@ -405,6 +410,27 @@ test('figures that are loading or unavailable are never shown as zero', async ()
     assert.doesNotMatch(text(figuresOf(tree)).replace(/Not available right now/g, ''), /[a-z]{4,} [a-z]{3,} [a-z]{3,}/, 'No sentence inside the figures panel');
     assert.doesNotMatch(text(tree), /No blocks found/); assert.doesNotMatch(text(tree), NOTES);
   } finally { ui.dispose(); }
+});
+
+test('the overview reads only what it shows, and reads nothing while its tab is hidden', async () => {
+  const calls = {blocks: 0, stats: 0, transactions: 0};
+  const ui = harness({network: 'mainnet', api: {blocks: async () => { calls.blocks++; return blockRows(2); },
+    stats: async () => { calls.stats++; return {current_slot: 9, total_transactions: 5, total_accounts: 3, total_staked: 0, num_validators: 3}; },
+    transactions: async () => { calls.transactions++; return {data: []}; }}});
+  try {
+    ui.render(); await ui.settled();
+    assert.deepEqual(calls, {blocks: 1, stats: 1, transactions: 0}, 'the list of latest transactions reads its own rows; the overview asks for none');
+    ui.timer(10000); await ui.settled();
+    assert.deepEqual(calls, {blocks: 2, stats: 2, transactions: 0});
+    // The reader switches to another tab: the timer keeps ticking but nothing is read.
+    ui.show(false); ui.timer(10000); ui.timer(10000); await ui.settled();
+    assert.deepEqual(calls, {blocks: 2, stats: 2, transactions: 0});
+    // Back on the tab: one read at once, so the figures are current without waiting for the next tick.
+    ui.show(true); await ui.settled();
+    assert.deepEqual(calls, {blocks: 3, stats: 3, transactions: 0});
+    assert.equal(ui.page.watchers.size, 1);
+  } finally { ui.dispose(); }
+  assert.equal(ui.page.watchers.size, 0, 'leaving the page stops watching the tab');
 });
 
 test('a real zero is shown as zero, and the last good figures stay through a failed refresh', async () => {
