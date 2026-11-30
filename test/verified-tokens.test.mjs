@@ -90,6 +90,9 @@ test('copies of the network\'s tokens are named, with the token they are not', (
     assert.equal(hit.token_id, 'xrs_native');
   }
   assert.equal(lookalike('MVMNT', 'Xeris MoVeMeNT')?.coin, true);
+  // Ending with a reserved word is a copy too.
+  assert.equal(lookalike('MYUSDC')?.token_id, 'xeris_usdc');
+  assert.equal(lookalike('SUPERXRS')?.coin, true);
   for (const symbol of ['MVMNT', 'PEPE', 'ペペ', 'WFLB', '', 'XR', 'MXRSX']) assert.equal(lookalike(symbol), null, symbol);
   assert.equal(site.networkLookalikeOf(null, 'mainnet'), null);
   assert.equal(site.networkLookalikeOf({token_id: 'odd', symbol: 7}, 'mainnet'), null);
