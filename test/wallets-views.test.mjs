@@ -157,6 +157,7 @@ test('the Wallets list: its heading, the switch, largest first, sortable heading
   assert.deepEqual([words(balance), balance.props.title, balance.props.translate], ['164,524,476.5578', '164,524,476.557855331 XRS', 'no']);
   assert.doesNotMatch(words(cell(first, 'Balance (XRS)')), /XRS/, 'the unit is in the heading, not in every cell');
   assert.equal(all(cell(first, 'Value'), node => node.props?.['data-raw'])[0].props['data-raw'], '164524476557855331');
+  assert.equal(all(cell(first, 'Value'), cls('wallets-value')).length, 1, 'the figure style sits on a span inside the cell');
   assert.ok(cell(first, 'Balance (XRS)').props.className.includes('history-number'));
   // Two pagers (above and below), each First / Previous / Page 1 of 2 / Next / Last.
   const pagers = all(tree, cls('history-pagination')); assert.equal(pagers.length, 2);
@@ -244,20 +245,67 @@ test('the watchlist: an empty list says how to add one, rows come from the same 
   assert.equal(ui.reads(), 1, 'one read of the balance map, not one per wallet');
   assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Wallet', 'Balance (XRS)↕', 'Value', 'Stop watching']);
   assert.deepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + made(500), '/account/' + A, '/account/' + C], 'newest watched first');
-  assert.match(words(cell(rowsOf(tree)[0], 'Balance (XRS)')), /^—Not available right now$/);
+  // The map lists only wallets that hold something: one missing from it holds 0 XRS, worth 0 — never a dash.
+  assert.equal(words(cell(rowsOf(tree)[0], 'Balance (XRS)')), '0');
+  assert.equal(all(cell(rowsOf(tree)[0], 'Value'), node => node.props?.['data-raw'])[0].props['data-raw'], '0');
+  assert.doesNotMatch(words(rowsOf(tree)[0]), /Not available/);
   assert.equal(words(all(tree, cls('activity-range'))[0]), '3 wallets');
   assert.deepEqual(all(tree, node => node.type === 'option').map(words), ['Newest watched first', 'Highest balance first', 'Lowest balance first']);
+  // Each Stop watching button hands its element to the page, so focus can move on after a removal.
+  const focused = [];
+  const attach = drawn => rowsOf(drawn).forEach(row => {
+    const button = all(row, cls('wallets-stop'))[0], address = all(row, node => node.type === 'Link')[0].props.to.slice(9);
+    button.props.ref({focus: () => focused.push(address)});
+  });
+  attach(tree);
   const stop = all(rowsOf(tree)[1], cls('wallets-stop'))[0];
   assert.deepEqual([words(stop), stop.props['aria-label']], ['Stop watching', 'Stop watching 8TfDYQ…gAr8Tj']);
   stop.props.onClick();
   tree = ui.draw();
   assert.deepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + made(500), '/account/' + C]);
   assert.equal(store.has(A), false);
+  assert.deepEqual(focused, [C], 'focus moves to the next row\'s Stop watching button, not back to the top of the page');
+  attach(tree);
+  all(rowsOf(tree)[1], cls('wallets-stop'))[0].props.onClick();
+  tree = ui.draw();
+  assert.deepEqual(focused, [C, made(500)], 'the last row hands focus to the one before it');
+  all(rowsOf(tree)[0], cls('wallets-stop'))[0].props.onClick();
+  tree = ui.draw();
+  const heading = all(tree, node => node.type === 'h2')[0];
+  assert.equal(words(heading), 'You are not watching any wallets yet'); assert.equal(heading.props.tabIndex, -1);
+  let headingFocused = false; heading.props.ref({focus: () => { headingFocused = true; }});
+  assert.equal(headingFocused, true, 'with none left, the empty state\'s heading takes focus');
   ui.unmount();
   // One wallet is "1 wallet".
   const single = memory(); createWatchlist({storage: single, now: () => T0}).add(A);
   ui = page({view: 'watchlist', storage: single});
   assert.equal(words(all(await ui.settled(), cls('activity-range'))[0]), '1 wallet'); ui.unmount();
+});
+
+test('on the watchlist a third click on Balance goes back to the newest watched first', async () => {
+  const storage = memory();
+  let clock = T0; const timed = createWatchlist({storage, now: () => clock});
+  timed.add(V); clock += 10; timed.add(made(0)); clock += 10; timed.add(A);
+  const ui = page({view: 'watchlist', storage, watchlist: timed});
+  let tree = await ui.settled();
+  const order = drawn => rowsOf(drawn).map(row => all(row, node => node.type === 'Link')[0].props.to.slice(9));
+  const balanceHeading = drawn => all(drawn, node => node.type === 'th')[1];
+  const click = drawn => all(balanceHeading(drawn), node => node.type === 'button')[0].props.onClick();
+  assert.deepEqual(order(tree), [A, made(0), V]);
+  click(tree); tree = ui.draw();
+  assert.deepEqual([balanceHeading(tree).props['aria-sort'], order(tree)], ['descending', [V, A, made(0)]]);
+  click(tree); tree = ui.draw();
+  assert.deepEqual([balanceHeading(tree).props['aria-sort'], order(tree)], ['ascending', [made(0), A, V]]);
+  click(tree); tree = ui.draw();
+  assert.deepEqual([balanceHeading(tree).props['aria-sort'], order(tree)], ['none', [A, made(0), V]]);
+  assert.equal(all(tree, node => node.type === 'select')[0].props.value, 'added:desc');
+  ui.unmount();
+  // On the Wallets list Balance only turns between its two directions.
+  const list = page();
+  tree = await list.settled();
+  click(tree); tree = list.draw(); click(tree); tree = list.draw();
+  assert.equal(balanceHeading(tree).props['aria-sort'], 'descending');
+  list.unmount();
 });
 
 test('the watchlist without storage says so in one plain sentence', async () => {
@@ -311,4 +359,10 @@ test('the page wording is listed, plain and calm, and the styles keep to the des
   for (const radius of css.matchAll(/border(?:-[a-z]+){0,2}-radius\s*:\s*([^;}]+)/g))
     assert.match(radius[1].trim(), /^(?:var\(--x-radius(?:-small|-card)?(?:,\d+px)?\)|0)$/, radius[0]);
   assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end)\s*:\s*[2-9]/);
+  // The two choices of the switch touch at every width, and the frame's nav gap on phones does not part them.
+  for (const rule of css.matchAll(/([^{}]*\bwallets-switch)\{([^}]*)\}/g)) assert.match(rule[2], /(?:^|;)gap:0(?:;|$)/, rule[0]);
+  assert.match(css, /#root nav\.wallets-switch/);
+  // A phone card's labels stay alike: the figure style is on the figure inside a cell, never on the cell.
+  for (const rule of css.matchAll(/([^{}]*)\{([^}]*)\}/g))
+    if (/wallets-cell-(?:value|balance)(?![\w-])(?:\s*[,{]|$)/.test(rule[1].trim())) assert.doesNotMatch(rule[2], /(?:^|;)\s*(?:font|color)\s*:/, rule[0]);
 });

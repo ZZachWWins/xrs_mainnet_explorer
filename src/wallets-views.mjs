@@ -23,6 +23,7 @@ export const SHOWN_DECIMALS = 4;
 // The system program's own address is part of the chain itself, not a wallet anyone holds.
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const XRS_DECIMALS = 9;
+const EMPTY = Symbol('empty watchlist');
 const RAW = /^(?:0|[1-9]\d{0,19})$/;
 const U64_MAX = 18_446_744_073_709_551_615n;
 const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
@@ -188,7 +189,7 @@ export function createWalletsViews(React, tools = {}) {
   function ValueCell({raw}) {
     const money = K.useMoney();
     if (!money || raw === null) return dash();
-    return h(K.Fiat, {raw, className: 'wallets-fiat', fallback: dash()});
+    return h('span', {className: 'wallets-value'}, h(K.Fiat, {raw, className: 'wallets-fiat', fallback: dash()}));
   }
   function Balance({raw}) {
     const parts = balanceParts(raw);
@@ -218,7 +219,7 @@ export function createWalletsViews(React, tools = {}) {
         h('span', null, label), h('span', {className: 'wallets-sort-mark', 'aria-hidden': 'true'}, active ? (sort.direction === 'asc' ? '↑' : '↓') : '↕')));
   }
 
-  function Table({rows, sort, onSort, ages, watch, onStop}) {
+  function Table({rows, sort, onSort, ages, watch, onStop, stopRef}) {
     const showAges = Boolean(ages) && !watch;
     return h('div', {className: 'history-table-wrap history-list-wrap wallets-table-wrap', tabIndex: 0, role: 'region', 'aria-label': 'Wallets table'},
       h('table', {className: 'history-table wallets-table' + (watch ? ' is-watch' : '')},
@@ -234,7 +235,7 @@ export function createWalletsViews(React, tools = {}) {
           showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address)})) : null,
           h('td', {'data-label': 'Balance (XRS)', className: 'history-number wallets-cell-balance'}, h(Balance, {raw: row.raw})),
           mainnet ? h('td', {'data-label': 'Value', className: 'history-number wallets-cell-value'}, h(ValueCell, {raw: row.raw})) : null,
-          watch ? h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', onClick: () => onStop(row.address),
+          watch ? h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', onClick: () => onStop(row.address), ref: stopRef(row.address),
             'aria-label': `Stop watching ${shortIdentifier(row.address)}`}, 'Stop watching')) : null)))));
   }
 
@@ -271,19 +272,32 @@ export function createWalletsViews(React, tools = {}) {
     const [balances, retry] = useBalances(), watched = useWatched(), ages = useAges(!watch);
     const [sort, setSortState] = React.useState(() => watch ? {key: 'added', direction: 'desc'} : {key: 'balance', direction: 'desc'});
     const [index, setIndex] = React.useState(0);
+    // Where focus goes after Stop watching: the Stop watching button of a row still listed, kept by
+    // address, or the empty state's heading once none is left. `pending` holds the choice until
+    // that element is drawn.
+    const stops = React.useRef(new Map()), pending = React.useRef(null);
+    const stopRef = address => node => {
+      if (!node) { if (stops.current.get(address)) stops.current.delete(address); return; }
+      stops.current.set(address, node);
+      if (pending.current === address) { pending.current = null; attempt(() => node.focus()); }
+    };
+    const emptyRef = node => { if (node && pending.current === EMPTY) { pending.current = null; attempt(() => node.focus()); } };
     const setSort = next => { setSortState(next); setIndex(0); };
     // A first click shows the most useful end: largest balances, or the earliest recorded wallets.
-    const onSort = key => setSort(sort.key === key ? {key, direction: sort.direction === 'asc' ? 'desc' : 'asc'} : {key, direction: key === 'age' ? 'asc' : 'desc'});
+    // On the watchlist a third click on Balance goes back to the newest watched first.
+    const onSort = key => setSort(sort.key !== key ? {key, direction: key === 'age' ? 'asc' : 'desc'}
+      : watch && key === 'balance' && sort.direction === 'asc' ? {key: 'added', direction: 'desc'} : {key, direction: sort.direction === 'asc' ? 'desc' : 'asc'});
     if (watch && !watched.available) return h('section', {className: 'history-state wallets-state', role: 'status'},
       h('p', null, 'This browser is not keeping a watchlist for this site, as happens in some private windows.'));
     if (watch && !watched.items.length) return h('section', {className: 'history-state wallets-state'},
-      h('h2', null, 'You are not watching any wallets yet'), h('p', null, 'Open a wallet and choose Watch.'));
+      h('h2', {tabIndex: -1, ref: emptyRef}, 'You are not watching any wallets yet'), h('p', null, 'Open a wallet and choose Watch.'));
     if (balances.status === 'loading') return h('div', {className: 'view-loading', role: 'status', 'aria-live': 'polite'}, spinner(), h('span', null, 'Loading…'));
     if (balances.status === 'error') return h('section', {className: 'history-state', role: 'alert'},
       h('h2', null, 'Wallets could not be loaded'), h('p', null, 'The network could not be reached.'),
       h('button', {type: 'button', onClick: retry}, 'Try again'));
     const known = new Map(balances.rows.map(row => [row.address, row.raw]));
-    const rows = watch ? watched.items.map(item => ({address: item.address, raw: known.get(item.address) ?? null})) : balances.rows;
+    // The map lists only wallets that hold something, so a watched wallet missing from it holds 0 XRS.
+    const rows = watch ? watched.items.map(item => ({address: item.address, raw: known.get(item.address) ?? '0'})) : balances.rows;
     if (!rows.length) return h('section', {className: 'history-state wallets-state'}, h('h2', null, 'No wallets yet'));
     const order = sort.key === 'age' && !ages ? {key: 'balance', direction: 'desc'} : sort;
     const sorted = sortRows(rows, {...order, ages: ages || new Map()});
@@ -291,14 +305,20 @@ export function createWalletsViews(React, tools = {}) {
     const shown = sorted.slice(at * PAGE_SIZE, (at + 1) * PAGE_SIZE);
     const first = at * PAGE_SIZE + 1, last = at * PAGE_SIZE + shown.length;
     const pager = pages > 1 ? h(Pager, {index: at, pages, go: next => setIndex(Math.max(0, Math.min(pages - 1, next)))}) : null;
-    const stop = address => { attempt(() => store.remove(address)); };
+    const stop = address => {
+      const at = sorted.findIndex(row => row.address === address);
+      const target = sorted[at + 1]?.address ?? sorted[at - 1]?.address ?? EMPTY;
+      if (!attempt(() => store.remove(address), false)) return;
+      const node = target === EMPTY ? null : stops.current.get(target);
+      if (node) attempt(() => node.focus()); else pending.current = target;
+    };
     return h(React.Fragment, null,
       h('div', {className: 'activity-toolbar wallets-toolbar'},
         h('p', {className: 'activity-range', role: 'status'}, pages > 1 ? `Showing ${localCount(first)}–${localCount(last)} of ${localCount(sorted.length)} wallets`
           : sorted.length === 1 ? '1 wallet' : `${localCount(sorted.length)} wallets`),
         h(PhoneSort, {sort: order, setSort, ages, watch})),
       pager,
-      h(Table, {rows: shown, sort: order, onSort, ages, watch, onStop: stop}),
+      h(Table, {rows: shown, sort: order, onSort, ages, watch, onStop: stop, stopRef}),
       pager);
   }
 
