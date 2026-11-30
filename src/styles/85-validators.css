@@ -16,6 +16,9 @@
 @media(max-width:767px){
   .home-stats.validators-stats.is-three,.home-stats.validators-stats.is-six{grid-template-columns:repeat(2,minmax(0,1fr))}
   .home-stats.validators-stats>.home-stat:last-child:nth-child(odd){grid-column:1/-1}
+  /* A box is half the screen wide here, so an age ("vor 1 Std. 53 Min.") wraps onto a second line instead of being cut. */
+  .validators-stats .home-stat-value{overflow:visible;white-space:normal;text-overflow:clip;height:auto}
+  .validators-stats .home-stat-value .validators-age{display:block;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
 }
 
 /* The list. */
@@ -24,6 +27,8 @@
 .validators-table .is-numeric{text-align:end}
 .validators-table thead .glossary-term{white-space:nowrap}
 #root .validators-table tbody th{color:var(--x-text);font-weight:400;text-align:start;letter-spacing:0}
+/* The row heading is a th, so it would take the header cells' line; it keeps the same line as the cells beside it. */
+#root .validators-table tbody th{border-bottom-color:var(--explorer-hairline)!important}
 .validators-who{min-width:0}
 .validators-table tr:last-child th{border-bottom:0}
 #root .validators-link,.validators-link{color:var(--x-accent);text-decoration:none}
@@ -53,6 +58,7 @@
 .validators-blocks .is-zero{color:var(--x-text-faint)}
 .validators-absent p{max-width:640px;color:var(--x-text-body)}
 .validators-absent .history-record-actions{margin-top:16px}
+.validators-blocks-failed{margin:0 0 24px}
 
 /* On a phone each validator is one card: its address on the first line, then its figures as
    label and value in two columns. Nothing scrolls sideways and no text is cut. */
