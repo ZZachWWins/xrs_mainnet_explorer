@@ -227,22 +227,39 @@ test('a pattern that could keep the browser busy for minutes on one ordinary lin
   assert.equal(translate('ab '.repeat(60) + '!'), null);
 });
 
-test('a text joined by middle dots with no translation of its own is translated part by part', () => {
-  const catalog = validateCatalog({code: 'de', strings: {Transactions: 'Transaktionen', 'Xeris Mainnet Beta Explorer': 'Xeris Mainnet Beta Explorer (DE)', 'Mainnet Beta · Live': 'Mainnet Beta · Aktuell', Validator: 'Validator (DE)'},
+test('a browser tab name joined by middle dots is translated part by part, and nothing else is', () => {
+  const catalog = validateCatalog({code: 'de', strings: {Transactions: 'Transaktionen', 'Xeris Mainnet Beta Explorer': 'Xeris Mainnet Beta Explorer (DE)', 'Mainnet Beta · Live': 'Mainnet Beta · Aktuell', Validator: 'Validator (DE)', Pool: 'Pool (DE)'},
     patterns: [{match: '^Block (\\d[\\d.,]*)$', replace: 'Block Nr. $1'}, {match: '^Validator · (.+)$', replace: 'Prüfer · $1'}]}, 'de');
-  const {translate} = createTranslator(catalog);
+  const {translate} = createTranslator(catalog), tab = text => translate(text, {joined: true});
   // A browser tab's name: the page, then the site.
-  assert.equal(translate('Transactions · Xeris Mainnet Beta Explorer'), 'Transaktionen · Xeris Mainnet Beta Explorer (DE)');
-  assert.equal(translate('Block 186,363 · Xeris Mainnet Beta Explorer'), 'Block Nr. 186,363 · Xeris Mainnet Beta Explorer (DE)');
+  assert.equal(tab('Transactions · Xeris Mainnet Beta Explorer'), 'Transaktionen · Xeris Mainnet Beta Explorer (DE)');
+  assert.equal(tab('Block 186,363 · Xeris Mainnet Beta Explorer'), 'Block Nr. 186,363 · Xeris Mainnet Beta Explorer (DE)');
   // A part with no translation (a record's own name) stays exactly as written.
-  assert.equal(translate('Wallet 8TfDYQ…gAr8Tj · Xeris Mainnet Beta Explorer'), 'Wallet 8TfDYQ…gAr8Tj · Xeris Mainnet Beta Explorer (DE)');
+  assert.equal(tab('Wallet 8TfDYQ…gAr8Tj · Xeris Mainnet Beta Explorer'), 'Wallet 8TfDYQ…gAr8Tj · Xeris Mainnet Beta Explorer (DE)');
   // A translation of the whole text, exact or by pattern, always comes first.
-  assert.equal(translate('Mainnet Beta · Live'), 'Mainnet Beta · Aktuell');
-  assert.equal(translate('Validator · Alpha'), 'Prüfer · Alpha');
+  assert.equal(tab('Mainnet Beta · Live'), 'Mainnet Beta · Aktuell'); assert.equal(translate('Mainnet Beta · Live'), 'Mainnet Beta · Aktuell');
+  assert.equal(tab('Validator · Alpha'), 'Prüfer · Alpha');
   // Nothing to translate in any part, or too many parts: the caller keeps its own text.
-  assert.equal(translate('Alpha · Beta'), null);
-  assert.equal(translate('Transactions · Transactions · Transactions · Transactions · Transactions'), null);
-  assert.equal(translate('Transactions · Transactions · Transactions · Transactions'), 'Transaktionen · Transaktionen · Transaktionen · Transaktionen');
+  assert.equal(tab('Alpha · Beta'), null);
+  assert.equal(tab('Transactions · Transactions · Transactions · Transactions · Transactions'), null);
+  assert.equal(tab('Transactions · Transactions · Transactions · Transactions'), 'Transaktionen · Transaktionen · Transaktionen · Transaktionen');
+  // Anywhere else on the page a joined text is never split: a part may be somebody's own name. A validator
+  // that calls itself "Pool" keeps that name in a chart's tooltip.
+  assert.equal(translate('7xKX…9rQm · Validator · Pool'), null);
+  assert.equal(translate('Transactions · Xeris Mainnet Beta Explorer'), null);
+  assert.equal(translate('Transactions · Xeris Mainnet Beta Explorer', {patternsOnly: true}), null);
+});
+
+test('on the page, only the browser tab is translated part by part; the same words in a tooltip or a line stay whole', async () => {
+  const dom = createDom();
+  const title = dom.el('title', null, 'Search · Loading'), line = dom.el('p', null, 'Search · Loading'), tip = dom.el('span', {title: 'Search · Loading'}, 'x');
+  const i18n = await spanishPage(dom);
+  i18n.observe(title); i18n.observe(dom.el('main', null, line, tip));
+  assert.equal(title.textContent, 'Buscar · Cargando');
+  assert.equal(line.textContent, 'Search · Loading'); assert.equal(tip.getAttribute('title'), 'Search · Loading');
+  // The header names a new page: the tab follows, part by part again.
+  title.textContent = 'Loading · Search'; dom.deliver();
+  assert.equal(title.textContent, 'Cargando · Buscar');
 });
 
 test('a pattern always has to match the whole text, even when it lists alternatives', () => {
