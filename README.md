@@ -15,12 +15,22 @@ This repository contains no signing keys, live journal, operator service secrets
 - **Wallet pages with complete, timed history.** On Mainnet, `/account/<address>` walks the verified history archive (every transaction since block 1) and adds live-node rows newer than the archive tip, without duplicates. Every row shows its age and its full local date with a named time zone. The list refreshes itself. Balances do not wait for history.
 - **Value in the reader's currency.** Every XRS amount is shown with what it is worth. The XRS price comes from the on-chain XRS/xUSDC pool (pool `xrs-xusdc-mainnet-v1`, read from the Mainnet `/market/supply` feed), with 1 xUSDC shown as $1. Other currencies convert that dollar value with a public reference rate. There are 48 currencies (45 national currencies plus BTC, ETH and SOL), switched live without a reload. Testnet has no price, so no value is shown there.
 - **Day and night themes.** In Auto, the theme follows local sunrise and sunset, worked out from the device clock and time zone alone (no location request). Readers can also pick Light or Dark. The choice is saved in the browser.
-- **14 languages.** English, Spanish, Portuguese, French, German, Italian, Turkish, Russian, Chinese (Simplified), Japanese, Korean, Hindi, Indonesian and Vietnamese. The browser's language is used unless the reader picks another. Addresses, hashes and numbers are never translated.
+- **14 languages.** English, Spanish, Portuguese, French, German, Italian, Turkish, Russian, Chinese (Simplified), Japanese, Korean, Hindi, Indonesian and Vietnamese. On a first visit the page opens in the language the reader's browser is set to, and a choice made in the explorer is remembered. Addresses and hashes are never translated.
+- **Numbers the reader's way.** Amounts, counts and block numbers are grouped and punctuated as the reader's language and region write them (`28.853.866,04` in German, `2,88,53,866.04` in Indian English and Hindi), and short figures use that language's own words (`201,89 Mio.`). Every digit is kept; nothing is rounded by being shown. Downloads, copied values and links keep one exact form.
+- **Wallet charts.** Beside a wallet's transaction list, a Charts view shows its balance over time, XRS in and out per day, the wallets it receives from and sends to most, and a calendar of the days it was active. The charts use the wallet's newest 1,000 transactions, or its newest 300 while archive rows carry no block time (see Operations), and say so when a history is longer.
+- **Tokens, pools and contracts.** `/tokens` lists every token with how much of it exists and what that is worth. A token's page shows its supply, its decimals, where it is held and the pool it is traded in. `/pools` shows each pool's price, what it holds and its fee. A pool's page adds the XRS price over time (7, 30 or 90 days, or all of it) and a table of every change to what the pool holds, each linked to its transaction. `/contracts` lists the programs stored on the chain, with their kind and owner in plain words.
+- **Validators.** `/validators` lists every validator with its stake, its share of the stake, its lifetime blocks proposed and its latest block. Each validator has its own page: the same figures, a timeline of the blocks it produced among the newest 1,000, a table of its latest blocks, and blocks per day once the archive publishes its daily summary (see [History archive](#history-archive)). The node reports only a validator's address, stake and blocks proposed, so nothing else is claimed about it.
+- **Wallets and a watchlist.** `/balances` lists every wallet with its XRS balance and its value, largest first, 25 to a page; Balance and First recorded can be sorted from their headings. A wallet page has a Watch button, and `/watchlist` (the "Watching" choice on the Wallets page) lists the wallets a reader follows with their live balance and value. The watchlist is kept in that reader's browser only, one list per network, at most 100 wallets; there is no account and nothing is sent anywhere. An address that is mistyped, cut off or not an address gets one plain "No wallet found" page with what to check.
+- **Blocks and transactions.** The Transactions and Blocks lists, one transaction and one block share one page design: a title that names the page or the record, the full identifier with a copy button, one plain sentence saying what happened or when the block was produced, and the facts below it. A block or transaction too new for the archive is read from the live node and drawn on the same page, so the newest records look like every other. The Blocks list pages First, Previous, Next and Last like Transactions; its last pages are read block by block. On phones each row becomes a short card.
+- **Pages that name themselves.** The browser tab names the page ("Transactions", "Block 186,363", "Wallet 8TfDYQ…gAr8Tj") ahead of the site's name, in the reader's language, so tabs, bookmarks and history entries can be told apart.
+- **Lifetime counts.** A count that covers the whole life of the chain, a wallet or a validator says so: "Lifetime transactions" with "On Xeris Mainnet Beta" under it, "Lifetime blocks proposed".
+- **Network page.** Live figures and charts of how the chain is running: block time, blocks produced by each validator, transactions per day, validators and supply.
 - **Plain-language transactions.** Each transaction is described in one plain sentence, built only from what its record states.
-- **Help for terms.** Words such as block, slot and fee have a short definition next to them.
-- **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. An ordinary wallet is never given a name or owner.
+- **Help for terms.** A small "?" beside a word such as block, slot, fee, liquidity, stake or total supply opens a short, plain explanation. There are about 80 of them, on every page, in every language, all written in `src/glossary.mjs`.
+- **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. Any other address is named only if the owner lists it in the names directory (see [Names directory](#names-directory)); the explorer never guesses a name or an owner.
 - **Guided search.** The header search recognises the shape of what was typed (block number, address, signature, hash, pasted explorer link) and says where it will go. It never queries the network to guess.
-- **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency, language and appearance controls.
+- **Link previews.** A link to any page, shared in a chat app or a social network or shown in search results, names what it points to ("Wallet 8TfDYQe6…Ar8Tj", "Block 186,363") with a one-line description and the explorer's card picture. See [Link previews](#link-previews).
+- **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency and language controls; the appearance choice is in the footer only.
 
 ## Where the code lives
 
@@ -30,13 +40,24 @@ This repository contains no signing keys, live journal, operator service secrets
 | Live data and the server proxy | `src/explorer-api.mjs`, `src/proxy.mjs`, `netlify/functions/explorer.mjs` |
 | Transaction lists and times | `src/activity.mjs`, `src/chain-time.mjs`, `src/history-client.mjs`, `src/history-views.mjs` |
 | Currencies and values | `src/currencies.mjs`, `src/money.mjs`, `src/money-views.mjs`, `src/rates.mjs`, `netlify/functions/rates.mjs` |
+| XRS price history | `netlify/functions/market-record.mjs`, `netlify/functions/market-history.mjs`, `src/market-samples.mjs`, `src/price-history.mjs`, `data/price-seed.json`, `scripts/build-price-seed.mjs` |
 | Themes | `src/theme-core.js` (runs before first paint), `src/theme.mjs` |
 | Languages | `src/languages.mjs`, `src/i18n.mjs`, `locales/` |
+| Numbers in the reader's writing | `src/numbers.mjs` (the writer), `ui_numbers.py` with `ui_numbers.json` (where the compiled views draw through it) |
+| Charts | `src/charts.mjs` (the chart kit), `src/styles/80-charts.css` |
+| Network page | `src/telemetry.mjs` (what is read and how often), `src/network-views.mjs`, `src/styles/81-network.css` |
+| Wallet charts | `src/wallet-insights.mjs` (the statistics), `src/wallet-views.mjs`, `src/styles/82-wallet-charts.css` |
+| Shared page headings | `src/page-kit.mjs` (page title, record title with back link and copy button), `src/styles/26-page-kit.css` |
+| Tokens, pools and contracts | `src/market-views.mjs`, `src/styles/84-market.css` |
+| Validators | `src/validator-views.mjs`, `src/styles/85-validators.css` |
+| Wallets list and watchlist | `src/wallets-views.mjs`, `src/watchlist.mjs` (the store, in the reader's browser), `src/styles/86-wallets.css`; the wallet page itself is patched in `ui_money.py` and `ui_reliability.py` |
 | Transaction sentences | `src/plain.mjs` |
 | Help for terms | `src/glossary.mjs` |
-| Name tags | `src/labels.mjs` |
-| Header and search | `src/navigation.mjs` |
+| Name tags and the names directory | `src/labels.mjs`, `data/names.json` (checked and published by `build.py`) |
+| Header, search and browser tab names | `src/navigation.mjs` |
+| Typefaces | `static/fonts/` (Inter and Plus Jakarta Sans, one file per script: Latin, Latin Extended, Vietnamese, Cyrillic, Greek; with their licences), published as `/fonts/`. `test/fonts-coverage.test.mjs` checks they cover what the explorer writes. Chinese, Japanese, Korean and Hindi use the reader's own system font. |
 | Footer and outside links | `src/footer.mjs`, `src/site-links.mjs` |
+| Link previews | `src/link-preview.mjs`, `netlify/edge-functions/link-preview.js`, `scripts/og-card.html`, `scripts/build-og-card.mjs`, `static/og.png` |
 | Loading, recovery and view reads | `src/view-loaders.mjs`, `src/connection-recovery.mjs` |
 
 The links to the DEX (`https://dex.xerisweb.com`), Launchpad (`https://launchpad.xerisweb.com`) and company site (`https://xerisweb.com`) are set only in `src/site-links.mjs`. Only https links to those hosts are rendered.
@@ -58,12 +79,13 @@ The supplied UI was a compiled Vite deployment without its editable React source
 `python3 build.py` writes `dist/`:
 
 1. Copies the vendor bundle and replaces its data layer with `src/explorer-api.mjs`.
-2. Applies asserted patches to the compiled views, in this order: base repairs in `build.py`, then `ui_reliability.py`, then `ui_money.py` (values in the reader's currency, help marks, name tags), `ui_home.py` (the overview page) and `ui_text.py` (headings that translate as one sentence). Every patch checks that its anchor occurs exactly once, so a changed bundle stops the build with a named error instead of silently skipping a fix.
-3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`.
+2. Applies asserted patches to the compiled views, in this order: base repairs in `build.py`, then `ui_reliability.py`, then `ui_money.py` (values in the reader's currency, help marks, name tags), `ui_home.py` (the overview page), `ui_text.py` (headings that translate as one sentence) and `ui_numbers.py` (every figure the compiled views draw goes through the number writer; its replacement table is `ui_numbers.json`). Every patch checks that its anchor occurs exactly once, so a changed bundle stops the build with a named error instead of silently skipping a fix.
+3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`. Page modules (the Network page, the wallet charts, tokens and pools, validators, the wallets list) are published too but loaded only when their page or tab is opened; if one cannot load, the compiled page it replaces, or the plain transaction list, is shown instead.
 4. Copies the optional experience layer. `src/experience.mjs` loads money, themes, languages, help, name tags and the footer one by one. The explorer works without any of them; a missing or failed module only removes its own feature.
 5. Concatenates `src/styles/*.css` in file-name order into `dist/experience.css`. `00-tokens.css` comes first, so both themes share one palette; `90-shape.css` must stay last. `src/explorer.css` is published as its own file.
 6. Copies `locales/*.json` (except `source.json`, which is a build input only).
-7. Writes `dist/index.html` and `dist/build-manifest.json`, which records SHA-256 hashes of the source UI, the patched UI and every built file.
+7. Publishes `static/og.png` as `/og.png` (the link-preview picture), the typefaces in `static/fonts/` as `/fonts/` (the page asks no other company for its fonts) and the checked names directory as `/names.json`, and writes `/robots.txt`, which lets every crawler read every page.
+8. Writes `dist/index.html` and `dist/build-manifest.json`, which records SHA-256 hashes of the source UI, the patched UI and every built file.
 
 `dist/` is committed. Rebuild and commit it with every source change.
 
@@ -82,7 +104,7 @@ python3 build.py
 npm test
 ```
 
-`npm test` runs `node --test test/*.test.mjs`. Tests use synthetic public responses only and never contact a node.
+`npm test` runs `node --test test/*.test.mjs services/history-index/*.test.mjs`. Tests use synthetic public responses only and never contact a node or need the network, and they do not depend on the machine's language or time zone. `test/committed-dist.test.mjs` builds into a temporary folder and compares it, file by file, with the committed `dist/`; if it names a file, run `python3 build.py` and commit `dist/`. Netlify runs the same suite before every build (see [Deployment](#deployment)).
 
 Preview:
 
@@ -90,13 +112,15 @@ Preview:
 npm run dev
 ```
 
-This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates and history routes. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
+This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history and price history routes at their `/.netlify/functions/…` addresses. It answers page addresses by the `[[redirects]]` page rules in `netlify.toml`, as the host does: a published file is served as itself, a real page address gets the page with 200 and anything else gets it with 404. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
 
 ```bash
 PREVIEW_CACHE_SECONDS=120 npm run dev
 ```
 
 Load one page at a time against the public node.
+
+The preview listens on port 8770. To run a second one beside it, set `PORT`, for example `PORT=8771 npm run dev`.
 
 ### Design rules
 
@@ -149,21 +173,56 @@ NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs --network testnet --lang ja 
 
 ## Deployment
 
-Netlify imports this repository with the committed `netlify.toml`: build `python3 build.py`, publish `dist`, functions `netlify/functions`, Node 24. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
+Netlify imports this repository with the committed `netlify.toml`: build `python3 build.py && npm test`, publish `dist`, functions `netlify/functions`, Node 24. The site is built and the test suite then runs against that build, in about ten seconds, with nothing but the build image's Node and Python 3 and the dependency Netlify installs; if any test fails, the build fails and the previous deploy stays live. The deploy log shows the failing test. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
 
 | Route | Function | Purpose |
 | --- | --- | --- |
 | `/networks/<network>/…` | `explorer.mjs` | Read-only proxy to the selected network's node |
-| `/.netlify/functions/rates` (also `/api/rates`) | `rates.mjs` | Exchange rates from one fixed public source |
-| `/.netlify/functions/history/…` (also `/api/history/…`) | `history.mjs` | Mainnet history archive |
+| `/.netlify/functions/rates` | `rates.mjs` | Exchange rates from one fixed public source |
+| `/.netlify/functions/history/…` | `history.mjs` | Mainnet history archive |
 | `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
+| (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
+| `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
+
+One Edge Function, `netlify/edge-functions/link-preview.js`, is declared in `netlify.toml` for the page addresses only (see [Link previews](#link-previews)).
+
+Page addresses: `netlify.toml` lists every route the explorer draws (`/`, the list pages, `/account/*`, `/tx/*`, `/block/*`, `/token/*`, `/contract/*`, `/validator/*`, `/watchlist`, `/history` and `/history/*`) as rewrites to `index.html` with status 200. Every other address that is not a published file gets the same page with status **404**, so the explorer shows its own "not found" view while crawlers, browsers and monitors see a missing page as missing: `/robots.txt` is the real file, and a mistyped address, a missing script or catalog and `/api/…` answer 404. None of these rules is forced, so anything the build publishes is always served as itself. A new route in the explorer needs its own line there; `test/host-routes.test.mjs` fails until it has one. To check after a deploy:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://explorer.xerisweb.com/tokens        # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://explorer.xerisweb.com/no-such-page  # 404
+curl -s https://explorer.xerisweb.com/robots.txt                                    # User-agent: *
+```
+
+## Link previews
+
+Crawlers from chat apps, social networks and search engines do not run the page's scripts, so they read only the head of `index.html`.
+
+- **Defaults.** `build.py` writes a full set of tags into every page: the title and description, `og:site_name`, `og:type`, `og:title`, `og:description`, `og:image` (`https://explorer.xerisweb.com/og.png`, 1200 by 630, with alt text), `twitter:card` (`summary_large_image`) and `theme-color`. The site's public address is the `SITE_ORIGIN` constant in `src/link-preview.mjs`; `build.py` reads it from there.
+- **Per page.** On Netlify, the Edge Function `link-preview` rewrites only the title, description, `og:title`, `og:description` and `og:url` for each page address, taken from the address alone: "Wallet 8TfDYQe6…Ar8Tj · Xeris Explorer" with "Balance, transactions and charts for this wallet on Xeris Mainnet Beta.", "Transaction …", "Block 186,363", "Token xeris_usdc", one line for each list page and the Network page, and "on Testnet" for `?network=testnet`. It never reads the node or the archive. An address that does not validate keeps the defaults. Any error, any answer that is not a 200 HTML page, and any page over 64 KB is passed on unchanged. A crawler that asks for only part of the page with a `Range` header (Facebook's does) is sent the whole page, so it still sees the preview. It sets no cookie and changes no caching or security header. All the logic is in `src/link-preview.mjs` (`previewFor`, `rewriteHead`), which `test/link-preview.test.mjs` covers, and the local preview uses the same code, so `curl http://127.0.0.1:8770/account/<address> | head -30` shows the result.
+- **The picture.** `static/og.png` is drawn from `scripts/og-card.html` (the site's logo, colors and typefaces). To change it, edit that page, then run the following and rebuild:
+
+```bash
+NODE_PATH=$(npm root -g) node scripts/build-og-card.mjs
+python3 build.py
+```
+
+The script needs Playwright. It draws with the site's own typefaces in `static/fonts/`, so it needs no network, and it writes nothing unless the fonts and logo loaded and everything fits.
+
+To check a preview after deploying:
+
+```bash
+curl -s https://explorer.xerisweb.com/block/186363 | grep -E 'og:|<title|description'
+```
+
+Then paste a page address into the **Sharing Debugger** that Facebook offers (it also refreshes Facebook's stored copy) and the **Card Validator** that X offers (X now shows the card itself only in the post composer). Chat apps keep their own copy of a preview for a while, so a changed preview can take time to show there.
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; the shorter `/api/…` addresses are rewrite rules in `netlify.toml` and are not relied on. The site's Content Security Policy allows connections to its own origin only.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections, scripts, styles and fonts from its own origin only; the two typefaces are served from `/fonts/`, so opening the explorer asks no other company for anything.
 
-The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Responses have `Cache-Control: no-store` and an explicit network header. Failed reads never fall back to another chain or fabricate an empty successful response.
+The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Every response tells the browser `Cache-Control: no-store` and carries an explicit network header; a few hot first-page reads may be shared by Netlify's CDN for a few seconds (see Operations). Failed reads never fall back to another chain or fabricate an empty successful response.
 
 Before loading the interface, each network must match its independently checked slot 27201 checkpoint. Mainnet's live node window has aged past that slot, so the same-origin `/networks/mainnet/identity/checkpoint` route reads only the fixed archived record shown below. The Function requires the upstream `X-Xeris-Network` and `X-Xeris-Chain-Id` headers, `coverage.chain_id`, and the exact pinned slot and hash before returning a minimal identity response. It never accepts a browser-selected archive source.
 
@@ -185,6 +244,34 @@ Other limits that remain explicit:
 - Raw integers above JavaScript's exact-number range stay strings. Amounts and fees are formatted from exact raw integers, and values in other currencies use exact integer arithmetic, rounded once.
 - The inherited swap calculator is left out because its quote route is not available on the public Mainnet endpoint.
 
+## Names directory
+
+You can give a public name to an address you vouch for, such as your exchange, bridge, team or treasury wallets. The name then appears beside that address wherever the explorer shows a name tag: the wallet page, the parties of a transaction, the validators list. The explorer never guesses a name. Names come only from the chain's own lists (validators, pools, the system program) and from this file.
+
+**Where:** `data/names.json`. Edit it by hand. A change goes live with the next deploy: the build checks the file and publishes it as `/names.json`.
+
+```json
+{
+  "version": 1,
+  "names": [
+    {"address": "<base58 address>", "name": "Treasury", "kind": "treasury", "note": "Holds the funds the team set aside."}
+  ]
+}
+```
+
+- `address`: a Xeris address (32 bytes in base58). The system program address cannot be used.
+- `name`: up to 32 characters: letters (accented ones too), digits, spaces and `. & ' -`. It starts with a letter or a digit and has at least one letter.
+- `kind`: one of `team`, `treasury`, `exchange`, `bridge`, `partner`, `other`.
+- `note` (optional): one plain sentence of up to 160 characters. It shows when someone hovers over the name.
+
+The build stops and says what is wrong if a rule is broken:
+
+- The file has only `version` (which must be 1) and `names`; an entry has only `address`, `name`, `kind` and `note`; no key appears twice.
+- Each address appears once and no two entries share a name, whatever the letter case. At most 2,000 entries.
+- A name cannot look like the explorer's own words or like another kind of record: "Validator", "Pool", "System program", "Wallet", "Token", "Xeris" and the like are refused, and so is any name containing a word such as validator, pool, program, system, token, contract, block or transaction.
+
+Hovering over a name shows "Named by Xeris", then the note if there is one, then the address. Where the chain already tags the address (a validator, say), the chain's tag stays and your name is added beside it ("Validator · Xeris Foundation"). The file ships with an empty list. Add only addresses you actually vouch for.
+
 ## History archive
 
 The Mainnet history comes from the cloud archive service in `services/history-index/` (see its `README.md` and `CLOUD-OPERATIONS.txt`), served at `https://mainnetrpc.xerisweb.com/history`.
@@ -202,9 +289,59 @@ python3 -m unittest discover -s services/history-index -p 'test_*.py'
 node --test services/history-index/*.test.mjs
 ```
 
+## XRS price history
+
+The node reports only the current XRS price, the spot price of the XRS/xUSDC pool (`price_quote_raw_numerator / price_xrs_raw_denominator` on `/market/supply`, which is exactly `reserve_b / reserve_a`). It keeps no history, so the explorer keeps its own. The price changes only when someone swaps or changes the pool's liquidity, so the history is a short list of steps.
+
+**The past** is `data/price-seed.json`: every change from the pool's creation (slot 27201) to when the file was built, rebuilt from the archive by replaying the pool's deployment, swaps and deposits (constant product, 0.30% taken from the input, amounts rounded down). The replay lands on the node's reserves to the unit, and the file records the reserves it was checked against. To rebuild it, start the preview (`npm run dev`) and run `node scripts/build-price-seed.mjs`. It reads the archive through the preview, one request a second, and writes nothing unless the replay ends on the reserves the node reports at that moment.
+
+**The present** is recorded by `netlify/functions/market-record.mjs`, a scheduled function that runs every five minutes (its schedule is in the file). Each run reads `/market/supply` and `/v2/pools` from the Mainnet node through the same proxy code as the browser, checks them with the same rules as the page's price, and stores one sample only when the price or reserves changed, plus one heartbeat in each UTC hour, so that a gap of more than an hour means the recorder was not running. A sample holds the time the node gave, the block slot and hash, the price, both reserves, the pool's shares and fee, and the circulating supply and market cap when they check out. Samples go to the Netlify Blobs store `xeris-explorer-market`, one document per UTC month at `chains/xeris-mainnet-v4/price/<YYYY-MM>.json` (at most 9,000 samples or 4 MiB), written with compare-and-swap so two runs never lose each other's sample. A run never throws and never stores a sample that fails a check; it logs one line, such as `market-record: stored change slot 192000 month 2026-12` or `market-record: unchanged slot 192000 month 2026-12`.
+
+**The reader** is `GET /.netlify/functions/market-history?range=7d|30d|90d|all`. It joins the seed with the stored months and returns the steps for that range, oldest first, at most 2,000 (heartbeats are left out evenly first; changes are kept). The first sample may be older than the range: it is the price in force when the range begins. A whole answer is kept for a minute (`Cache-Control: public, max-age=60`). If Blobs is slow or unreadable it answers from the seed alone, with `"recorded": "unavailable"` and `Cache-Control: no-store`, and leaves Blobs alone for a minute for that range only. A stored month that fails its checks is left out on its own, as if nothing were recorded that month, and the function logs `market-history: skipped month <YYYY-MM>` once. In the browser, `src/price-history.mjs` reads it, checks every field again, and offers `priceAt` and `usdMicrosAt` for what an amount was worth at a given time. It keeps short answers in storage for the same minute and nothing longer. No page uses it yet.
+
+**Stretches nobody watched.** A sample has `"gap_before": true` when nothing watched the pool between it and the sample before: the time between the end of the seed (`seeded_through_ms`) and the recorder's first run, and any time the recorder was not running (two recorded samples more than 70 minutes apart). A change in such a stretch could have happened at any moment in it, so the sample after it only says when it was first seen. For a time inside such a stretch, `priceAt` and `usdMicrosAt` give `null` unless the price is the same on both sides.
+
+In the preview there is no Blobs store: the reader answers from the seed alone, and the recorder can be run by hand at `http://127.0.0.1:8770/.netlify/functions/market-record`, which reads and checks the node and then reports `store_unavailable`.
+
+**What the owner needs to do:** nothing beyond deploying `main`. Netlify reads the schedule from the function file, and scheduled functions run only on the published production deploy, never on deploy previews or branch deploys. Blobs needs no setup: the site's functions get its store automatically. To check it after a deploy:
+
+1. In the Netlify dashboard, open the site's function logs and choose `market-record`. The function is marked as scheduled with its next run, and each run leaves one `market-record:` line. The first run says `stored change`; later ones mostly say `unchanged`, with a `stored heartbeat` once an hour.
+2. Open `https://explorer.xerisweb.com/.netlify/functions/market-history?range=7d`. After the first run, `"recorded"` is `"included"` and `"recording_since_ms"` is the time of the first sample.
+3. A run that says `invalid_feed`, `node_unavailable` or `store_failed` stored nothing; the next run tries again on its own.
+4. A run that says `month_unreadable ... month <YYYY-MM>` (or a `market-history: skipped month <YYYY-MM>` line) found a stored month that fails its checks. Nothing rewrites it. To recover, delete the key `chains/xeris-mainnet-v4/price/<YYYY-MM>.json` from the `xeris-explorer-market` store (Netlify dashboard, Blobs); the next run starts that month again. To bring back the changes it held, rebuild the seed as below.
+5. To fill a stretch nobody watched (after the recorder stopped, or a month was deleted), rebuild the seed with `node scripts/build-price-seed.mjs` and deploy. The seed then holds every change up to the new `seeded_through_ms`, from the archive, at its real time. Rebuilding it right before a deploy that first turns recording on keeps the first stretch short.
+
 ## Operations
 
 - **Block times.** `services/history-index/cloud_archive.py` adds `block_time_ms` to every transaction row it serves. Redeploy the cloud archive service for archive rows to arrive with their block times. Until then, the browser looks up one block per distinct block, paced, to show each row's time. The site works with either version of the service.
-- **First recorded times on the wallets list.** The list shows a "First recorded" column, and offers it as a sort order, only when the archive service answers `/history/accounts`. A deployed service that does not answer that route (HTTP 503) leaves the column out; the list is then in address order. Redeploying the current `services/history-index` brings the column back.
-- **Rate limits.** The public node rate-limits bursts with HTTP 429. Block-time reads are paced, at most two at a time, backed off and retried, and settled block times are remembered in the browser. Errors keep `Retry-After` from the node. When testing against the public node, load one page at a time and use `PREVIEW_CACHE_SECONDS` in the preview.
+- **First recorded times on the wallets list.** The list shows a "First recorded" column, and offers it as a sort order, only when the archive service answers `/history/accounts`. A deployed service that does not answer that route (HTTP 503) leaves the column out. The current service keeps one first-recorded row per address as it refreshes, so the route is one cheap read; for a few minutes after a redeploy it answers 503 while it builds those rows, and the column appears by itself once it is done. Redeploying the current `services/history-index` brings the column back (steps in `services/history-index/CLOUD-OPERATIONS.txt`).
+- **Daily summary.** The archive service keeps one row per UTC day (blocks, producers, transactions by outcome and kind, XRS moved, token transfers, active and new signers) and serves it at `/history/daily`; the browser reads it with `history.daily()`, which resolves to null until the service, its reverse proxy and the site all have the route. After redeploying the service it builds the summary over about ten refreshes; the steps, the proxy line and how to go back are in `services/history-index/CLOUD-OPERATIONS.txt`.
+- **Archive under load.** The archive service answers up to 8 requests at once, each on its own thread and each with a time limit. When all 8 are taken it answers at once with HTTP 503 and `Retry-After: 2`, which the site passes on and the browser honours, so one slow or stalled request can no longer hold up everyone else.
+- **Rate limits.** The public node rate-limits bursts with HTTP 429, and the archive answers a few reads in a burst with HTTP 503 and `Retry-After`. Block-time reads are paced, at most two at a time. A block whose source asked for a wait is read again after that wait while the other blocks carry on; other failures back off and are retried. Settled block times are remembered in the browser. Errors keep `Retry-After` from the node. When testing against the public node, load one page at a time and use `PREVIEW_CACHE_SECONDS` in the preview.
+- **Shared answers for the hottest reads.** Every open page polls the same few node reads, so `src/proxy.mjs` lets Netlify's CDN answer them for a few seconds and many visitors share one read of the node. Only a `GET` that answered 200 is shared, and only at these addresses (either network):
+
+  | Address | Shared for |
+  | --- | --- |
+  | `/v2/stats`, `/market/supply` (no query), `/v2/blocks` and `/v2/transactions` with `page=1` (and at most `page_size`) | 2 s |
+  | `/v2/validators` (no query), `/v2/pools` (at most `limit`) | 10 s |
+  | `/v2/tokens`, `/v2/contracts` (at most `limit`) | 30 s |
+
+  Detail lookups, any later page or `after=` cursor, `/identity/checkpoint`, `/rpc`, `/balances`, `/history/*` and every error are never shared. The browser is still told `Cache-Control: no-store, max-age=0`; the CDN's own instruction is `Netlify-CDN-Cache-Control: public, s-maxage=<seconds>` with `Netlify-Vary: query`, so each query string is its own entry, and nothing allows an expired copy to be served. The network is part of the address and `X-Xeris-Network` travels inside the stored answer, so Mainnet and Testnet never share an entry. The market feed is valid for 20 seconds after the node observed it, so it is shared only while it would still have 15 seconds left once its 2 seconds are up; otherwise it is passed on unshared, as before. A 200 answer whose body reports an error (`"success": false` or an `error` field) or is not a plain object is never shared either, since the browser treats it as a failed read. Every 200 answer carries `X-Xeris-Observed-At`, the time in ms the function read the node. The browser works out a shared answer's age from the CDN's `Age` header, which needs no clock, so a visitor whose clock runs fast or slow still sees the real age ("Updated … ago", kept copies, the Network page's freshness line). It takes an age of at most 32 seconds and never more than `X-Xeris-Observed-At` allows by its own clock; an answer without `Age` or without `X-Xeris-Observed-At` counts as read just now. While the page is live, its "Updated" line only moves forward, so a longer-shared answer arriving after a fresher one does not make it look older.
+
+  To turn sharing off, set the environment variable `XERIS_EDGE_CACHE` to `off` in the site's settings (Site configuration → Environment variables, scope Functions) and trigger a new deploy; delete it, or set any other value, and redeploy to turn it back on. A deploy also clears everything the CDN holds. The local preview never sends the CDN instruction and keeps its own `PREVIEW_CACHE_SECONDS` cache.
+
+  To check it on the live site, run each command twice within two seconds. They send `Cache-Control: no-cache` and `Pragma: no-cache` because every browser read does (the explorer reads with `cache: 'no-store'`, and browsers then add both); a check without them could show hits that visitors never get.
+
+  ```bash
+  # 1. Shared: the second answer shows a hit in Cache-Status (and an Age) and the same X-Xeris-Observed-At.
+  curl -s -o /dev/null -D - -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://explorer.xerisweb.com/networks/mainnet/v2/stats' | grep -iE '^(cache-status|age|cache-control|x-xeris-network|x-xeris-observed-at):'
+  # 2. Never shared: Cache-Status never shows a hit and X-Xeris-Observed-At changes on every answer.
+  curl -s -o /dev/null -D - -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' 'https://explorer.xerisweb.com/networks/mainnet/v2/blocks?page=2&page_size=10' | grep -iE '^(cache-status|age|x-xeris-observed-at):'
+  # 3. Networks apart: each answer names its own network and has its own read time.
+  for n in mainnet testnet; do curl -s -o /dev/null -D - -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' "https://explorer.xerisweb.com/networks/$n/v2/stats" | grep -iE '^(cache-status|x-xeris-network|x-xeris-observed-at):'; done
+  ```
+
+  After each deploy, confirm three things with these commands. The second answer to the first command shows a hit even with the two request headers above; if it never does, the CDN is passing every browser read to the function, and the browser's reads in `src/explorer-api.mjs` should change from `cache: 'no-store'` to `cache: 'default'` (the answers still say `no-store`, so the browser keeps nothing). That hit also carries an `Age` header; without one, pages simply count each answer as read just now. And `Cache-Control` still reads `no-store, max-age=0`.
+
+  The Network page's "Response time" tile times this browser's read of the newest blocks; while answers are shared it shows how quickly the explorer answers, which is often faster than the node itself.
 - **Exchange rates.** `netlify/functions/rates.mjs` asks one fixed source (`api.frankfurter.dev`, base USD) and returns a small checked document, cached for 15 minutes. After a failed refresh it waits before asking again. Callers cannot choose the source or pass anything to it.

@@ -1,12 +1,12 @@
 // Synthetic public data only. Covers what the maintained transaction, wallet and block
 // views add for a first-time reader: plain values, the plain-language summary, name tags,
 // the direction filter and the CSV download, on pages that stay calm: one sentence-case
-// heading per section, few help marks, no disclaimers. Every view must also read the
+// heading per section, a "?" on the words that need one, no disclaimers. Every view must also read the
 // same when no experience kit is available.
-import test from 'node:test';
+import test, {afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createHistoryViews, csvCell, activityCsv, collectActivity, saveTextFile, CSV_COLUMNS, EXPORT_ROW_CAP} from '../src/history-views.mjs';
+import {createHistoryViews, blockPageWindow, blockPageSlots, readBlockSlots, blockFromNode, transactionFromNode, LIVE_BLOCK_WINDOW, csvCell, activityCsv, collectActivity, saveTextFile, CSV_COLUMNS, EXPORT_ROW_CAP} from '../src/history-views.mjs';
 import {activityFromArchive, activityFromLive, createActivityFeed} from '../src/activity.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {fallbackKit} from '../src/experience.mjs';
@@ -36,7 +36,12 @@ const liveApi = (rows, calls = []) => ({
   accountTransactions: async (address, page, size) => { calls.push(['account', address, page, size]); return {data: rows.slice((page - 1) * size, page * size), pagination: {total: rows.length, page, page_size: size, total_pages: Math.max(1, Math.ceil(rows.length / size))}}; },
   transactions: async (page, size) => { calls.push(['all', page, size]); return {data: rows.slice((page - 1) * size, page * size), pagination: {total: rows.length, page, page_size: size, total_pages: Math.max(1, Math.ceil(rows.length / size))}}; },
   block: async () => null});
-const liveOnly = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('no archive rows'), record: async () => { throw new Error('down'); }};
+// A request a fake archive must never get is recorded here and checked after every test. An assert.fail inside the
+// fake would be caught by the page, which shows an archive error as live rows or an error state, and so could never fail.
+const refused = [];
+const refuse = what => { refused.push(what); throw new Error(what); };
+afterEach(() => assert.deepEqual(refused.splice(0), [], 'a request was made that must not be'));
+const liveOnly = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => refuse('no archive rows'), record: async () => { throw new Error('down'); }};
 const quietTimes = () => createBlockTimes({minIntervalMs: 0, sleep: async () => {}, readers: []});
 
 // Minimal recursive renderer: expands function components with per-instance hook state.
@@ -98,6 +103,8 @@ function kitFor(React, {price = true, tags = {}} = {}) {
   const part = (type, value, more = {}) => ({type, value, ...more});
   return {...fallbackKit(), money, useMoney: () => money, Fiat,
     Hint: ({id}) => h('button', {type: 'button', className: 'glossary-button', 'data-term': id}, '?'),
+    // A label with its "?", as the real Term draws it.
+    Term: ({id, children}) => h('span', {className: 'glossary-term'}, children, h('button', {type: 'button', className: 'glossary-button', 'data-term': id}, '?')),
     NameTag: ({address}) => tags[address] ? h('span', {className: 'name-tag'}, tags[address]) : null,
     shortAddress: value => value.slice(0, 4) + '…' + value.slice(-4),
     outcomeSentence: status => status === 'confirmed' ? 'This transaction went through.' : 'Its outcome is not available yet.',
@@ -113,7 +120,7 @@ const walletView = (client, api, options = {}) => mount(React => {
 });
 const recordView = (client, kind, id, options = {}) => mount(React => {
   const View = createHistoryViews(React, 'Link', () => ({pathname: `/history/${kind}/${id}`, search: ''}), client,
-    {api: liveApi([]), blockTimes: quietTimes(), kit: options.kit === null ? null : kitFor(React, options)});
+    {api: liveApi([]), blockTimes: quietTimes(), kit: options.kit === null ? null : kitFor(React, options), slotReadGapMs: 0});
   return () => React.createElement(View, {kind});
 });
 
@@ -223,8 +230,9 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     assert.equal(text(amount(rows[1])), '5000 raw units'); assert.equal(find(amount(rows[1]), withClass('fiat')).length, 0);
     assert.equal(find(amount(rows[1]), withClass('activity-fiat')).length, 0, 'no value line is reserved for a token amount');
     assert.equal(find(amount(rows[2]), withClass('fiat')).length, 0);
-    // The viewed wallet is named in words; the other side is a link with its tag.
-    assert.match(text(rows[0]), /This wallet/);
+    // One column names the other side ("To …", "From …"); the viewed wallet is never written out on its own row.
+    assert.doesNotMatch(text(tree), /This wallet/);
+    assert.equal(clean(find(rows[0], withClass('activity-cell-party'))[0]), 'To VVVVVV…VVVVVV Validator');
     assert.deepEqual(links(rows[0], '/account/').map(node => node.props.to), ['/account/' + VALIDATOR]);
     assert.deepEqual(find(rows[0], withClass('name-tag')).map(text), ['Validator']);
     assert.equal(links(rows[1], '/token/').length, 0); assert.equal(find(rows[1], withClass('name-tag')).length, 0);
@@ -233,19 +241,25 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     // Chain data is marked so a translated page never rewrites it.
     assert.ok(links(rows[0], '/account/').every(node => node.props.translate === 'no'));
     assert.equal(find(amount(rows[0]), withClass('activity-amount-xrs'))[0].props.translate, 'no');
-    // The wallet's transactions carry no help marks at all: not on the summary, the filter or any column heading.
-    assert.deepEqual(helpMarks(tree), []);
-    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Transaction', 'Block', 'Time', 'Type', 'From', 'Direction', 'To', 'Amount', 'Outcome']);
-    assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Transactions', 'Received / sent', 'First activity', 'Latest activity']);
+    // Three bubbles, no more: the lifetime count, and the two headings that hide a meaning (Type and Outcome).
+    assert.deepEqual(helpMarks(tree), ['lifetime-transactions', 'transaction-type', 'outcome']);
+    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Transaction', 'Block', 'Time', 'Type ?', 'Other party', 'Amount', 'Outcome ?']);
+    // The headings with a bubble are marked, so they stay above the cards as a small key where the table turns into cards.
+    assert.deepEqual(find(tree, node => node.type === 'th' && node.props.className === 'has-hint').map(clean), ['Type ?', 'Outcome ?']);
+    // The archive holds the wallet's whole history, so its count is a lifetime count and says which network it is for.
+    assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Lifetime transactions ?', 'Received / sent', 'First activity', 'Latest activity']);
+    assert.equal(clean(find(tree, withClass('activity-fact-note'))[0]), 'On Xeris Mainnet Beta');
     // One sentence-case heading, nothing stacked above it, and no note about values.
     assert.deepEqual(headings(tree, 'h2'), ['Transactions']);
     assertCalm(tree);
     // A status is words only: the element holds its label and nothing else.
     const outcome = find(rows[0], withClass('history-outcome'))[0];
     assert.deepEqual(outcome.children, ['Confirmed']); assert.equal(outcome.props.className, 'history-outcome is-positive');
-    // The direction label is the usual explorer word, with its meaning as a tooltip.
-    const way = find(rows[0], withClass('activity-direction'))[0];
-    assert.deepEqual([way.children, way.props.title], [['Out'], 'Sent from this wallet']);
+    // The sign and colour of the amount carry the direction; no separate In or Out word is printed.
+    assert.equal(find(tree, withClass('activity-direction')).length, 0);
+    assert.deepEqual(find(rows[0], withClass('activity-with-word')).map(text), ['To']);
+    // The type opens the transaction, so a card that leaves out the signature still leads to it.
+    assert.deepEqual(find(rows[0], withClass('activity-type')).map(node => [node.props.to, text(node)]), [['/tx/' + signature(1), 'Native transfer']]);
   } finally { ui.dispose(); }
 });
 
@@ -270,7 +284,7 @@ test('with no price the table shows the amount alone, with no empty line kept un
 });
 
 test('Testnet shows no value', async () => {
-  const testnet = {network: 'testnet', readiness: async () => assert.fail('no archive on Testnet'), page: async () => assert.fail('no archive on Testnet')};
+  const testnet = {network: 'testnet', readiness: async () => refuse('no archive on Testnet'), page: async () => refuse('no archive on Testnet')};
   const ui = walletView(testnet, liveApi([liveRow(1, 50), liveRow(2, 40)]), {price: false});
   try {
     const tree = await ui.ready();
@@ -302,7 +316,7 @@ test('Received and Sent read the whole history first, then filter and page it', 
     tree = await ui.ready();
     assert.equal(pages.length, 2, 'the remaining archive page was read for the filter');
     assert.equal(bodyRows(tree).length, 13); assert.match(text(tree), /Showing 1–13 of 13 received transactions/);
-    assert.ok(bodyRows(tree).every(row => text(find(row, withClass('activity-direction'))[0]) === 'In'));
+    assert.ok(bodyRows(tree).every(row => text(find(row, withClass('activity-with-word'))[0]) === 'From'));
     assert.deepEqual(pressed(), [['All 130', false], ['Received 13', true], ['Sent 117', false]]);
     assert.equal(find(tree, withClass('activity-scope')).length, 0, 'a complete history needs no caveat');
     assert.equal(clean(find(tree, withClass('activity-source'))[0]), 'Full history through block 1,000.');
@@ -354,10 +368,11 @@ test('a wallet with nothing to list says so once, with no filter or download bes
     assert.equal(bodyRows(tree).length, 0);
     assert.equal(clean(find(tree, withClass('history-state'))[0]), 'This wallet has no transactions');
     assert.equal(text(tree).match(/no transactions/gi).length, 1);
-    assert.equal(find(tree, withClass('activity-actions')).length, 0); assert.equal(find(tree, node => node.type === 'button').length, 0);
+    // Nothing to press but the bubble on the lifetime count.
+    assert.equal(find(tree, withClass('activity-actions')).length, 0); assert.equal(find(tree, node => node.type === 'button' && !withClass('glossary-button')(node)).length, 0);
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), '');
     assert.equal(clean(find(tree, withClass('activity-source'))[0]), 'Full history through block 1,000.');
-    assert.match(text(tree), /Transactions\s+0\s+Full history/); assert.match(text(tree), /First activity\s+None/);
+    assert.match(text(tree), /Lifetime transactions \?\s+0\s+On Xeris Mainnet Beta/); assert.match(text(tree), /First activity\s+None/);
     assertCalm(tree);
   } finally { none.dispose(); }
   // When only the live node answers, the heading claims no more than "recent".
@@ -418,51 +433,60 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
   try {
     const tree = await ui.ready(), story = find(tree, withClass('tx-story'))[0], headline = find(story, withClass('tx-headline'))[0];
     assert.equal(headline.type, 'h2');
+    // Every identifier on the page is shortened the one way: six characters, "…", six characters.
     assert.deepEqual(links(headline, '/account/').map(node => [node.props.to, text(node), node.props.title]),
-      [['/account/' + WALLET, 'AAAA…AAAA', WALLET], ['/account/' + VALIDATOR, 'VVVV…VVVV', VALIDATOR]]);
-    assert.equal(clean(headline), 'AAAA…AAAA sent 200 XRS $400.00 to VVVV…VVVV Validator');
+      [['/account/' + WALLET, 'AAAAAA…AAAAAA', WALLET], ['/account/' + VALIDATOR, 'VVVVVV…VVVVVV', VALIDATOR]]);
+    assert.equal(clean(headline), 'AAAAAA…AAAAAA sent 200 XRS $400.00 to VVVVVV…VVVVVV Validator');
     assert.deepEqual(find(headline, withClass('name-tag')).map(text), ['Validator']);
-    // The sentence is the heading of the first box: nothing sits above it, and the status is alone in the top right corner.
+    // The sentence is the heading of the first box. The outcome is alone in the top right corner, with the
+    // bubble that explains that very outcome; under the sentence, when and in which block. Nothing is said twice.
     const top = story.children[0];
     assert.equal(top.props.className, 'tx-story-top');
     assert.deepEqual(top.children.map(node => [node.type, node.props.className]), [['h2', 'tx-headline'], ['p', 'tx-story-status']]);
-    assert.equal(clean(top.children[1]), 'Confirmed');
-    assert.deepEqual(find(story, withClass('history-outcome')).map(node => node.children), [['Confirmed']]);
-    // Under it: one sentence that does not say the status again, then the time and the block.
-    assert.equal(clean(find(story, withClass('tx-outcome'))[0]), 'This transaction went through.');
-    assert.equal(text(story).match(/Confirmed/g).length, 1, 'the status is said once in this box');
+    assert.equal(clean(top.children[1]), 'Confirmed ?');
+    assert.deepEqual(helpMarks(top.children[1]), ['outcome-confirmed']);
+    assert.equal(text(tree).match(/Confirmed/g).length, 1, 'the outcome is said once on the page');
     assert.equal(find(story, node => node.type === 'time')[0].props.dateTime, '2026-11-29T12:16:30.000Z');
     assert.deepEqual(links(story, '/block/').map(node => node.props.to), ['/block/990']);
-    assert.deepEqual(story.children.map(node => node.props.className), ['tx-story-top', 'tx-outcome', 'tx-when']);
-    // The page top is a breadcrumb and a title; no row of link-buttons follows it.
-    const crumb = find(tree, withClass('history-breadcrumb'))[0];
-    assert.equal(clean(crumb), 'Overview / Transactions / Transaction');
-    assert.deepEqual(find(crumb, node => node.type === 'Link').map(node => node.props.to), ['/', '/transactions']);
-    assert.deepEqual(headings(tree, 'h1'), ['Transaction details']);
-    assert.deepEqual(find(tree, withClass('history-hero'))[0].children.map(clean), ['Transaction details']);
+    assert.deepEqual(story.children.map(node => node.props.className), ['tx-story-top', 'tx-when']);
+    // The page top: the way back to Transactions, what the record is, and its full signature with a copy button.
+    const head = find(tree, withClass('record-head'))[0];
+    assert.deepEqual(find(head, node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/transactions', 'Back to Transactions']]);
+    // The shortened signature in the heading is held in one piece (word joiners around its "…"), so a phone never
+    // breaks the line inside it; the browser tab keeps the plain text.
+    assert.deepEqual(headings(tree, 'h1'), [`Transaction ${transfer.signature.slice(0, 6)}\u2060…\u2060${transfer.signature.slice(-6)}`]);
+    assert.equal(clean(find(head, withClass('record-id'))[0]), transfer.signature);
+    assert.equal(find(head, withClass('page-copy')).length, 1);
+    assert.deepEqual(helpMarks(head), ['signature']);
+    assert.equal(find(tree, withClass('history-breadcrumb')).length, 0, 'no breadcrumb');
     assert.doesNotMatch(text(tree), /Verified archive|Verified blocks|Verified transactions/);
     // No link to the live node's copy: the node keeps a transaction only briefly, so the link would lead back here.
     assert.deepEqual(find(tree, node => node.type === 'Link' && /source=live/.test(node.props.to)), []);
-    assert.doesNotMatch(text(tree), /live node view/i);
-    // Each section has one sentence-case heading, and nothing is drawn for results the transaction does not have.
-    assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer', 'Instructions']);
+    assert.doesNotMatch(text(tree), /live node|Archive coverage/i);
+    // The second box is headed by the kind of transaction, with the bubble for that kind.
+    assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer ?', 'Instructions']);
+    assert.deepEqual(helpMarks(find(tree, node => node.type === 'h2')[1]), ['native-transfer']);
     assert.doesNotMatch(text(tree), /Results|no separately verified results/);
     assertCalm(tree);
-    // The technical detail is all still there, with its amounts valued plainly.
-    assert.match(text(tree), /Signed wire data and raw record/);
-    assert.deepEqual(find(tree, node => node.type === 'dt').map(node => clean(node).replace(' ?', '')).slice(0, 9), ['Signature', 'Block', 'Outcome', 'Time', 'From', 'To', 'Amount', 'Signer', 'Instructions']);
-    assert.ok(find(tree, withClass('xrs-with-fiat')).length >= 2, 'the summary amount and the instruction amount both carry a value');
+    // It holds only what the sentence does not say: the full addresses, the signer and the number of steps.
+    assert.deepEqual(find(tree, node => node.type === 'dt').map(node => clean(node).replace(' ?', '')), ['From', 'To', 'Signer', 'Instructions']);
+    // The one instruction repeats nothing the sentence said: its name and program, and its values under "Decoded fields".
+    const step = find(tree, withClass('history-instruction'))[0];
+    assert.equal(find(step, node => node.type === 'dt').length, 0);
+    assert.match(text(step), /Decoded fields/);
+    // The built-in program is named in words, with its row of 1s kept in the link's title and the copy button.
+    // On a plain XRS transfer it is the "System program", with the bubble that describes exactly that.
+    assert.deepEqual(find(step, node => node.type === 'Link').map(node => [node.props.to, text(node), node.props.title]), [['/account/' + SYSTEM, 'System program', SYSTEM]]);
+    assert.deepEqual(helpMarks(step), ['system-program']);
     const values = find(tree, withClass('fiat'));
-    assert.ok(values.length >= 3 && values.every(node => text(node) === '$400.00'), 'every value on the page is a plain figure');
-    assert.ok(find(tree, withClass('name-tag')).map(text).includes('System program'));
-    // Help marks are kept for the three least familiar words, each beside its own label, and nowhere else.
-    assert.deepEqual(helpMarks(tree), ['signature', 'signer', 'instruction']);
-    assert.deepEqual(find(tree, node => node.type === 'dt' && helpMarks(node).length > 0).map(node => clean(node).replace(' ?', '')), ['Signature', 'Signer', 'Instructions']);
-    for (const level of ['h1', 'h2', 'h3', 'th']) assert.deepEqual(find(tree, node => node.type === level).flatMap(helpMarks), [], `no help mark in a ${level}`);
-    // What the archive covers is one closed line after the record.
-    const main = find(tree, node => node.type === 'main')[0], coverageNode = main.children.at(-1);
-    assert.deepEqual([coverageNode.type, coverageNode.props.className, coverageNode.props.open], ['details', 'history-coverage', undefined]);
-    assert.equal(clean(coverageNode.children[0]), 'Archive coverage Blocks 1–1,000');
+    assert.ok(values.length >= 1 && values.every(node => text(node) === '$400.00'), 'every value on the page is a plain figure');
+    // Bubbles: the signature, the outcome, the kind, the signer, the instructions and the system program.
+    assert.deepEqual(helpMarks(tree), ['signature', 'outcome-confirmed', 'native-transfer', 'signer', 'instruction', 'system-program']);
+    // The raw record is one closed box at the end, and its copy actions are named in words.
+    const main = find(tree, node => node.type === 'main')[0], raw = main.children.at(-1);
+    assert.deepEqual([raw.type, raw.props.className, raw.props.open], ['details', 'history-raw', undefined]);
+    assert.equal(clean(raw.children[0]), 'Signed wire data and raw record');
+    assert.deepEqual(find(raw, node => node.type === 'button').map(clean), ['Copy signed wire', 'Copy raw record']);
   } finally { ui.dispose(); }
   const call = archived(2, 980, {decoded: {type: 'token_transfer', from: WALLET, to: OTHER, amount_raw: '5000', token_id: 'token-1'}});
   const token = recordView(archiveClient([call]), 'transaction', call.signature);
@@ -471,17 +495,25 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.deepEqual(links(headline, '/token/').map(node => node.props.to), ['/token/token-1']);
     assert.equal(find(headline, withClass('fiat')).length, 0, 'a token amount is never given a value');
     const tree = await token.ready();
-    assert.doesNotMatch(text(tree), /≈|\$/); assert.match(text(tree), /Amount\s+5000 raw units/);
-    assert.deepEqual(helpMarks(tree), ['signature', 'signer', 'instruction'], 'raw units and the token carry no help mark');
+    assert.doesNotMatch(text(tree), /≈|\$/);
+    assert.deepEqual(helpMarks(tree), ['signature', 'outcome-confirmed', 'token-transfer', 'signer', 'instruction'], 'raw units, the token and the built-in program carry no help mark');
+    // The same program under a token transfer is not a plain XRS transfer, so it is the "Built-in program", with no bubble.
+    assert.deepEqual(find(find(tree, withClass('history-instruction'))[0], node => node.type === 'Link' && node.props.title === SYSTEM).map(text), ['Built-in program']);
   } finally { token.dispose(); }
   const swap = archived(3, 970, {decoded: {type: 'contract_call', contract_id: 'pool-1', method: 'swap'}, status: 'weird'});
   const contract = recordView(archiveClient([swap]), 'transaction', swap.signature);
   try {
     const tree = await contract.ready(), headline = find(tree, withClass('tx-headline'))[0];
     assert.deepEqual(links(headline, '/contract/').map(node => node.props.to), ['/contract/pool-1']);
-    assert.equal(text(find(tree, withClass('history-outcome'))[0]), 'Recorded');
-    assert.equal(clean(find(tree, withClass('tx-outcome'))[0]), 'Its outcome is not available yet.');
+    assert.equal(clean(find(tree, withClass('history-outcome'))[0]), 'Recorded ?');
+    assert.deepEqual(helpMarks(find(tree, withClass('history-outcome'))[0]), ['outcome-recorded']);
     assert.equal(find(tree, withClass('history-outcome'))[0].props.className, 'history-outcome is-neutral');
+    // A contract call runs under the built-in program too: it is named "Built-in program" and never given the
+    // bubble that says the program only carries plain XRS transfers.
+    const step = find(tree, withClass('history-instruction'))[0];
+    assert.deepEqual(find(find(step, withClass('history-program'))[0], node => node.type === 'Link').map(node => [text(node), node.props.title]), [['Built-in program', SYSTEM]]);
+    assert.deepEqual(helpMarks(step), []);
+    assert.ok(!helpMarks(tree).includes('system-program'));
   } finally { contract.dispose(); }
 });
 
@@ -493,14 +525,14 @@ test('recorded results get their own section, named in plain words, only when th
   const ui = recordView(archiveClient([transfer]), 'transaction', transfer.signature, {tags: {[VALIDATOR]: 'Validator'}});
   try {
     const tree = await ui.ready();
-    assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer', 'Results', 'Instructions']);
+    assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer ?', 'Results', 'Instructions']);
     const table = find(tree, withClass('history-effects-table'))[0];
-    assert.deepEqual(find(table, node => node.type === 'th').map(clean), ['Type', 'From', 'To', 'Amount', 'Validation']);
+    assert.deepEqual(find(table, node => node.type === 'th').map(clean), ['Type ?', 'From', 'To', 'Amount', 'Validation']);
     const cells = bodyRows(table).map(row => row.children.map(clean));
     assert.deepEqual(cells.map(row => [row[0], row[3], row[4]]), [['Native transfer', '1 XRS $2.00', 'Verified'], ['Token transfer', '5000 raw units', 'Not reported'], ['something_new', '—', 'Not reported']]);
     assert.deepEqual(find(bodyRows(table)[1], withClass('name-tag')).map(text), ['Validator']);
     assert.match(text(tree), /Amount\s+Several amounts, listed below/);
-    assert.deepEqual(helpMarks(tree), ['signature', 'signer', 'instruction']); assertCalm(tree);
+    assert.deepEqual(helpMarks(tree), ['signature', 'outcome-confirmed', 'native-transfer', 'signer', 'instruction', 'transaction-type', 'system-program']); assertCalm(tree);
   } finally { ui.dispose(); }
 });
 
@@ -525,41 +557,234 @@ test('a sentence part that is not a safe identifier is shown as text, never turn
   try { assert.equal(text(find(await failing.ready(), withClass('tx-headline'))[0]), 'Native transfer'); } finally { failing.dispose(); }
 });
 
-test('block pages keep one help mark, on Proposer, and tag a known proposer', async () => {
+test('a block page names its block, says in one sentence when it was produced and what it holds, and says each fact once', async () => {
   const block = {slot: 77, hash: 'c'.repeat(64), previous_hash: 'd'.repeat(64), proposer: VALIDATOR, transaction_count: 1, transactions: [signature(1)], poh_timestamp: AT};
-  const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), record: async () => ({coverage, data: block}), page: async () => ({coverage, data: [block], cursor: null})};
-  const detail = recordView(client, 'block', '77', {tags: {[VALIDATOR]: 'Validator · Atlas'}});
+  // The archive's tip is 23 blocks ahead: the node still holds this block.
+  const near = {...coverage, tip: {slot: 100, hash: 'b'.repeat(64)}, counts: {blocks: 100, transactions: 10}};
+  const blockClient = tip => ({network: 'mainnet', readiness: async () => ({ready: true, coverage: tip}), record: async () => ({coverage: tip, data: block}), page: async () => ({coverage: tip, data: [block], cursor: null})});
+  const client = blockClient(near);
+  const page = {title: 'Xeris Mainnet Beta Explorer'};
+  const detail = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/block/77', search: ''}), client,
+      {api: liveApi([]), blockTimes: quietTimes(), kit: kitFor(React, {tags: {[VALIDATOR]: 'Validator · Atlas'}}), document: page});
+    return () => React.createElement(View, {kind: 'block'});
+  });
   try {
     const tree = await detail.ready();
+    // The top: the way back to Blocks, the block's name, and its full hash with a copy button and its bubble.
+    const head = find(tree, withClass('record-head'))[0];
+    assert.deepEqual(find(head, node => node.type === 'Link' && node.props.className === 'record-back').map(node => [node.props.to, clean(node)]), [['/history/blocks', 'Back to Blocks']]);
+    assert.deepEqual(headings(tree, 'h1'), ['Block 77']);
+    assert.equal(clean(find(head, withClass('record-id'))[0]), 'c'.repeat(64));
+    assert.equal(find(tree, withClass('history-breadcrumb')).length, 0, 'no breadcrumb');
+    // The header names the browser tab from the address; the page itself leaves the title alone.
+    assert.equal(page.title, 'Xeris Mainnet Beta Explorer');
+    // The previous and next blocks sit beside the heading, as full-height links.
+    assert.deepEqual(find(head, withClass('history-adjacent-link')).map(node => [node.props.to, clean(node)]),
+      [['/history/block/76', '← Block 76'], ['/history/block/78', 'Block 78 →']]);
+    // One plain sentence: when it was produced (once) and what it holds.
+    assert.match(clean(find(tree, withClass('block-sentence'))[0]), /^Produced on .+ \(.+\), with 1 transaction\.$/);
+    assert.equal(find(tree, node => node.type === 'time').length, 1, 'the produced time is shown once');
+    assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Produced by ?', 'Previous block hash']);
     assert.deepEqual(find(tree, withClass('name-tag')).map(text), ['Validator · Atlas']);
-    assert.deepEqual(helpMarks(tree), ['proposer']);
-    assert.deepEqual(find(tree, node => node.type === 'dt').map(clean).slice(0, 6), ['Block hash', 'Previous block hash', 'Proposer ?', 'Produced', 'Produced (UTC)', 'Transactions']);
-    const crumb = find(tree, withClass('history-breadcrumb'))[0];
-    assert.equal(clean(crumb), 'Overview / Blocks / Block');
-    assert.deepEqual(find(crumb, node => node.type === 'Link').map(node => node.props.to), ['/', '/history/blocks']);
-    assert.deepEqual([headings(tree, 'h1'), headings(tree, 'h2')], [['Block details'], ['Block 77', 'Transactions']]);
-    assert.deepEqual(links(tree, '/tx/').map(node => node.props.to), ['/tx/' + signature(1)]);
-    assert.deepEqual(find(tree, node => node.type === 'Link' && /source=live/.test(node.props.to)).map(node => [node.props.to, clean(node)]), [['/block/77?source=live', 'Open live node view']]);
+    // Bubbles: the hash beside the hash, and the validator that produced it.
+    assert.deepEqual(helpMarks(tree), ['hash', 'proposer']);
+    assert.deepEqual(headings(tree, 'h2'), ['Transactions']);
+    // Signatures are shortened the one way the site uses.
+    assert.deepEqual(links(tree, '/tx/').map(node => [node.props.to, text(node)]), [['/tx/' + signature(1), '0001SS…SSSSSS']]);
+    // No note about where the record came from; the live node's copy is offered in words, inside the raw record.
+    assert.doesNotMatch(text(tree), /Archive coverage|Open live node view|Proposer|Produced \(UTC\)/);
+    const main = find(tree, node => node.type === 'main')[0], raw = main.children.at(-1);
+    assert.deepEqual([raw.type, raw.props.className], ['details', 'history-raw']);
+    assert.deepEqual(find(raw, node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/block/77?source=live', 'Same block, read from the node']]);
+    assert.deepEqual(find(raw, node => node.type === 'button').map(clean), ['Copy raw record']);
+    assert.equal(find(tree, withClass('history-record-actions')).length, 0, 'no unlabelled copy icon beside a heading');
     assertCalm(tree);
-    assert.equal(find(tree, node => node.type === 'main')[0].children.at(-1).props.className, 'history-coverage');
   } finally { detail.dispose(); }
+  assert.equal(page.title, 'Xeris Mainnet Beta Explorer', 'leaving the page gives the tab its own name back');
+  // A block far behind the tip has left the node, so the node's copy is not offered: the link would only reload this page.
+  for (const [tip, offered] of [[77 + LIVE_BLOCK_WINDOW - 1, true], [77 + LIVE_BLOCK_WINDOW, false], [5000, false]]) {
+    const far = {...coverage, tip: {slot: tip, hash: 'b'.repeat(64)}, counts: {blocks: tip, transactions: 10}};
+    const old = mount(React => {
+      const View = createHistoryViews(React, 'Link', () => ({pathname: '/block/77', search: ''}), blockClient(far), {api: liveApi([]), blockTimes: quietTimes(), kit: kitFor(React)});
+      return () => React.createElement(View, {kind: 'block'});
+    });
+    try {
+      const tree = await old.ready(), raw = find(tree, withClass('history-raw'))[0];
+      assert.deepEqual(find(raw, node => node.type === 'Link').map(node => node.props.to), offered ? ['/block/77?source=live'] : [], `tip ${tip}`);
+      assert.doesNotMatch(text(raw), offered ? /^$/ : /read from the node/);
+    } finally { old.dispose(); }
+  }
+});
+
+test('a block or transaction too new for the archive is drawn like any other, from the node', async () => {
+  const Fallback = () => null;
+  const nodeBlock = {slot: 1005, hash: 'e'.repeat(64), merkle_root: 'f'.repeat(64), nonce: '9540691196319778694', proposer: VALIDATOR, poh_timestamp: AT, transaction_count: 1, transactions: [signature(7)]};
+  const nodeTx = {signature: signature(7), block_slot: 1005, block_hash: 'e'.repeat(64), from: WALLET, to: OTHER, amount: 36000000000, amount_xrs: 36, status: 'confirmed', tx_type: 'native_transfer',
+    confirmations: 3, details: null, instructions: [{index: 0, status: 'confirmed'}], poh_timestamp: AT};
+  const notIndexed = async () => { throw Object.assign(new Error('not yet'), {code: 'NOT_INDEXED', coverage}); };
+  const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), record: notIndexed, page: async () => assert.fail('no list')};
+  const api = {...liveApi([]), block: async slot => slot === 1005 ? nodeBlock : null, transaction: async id => id === nodeTx.signature ? nodeTx : null};
+  const open = (kind, pathname, search = '') => mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname, search}), client, {api, blockTimes: quietTimes(), kit: kitFor(React)});
+    return () => React.createElement(View, {kind, Fallback});
+  });
+  for (const search of ['', '?source=live']) {
+    const ui = open('block', '/block/1005', search);
+    try {
+      const tree = await ui.ready();
+      assert.equal(find(tree, node => node.type === Fallback).length, 0, 'never the old page');
+      const head = find(tree, withClass('record-head'))[0];
+      assert.deepEqual(find(head, withClass('record-back')).map(clean), ['Back to Blocks']);
+      assert.deepEqual(headings(tree, 'h1'), ['Block 1,005']);
+      assert.equal(clean(find(head, withClass('record-id'))[0]), 'e'.repeat(64));
+      // The block before it is opened by number; the node does not say what follows yet.
+      assert.deepEqual(find(head, withClass('history-adjacent-link')).map(node => [node.props.to, clean(node)]), [['/block/1004', '← Block 1,004']]);
+      assert.match(clean(find(tree, withClass('block-sentence'))[0]), /^Produced on .+, with 1 transaction\.$/);
+      // The node does not report the previous block's hash, and no row says something untrue about it.
+      assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Produced by ?']);
+      assert.doesNotMatch(text(tree), /N\/A|Back to Dashboard|Block Hash|Parent Hash|Processed at|First produced block/);
+      assert.deepEqual(helpMarks(tree), ['hash', 'proposer']);
+      const raw = find(tree, withClass('history-raw'))[0];
+      assert.equal(clean(raw.children[0]), 'Raw node record');
+      assert.match(text(raw), /9540691196319778694/, 'the raw record is the node answer as it came');
+      assert.deepEqual(find(raw, node => node.type === 'Link'), [], 'no link to the node from the node');
+      assertCalm(tree);
+    } finally { ui.dispose(); }
+  }
+  const ui = open('transaction', '/tx/' + nodeTx.signature);
+  try {
+    const tree = await ui.ready();
+    assert.equal(find(tree, node => node.type === Fallback).length, 0);
+    assert.deepEqual(find(find(tree, withClass('record-head'))[0], withClass('record-back')).map(clean), ['Back to Transactions']);
+    assert.equal(clean(find(tree, withClass('tx-headline'))[0]), 'AAAAAA…AAAAAA sent 36 XRS $72.00 to BBBBBB…BBBBBB');
+    assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer ?', 'Instructions']);
+    // The node names no signer and no program, so neither is made up.
+    assert.deepEqual(find(tree, node => node.type === 'dt').map(node => clean(node).replace(' ?', '')), ['From', 'To', 'Instructions']);
+    assert.equal(find(tree, withClass('history-program')).length, 0);
+    assert.equal(clean(find(tree, withClass('history-raw'))[0].children[0]), 'Raw node record');
+    assertCalm(tree);
+  } finally { ui.dispose(); }
+  // A node answer that is not a whole record still hands over to the old view rather than drawing a page of dashes.
+  assert.equal(blockFromNode({slot: 7}), null); assert.equal(transactionFromNode({signature: signature(1)}), null);
+  assert.deepEqual(transactionFromNode({...nodeTx, amount: '164524476557855331', tx_type: 'contract_call', details: {contract_id: 'pool-1', method: 'swap', note: '<b>'}}).instructions[0].decoded,
+    {type: 'contract_call', from: WALLET, to: OTHER, contract_id: 'pool-1', method: 'swap', amount_raw: '164524476557855331'});
+});
+
+test('the Blocks list shows 25 blocks a page with the same pager as Transactions, and two bubbles on its headings', async () => {
+  const blocks = Array.from({length: 130}, (_, i) => ({slot: 1000 - i, hash: String(1000 - i).padStart(64, '0'), proposer: VALIDATOR, transaction_count: i % 5 ? 0 : 3, poh_timestamp: AT}));
+  const reads = [];
+  const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage}),
+    page: async (kind, cursor) => { reads.push(cursor); const start = cursor ? Number(cursor) : 0; return {coverage, data: blocks.slice(start, start + 100), cursor: start + 100 < blocks.length ? String(start + 100) : null, snapshot_tip: {slot: 1000}}; },
+    // The last pages are read block by block, by number.
+    record: async (kind, slot) => { assert.equal(kind, 'block'); assert.equal(typeof slot, 'number'); slotReads.push(slot); return {coverage, data: {slot, hash: String(slot).padStart(64, '0'), proposer: VALIDATOR, transaction_count: 0, transactions: [], poh_timestamp: AT}}; }};
+  const slotReads = [];
   const list = recordView(client, 'blocks', 'blocks', {tags: {[VALIDATOR]: 'Validator · Atlas'}});
   try {
-    const tree = await list.ready();
-    // Column headings are plain words: no help mark in any of them.
-    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Block', 'Hash', 'Proposer', 'Transactions', 'Time']);
-    assert.deepEqual(helpMarks(tree), []);
-    assert.deepEqual(find(bodyRows(tree)[0], withClass('name-tag')).map(text), ['Validator · Atlas']);
-    assert.equal(clean(find(tree, withClass('history-breadcrumb'))[0]), 'Overview / Blocks'); assert.deepEqual(headings(tree, 'h1'), ['Blocks']);
+    let tree = await list.ready();
+    // The top: the menu's word with its bubble and one plain sentence, no breadcrumb.
+    assert.deepEqual(headings(tree, 'h1'), ['Blocks ?']); assert.deepEqual(helpMarks(find(tree, withClass('page-head'))[0]), ['block']);
+    assert.equal(clean(find(tree, withClass('page-lede'))[0]), 'Each block is a batch of transactions added to the chain, newest first.');
+    assert.equal(find(tree, withClass('history-breadcrumb')).length, 0);
+    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Block', 'Hash ?', 'Produced by ?', 'Transactions', 'Time']);
+    assert.deepEqual(helpMarks(find(tree, node => node.type === 'thead')[0]), ['hash', 'proposer']);
+    assert.equal(bodyRows(tree).length, 25);
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
+    // Like Transactions: First and Previous on the left, Next and Last on the right.
+    assert.match(clean(find(tree, withClass('history-pagination'))[0]), /^First Previous Page 1 of 40 Next Last$/);
+    assert.deepEqual(find(find(tree, withClass('history-pagination'))[0], withClass('is-end'))[0].children.map(clean), ['Next', 'Last']);
+    // A validator is not tagged "Validator" on every row; a block with nothing in it shows a quiet 0.
+    assert.deepEqual(find(bodyRows(tree)[0], withClass('name-tag')).map(text), []);
+    assert.deepEqual(bodyRows(tree).slice(0, 2).map(row => find(row, withClass('block-cell-count'))[0].props.className), ['history-number block-cell-count', 'history-number block-cell-count is-zero']);
+    // On the first page, First and Previous cannot be used. They are marked unavailable but never disabled, so a
+    // button that was just pressed keeps the keyboard's focus; pressing one does nothing.
+    for (const label of ['First', 'Previous']) { const off = button(tree, label); assert.equal(off.props['aria-disabled'], 'true'); assert.equal('disabled' in off.props, false); off.props.onClick(); }
+    tree = list.render(); assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
+    assert.equal(button(tree, 'Next').props['aria-disabled'], undefined);
+    for (let step = 0; step < 3; step++) { button(tree, 'Next').props.onClick(); tree = await list.ready(); }
+    // The next press needs the archive's next hundred. While it loads, the page before stays on screen: the same
+    // rows, both pagers in place but unavailable, and the status line says what is happening. No spinner takes over.
+    button(tree, 'Next').props.onClick(); tree = list.render();
+    assert.equal(find(tree, node => node.type === 'main')[0].props['aria-busy'], true);
+    assert.equal(bodyRows(tree).length, 25); assert.equal(clean(find(bodyRows(tree)[0], withClass('block-cell-number'))[0]), '925');
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Loading blocks…'); assert.equal(find(tree, withClass('view-loading')).length, 0);
+    assert.equal(find(tree, withClass('history-pagination')).length, 2);
+    assert.ok(find(tree, node => node.type === 'button' && ['First', 'Previous', 'Next', 'Last'].includes(clean(node))).every(node => node.props['aria-disabled'] === 'true'));
+    assert.deepEqual(find(tree, withClass('activity-refreshing')).length, 1);
+    button(tree, 'Next').props.onClick(); tree = await list.ready();
+    // The fifth page of 25 is the first of the archive's second page of 100.
+    assert.deepEqual(reads, [null, '100']);
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 101–125 of 1,000 blocks');
+    assert.equal(clean(find(bodyRows(tree)[0], withClass('block-cell-number'))[0]), '900');
+    button(tree, 'Previous').props.onClick(); tree = await list.ready();
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 76–100 of 1,000 blocks');
+    button(tree, 'First').props.onClick(); tree = await list.ready();
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
     assertCalm(tree);
+    // Last: the archive numbers its blocks 1 to 1,000 with no gap, so the last page is blocks 25 down to 1, read by number.
+    assert.deepEqual(slotReads, []);
+    button(tree, 'Last').props.onClick(); tree = await list.ready(10);
+    assert.deepEqual(slotReads, Array.from({length: 25}, (_, i) => 25 - i));
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 976–1,000 of 1,000 blocks');
+    assert.deepEqual(bodyRows(tree).map(row => clean(find(row, withClass('block-cell-number'))[0])).slice(0, 2).concat(clean(find(bodyRows(tree).at(-1), withClass('block-cell-number'))[0])), ['25', '24', '1']);
+    assert.match(clean(find(tree, withClass('history-pagination'))[0]), /^First Previous Page 40 of 40 Next Last$/);
+    assert.equal(button(tree, 'Next').props['aria-disabled'], 'true'); assert.equal(button(tree, 'Last').props['aria-disabled'], 'true');
+    // Previous from there reads the page before it the same way.
+    slotReads.length = 0; button(tree, 'Previous').props.onClick(); tree = await list.ready(10);
+    assert.deepEqual([slotReads[0], slotReads.at(-1), slotReads.length], [50, 26, 25]);
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 951–975 of 1,000 blocks');
+    button(tree, 'First').props.onClick(); tree = await list.ready();
+    assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–25 of 1,000 blocks');
     // The list comes first; what the archive covers is one closed line after it.
     const main = find(tree, node => node.type === 'main')[0], order = main.children.map(node => node.props.className || node.type);
-    assert.deepEqual(order, ['history-breadcrumb', 'history-hero', 'history-pagination', 'history-table-wrap', 'history-pagination', 'history-coverage']);
+    assert.deepEqual(order, ['page-head', 'activity-toolbar', 'history-pagination activity-pagination', 'div', 'history-pagination activity-pagination', 'history-coverage']);
+    // The table sits in a plain holder that only dims while another page loads.
+    assert.deepEqual(main.children[3].children.map(node => node.props.className), ['history-table-wrap history-list-wrap']);
     assert.equal(main.children.at(-1).type, 'details');
   } finally { list.dispose(); }
 });
 
-test('the transactions page and a wallet activity page open with a breadcrumb and a title, then the list', async () => {
+test('on a phone the Blocks cards keep their two bubbles in a key row, and the pager is laid out as the Transactions one', async () => {
+  const css = await readFile(new URL('../src/explorer.css', import.meta.url), 'utf8');
+  const phone = [...css.matchAll(/@media screen and \(max-width:767px\)\{([\s\S]*?)\n\}/g)].map(match => match[1]).join('\n');
+  assert.match(phone, /\.history-block-table thead\{display:block\}/);
+  assert.match(phone, /\.history-block-table thead tr\{display:flex;/);
+  assert.match(phone, /\.history-block-table thead th\{display:none;/);
+  assert.match(phone, /\.history-block-table thead th\.has-hint\{display:block\}/);
+  const pager = /@media screen and \(max-width:660px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] || '';
+  assert.match(pager, /\.history-view>\.history-pagination\.activity-pagination>span\{grid-column:1\/-1;grid-row:1\}/);
+  assert.match(pager, /\.history-pagination-controls\{grid-row:2;display:grid;grid-template-columns:1fr 1fr/);
+});
+
+test('blockPageWindow cuts each archive page of 100 into four pages of 25', () => {
+  const first = {cursor: null, offset: 0, index: 0};
+  assert.deepEqual(blockPageWindow({stack: [first], part: 0, rows: 100, cursor: 'x', total: 1000}),
+    {part: 0, start: 0, end: 25, first: 1, last: 25, index: 0, hasPrevious: false, hasNext: true, pageCount: 40});
+  assert.deepEqual(blockPageWindow({stack: [first], part: -1, rows: 100, cursor: 'x'}),
+    {part: 3, start: 75, end: 100, first: 76, last: 100, index: 3, hasPrevious: true, hasNext: true, pageCount: null});
+  const second = {cursor: 'x', offset: 100, index: 4};
+  assert.deepEqual(blockPageWindow({stack: [first, second], part: 1, rows: 30, cursor: null, total: 130}),
+    {part: 1, start: 25, end: 30, first: 126, last: 130, index: 5, hasPrevious: true, hasNext: false, pageCount: 6});
+  assert.equal(blockPageWindow({stack: [first], part: 9, rows: 0}).first, 0);
+});
+
+test('the last Blocks pages are counted down from the tip, only for an archive with every block from 1 and no gap', async () => {
+  const whole = {indexed_from: 1, gaps: []};
+  assert.deepEqual(blockPageSlots({tip: 1000, coverage: whole, index: 39}), Array.from({length: 25}, (_, i) => 25 - i));
+  assert.deepEqual(blockPageSlots({tip: 1010, coverage: whole, index: 40}), Array.from({length: 10}, (_, i) => 10 - i));
+  assert.deepEqual(blockPageSlots({tip: 1000, coverage: whole, index: 0}).slice(0, 2), [1000, 999]);
+  assert.equal(blockPageSlots({tip: 1000, coverage: whole, index: 40}), null);
+  assert.equal(blockPageSlots({tip: 1000, coverage: {indexed_from: 5, gaps: []}, index: 0}), null);
+  assert.equal(blockPageSlots({tip: 1000, coverage: {indexed_from: 1, gaps: [{from: 3, to: 4}]}, index: 0}), null);
+  // Read two at a time; a block that does not match its number fails the whole page.
+  let open = 0, most = 0;
+  const client = {record: async (kind, slot) => { open++; most = Math.max(most, open); await tick(); open--; return {data: {slot}}; }};
+  assert.deepEqual((await readBlockSlots(client, [5, 4, 3, 2, 1], {gapMs: 0})).map(row => row.slot), [5, 4, 3, 2, 1]);
+  assert.equal(most, 2);
+  await assert.rejects(readBlockSlots({record: async () => ({data: {slot: 9}})}, [3], {gapMs: 0}));
+});
+
+test('the transactions page opens with its title, bubble and one sentence; a wallet activity page with the record heading', async () => {
   const records = [archived(1, 990, {amount: '200000000000'})];
   const page = (kind, pathname) => mount(React => {
     const View = createHistoryViews(React, 'Link', () => ({pathname, search: ''}), archiveClient(records), {api: liveApi([]), blockTimes: quietTimes(), kit: kitFor(React)});
@@ -568,22 +793,29 @@ test('the transactions page and a wallet activity page open with a breadcrumb an
   const all = page('transactions', '/transactions');
   try {
     const tree = await all.ready(), main = find(tree, node => node.type === 'main')[0];
-    assert.equal(clean(find(tree, withClass('history-breadcrumb'))[0]), 'Overview / Transactions');
-    assert.deepEqual([headings(tree, 'h1'), headings(tree, 'h2')], [['Transactions'], []]);
-    assert.deepEqual(main.children.map(node => node.props.className), ['history-breadcrumb', 'history-hero', 'activity-panel', 'history-coverage']);
-    assert.deepEqual(find(main.children[1], node => node.type === 'Link').length, 0, 'no links under the title');
+    assert.equal(find(tree, withClass('history-breadcrumb')).length, 0);
+    assert.deepEqual([headings(tree, 'h1'), headings(tree, 'h2')], [['Transactions ?'], []]);
+    assert.equal(clean(find(tree, withClass('page-lede'))[0]), 'Every transaction on Xeris, newest first.');
+    // No note about the archive follows the list.
+    assert.deepEqual(main.children.map(node => node.props.className), ['page-head', 'activity-panel']);
+    assert.deepEqual(find(main.children[0], node => node.type === 'Link').length, 0, 'no links under the title');
     assert.equal(find(tree, withClass('activity-actions')).length, 0, 'the whole-network list has no wallet filter');
-    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Transaction', 'Block', 'Time', 'Type', 'From', 'To', 'Amount', 'Outcome']);
-    assert.deepEqual(helpMarks(tree), []); assertCalm(tree);
+    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Transaction', 'Block', 'Time', 'Type ?', 'From', 'To', 'Amount', 'Outcome ?']);
+    assert.deepEqual(helpMarks(tree), ['transaction', 'transaction-type', 'outcome']); assertCalm(tree);
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), 'Showing 1–1 of 1 transaction');
+    // On a card the block number follows the time, and the type leads to the transaction.
+    const row = bodyRows(tree)[0];
+    assert.deepEqual(find(row, withClass('activity-card-block')).map(clean), ['Block 990']);
+    assert.deepEqual(find(row, withClass('activity-type')).map(node => node.props.to), ['/tx/' + signature(1)]);
   } finally { all.dispose(); }
   const wallet = page('address', '/history/address/' + WALLET);
   try {
-    const tree = await wallet.ready(), hero = find(tree, withClass('history-hero'))[0];
-    assert.equal(clean(find(tree, withClass('history-breadcrumb'))[0]), 'Overview / Activity for AAAAAAAAAAAA…AAAAAAAAAA');
+    const tree = await wallet.ready(), head = find(tree, withClass('record-head'))[0];
+    assert.deepEqual(headings(tree, 'h1'), ['Wallet transactions']);
+    assert.equal(clean(find(head, withClass('record-id'))[0]), WALLET);
     // One quiet text link is kept where it is useful: back to the wallet's balance.
-    assert.deepEqual(find(hero, node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/account/' + WALLET, 'Balance and wallet details']]);
-    assert.deepEqual(helpMarks(tree), []); assertCalm(tree);
+    assert.deepEqual(find(head, node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/balances', 'Back to Wallets'], ['/account/' + WALLET, 'Balance and wallet details']]);
+    assertCalm(tree);
   } finally { wallet.dispose(); }
 });
 
@@ -618,9 +850,8 @@ test('with no kit every maintained view renders, links and explains itself exact
 });
 
 test('the maintained views work with the real experience modules', async t => {
-  let modules;
-  try { modules = await Promise.all(['money-views', 'glossary', 'plain'].map(name => import(`../src/${name}.mjs`))); }
-  catch { t.skip('experience modules are not present'); return; }
+  // These modules are part of the tree: one that fails to load is a failure here, not a skipped test.
+  const modules = await Promise.all(['money-views', 'glossary', 'plain'].map(name => import(`../src/${name}.mjs`)));
   const [moneyViews, glossary, plain] = modules;
   const transfer = archived(1, 990, {to: VALIDATOR, amount: '200000000000'});
   const ui = mount(React => {
@@ -633,9 +864,10 @@ test('the maintained views work with the real experience modules', async t => {
     const tree = await ui.ready(), headline = find(tree, withClass('tx-headline'))[0];
     assert.deepEqual(links(headline, '/account/').map(node => node.props.to), ['/account/' + WALLET, '/account/' + VALIDATOR]);
     assert.match(text(headline), /200 XRS/); assert.deepEqual(find(headline, withClass('fiat')).map(text), ['$400.00']);
-    assert.deepEqual(find(tree, withClass('glossary-button')).map(node => node.props['aria-label']), ['What is Signature?', 'What is Signer?', 'What is Instruction?']);
-    assert.equal(clean(find(tree, withClass('tx-outcome'))[0]), 'This transaction went through.');
-    assert.equal(clean(find(tree, withClass('tx-story-status'))[0]), 'Confirmed');
+    assert.deepEqual(find(tree, withClass('glossary-button')).map(node => node.props['aria-label']),
+      ['What is Signature?', 'What is Confirmed?', 'What is Native transfer?', 'What is Signer?', 'What is Instruction?', 'What is System program?']);
+    assert.equal(find(tree, withClass('tx-outcome')).length, 0);
+    assert.equal(clean(find(tree, withClass('tx-story-status'))[0]), 'Confirmed ?');
     assert.doesNotMatch(text(tree), /≈|estimate/i);
   } finally { ui.dispose(); }
 });

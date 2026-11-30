@@ -17,6 +17,31 @@ export function retryAfterMilliseconds(value, now = Date.now()) {
     : /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(text) ? Date.parse(text) - now : NaN;
   return Number.isFinite(delay) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.ceil(delay))) : 0;
 }
+// A shared answer from the CDN can be some seconds old. Its age comes from the CDN's own Age
+// header, which counts seconds without any clock, and never from comparing the proxy's clock
+// with this browser's: a browser clock that runs fast would add its whole lead to every answer.
+// The proxy's read time (X-Xeris-Observed-At) is a cross-check only: an answer without it did
+// not come through the proxy, and the age is never taken as more than that time allows. No
+// answer is shared longer than 30 seconds, so a larger age is held to this limit. Without a
+// readable Age the answer counts as read just now, as every answer did before.
+export const MAX_ANSWER_AGE_MS = 32_000;
+// Kept verified copies: at most this many, this many characters in all, and none older than
+// 30 days once a newer read is written. The index may list more while copies are in use.
+const VERIFIED_ENTRIES = 200, VERIFIED_CHARS = 1_000_000, VERIFIED_MAX_AGE_MS = 30 * 86_400_000, VERIFIED_INDEX_LIMIT = 1000;
+// How long one live supply answer serves every caller, counted from the node's read of it.
+export const SUPPLY_REUSE_MS = 5_000;
+export function answerObservedAt(observed, age, now) {
+  const count = (value, pattern) => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return pattern.test(text) ? Number(text) : NaN;
+  };
+  const readAt = count(observed, /^\d{1,16}$/), seconds = count(age, /^\d{1,9}$/);
+  if (!Number.isSafeInteger(readAt) || readAt <= 0 || !Number.isSafeInteger(seconds)) return now;
+  let ageMs = Math.min(seconds * 1000, MAX_ANSWER_AGE_MS);
+  // A read time ahead of this clock says nothing (this clock may be slow); one behind it caps the age.
+  if (readAt <= now) ageMs = Math.min(ageMs, now - readAt);
+  return now - ageMs;
+}
 
 export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage} = {}) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Unknown network');
@@ -25,8 +50,62 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   const pending = new Map();
   const stalePaths = new Set();
   const retryNotBefore = new Map(), retryFailures = new Map();
+  // When the answer last returned for a path was read from the node, newest paths last.
+  const observedAt = new Map();
+  const noteObserved = (path, at) => {
+    observedAt.delete(path); observedAt.set(path, at);
+    if (observedAt.size > 100) observedAt.delete(observedAt.keys().next().value);
+  };
   if (cacheStorage === undefined) { try { cacheStorage = globalThis.localStorage; } catch { cacheStorage = null; } }
-  const cacheKey = path => `xeris:explorer:verified:v1:${network}:${encodeURIComponent(path)}`;
+  const cachePrefix = `xeris:explorer:verified:v1:${network}:`, cacheIndexKey = `xeris:explorer:verified-index:v1:${network}`;
+  const cacheKey = path => cachePrefix + encodeURIComponent(path);
+  // Every store on this origin shares one storage quota, so the kept copies are bounded: an
+  // index of [key, size, observedAtMs], oldest first, lets the oldest go first. A copy that is
+  // standing in for a failed read right now is never the one to go.
+  const cacheUsable = () => Boolean(cacheStorage?.getItem && cacheStorage.setItem && cacheStorage.removeItem);
+  const indexEntry = entry => Array.isArray(entry) && entry.length === 3 && typeof entry[0] === 'string' && entry[0].startsWith(cachePrefix) &&
+    Number.isSafeInteger(entry[1]) && entry[1] >= 0 && Number.isSafeInteger(entry[2]) && entry[2] >= 0;
+  // The first write of each page, or one that finds the index unreadable, also takes in copies the
+  // index does not list (kept before it existed, or by another tab at the same moment) and drops
+  // entries whose copy is gone. A storage that cannot list its keys is left to the index alone.
+  let cacheReconciled = false;
+  const readCacheIndex = () => {
+    let index = null;
+    try {
+      const raw = cacheStorage.getItem(cacheIndexKey);
+      const list = typeof raw === 'string' && raw.length <= 262_144 ? JSON.parse(raw) : null;
+      if (Array.isArray(list) && list.length <= VERIFIED_INDEX_LIMIT && list.every(indexEntry)) index = list;
+    } catch { index = null; }
+    if (index && cacheReconciled) return index;
+    cacheReconciled = true;
+    const known = new Map((index || []).map(entry => [entry[0], entry]));
+    try {
+      if (typeof cacheStorage.key !== 'function' || !Number.isSafeInteger(cacheStorage.length)) return index || [];
+      const present = [];
+      for (let i = 0; i < cacheStorage.length; i++) {
+        const key = cacheStorage.key(i);
+        if (typeof key === 'string' && key.startsWith(cachePrefix)) present.push(key);
+      }
+      return present.map(key => {
+        if (known.has(key)) return known.get(key);
+        const raw = cacheStorage.getItem(key);
+        const size = typeof raw === 'string' ? raw.length : 0;
+        // The envelope is written version, network, path, then observedAtMs, so its first match is the field.
+        const observed = typeof raw === 'string' ? /"observedAtMs":(\d{1,16})[,}]/.exec(raw) : null;
+        return [key, size, observed && Number.isSafeInteger(Number(observed[1])) ? Number(observed[1]) : 0];
+      }).sort((a, b) => a[2] - b[2]);
+    } catch { return index || []; }
+  };
+  const writeCacheIndex = index => { try { cacheStorage.setItem(cacheIndexKey, JSON.stringify(index)); } catch { /* Rebuilt from storage on the next page. */ } };
+  // Removes a kept copy and its index entry.
+  const forget = path => {
+    try { cacheStorage?.removeItem?.(cacheKey(path)); } catch { /* Storage is optional. */ }
+    try {
+      if (!cacheUsable()) return;
+      const key = cacheKey(path);
+      writeCacheIndex(readCacheIndex().filter(entry => entry[0] !== key));
+    } catch { /* The index is rebuilt from storage when it is wrong. */ }
+  };
   const exactKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
     Object.keys(value).sort().join(',') === [...keys].sort().join(',');
   const cached = path => {
@@ -42,7 +121,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
           typeof envelope.value !== 'object' || Array.isArray(envelope.value)) throw new Error('Invalid cache entry');
       return envelope;
     } catch {
-      try { cacheStorage?.removeItem?.(cacheKey(path)); } catch { /* Storage is optional. */ }
+      forget(path);
       return null;
     }
   };
@@ -50,13 +129,41 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     try {
       if (!cacheStorage?.setItem) return;
       const encoded = JSON.stringify({version:1, network, path, observedAtMs, value});
-      if (encoded.length <= 1_048_576) cacheStorage.setItem(cacheKey(path), encoded);
+      if (encoded.length > 1_048_576) return;
+      const key = cacheKey(path);
+      // A storage without the means to list or remove keeps today's plain write.
+      if (!cacheUsable()) { cacheStorage.setItem(key, encoded); return; }
+      const index = readCacheIndex().filter(entry => entry[0] !== key);
+      index.push([key, encoded.length, observedAtMs]);
+      index.sort((a, b) => a[2] - b[2]);
+      // Never given up: the copy being written, copies standing in for a failed read right now, and the
+      // network checkpoint. The checkpoint is read once per page, so it is soon the oldest copy; without it
+      // no kept copy can be trusted, and an outage would leave nothing to show at all.
+      const kept = new Set([key, cacheKey(checkpointPath), ...[...stalePaths].map(cacheKey)]);
+      let total = index.reduce((sum, entry) => sum + entry[1], 0);
+      // The oldest copy that may go; none when every copy left is the new one or in use.
+      const evict = () => {
+        const at = index.findIndex(entry => !kept.has(entry[0]));
+        if (at < 0) return false;
+        const [[old, size]] = index.splice(at, 1); total -= size;
+        try { cacheStorage.removeItem(old); } catch { /* Storage is optional. */ }
+        return true;
+      };
+      const oldest = now() - VERIFIED_MAX_AGE_MS;
+      while ((index.length > VERIFIED_ENTRIES || total > VERIFIED_CHARS ||
+          index.some(entry => entry[2] < oldest && !kept.has(entry[0]))) && evict());
+      // When the origin quota is full, give up older copies rather than starve the other stores.
+      for (;;) {
+        try { cacheStorage.setItem(key, encoded); break; }
+        catch { if (!evict()) { index.splice(index.findIndex(entry => entry[0] === key), 1); break; } }
+      }
+      writeCacheIndex(index);
     } catch { /* A full or unavailable cache never interrupts verified live reads. */ }
   };
   const retained = (path, retryAfterMs = 0) => {
     const value = cached(path);
     if (!value) return null;
-    stalePaths.add(path);
+    stalePaths.add(path); noteObserved(path, value.observedAtMs);
     try { onFreshness({state:'stale', observedAtMs:value.observedAtMs, path, retryAfterMs}); } catch { /* Presentation callbacks never invalidate verified data. */ }
     return value.value;
   };
@@ -66,15 +173,20 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   // pinned slot is still available from its live endpoint.
   const checkpointPath = network === 'mainnet' ? '/identity/checkpoint'
     : `/v2/block/slot/${NETWORKS[network].checkpointSlot}`;
-  async function read(path, {identityCheck = false, reportError = true, timeoutMs} = {}) {
+  // `retain: false` is for reads that are news or nothing (the network page's block pages): the
+  // answer is not written to storage, and a failed read gives no kept copy and says nothing
+  // about how fresh the rest of the site is. A copy kept by an earlier version is removed.
+  const unkept = new Set();
+  async function read(path, {identityCheck = false, reportError = true, timeoutMs, retain = true} = {}) {
     const context = getContext();
-    const pendingKey = path + (timeoutMs === undefined ? '' : `|deadline:${timeoutMs}`);
+    const pendingKey = path + (timeoutMs === undefined ? '' : `|deadline:${timeoutMs}`) + (retain ? '' : '|unkept');
+    if (!retain && !unkept.has(path)) { unkept.add(path); forget(path); }
     try {
       if (!identityCheck) await ready();
       if (bindingFailure) throw bindingFailure;
       const notBefore = retryNotBefore.get(path) || 0;
       if (notBefore > now()) {
-        const value = retained(path, notBefore - now());
+        const value = retain ? retained(path, notBefore - now()) : null;
         if (value) return value;
         throw retryFailures.get(path) || error(`${NETWORKS[network].name}: updates are temporarily delayed`,
           {code:'RATE_LIMITED', retryable:true, retryAfterMs:notBefore-now()});
@@ -120,11 +232,11 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             if (!result || typeof result !== 'object' || Array.isArray(result)) throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
             if (result.success === false || result.error) throw error(`${NETWORKS[network].name}: requested record is unavailable`, {code: 'RECORD_UNAVAILABLE'});
             const state = response.headers.get('x-xeris-data-state') === 'stale' ? 'stale' : 'live';
-            const headerTime = Number(response.headers.get('x-xeris-observed-at'));
-            const observedAtMs = Number.isSafeInteger(headerTime) && headerTime > 0 && headerTime <= now() ? headerTime : now();
-            stalePaths[state === 'stale' ? 'add' : 'delete'](path);
+            const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), response.headers.get('age'), now());
+            stalePaths[state === 'stale' ? 'add' : 'delete'](path); noteObserved(path, observedAtMs);
             retryNotBefore.delete(path); retryFailures.delete(path);
-            remember(path, result, observedAtMs);
+            if (retain) remember(path, result, observedAtMs);
+            // A good answer is news of the network whether or not a copy of it is kept.
             try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
             if (bindingFailure) throw bindingFailure;
             return result;
@@ -132,14 +244,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             if (reader) void reader.cancel().catch(() => {});
             if (cause?.code === 'NETWORK_MISMATCH') {
               bindingFailure = cause;
-              try { cacheStorage?.removeItem?.(cacheKey(path)); } catch { /* Storage is optional. */ }
+              forget(path);
             }
             const failure = cause instanceof ExplorerError ? cause :
               error(`${NETWORKS[network].name}: this data is currently unavailable`, {code: controller.signal.aborted ? 'TIMEOUT' : 'TRANSPORT_ERROR', retryable: true});
             if (failure.retryable && failure.retryAfterMs > 0) {
               retryNotBefore.set(path, now() + failure.retryAfterMs); retryFailures.set(path, failure);
             }
-            const previous = failure.retryable ? retained(path, failure.retryAfterMs) : null;
+            const previous = retain && failure.retryable ? retained(path, failure.retryAfterMs) : null;
             if (previous) return previous;
             throw failure;
           } finally { clearTimeout(timer); }
@@ -162,7 +274,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     catch {
       const mismatch = error('Network checkpoint mismatch; data display stopped', {code: 'NETWORK_MISMATCH'});
       bindingFailure = mismatch;
-      try { cacheStorage?.removeItem?.(cacheKey(checkpointPath)); } catch { /* Storage is optional. */ }
+      forget(checkpointPath);
       throw mismatch;
     }
   }
@@ -185,13 +297,31 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       const response = await read(path + '?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), optional ? {reportError: false} : {});
       if (!Array.isArray(response[key]) || response[key].length > 100) throw new Error('Invalid or oversized list response');
       rows.push(...response[key]);
-      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString()} registered tokens. Direct token links open exact records.` +
+      // The count is written in the explorer's own English form, never the device's: the page
+      // rewrites its numbers into the reader's chosen language, which may not be the device's.
+      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
         (response.omitted_count ? ` ${response.omitted_count} historical records are unavailable in this view.` : ''), context);
       if (!response.next_after) return rows;
       if (typeof response.next_after !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(response.next_after) || seen.has(response.next_after)) throw new Error('Incomplete list response');
       after = response.next_after; seen.add(after);
     }
     throw new Error('List exceeds the explorer display limit');
+  }
+  // The top-bar price and the page each read the supply feed, often a moment apart. The feed is
+  // good for 20 seconds from the node's read, and a shared CDN answer can already be some
+  // seconds into that, so a live answer is reused only while it is younger than a few seconds
+  // by the node's read time and has not expired by this clock. A kept copy is never reused, so
+  // every caller of a failing feed still asks again. The 10 and 15 second polls stay fresh.
+  let lastSupplyRead;
+  const SUPPLY_PATH = '/market/supply';
+  async function supplyRead() {
+    const last = lastSupplyRead, age = last ? now() - last.at : NaN;
+    if (last && !bindingFailure && !stalePaths.has(SUPPLY_PATH) && age >= 0 && age < Math.min(SUPPLY_REUSE_MS, Number(last.feed.expires_at_ms) - now()))
+      return last.feed;
+    const feed = await read(SUPPLY_PATH, {reportError: false, timeoutMs: supplyTimeoutMs});
+    lastSupplyRead = !stalePaths.has(SUPPLY_PATH) && feed && /^[0-9]{1,16}$/.test(feed.expires_at_ms)
+      ? {feed, at: observedAt.get(SUPPLY_PATH) ?? now()} : undefined;
+    return feed;
   }
   // optional: a background refresh whose failure must not raise a page notice.
   async function stats({optional = false} = {}) {
@@ -200,9 +330,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const result = {...response.data, num_validators: response.data.validator_count};
     if (network === 'mainnet') {
       try {
-        const supplyPath = '/market/supply';
-        const feed = await read(supplyPath, {reportError: false, timeoutMs: supplyTimeoutMs});
-        const retainedFeed = stalePaths.has(supplyPath);
+        const feed = await supplyRead();
+        const retainedFeed = stalePaths.has(SUPPLY_PATH);
         const market = feed.market;
         if (feed.schema_version !== '2' || feed.chain_id !== 'xeris-mainnet-v4' || feed.status !== 'ready' ||
             feed.supply?.basis !== 'unlocked_on_chain_v2' || !/^[0-9]+$/.test(feed.supply?.circulating_raw) ||
@@ -257,25 +386,27 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       : {data:[],basis:'unavailable',truncated:false},
     accountPrice: async () => {
       if (network !== 'mainnet') return null;
-      const path = '/market/supply';
-      const feed = await read(path, {reportError:false,timeoutMs:supplyTimeoutMs});
-      return stalePaths.has(path) ? validateStoredAccountPrice(feed, now()) : validateAccountPrice(feed, now());
+      const feed = await supplyRead();
+      return stalePaths.has(SUPPLY_PATH) ? validateStoredAccountPrice(feed, now()) : validateAccountPrice(feed, now());
     },
     blocks: async () => {
       const response = await read('/v2/blocks?page=1&page_size=10');
       if (!Array.isArray(response.data)) throw new Error('Invalid blocks response');
       return response.data.map(normalizeBlock);
     },
-    // A page of the node's newest blocks for the network page. It is a background read,
-    // so a failure stays quiet; `stale` says the answer is a kept copy, not a fresh one.
+    // A page of the node's newest blocks for the network page. It is a background read, so a
+    // failure stays quiet, and nothing of it is kept: an old page of blocks is of no use later.
+    // `stale` says the proxy itself answered with a copy it had kept, and `observedAtMs` is when
+    // the node was read for it (a shared answer can be seconds old).
     recentBlocks: async (page = 1, pageSize = 100) => {
       if (!Number.isInteger(page) || page < 1 || page > 10 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
         throw error('Invalid blocks page', {code: 'INVALID_REQUEST'});
       const path = `/v2/blocks?page=${page}&page_size=${pageSize}`;
-      const response = await read(path, {reportError: false});
+      const response = await read(path, {reportError: false, retain: false});
       if (!Array.isArray(response.data) || response.data.length > pageSize) throw error('Invalid blocks response', {code: 'INVALID_RESPONSE'});
       const total = response.pagination?.total;
-      return {blocks: response.data.map(normalizeBlock), total: Number.isSafeInteger(total) && total >= 0 ? total : null, stale: stalePaths.has(path)};
+      return {blocks: response.data.map(normalizeBlock), total: Number.isSafeInteger(total) && total >= 0 ? total : null, stale: stalePaths.has(path),
+        observedAtMs: observedAt.get(path) ?? now()};
     },
     block: async (slot, {optional = false} = {}) => {
       if (!/^\d{1,16}$/.test(String(slot)) || !Number.isSafeInteger(Number(slot))) throw error('Invalid block slot', {code: 'INVALID_IDENTIFIER'});

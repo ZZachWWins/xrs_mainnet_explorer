@@ -71,3 +71,41 @@ test('age proxy exposes only the fixed mainnet readonly endpoint without query o
   for(const path of ['/networks/testnet/history/accounts','/networks/mainnet/history/accounts?limit=100','/networks/mainnet/history/accounts?after=x'])assert.throws(()=>routeRequest(path));
   assert.throws(()=>routeRequest('/networks/mainnet/history/accounts','POST','{}'));
 });
+test('the top-bar price and the page share one live supply answer for a few seconds, never past its validity',async()=>{
+  const headers={'x-xeris-network':'mainnet','x-xeris-chain-id':'xeris-mainnet-v4'};
+  let clock=now,age=null,validity=20000,offline=false,dataState=null,supplyReads=0;
+  const fetchImpl=async url=>{
+    if(url.endsWith('/identity/checkpoint'))return new Response(JSON.stringify({success:true,data:{slot:27201,hash:'0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3'}}),{headers});
+    if(url.endsWith('/v2/stats'))return new Response(JSON.stringify({success:true,data:{current_slot:51000,validator_count:3}}),{headers});
+    if(url.endsWith('/market/supply')){
+      supplyReads++;if(offline)throw new TypeError('Synthetic outage');
+      const observed=clock-(age===null?0:Number(age)*1000);
+      const body={...feed,observed_at_ms:String(observed),expires_at_ms:String(observed+validity),
+        supply:{basis:'unlocked_on_chain_v2',circulating_raw:'200165828090408815'}};
+      return new Response(JSON.stringify(body),{headers:{...headers,'x-xeris-observed-at':String(observed),...(age===null?{}:{age}),...(dataState?{'x-xeris-data-state':dataState}:{})}});
+    }
+    throw new Error('Unexpected route');
+  };
+  const values=new Map(),cacheStorage={getItem:key=>values.has(key)?values.get(key):null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};
+  const api=createExplorerAPI('mainnet',{cacheStorage,fetchImpl,now:()=>clock});
+  // The page's statistics and the top-bar price a moment apart: one read.
+  assert.equal((await api.stats()).circulating_supply,'200165828090408815');
+  clock+=1200;assert.equal((await api.accountPrice()).observedAtMs,String(now));
+  assert.equal(supplyReads,1);
+  // The next poll, seconds later, reads the feed again.
+  clock+=4000;await api.accountPrice();assert.equal(supplyReads,2);
+  // A shared answer already 4 s old is reused for only one more second.
+  clock+=10_000;age='4';await api.stats();assert.equal(supplyReads,3);
+  clock+=900;await api.accountPrice();assert.equal(supplyReads,3);
+  clock+=200;await api.accountPrice();assert.equal(supplyReads,4);
+  // An answer that expires by this clock within the window is not handed out again.
+  clock+=10_000;age=null;validity=1000;await api.stats();clock+=1500;await api.accountPrice();assert.equal(supplyReads,6);
+  // A copy the proxy marks stale is never reused either, however recent its own time.
+  clock+=10_000;validity=20000;dataState='stale';
+  assert.equal((await api.stats()).supply_stale,true);clock+=500;await api.accountPrice();
+  assert.equal(supplyReads,8);dataState=null;
+  // A kept copy served during an outage is never reused: each caller asks the feed again.
+  clock+=10_000;offline=true;
+  assert.equal((await api.accountPrice()).stale,true);assert.equal((await api.stats()).supply_stale,true);
+  assert.equal(supplyReads,10);
+});

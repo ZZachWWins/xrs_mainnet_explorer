@@ -24,6 +24,8 @@ html[data-theme="light"]{
   background:var(--x-chart-surface);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .chart-frame-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 20px;margin:0 0 14px}
 .chart-frame-text{min-width:0;flex:1 1 260px}
+/* A chart's heading and the "?" that explains it, side by side. */
+.chart-title-row{display:flex;align-items:center;gap:2px;min-width:0}
 #root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 #root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
 .chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}
@@ -69,9 +71,6 @@ html[data-theme="light"]{
 .chart-spark-line{fill:none;stroke:var(--x-chart-muted);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .chart-marker{fill:var(--chart-ink);stroke:var(--x-chart-surface);stroke-width:2}
 .chart-ref-line{stroke:var(--x-chart-ref);stroke-width:1;shape-rendering:crispEdges}
-/* The average's label keeps a ring of card color, so it stays readable where the line crosses it. */
-.chart-ref-label{fill:var(--x-text-body);font:500 12px Inter,system-ui,sans-serif;paint-order:stroke;stroke:var(--x-chart-surface);stroke-width:4px;stroke-linejoin:round}
-.chart-ref-label .chart-num{font-weight:600;font-variant-numeric:tabular-nums}
 .chart-tick-mark,.chart-lane-key{fill:var(--chart-ink)}
 .chart-tick-mark.is-active{stroke:var(--x-chart-surface);stroke-width:2}
 .chart-crosshair{stroke:var(--x-chart-crosshair);stroke-width:1;shape-rendering:crispEdges;pointer-events:none}
@@ -82,12 +81,13 @@ html[data-theme="light"]{
 
 /* One horizontal bar split into shares, with 2px of card between the parts. */
 .chart-share-bar{display:flex;gap:2px;height:28px}
-.chart-share-part{display:flex;align-items:center;min-width:0;padding:0 8px;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
+/* On a touch screen the bar keeps its height and gains room above and below to be pressed. */
+@media(pointer:coarse){.chart-share .chart-plot{padding-block:8px}}
+.chart-share-part{min-width:0;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
 /* The part being read is lifted by a ring of card color and its own ink. */
 .chart-share-part.is-active{box-shadow:0 0 0 2px var(--x-chart-surface),0 0 0 4px var(--chart-ink)}
 /* The share bar's tooltip opens above it, so it never covers the legend it explains. */
 .chart-share .chart-tip{top:auto;bottom:calc(100% + 8px)}
-.chart-share-text{color:var(--chart-on);font:600 13px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* The tooltip: the value is the strong part, the name after it is quieter. */
 .chart-tip{position:absolute;top:8px;z-index:2;box-sizing:border-box;min-width:120px;max-width:min(280px,70%);padding:8px 12px;border:1px solid var(--x-chart-tip-edge);
@@ -96,13 +96,16 @@ html[data-theme="light"]{
 .chart-tip-row{display:flex;align-items:baseline;gap:8px;min-width:0}
 .chart-tip-value{color:var(--x-text);font:600 14px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .chart-tip-label{min-width:0;color:var(--x-text-dim);overflow-wrap:anywhere}
-.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;border-radius:1px;background:var(--chart-ink);transform:translateY(-4px)}
-.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--chart-ink)}
-.chart-key-dot{flex:none;display:block;overflow:visible}
+.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;background:var(--chart-ink);transform:translateY(-4px)}
+/* The key of a reference line, such as an average: the same thin neutral rule the plot draws. */
+.chart-key-ref{flex:none;display:inline-block;width:12px;height:1px;background:var(--x-chart-ref);transform:translateY(-4px)}
+.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;background:var(--chart-ink)}
+.chart-key-mark{flex:none;display:block;overflow:visible}
 
 .chart-legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:12px 0 0;padding:0;list-style:none}
 .chart-legend-item{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--x-text-body);font:500 14px/1.4 Inter,system-ui,sans-serif}
 .chart-legend-value{color:var(--x-text-dim);font-weight:400;font-variant-numeric:tabular-nums}
+.chart-legend-share{color:var(--x-text);font-weight:600;font-variant-numeric:tabular-nums}
 
 .chart-spark{min-width:0}
 .chart-empty{display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:var(--x-radius-small,4px);background:var(--x-bg-inset)}
@@ -118,7 +121,7 @@ html[data-theme="light"]{
 #root .chart-table thead th,.chart-table thead th{color:var(--x-text-dim);font-weight:500}
 #root .chart-table tbody th,.chart-table tbody th{color:var(--x-text);font-weight:500}
 .chart-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums}
-.chart-table-note{margin:10px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.chart-table-note{margin:10px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 
 @media(max-width:640px){
   .chart-frame{padding:16px 16px 18px}

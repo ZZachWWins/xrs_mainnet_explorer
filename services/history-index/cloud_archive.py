@@ -8,9 +8,11 @@ retains old public history marked stale, and disables the network-identity gate.
 import argparse
 import base64
 from collections import deque
+import datetime
 import hashlib
 import http.client
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
@@ -43,12 +45,56 @@ OPERATION_SECONDS = 300
 HASH = re.compile(r'^[0-9a-f]{64}$')
 ACCOUNT_QUERY_SECONDS = 2
 ACCOUNT_QUERY_VM_STEPS = 5_000_000
+# Requests answered at once, each on its own thread with its own read-only SQLite
+# snapshot. The unit allows 16 tasks (TasksMax); the refresh worker, its receipt
+# child and the accept loop need some of them. A request beyond the cap is answered
+# 503 with Retry-After straight away, so a slow route never queues the others.
+MAX_REQUESTS = 8
+# How long one connection may take in total to send its request, and again in
+# total to take its answer. Each is one deadline, not a timeout per read or write.
+REQUEST_SECONDS = 3
+# How long the accept loop spends answering a refused connection.
+REFUSE_SECONDS = 0.05
+RETRY_SECONDS = 2
 ACCOUNT = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
 SIGNATURE = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{64,88}$')
 RECEIPT_BATCH = 4
 RECEIPT_SECONDS = 4
 RECEIPT_RESPONSE = 256 * 1024
 RECEIPT_ID = 'xeris-archive-receipt-v1'
+DAILY_VERSION = 1
+# The first-recorded table behind /history/accounts is kept the same way as the daily
+# summary: built behind a watermark in bounded steps inside the refresh.
+ACCOUNTS_VERSION = 1
+ACCOUNTS_STEP_BLOCKS = 20_000
+ACCOUNTS_STEP_SECONDS = 3
+ACCOUNTS_CHUNK = 1000
+SYSTEM_ADDRESS = '1' * 32
+# Blocks the daily summary takes on in one refresh, and the time it may spend. The
+# first build over an existing archive therefore runs over several refreshes.
+DAILY_STEP_BLOCKS = 20_000
+DAILY_STEP_SECONDS = 3
+DAILY_CHUNK = 1000
+# More changed days than this in one refresh (after an offline import, say) rebuilds
+# the summary in bounded steps rather than recomputing every day at once.
+DAILY_MAX_CHANGED_DAYS = 64
+DAILY_MAX_SPAN = 10_000
+DAILY_OUTCOMES = ('confirmed', 'partial', 'failed', 'unknown')
+# Every kind wire.py names. A kind a later decoder adds is counted as well.
+DAILY_KINDS = ('native_transfer', 'token_transfer', 'token_mint', 'token_burn', 'contract_call',
+               'contract_deploy', 'wrap_xrs', 'unwrap_xrs', 'unparsed_instruction')
+DAILY_KIND = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
+DAILY_TOKEN = re.compile(r'^[\x21-\x7e]{1,128}$')
+DAILY_AMOUNT = re.compile(r'^(?:0|[1-9][0-9]{0,19})$')
+# Timestamps are milliseconds; a time in the year 10000 or later is not a day.
+DAILY_LAST_MS = 253_402_300_800_000
+# 2026-11-23T00:00:00Z, the day of block 1. An earlier time (a producer whose
+# clock reset after a reboot, say) is no day of this chain.
+DAILY_FIRST_MS = 1_795_392_000_000
+# A time further ahead of the block before it than this is not believed either,
+# so one block dated years ahead cannot add years of empty days. Only the first
+# block after a halt longer than this is affected; the next one compares with it.
+DAILY_LEAD_MS = 86_400_000
 
 
 class CursorError(ValueError):
@@ -162,6 +208,288 @@ def fetch_receipt(signature, slot, *, deadline):
     return value
 
 
+def plausible(stamp):
+    return type(stamp) is int and DAILY_FIRST_MS <= stamp < DAILY_LAST_MS
+
+
+def utc_day(stamp, previous=None):
+    """The UTC day of a block time, or None when the block has no usable time.
+
+    previous is the stored time of the block before it. It only counts when it is
+    plausible itself, so one bad time never takes the next block's day with it.
+    """
+    if not plausible(stamp) or plausible(previous) and stamp > previous + DAILY_LEAD_MS:
+        return None
+    return (datetime.date(1970, 1, 1) + datetime.timedelta(days=stamp // 86_400_000)).isoformat()
+
+
+def daily_figures(index, day):
+    """Recompute one day from its stored rows, or None when it holds no block.
+
+    Outcomes are counted as stored, and an unknown outcome is never counted as a
+    success: XRS moved sums only native transfers whose instruction is known to have
+    run. Active wallets are the transactions' signers, not every listed address.
+    """
+    first, last, count = index.db.execute(
+        'SELECT min(slot),max(slot),count(*) FROM daily_blocks WHERE day=?', (day,)).fetchone()
+    if not count:
+        return None
+    proposers = {}
+    for proposer, blocks in index.db.execute(
+            "SELECT json_extract(b.data,'$.proposer'),count(*) FROM daily_blocks d JOIN blocks b ON b.slot=d.slot "
+            'WHERE d.day=? GROUP BY 1', (day,)):
+        if type(proposer) is str and ACCOUNT.fullmatch(proposer):
+            proposers[proposer] = blocks
+    outcomes = dict.fromkeys(DAILY_OUTCOMES, 0)
+    kinds = dict.fromkeys(DAILY_KINDS, 0)
+    tokens, signers, moved, unknown = {}, set(), 0, 0
+    for (raw,) in index.db.execute(
+            'SELECT t.data FROM daily_blocks d JOIN transactions t ON t.slot=d.slot WHERE d.day=?', (day,)):
+        tx = json.loads(raw)
+        status = tx.get('status') if tx.get('status') in DAILY_OUTCOMES else 'unknown'
+        outcomes[status] += 1
+        if type(tx.get('signer')) is str and ACCOUNT.fullmatch(tx['signer']):
+            signers.add(tx['signer'])
+        ran = []
+        if status == 'partial':
+            try:
+                ran = [item['ok'] is True for item in tx['receipt']['evidence']['meta']['instructionOutcomes']]
+            except (KeyError, TypeError):
+                ran = []
+        seen = set()
+        for position, instruction in enumerate(tx.get('instructions') or []):
+            decoded = instruction.get('decoded') if type(instruction) is dict else None
+            decoded = decoded if type(decoded) is dict else {}
+            kind = decoded.get('type')
+            kind = kind if type(kind) is str and DAILY_KIND.fullmatch(kind) else 'unparsed_instruction'
+            seen.add(kind)
+            succeeded = status == 'confirmed' or position < len(ran) and ran[position]
+            amount = decoded.get('amount_raw')
+            if kind == 'native_transfer' and type(amount) is str and DAILY_AMOUNT.fullmatch(amount):
+                if succeeded:
+                    moved += int(amount)
+                elif status == 'unknown':
+                    unknown += int(amount)
+            token = decoded.get('token_id')
+            if kind == 'token_transfer' and type(token) is str and DAILY_TOKEN.fullmatch(token):
+                counted = tokens.setdefault(token, {'total': 0, 'confirmed': 0})
+                counted['total'] += 1
+                counted['confirmed'] += 1 if succeeded else 0
+        # A transaction counts once under each kind it contains.
+        for kind in seen:
+            kinds[kind] = kinds.get(kind, 0) + 1
+    new = index.db.execute('SELECT count(*) FROM daily_signers WHERE day=?', (day,)).fetchone()[0]
+    return {'day': day, 'first_slot': first, 'last_slot': last, 'blocks': count, 'proposers': proposers,
+            'transactions': {'total': sum(outcomes.values()), **outcomes}, 'kinds': kinds,
+            'xrs_moved_raw': str(moved), 'xrs_unknown_raw': str(unknown), 'token_transfers': tokens,
+            'active': len(signers), 'new': new}
+
+
+def stored_day(db, slot):
+    """The day of one stored block from its time and the time of the block before it.
+
+    False when the block is not stored at all.
+    """
+    row = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot=?", (slot,)).fetchone()
+    if row is None:
+        return False
+    previous = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot<? "
+                          'ORDER BY slot DESC LIMIT 1', (slot,)).fetchone()
+    return utc_day(row[0], previous[0] if previous else None)
+
+
+def update_daily(index, reorg_slot=None, budget=None):
+    """Bring the daily summary up to the blocks committed in this transaction.
+
+    The caller holds the writer transaction. Every block at or below the watermark
+    through_slot is counted. One call takes on at most DAILY_STEP_BLOCKS new blocks,
+    so the first build over a large existing archive runs over several refreshes,
+    and the route answers not ready until the watermark reaches the tip.
+    reorg_slot is the common ancestor when this refresh replaced blocks.
+    """
+    deadline = time.monotonic() + (DAILY_STEP_SECONDS if budget is None else budget)
+    revision = int(index.meta('revision') or 0)
+    state = parse(index.meta('daily_state') or 'null')
+    usable = (type(state) is dict and state.get('version') == DAILY_VERSION
+              and state.get('status') in ('building', 'ready') and type(state.get('through_slot')) is int
+              and type(state.get('revision')) is int)
+    # A replacement this call was not told about, or more than one, starts again.
+    if usable and state['revision'] != (revision - 1 if reorg_slot is not None else revision):
+        usable = False
+    db, changed = index.db, set()
+
+    def reset():
+        for table in ('daily', 'daily_blocks', 'daily_signers', 'daily_dirty'):
+            db.execute('DELETE FROM ' + table)
+        changed.clear()
+        return 0
+    through = state['through_slot'] if usable else reset()
+    if reorg_slot is not None and reorg_slot < through:
+        changed.update(day for (day,) in db.execute('SELECT DISTINCT day FROM daily_blocks WHERE slot>?', (reorg_slot,)))
+        db.execute('DELETE FROM daily_blocks WHERE slot>?', (reorg_slot,))
+        db.execute('DELETE FROM daily_signers WHERE slot>?', (reorg_slot,))
+        through = reorg_slot
+    # A block stored or removed below the watermark without a revision change (an
+    # offline backfill into a copied index, say) leaves the counted blocks short of
+    # the stored ones. Nothing else would ever notice, so count both and start again.
+    if through and (db.execute('SELECT count(*) FROM daily_blocks').fetchone()[0]
+                    != db.execute('SELECT count(*) FROM blocks WHERE slot<=?', (through,)).fetchone()[0]):
+        through = reset()
+    # Outcomes that arrived later, and times filled in later, for blocks already counted.
+    # Later blocks are counted with their current values when the watermark reaches them.
+    # A time filled in also decides whether the next block's time is believed.
+    dirty = set()
+    for (slot,) in db.execute('SELECT slot FROM daily_dirty WHERE slot<=? ORDER BY slot', (through,)).fetchall():
+        dirty.add(slot)
+        following = db.execute('SELECT min(slot) FROM blocks WHERE slot>?', (slot,)).fetchone()[0]
+        if following is not None and following <= through:
+            dirty.add(following)
+    for slot in sorted(dirty):
+        old = db.execute('SELECT day FROM daily_blocks WHERE slot=?', (slot,)).fetchone()
+        day = stored_day(db, slot)
+        if old:
+            changed.add(old[0])
+        if day is False:
+            db.execute('DELETE FROM daily_blocks WHERE slot=?', (slot,))
+            continue
+        changed.add(day)
+        db.execute('INSERT OR REPLACE INTO daily_blocks VALUES(?,?)', (slot, day))
+        db.execute('UPDATE daily_signers SET day=? WHERE slot=?', (day, slot))
+    db.execute('DELETE FROM daily_dirty')
+    if len(changed) > DAILY_MAX_CHANGED_DAYS:
+        through = reset()
+    taken = 0
+    while taken < DAILY_STEP_BLOCKS and time.monotonic() < deadline:
+        rows = db.execute("SELECT slot,json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot>? ORDER BY slot LIMIT ?",
+                          (through, min(DAILY_CHUNK, DAILY_STEP_BLOCKS - taken))).fetchall()
+        if not rows:
+            break
+        previous = db.execute("SELECT json_extract(data,'$.poh_timestamp') FROM blocks WHERE slot<? "
+                              'ORDER BY slot DESC LIMIT 1', (rows[0][0],)).fetchone()
+        previous, days = previous[0] if previous else None, {}
+        for slot, stamp in rows:
+            days[slot], previous = utc_day(stamp, previous), stamp
+        db.executemany('INSERT OR REPLACE INTO daily_blocks VALUES(?,?)', days.items())
+        # Blocks are taken in slot order, so the row kept is each signer's first signing.
+        db.executemany('INSERT OR IGNORE INTO daily_signers VALUES(?,?,?)', [
+            (signer, slot, days[slot]) for slot, signer in db.execute(
+                "SELECT slot,json_extract(data,'$.signer') FROM transactions WHERE slot>? AND slot<=? "
+                'ORDER BY slot,position', (through, rows[-1][0])).fetchall()
+            if type(signer) is str and ACCOUNT.fullmatch(signer)])
+        changed.update(days.values())
+        through, taken = rows[-1][0], taken + len(rows)
+    for day in sorted(day for day in changed if day is not None):
+        figures = daily_figures(index, day)
+        if figures is None:
+            db.execute('DELETE FROM daily WHERE day=?', (day,))
+        else:
+            db.execute('INSERT OR REPLACE INTO daily VALUES(?,?)', (day, h.canonical(figures)))
+    tip = db.execute('SELECT max(slot) FROM blocks').fetchone()[0]
+    undated = {'blocks': db.execute('SELECT count(*) FROM daily_blocks WHERE day IS NULL').fetchone()[0],
+               'transactions': db.execute('SELECT count(*) FROM daily_blocks d JOIN transactions t ON t.slot=d.slot '
+                                          'WHERE d.day IS NULL').fetchone()[0]}
+    state = {'version': DAILY_VERSION, 'status': 'ready' if tip is not None and through == tip else 'building',
+             'through_slot': through, 'tip_slot': tip, 'revision': revision, 'undated': undated}
+    index.setmeta('daily_state', h.canonical(state))
+    return state
+
+
+def daily_answer(index, coverage):
+    """The kept summary for one read snapshot, or None while it is not ready."""
+    state = parse(index.meta('daily_state') or 'null')
+    tip = coverage.get('tip')
+    if not (type(state) is dict and state.get('version') == DAILY_VERSION and state.get('status') == 'ready'
+            and tip and state.get('through_slot') == tip['slot'] and state.get('revision') == coverage.get('revision')):
+        progress = state if type(state) is dict else {}
+        return None, {'status': progress.get('status', 'building'),
+                      'complete_through_slot': progress.get('through_slot'), 'tip_slot': tip['slot'] if tip else None}
+    stored = [json.loads(raw) for (raw,) in index.db.execute('SELECT data FROM daily ORDER BY day')]
+    days = []
+    if stored:
+        first, last = (datetime.date.fromisoformat(stored[i]['day']) for i in (0, -1))
+        require(0 <= (last - first).days < DAILY_MAX_SPAN, 'daily summary span exceeds bound')
+        by_day = {value['day']: value for value in stored}
+        for offset in range((last - first).days + 1):
+            day = (first + datetime.timedelta(days=offset)).isoformat()
+            # A calendar day with no block at all is shown as an empty finished day.
+            value = by_day.get(day) or {
+                'day': day, 'first_slot': None, 'last_slot': None, 'blocks': 0, 'proposers': {},
+                'transactions': {'total': 0, **dict.fromkeys(DAILY_OUTCOMES, 0)},
+                'kinds': dict.fromkeys(DAILY_KINDS, 0), 'xrs_moved_raw': '0', 'xrs_unknown_raw': '0',
+                'token_transfers': {}, 'active': 0, 'new': 0}
+            value['finished'] = offset < (last - first).days
+            days.append(value)
+    return {'complete_through_slot': state['through_slot'], 'days': days, 'undated': state['undated']}, None
+
+
+def account_counts(db, through):
+    """Blocks, and address rows of transactions, at or below the watermark."""
+    return (db.execute('SELECT count(*) FROM blocks WHERE slot<=?', (through,)).fetchone()[0],
+            db.execute('SELECT count(*) FROM transactions t JOIN addresses a ON a.signature=t.signature '
+                       'WHERE t.slot<=?', (through,)).fetchone()[0])
+
+
+def update_accounts(index, reorg_slot=None, budget=None):
+    """Bring each address's first recorded slot up to the blocks of this transaction.
+
+    Follows update_daily: the caller holds the writer transaction, every block at or
+    below the watermark through_slot is counted, one call takes on at most
+    ACCOUNTS_STEP_BLOCKS new blocks, and the route answers not ready until the
+    watermark reaches the tip. An appearance is an address row of a transaction or a
+    block's proposer, as before; the system address is left out.
+    """
+    deadline = time.monotonic() + (ACCOUNTS_STEP_SECONDS if budget is None else budget)
+    revision = int(index.meta('revision') or 0)
+    state = parse(index.meta('accounts_state') or 'null')
+    usable = (type(state) is dict and state.get('version') == ACCOUNTS_VERSION
+              and state.get('status') in ('building', 'ready')
+              and all(type(state.get(key)) is int for key in ('through_slot', 'revision', 'blocks', 'appearances')))
+    # A replacement this call was not told about, or more than one, starts again.
+    if usable and state['revision'] != (revision - 1 if reorg_slot is not None else revision):
+        usable = False
+    db = index.db
+
+    def reset():
+        db.execute('DELETE FROM account_first')
+        return 0
+    through = state['through_slot'] if usable else reset()
+    if reorg_slot is not None and reorg_slot < through:
+        # Rows at or below the common ancestor are untouched by the replacement, and an
+        # address first seen there keeps that slot. Later ones are counted again.
+        db.execute('DELETE FROM account_first WHERE slot>?', (reorg_slot,))
+        through = reorg_slot
+    elif through and account_counts(db, through) != (state['blocks'], state['appearances']):
+        # A block or address row stored or removed below the watermark without a
+        # revision change (an offline import into a copied index, say). Start again.
+        through = reset()
+    taken = 0
+    while taken < ACCOUNTS_STEP_BLOCKS and time.monotonic() < deadline:
+        rows = db.execute("SELECT slot,json_extract(data,'$.proposer') FROM blocks WHERE slot>? ORDER BY slot LIMIT ?",
+                          (through, min(ACCOUNTS_CHUNK, ACCOUNTS_STEP_BLOCKS - taken))).fetchall()
+        if not rows:
+            break
+        first = {}
+        for slot, proposer in rows:
+            first.setdefault(proposer, slot)
+        for address, slot in db.execute(
+                'SELECT a.address,min(t.slot) FROM transactions t JOIN addresses a ON a.signature=t.signature '
+                'WHERE t.slot>? AND t.slot<=? GROUP BY a.address', (through, rows[-1][0])).fetchall():
+            if slot < first.get(address, slot + 1):
+                first[address] = slot
+        # Blocks are taken in slot order, so a row already kept is the earlier one.
+        db.executemany('INSERT OR IGNORE INTO account_first VALUES(?,?)', [
+            (address, slot) for address, slot in first.items()
+            if type(address) is str and ACCOUNT.fullmatch(address) and address != SYSTEM_ADDRESS])
+        through, taken = rows[-1][0], taken + len(rows)
+    tip = db.execute('SELECT max(slot) FROM blocks').fetchone()[0]
+    blocks, appearances = account_counts(db, through)
+    state = {'version': ACCOUNTS_VERSION, 'status': 'ready' if tip is not None and through == tip else 'building',
+             'through_slot': through, 'tip_slot': tip, 'revision': revision,
+             'blocks': blocks, 'appearances': appearances}
+    index.setmeta('accounts_state', h.canonical(state))
+    return state
+
+
 class CloudArchive:
     def __init__(self, index_path, ledger_path, roster_path, ruleset_path,
                  fetch_live=fetch_live, clock=time.time, fetch_receipt=None):
@@ -260,7 +588,7 @@ class CloudArchive:
         """Derive a stable byte anchor only from the supplied verified baseline."""
         with self.lock:
             self.metadata()
-            index = h.Index(self.index_path)
+            index = h.Index(self.index_path, daily=True)
             try:
                 require(index.block(h.CHECKPOINT_SLOT)['hash'] == h.CHECKPOINT_HASH, 'wrong baseline checkpoint')
                 existing = index.meta('cloud_anchor')
@@ -449,7 +777,7 @@ class CloudArchive:
         """One bounded transactional derived-index refresh; no L1 writes."""
         with self.lock:
             self.initialize()
-            index = h.Index(self.index_path)
+            index = h.Index(self.index_path, daily=True)
             try:
                 anchor = parse(index.meta('cloud_anchor'))
                 deadline = time.monotonic() + OPERATION_SECONDS
@@ -500,8 +828,10 @@ class CloudArchive:
                                 break
                             else:
                                 break
+                        reorg_slot = None
                         if change is not None:
                             index.replace_suffix(common['slot'], common['hash'], records[change:])
+                            reorg_slot = common['slot']
                         else:
                             for block, txs in records:
                                 index._put(block, txs)
@@ -521,6 +851,10 @@ class CloudArchive:
                         if receipt_refresh is not None:
                             index.setmeta('cloud_receipt_cursor', h.canonical(receipt_refresh['cursor']))
                             index.setmeta('cloud_receipt_refresh', h.canonical(receipt_refresh))
+                        # Same transaction as the blocks and outcomes it counts, and
+                        # before coverage, so one generation's summary and tip agree.
+                        self.keep_daily(index, reorg_slot)
+                        self.keep_accounts(index, reorg_slot)
                         verified = self.now()
                         next_anchor = boundaries[0] if len(boundaries) > STABLE_RECORDS else anchor
                         generation = {'tip': {'slot': last_slot, 'hash': last_hash},
@@ -542,6 +876,36 @@ class CloudArchive:
                     return generation
             finally:
                 index.close()
+
+    @staticmethod
+    def keep_daily(index, reorg_slot):
+        return CloudArchive.kept(index, update_daily, 'daily_state', DAILY_VERSION, reorg_slot)
+
+    @staticmethod
+    def keep_accounts(index, reorg_slot):
+        return CloudArchive.kept(index, update_accounts, 'accounts_state', ACCOUNTS_VERSION, reorg_slot)
+
+    @staticmethod
+    def kept(index, update, key, version, reorg_slot):
+        """Optional: a failure in a kept table is recorded and never fails the refresh.
+
+        Its writes roll back to a savepoint, it is marked unavailable (its route
+        answers not ready), and the next refresh rebuilds it in steps.
+        """
+        try:
+            with h.atomic(index.db):
+                return update(index, reorg_slot)
+        except Exception:
+            if not index.db.in_transaction:
+                # SQLite itself ended the refresh transaction (disk full, I/O
+                # error); carrying on would no longer commit as one step.
+                raise
+            try:
+                with h.atomic(index.db):
+                    index.setmeta(key, h.canonical({'version': version, 'status': 'unavailable'}))
+            except Exception:
+                pass
+            return None
 
     def checkpoint(self):
         # A healthy background publication can supersede a native read. Retry
@@ -630,6 +994,12 @@ class CloudArchive:
                 result['data'] = coverage
             elif kind == 'accounts':
                 result.update(self.accounts(index, coverage, limit, cursor))
+            elif kind == 'daily':
+                data, progress = daily_answer(index, coverage)
+                result['data'] = data
+                if data is None:
+                    result['daily'] = progress
+                    result['error'] = {'code': 'not_ready', 'message': 'The daily summary is not ready yet.'}
             elif kind in ('block', 'transaction'):
                 result['data'] = index.block(identifier) if kind == 'block' else index.transaction(identifier)
                 if kind == 'transaction' and result['data'] is not None:
@@ -668,9 +1038,10 @@ class CloudArchive:
     def accounts(self, index, coverage, limit, cursor):
         """Earliest indexed activity, never inferred wallet creation or balance.
 
-        Query-only on the existing coherent SQLite snapshot. A deterministic VM
-        budget and wall deadline protect the node host from growing scan cost.
-        No public request opens the ledger or materializes an unbounded list.
+        Pages through the first-recorded table the refresh keeps; no request scans
+        blocks or addresses. While that table is still being built for the current
+        tip, the answer is "not ready" at once. A deterministic VM budget and wall
+        deadline still bound the page read.
         """
         self.validate_cursor(index, 'accounts', None, cursor)
         tip, before = coverage['tip'], None
@@ -681,26 +1052,32 @@ class CloudArchive:
         common = {'basis': 'earliest_indexed_activity', 'snapshot_tip': tip}
         if not tip:
             return {**common, 'data': [], 'cursor': None, 'truncated': False}
+        state = parse(index.meta('accounts_state') or 'null')
+        current = coverage['tip']
+        if not (type(state) is dict and state.get('version') == ACCOUNTS_VERSION and state.get('status') == 'ready'
+                and current and state.get('through_slot') == current['slot']
+                and state.get('revision') == coverage.get('revision')):
+            progress = state if type(state) is dict else {}
+            return {'data': None, 'accounts': {'status': progress.get('status', 'building'),
+                                               'complete_through_slot': progress.get('through_slot'),
+                                               'tip_slot': current['slot'] if current else None},
+                    'error': {'code': 'not_ready', 'message': 'First recorded activity is not ready yet.'}}
         deadline, steps = time.monotonic() + ACCOUNT_QUERY_SECONDS, 0
         def progress():
             nonlocal steps
             steps += 1000
             return int(steps > ACCOUNT_QUERY_VM_STEPS or time.monotonic() >= deadline)
+        # The table is kept at the current tip. Rows first seen after a cursor's own
+        # tip are left out, so a later page keeps the snapshot its first page had.
+        query = ("SELECT f.address,f.slot AS first_seen_slot,json_extract(b.data,'$.poh_timestamp') AS stamp "
+                 'FROM account_first f LEFT JOIN blocks b ON b.slot=f.slot WHERE f.slot<=? ')
+        params = [tip['slot']]
+        if before:
+            query += 'AND (f.slot,f.address)>(?,?) '
+            params.extend(before)
         index.db.set_progress_handler(progress, 1000)
         try:
-            rows = index.db.execute('''WITH appearances AS (
-                SELECT a.address,t.slot FROM addresses a JOIN transactions t USING(signature) WHERE t.slot<=?
-                UNION ALL SELECT json_extract(data,'$.proposer'),slot FROM blocks WHERE slot<=?
-              ), first_seen AS (
-                SELECT address,min(slot) AS first_seen_slot FROM appearances
-                WHERE address IS NOT NULL AND address!=? GROUP BY address
-              ) SELECT f.address,f.first_seen_slot,json_extract(b.data,'$.poh_timestamp') AS stamp
-                FROM first_seen f JOIN blocks b ON b.slot=f.first_seen_slot
-                WHERE (? IS NULL OR f.first_seen_slot>? OR (f.first_seen_slot=? AND f.address>?))
-                ORDER BY f.first_seen_slot,f.address LIMIT ?''',
-                (tip['slot'], tip['slot'], '1' * 32,
-                 before[0] if before else None, before[0] if before else None,
-                 before[0] if before else None, before[1] if before else None, limit + 1)).fetchall()
+            rows = index.db.execute(query + 'ORDER BY f.slot,f.address LIMIT ?', (*params, limit + 1)).fetchall()
         finally:
             index.db.set_progress_handler(None, 0)
         require(time.monotonic() < deadline, 'account query exceeded time bound')
@@ -742,13 +1119,16 @@ class CloudArchive:
                 require(set(params) == {'q'}, 'search query required')
                 result = self.historical('search', params['q'][0])
                 return (404 if result.get('data') is None else 200), result
-            match = re.fullmatch(r'/history/(coverage|blocks|transactions|block|transaction|address|accounts)(?:/([A-Za-z0-9_-]{1,128}))?', url.path)
+            match = re.fullmatch(r'/history/(coverage|blocks|transactions|block|transaction|address|accounts|daily)(?:/([A-Za-z0-9_-]{1,128}))?', url.path)
             if not match:
                 return 404, {'error': 'Unknown history endpoint'}
             kind, identifier = match.groups()
             require((identifier is not None) == (kind in ('block', 'transaction', 'address')), 'invalid identifier')
             require(not params or kind in ('blocks', 'transactions', 'address', 'accounts'), 'cursor not supported')
             result = self.historical(kind, identifier, cursor=params.get('cursor', [None])[0])
+            if kind in ('daily', 'accounts') and result['data'] is None:
+                # Not built yet (or being rebuilt): a temporary state, not a missing record.
+                return 503, result
             return (404 if result.get('data') is None else 200), result
         except CursorError as error:
             return error.status, {'error': {'code': 'cursor_expired' if error.status == 410 else 'invalid_cursor',
@@ -757,20 +1137,101 @@ class CloudArchive:
             return 503, {'error': 'Archive request unavailable'}
 
 
-def serve(archive):
-    def worker():
-        while True:
-            try:
-                archive.refresh()
-            except Exception:
-                print('Archive refresh unavailable; existing history retained as stale.', flush=True)
-            time.sleep(REFRESH_SECONDS)
-    threading.Thread(target=worker, daemon=True).start()
+def answer(status, value):
+    """The bytes and headers of one reply; every 503 asks the reader to wait and retry."""
+    raw = h.canonical(value).encode()
+    if len(raw) > MAX_RESPONSE:
+        status, raw = 503, b'{"error":"Response exceeds public bound"}'
+    headers = {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
+               'Cache-Control': 'no-store', 'X-Xeris-Network': 'mainnet',
+               'X-Xeris-Chain-Id': h.CHAIN, 'Connection': 'close'}
+    if status == 503:
+        headers['Retry-After'] = str(RETRY_SECONDS)
+    return status, headers, raw
 
+
+class BoundedServer(ThreadingHTTPServer):
+    """One thread per request, never more than `slots` at once.
+
+    Safe because every request opens and closes its own read-only SQLite snapshot,
+    and the refresh worker writes on its own thread under its own lock.
+    """
+    daemon_threads = True
+    # Nothing waits for request threads on close; each ends with its socket timeout.
+    block_on_close = False
+
+    def __init__(self, address, handler, slots=MAX_REQUESTS):
+        self.slots = threading.BoundedSemaphore(slots)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.refuse(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            # No thread started, so nothing else would give the slot back.
+            self.slots.release()
+            self.shutdown_request(request)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def refuse(self, request):
+        """Answer 503 on the accept loop itself, spending at most a few milliseconds."""
+        _status, headers, raw = answer(503, {'error': 'Archive busy'})
+        head = 'HTTP/1.0 503 Service Unavailable\r\n' + ''.join(
+            f'{key}: {value}\r\n' for key, value in headers.items()) + '\r\n'
+        try:
+            request.settimeout(REFUSE_SECONDS)
+            # Read what has arrived of the request first: closing a socket with unread
+            # bytes resets it, and the reader would then lose the answer.
+            try:
+                request.recv(65536)
+            except OSError:
+                pass
+            request.sendall(head.encode('ascii') + raw)
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
+
+class DeadlineReader(io.RawIOBase):
+    """Reads from a socket under one deadline for the whole request.
+
+    A socket timeout applies to each receive, so a client sending a byte now and then
+    would never reach it and would keep its slot for as long as it liked. Every
+    receive here gets only the time left, and none starts once the deadline passed.
+    """
+
+    def __init__(self, connection, deadline, clock=time.monotonic):
+        self.connection, self.deadline, self.clock = connection, deadline, clock
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        left = self.deadline - self.clock()
+        if left <= 0:
+            raise TimeoutError('request deadline passed')
+        self.connection.settimeout(left)
+        return self.connection.recv_into(buffer)
+
+
+def make_server(archive, address=('127.0.0.1', 56003), slots=MAX_REQUESTS):
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
-            self.connection.settimeout(3)
+            self.connection.settimeout(REQUEST_SECONDS)
+            # Replace the plain reader, closing it so the socket is not held open.
+            self.rfile.close()
+            self.rfile = io.BufferedReader(DeadlineReader(self.connection, time.monotonic() + REQUEST_SECONDS))
 
         def log_message(self, *_args):
             pass
@@ -782,20 +1243,31 @@ def serve(archive):
             self.reply(*archive.dispatch(self.path, 'POST'))
 
         def reply(self, status, value):
-            raw = h.canonical(value).encode()
-            if len(raw) > MAX_RESPONSE:
-                status, raw = 503, b'{"error":"Response exceeds public bound"}'
+            status, headers, raw = answer(status, value)
             self.send_response(status)
-            for key, val in {'Content-Type': 'application/json', 'Content-Length': str(len(raw)),
-                             'Cache-Control': 'no-store', 'X-Xeris-Network': 'mainnet',
-                             'X-Xeris-Chain-Id': h.CHAIN, 'Connection': 'close'}.items():
+            for key, val in headers.items():
                 self.send_header(key, val)
+            # The answer has its own deadline; a send's timeout bounds that whole send.
+            deadline = time.monotonic() + REQUEST_SECONDS
+            self.connection.settimeout(REQUEST_SECONDS)
             self.end_headers()
+            self.connection.settimeout(max(0.001, deadline - time.monotonic()))
             self.wfile.write(raw)
             self.close_connection = True
 
-    server = HTTPServer(('127.0.0.1', 56003), Handler)
-    server.serve_forever(poll_interval=0.5)
+    return BoundedServer(address, Handler, slots)
+
+
+def serve(archive):
+    def worker():
+        while True:
+            try:
+                archive.refresh()
+            except Exception:
+                print('Archive refresh unavailable; existing history retained as stale.', flush=True)
+            time.sleep(REFRESH_SECONDS)
+    threading.Thread(target=worker, daemon=True).start()
+    make_server(archive).serve_forever(poll_interval=0.5)
 
 
 if __name__ == '__main__':

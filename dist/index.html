@@ -1,16 +1,29 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens.">
-<link rel="icon" href="/favicon.ico"><link rel="modulepreload" href="/assets/explorer-ui.js?boot=1"><link rel="modulepreload" href="/network.mjs"><link rel="modulepreload" href="/accounts.mjs"><link rel="modulepreload" href="/explorer-api.mjs"><link rel="modulepreload" href="/view-loaders.mjs"><link rel="modulepreload" href="/navigation.mjs"><link rel="modulepreload" href="/history-client.mjs"><link rel="modulepreload" href="/history-views.mjs"><link rel="modulepreload" href="/activity.mjs"><link rel="modulepreload" href="/chain-time.mjs"><link rel="modulepreload" href="/numbers.mjs"><link rel="modulepreload" href="/experience.mjs"><link rel="modulepreload" href="/connection-recovery.mjs"><link rel="modulepreload" href="/money.mjs"><link rel="modulepreload" href="/money-views.mjs"><link rel="modulepreload" href="/rates.mjs"><link rel="modulepreload" href="/theme.mjs"><link rel="modulepreload" href="/i18n.mjs"><link rel="modulepreload" href="/glossary.mjs"><link rel="modulepreload" href="/plain.mjs"><link rel="modulepreload" href="/labels.mjs"><link rel="modulepreload" href="/footer.mjs"><link rel="modulepreload" href="/site-links.mjs"><link rel="modulepreload" href="/currencies.mjs"><link rel="modulepreload" href="/languages.mjs"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+<meta name="color-scheme" content="dark light">
+<title data-preview="title">Xeris Explorer</title>
+<meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens." data-preview="description">
+<meta name="theme-color" content="#010414">
+<meta property="og:site_name" content="Xeris Explorer">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Xeris Explorer" data-preview="og:title">
+<meta property="og:description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens." data-preview="og:description">
+<!--preview:og:url-->
+<meta property="og:image" content="https://explorer.xerisweb.com/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Xeris Explorer. Look up any wallet, transaction, block or token on the Xeris network.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico"><link rel="modulepreload" href="/assets/explorer-ui.js?boot=1"><link rel="modulepreload" href="/network.mjs"><link rel="modulepreload" href="/accounts.mjs"><link rel="modulepreload" href="/explorer-api.mjs"><link rel="modulepreload" href="/view-loaders.mjs"><link rel="modulepreload" href="/navigation.mjs"><link rel="modulepreload" href="/history-client.mjs"><link rel="modulepreload" href="/history-views.mjs"><link rel="modulepreload" href="/activity.mjs"><link rel="modulepreload" href="/chain-time.mjs"><link rel="modulepreload" href="/numbers.mjs"><link rel="modulepreload" href="/experience.mjs"><link rel="modulepreload" href="/connection-recovery.mjs"><link rel="modulepreload" href="/page-kit.mjs"><link rel="modulepreload" href="/money.mjs"><link rel="modulepreload" href="/money-views.mjs"><link rel="modulepreload" href="/rates.mjs"><link rel="modulepreload" href="/theme.mjs"><link rel="modulepreload" href="/i18n.mjs"><link rel="modulepreload" href="/glossary.mjs"><link rel="modulepreload" href="/plain.mjs"><link rel="modulepreload" href="/labels.mjs"><link rel="modulepreload" href="/footer.mjs"><link rel="modulepreload" href="/site-links.mjs"><link rel="modulepreload" href="/currencies.mjs"><link rel="modulepreload" href="/languages.mjs"><link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin.woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
 <script src="/theme-core.js"></script><link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script src="/startup-guard.js"></script><script type="module" src="/bootstrap.mjs"></script>
 </head><body class="bg-brand-navy text-text-body antialiased">
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>
 <header class="network-bar"><div class="network-identification"><span class="network-price" id="network-price" hidden></span><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness"></span></div>
-<div class="network-audit" aria-label="Security audit status"><strong>SECURITY AUDITED</strong><span>Built on the CertiK-audited Xeris L1 core.</span></div>
 <div class="quick-controls" id="quick-controls"></div></header>
 <div class="data-notice" id="data-notice" role="status" hidden></div>
-<main class="startup-loader" id="startup-loader" tabindex="-1" role="status" aria-live="polite"><span class="loading-ring" aria-hidden="true"></span><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></main>
+<main class="startup-loader" id="startup-loader" tabindex="-1"><span class="loading-ring" aria-hidden="true"></span><div class="startup-status" role="status" aria-live="polite"><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></div></main>
 <div id="root" aria-busy="true"></div>
 <footer class="site-footer" id="site-footer"><div id="site-footer-content"></div>
 <div class="footer-network" id="footer-network"><span class="footer-network-label">Network</span><div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="mainnet" aria-pressed="true">Mainnet Beta</button><button type="button" data-network="testnet" aria-pressed="false">Testnet</button></div></div></footer>

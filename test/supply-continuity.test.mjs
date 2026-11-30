@@ -37,7 +37,8 @@ test('short transport outages keep the last exact circulation visible after its 
 
 test('wrong-chain or malformed supply immediately clears a still-valid previous observation',async()=>{
   for(const mode of ['wrong-chain','malformed']){
-    const f=fixture();await f.api.stats();f.setMode(mode);
+    // A moment later than the reuse window, so the next read reaches the feed again.
+    const f=fixture();await f.api.stats();f.setMode(mode);f.setClock(15_000);
     assert.equal((await f.api.stats()).circulating_supply,undefined);
     f.setMode('offline');
     assert.equal((await f.api.stats()).circulating_supply,undefined);

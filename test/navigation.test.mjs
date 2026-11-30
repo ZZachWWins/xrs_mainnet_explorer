@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {fittingHint, searchDestination} from '../src/navigation.mjs';
 test('search routes exact identifiers without a remote discovery request',()=>{
   assert.equal(searchDestination(' 027201 '),'/block/27201');
@@ -12,7 +13,7 @@ test('ambiguous, oversized, unsafe and malformed search terms remain in the form
   for(const [value,scope] of [['plain','auto'],['<script>','token'],['../../path','contract'],['https://other.example','token'],['9007199254740992','block'],['0invalid','account'],['x'.repeat(129),'token']])assert.throws(()=>searchDestination(value,scope));
 });
 
-import {createNavigation,activeSection,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
+import {createNavigation,activeSection,pageTitle,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
 import {readFile} from 'node:fs/promises';
 // Tests of the shared header run on Testnet unless they name a network; null leaves it unnamed.
 function navigationHarness(pathname='/',network='testnet') {
@@ -30,6 +31,19 @@ function navigationHarness(pathname='/',network='testnet') {
 function nodes(tree,predicate){return tree&&typeof tree==='object'?[...(predicate(tree)?[tree]:[]),...(tree.children||[]).flatMap(child=>nodes(child,predicate))]:[];}
 const one=(tree,predicate)=>{const result=nodes(tree,predicate);assert.equal(result.length,1);return result[0];};
 const click=(detail=0,extra={})=>({button:0,detail,...extra});
+test('a pool page lights Pools when it was opened from Pools or is the price pool; any other contract lights Contracts',()=>{
+  const pool='/contract/xrs-xusdc-mainnet-v1',other='/contract/some-other-contract';
+  assert.equal(activeSection(pool),'/pools');assert.equal(activeSection(pool,{from:'pools'}),'/pools');
+  // Opened from the Contracts list, the same page belongs to Contracts, as its own back link says.
+  assert.equal(activeSection(pool,{from:'contracts'}),'/contracts');
+  assert.equal(activeSection(other),'/contracts');assert.equal(activeSection(other,{from:'contracts'}),'/contracts');
+  assert.equal(activeSection(other,{from:'pools'}),'/pools');
+  for(const odd of [undefined,null,7,'elsewhere',{}])assert.equal(activeSection(other,{from:odd}),'/contracts');
+  // The header reads where the page was opened from off the link that led there.
+  const harness=navigationHarness(other,'mainnet');harness.location.state={from:'pools'};
+  const lit=nodes(harness.render(),node=>node.type==='Link'&&node.props['aria-current']);
+  assert.deepEqual(lit.map(node=>[node.props.to,node.props['aria-current']]),[['/pools','location']]);
+});
 test('detail routes retain section context without claiming a parent link is the current page',()=>{
   for(const [path,section] of [['/block/27201','/'],['/tx/signature','/transactions'],['/account/owner','/balances'],['/token/xeris_usdc','/tokens'],['/contract/pool','/contracts'],['/pools','/pools'],['/stats','/stats'],['/unknown',null]]) {
     assert.equal(activeSection(path),section);
@@ -47,14 +61,52 @@ test('Escape closes an open menu and returns focus; a closed menu does not captu
   tree.props.onKeyDown({key:'Escape',preventDefault(){prevented++;}});tree=harness.render();
   assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-expanded'],false);assert.equal(focused,1);assert.equal(prevented,1);
 });
-test('only explicit keyboard route selection focuses content and polling rerenders never refocus',()=>{
-  const original=globalThis.document,calls=[];globalThis.document={getElementById:id=>{assert.equal(id,'explorer-content');return{focus:options=>calls.push(options)};}};
+test('a keyboard page change, or one that took the focused control with it, focuses the content; a first load and polling never do',()=>{
+  const original=globalThis.document,calls=[],body={},link={isConnected:true};let active=body;
+  globalThis.document={body,title:'',get activeElement(){return active;},getElementById:id=>{assert.equal(id,'explorer-content');return{focus:options=>calls.push(options)};}};
   try {
+    // An ordinary first load: nothing is focused and the page takes no focus.
     const harness=navigationHarness();let tree=harness.render();assert.equal(calls.length,0);
+    active=link;
     one(tree,node=>node.type==='Link'&&node.props.to==='/tokens').props.onClick(click());harness.location.pathname='/tokens';tree=harness.render();assert.deepEqual(calls,[{preventScroll:true}]);
     harness.render();harness.render();assert.equal(calls.length,1);
+    // A mouse click on a link that stays on the page keeps focus where it is.
     one(tree,node=>node.type==='Link'&&node.props.to==='/pools').props.onClick(click(1));harness.location.pathname='/pools';tree=harness.render();assert.equal(calls.length,1);
     one(tree,node=>node.type==='Link'&&node.props.to==='/contracts').props.onClick(click(0,{metaKey:true}));harness.location.pathname='/contracts';harness.render();assert.equal(calls.length,1);
+    // On a phone the sections sit in a menu that closes when one is chosen. The tapped link is hidden with the
+    // menu, so a tap there (or a screen reader's double tap) hands focus to the new page as the keyboard does.
+    one(tree,node=>node.props.className==='explorer-menu').props.onClick();tree=harness.render();
+    one(tree,node=>node.type==='Link'&&node.props.to==='/stats').props.onClick(click(1));harness.location.pathname='/stats';tree=harness.render();assert.equal(calls.length,2);
+    // The same tap with the menu closed (the desktop row of links) leaves focus on the link, as before.
+    one(tree,node=>node.type==='Link'&&node.props.to==='/tokens').props.onClick(click(1));harness.location.pathname='/tokens';tree=harness.render();assert.equal(calls.length,2);
+    calls.length=1;
+    // A link inside the old page was followed and went with it: focus is nowhere, so it moves to the new content.
+    active=body;harness.location.pathname='/account/owner';harness.render();assert.equal(calls.length,2);
+    active={isConnected:false};harness.location.pathname='/tx/signature';harness.render();assert.equal(calls.length,3);
+    active=body;harness.render();assert.equal(calls.length,3);
+  } finally {if(original===undefined)delete globalThis.document;else globalThis.document=original;}
+});
+test('the browser tab names the page: a section, a record, or the site itself on the overview',()=>{
+  const WALLET='8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj',SIG='4X7ngt3tpK7KzymDm3YH6ZKcPJ8oAuF6h9mijty188evNrUirKB3v6D87pe4jFKow8DRuLaTAdvT4k6bJMepAcU9';
+  const count=value=>value.toLocaleString('en-US');
+  for(const [path,title] of [['/',null],['/transactions','Transactions'],['/history/blocks','Blocks'],['/history','Blocks'],['/history/transactions','Transactions'],['/balances','Wallets'],
+    ['/tokens','Tokens'],['/tokens/','Tokens'],['/pools','Pools'],['/validators','Validators'],['/contracts','Contracts'],['/stats','Network'],['/watchlist','Watchlist'],
+    ['/account/'+WALLET,'Wallet 8TfDYQ…gAr8Tj'],['/history/address/'+WALLET,'Wallet 8TfDYQ…gAr8Tj'],['/tx/'+SIG,'Transaction 4X7ngt…epAcU9'],['/history/transaction/'+SIG,'Transaction 4X7ngt…epAcU9'],
+    ['/block/186363','Block 186,363'],['/history/block/186363','Block 186,363'],['/block/'+'ab12'.repeat(16),'Block ab12ab…12ab12'],['/block/0','Block 0'],
+    ['/token/xeris_usdc','Token xeris_usdc'],['/contract/xrs-xusdc-mainnet-v1','Contract xrs-xu…net-v1'],['/validator/'+WALLET,'Validator 8TfDYQ…gAr8Tj'],
+    ['/account/%E0%A4%A','Wallet'],['/account/a%20b','Wallet'],['/nope','Page not found'],['/account','Page not found'],['/account/a/b','Page not found']])
+    assert.equal(pageTitle(path,{count}),title,path);
+  assert.equal(pageTitle('/contract/xrs-xusdc-mainnet-v1'),'Contract xrs-xu…net-v1');
+  assert.equal(pageTitle('/block/186363'),'Block 186363');
+  for(const odd of [null,undefined,7,'','x'.repeat(401)])assert.equal(pageTitle(odd),null);
+  // The header writes the name into the tab on every page change, ahead of the site's own name for that network.
+  const original=globalThis.document,body={};globalThis.document={body,title:'',activeElement:{isConnected:true},getElementById:()=>null};
+  try {
+    const harness=navigationHarness('/','mainnet');harness.render();assert.equal(globalThis.document.title,'Xeris Mainnet Beta Explorer');
+    harness.location.pathname='/transactions';harness.render();assert.equal(globalThis.document.title,'Transactions · Xeris Mainnet Beta Explorer');
+    harness.location.pathname='/block/186363';harness.render();assert.match(globalThis.document.title,/^Block 186[,.\u00a0\u202f ]?363 · Xeris Mainnet Beta Explorer$/);
+    harness.location.pathname='/';harness.render();assert.equal(globalThis.document.title,'Xeris Mainnet Beta Explorer');
+    const test=navigationHarness('/tokens','testnet');test.render();assert.equal(globalThis.document.title,'Tokens · Xeris Testnet Explorer');
   } finally {if(original===undefined)delete globalThis.document;else globalThis.document=original;}
 });
 test('search errors are associated with the field and clear on edits without navigating',()=>{
@@ -88,12 +140,23 @@ test('built skip targets remain after navigation for every route and reachable d
 test('startup completion hands skip focus to content only while the loader still owns focus',async()=>{
   const source=await readFile(new URL('../src/bootstrap.mjs',import.meta.url),'utf8');
   const start=source.indexOf('const finishStartup = () => {'),end=source.indexOf('let retryTimer,',start);assert.ok(start>=0&&end>start);
-  const startup={hidden:false},skipLink={href:'#startup-loader'},root={setAttribute(name,value){assert.equal(name,'aria-busy');assert.equal(value,'false');}};
-  let focused=0,active=startup;const content={focus(options){assert.deepEqual(options,{preventScroll:true});focused++;}};
-  const document={get activeElement(){return active;},getElementById(id){assert.equal(id,'explorer-content');return content;}};
+  const panelButton={},elsewhere={};
+  const startup={hidden:false},skipLink={href:'#startup-loader'},root={setAttribute(name,value){assert.equal(name,'aria-busy');assert.equal(value,'false');},contains:node=>node===panelButton};
+  let focused=0,active=startup,focusin=null;const content={focus(options){assert.deepEqual(options,{preventScroll:true});focused++;}};
+  const body={};
+  const document={body,get activeElement(){return active;},getElementById(id){assert.equal(id,'explorer-content');return content;},
+    addEventListener(type,listener,capture){assert.equal(type,'focusin');assert.equal(capture,true);focusin=listener;}};
   const finish=Function('startup','skipLink','root','document',source.slice(start,end)+';return finishStartup;')(startup,skipLink,root,document);
   finish();assert.equal(focused,1);assert.equal(skipLink.href,'#explorer-content');assert.equal(startup.hidden,true);
   active={};finish();assert.equal(focused,1);
+  // An ordinary load: nothing was ever focused, so the page takes no focus (and draws no ring around itself).
+  active=body;finish();assert.equal(focused,1);
+  active=null;finish();assert.equal(focused,1);
+  // Focus sat on a button inside a panel that start-up then replaced: it moves to the new content.
+  focusin({target:panelButton});active=body;finish();assert.equal(focused,2);
+  focusin({target:panelButton});active={isConnected:false};finish();assert.equal(focused,3);
+  // Focus that moved to the top bar before the panel went stays where the reader put it.
+  focusin({target:elsewhere});active=body;finish();assert.equal(focused,3);
 });
 
 // ---- Plain-language sections, guided search and pasted links. All identifiers below are synthetic. ----
@@ -369,11 +432,18 @@ test('the search field explains itself and an error takes the place of the hint'
     [['auto','Any type'],['account','Wallet'],['tx','Transaction'],['block','Block'],['token','Token'],['contract','Contract'],['pool','Pool']]);
   // The polite live region exists before anything is typed, so its first words are announced.
   let status=one(tree,node=>node.props.role==='status');
-  assert.equal(status.props.id,'explorer-search-hint');assert.equal(status.props['aria-live'],'polite');assert.equal(text(status),'');assert.equal(assist().props.className,'explorer-search-assist is-idle');
+  assert.equal(status.props.id,'explorer-search-hint');assert.equal(status.props['aria-live'],'polite');assert.equal(text(status),'');
+  // With nothing typed, the help that opens under the field says how to come back to it from any page. It is a
+  // whole sentence, not a bare "/" mark in the field, and the field itself announces the key.
+  assert.equal(assist().props.className,'explorer-search-assist is-tip');
+  const tip=one(tree,node=>node.props.className==='explorer-search-shortcut-tip');
+  assert.equal(text(tip),'Press / to search from any page.');assert.equal(tip.props['aria-hidden'],'true');
+  assert.equal(input().props['aria-keyshortcuts'],'/');
 
   tree=type(harness,ADDRESS.slice(0,20));
   assert.equal(text(one(tree,node=>node.props.role==='status')),'Wallet addresses are 32–44 characters. Looking for a token, contract or pool? Choose its type first.');
-  assert.equal(assist().props.className,'explorer-search-assist is-help');assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props['aria-invalid'],false);
+  assert.equal(assist().props.className,'explorer-search-assist is-help');assert.equal(nodes(tree,node=>node.props.className==='explorer-search-shortcut-tip').length,0);
+  assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props['aria-invalid'],false);
   const count=one(tree,node=>node.props.className==='explorer-search-count');
   assert.equal(text(count),'20 / 32');assert.equal(count.props.translate,'no');assert.equal(count.props['aria-hidden'],'true');
 
@@ -463,6 +533,36 @@ test('on a narrow screen the field shows a hint short enough to fit, and still s
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
 });
 
+test('on the narrowest screens the closed type menu shows one short word, while its open list keeps "Any type"',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
+  const field=(matchMedia,scope)=>{
+    Object.defineProperty(globalThis,'matchMedia',{value:matchMedia,configurable:true,writable:true});
+    const harness=navigationHarness();let tree=harness.render();
+    if(scope){one(tree,node=>node.type==='select').props.onChange({target:{value:scope}});tree=harness.render();}
+    const select=one(tree,node=>node.type==='select'),wrap=one(tree,node=>/(^| )explorer-search-type( |$)/.test(node.props?.className||''));
+    const short=nodes(tree,node=>node.props?.className==='explorer-search-type-short');
+    return {options:select.children.map(text),labels:select.children.map(option=>option.props.label),wrap:wrap.props.className,short:short.map(node=>[text(node),node.props['aria-hidden']])};
+  };
+  const phone=query=>({matches:query==='(max-width: 480px)'});
+  try {
+    const narrow=field(phone);
+    // The open menu, and what a screen reader names as the chosen value, stay "Any type".
+    assert.deepEqual(narrow.options,['Any type','Wallet','Transaction','Block','Token','Contract','Pool']);
+    assert.deepEqual(narrow.labels,[undefined,undefined,undefined,undefined,undefined,undefined,undefined]);
+    // Only the closed field reads "Type", as a word laid over the menu that assistive technology skips.
+    assert.deepEqual(narrow.short,[['Type','true']]);assert.match(narrow.wrap,/ is-short/);
+    // Once a type is chosen, the field shows that type itself.
+    const chosen=field(phone,'block');
+    assert.deepEqual(chosen.short,[]);assert.doesNotMatch(chosen.wrap,/is-short/);assert.match(chosen.wrap,/is-chosen/);
+    const wide=field(()=>({matches:false}));
+    assert.deepEqual(wide.options,['Any type','Wallet','Transaction','Block','Token','Contract','Pool']);
+    assert.deepEqual(wide.short,[]);assert.doesNotMatch(wide.wrap,/is-short/);
+  } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+  const css=readFileSync(new URL('../src/styles/45-header.css',import.meta.url),'utf8');
+  assert.match(css,/\.explorer-search-type\.is-short select\{position:absolute;inset:0;width:100%;max-width:none;color:transparent\}/);
+  assert.match(css,/\.explorer-search-type-short\{display:none\}/);
+});
+
 test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
   const run=(matchMedia,value)=>{
@@ -488,7 +588,9 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
 test('the header keeps the hooks shared styles rely on and never marks chain data for translation',()=>{
   const harness=navigationHarness('/','mainnet');let tree=harness.render();
   assert.equal(tree.type,'header');assert.equal(tree.props.className,'explorer-header');
-  for(const name of ['explorer-header-main','explorer-wordmark','explorer-menu','explorer-search','explorer-search-shortcut'])one(tree,node=>node.props.className===name);
+  for(const name of ['explorer-header-main','explorer-wordmark','explorer-menu','explorer-search'])one(tree,node=>node.props.className===name);
+  // No bare "/" sits in the resting field: it read as a stray character, not as a key.
+  assert.equal(nodes(tree,node=>node.props.className==='explorer-search-shortcut').length,0);
   assert.equal(one(tree,node=>node.type==='nav').props.className,'explorer-navigation');assert.equal(one(tree,node=>node.type==='nav').props.id,'explorer-navigation');
   assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-controls'],'explorer-navigation');
   const wordmark=one(tree,node=>node.props.className==='explorer-wordmark');
@@ -498,7 +600,6 @@ test('the header keeps the hooks shared styles rely on and never marks chain dat
   assert.equal(one(tree,node=>node.type==='button'&&node.props.type==='submit').props['aria-label'],'Search');
   // Decorative marks stay out of the accessibility tree.
   for(const mark of nodes(tree,node=>node.type==='svg'))assert.equal(mark.props['aria-hidden'],'true');
-  assert.equal(one(tree,node=>node.props.className==='explorer-search-shortcut').props['aria-hidden'],'true');
 });
 
 test('every phrase the header shows or speaks is listed for language catalogs',()=>{

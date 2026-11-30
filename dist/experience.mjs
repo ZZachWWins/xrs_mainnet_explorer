@@ -22,12 +22,25 @@ function createKit(React, parts) {
   const {money, labels, i18n, theme, moneyViews, glossary, plain} = parts, h = React.createElement, base = fallbackKit();
   const views = money && moneyViews?.createMoneyViews ? attempt(() => moneyViews.createMoneyViews(React, money)) : null;
   const terms = glossary?.createGlossary ? attempt(() => glossary.createGlossary(React)) : null;
-  // A short, truthful name beside a known address (validator, pool, system program).
-  function NameTag({address}) {
+  // A short, truthful name beside a known address (validator, pool, system program), or the
+  // name the explorer's owner gave it in the names directory, which the title says.
+  // `type` 'token' marks a token id: it gets the token's own tag and never a directory name.
+  function NameTag({address, type = null}) {
     const [, refresh] = React.useState(0);
     React.useEffect(() => labels?.subscribe ? labels.subscribe(() => refresh(value => value + 1)) : undefined, []);
-    const tag = typeof address === 'string' && labels ? attempt(() => labels.label(address)) : null;
-    return tag?.name ? h('span', {className: 'name-tag is-' + (tag.kind || 'other'), title: `${tag.name} · ${address}`}, tag.name) : null;
+    const tag = typeof address === 'string' && labels ? attempt(() => labels.label(address, type === 'token' ? 'token' : null)) : null;
+    if (!tag?.name) return null;
+    const named = tag.source === 'directory' ? tag : tag.directory?.source === 'directory' ? tag.directory : null;
+    if (!named) return h('span', {className: 'name-tag is-' + (tag.kind || 'other'), title: `${tag.name} · ${address}`}, tag.name);
+    const by = i18n?.t ? attempt(() => i18n.t('Named by Xeris')) || 'Named by Xeris' : 'Named by Xeris';
+    const title = [tag.name, by, named.note, address].filter(Boolean).join(' · ');
+    // A title is never shown on a touch screen or read by most screen readers: the words are also inside the tag, out of sight.
+    const provenance = h('span', {className: 'site-visually-hidden'}, ' · ' + by);
+    // The name is the owner's own words: shown as text, never translated.
+    const name = h('span', {translate: 'no'}, named.name);
+    const props = {className: 'name-tag is-' + (tag.kind || 'other') + ' is-named', title};
+    // The tag lays its parts out as a row, which drops plain spaces at their edges: the separator keeps its own.
+    return named === tag ? h('span', props, name, provenance) : h('span', props, tag.name.slice(0, tag.name.length - named.name.length - 3), ' · ', name, provenance);
   }
   return Object.freeze({...base, money, labels, i18n, theme,
     t: (source, params) => i18n?.t ? i18n.t(source, params) : source,
@@ -84,7 +97,7 @@ const MODULES = ['money', 'money-views', 'rates', 'theme', 'i18n', 'glossary', '
  * read have arrived or passed their own deadline (a later one still takes effect).
  */
 export function startExperience({api, network, document = globalThis.document, location = globalThis.location, networkLink = href => href,
-  importModule = path => import(path), deadlineMs = 3000,
+  importModule = path => import(path), deadlineMs = 3000, fetch: fetchImpl = typeof globalThis.fetch === 'function' ? (...args) => globalThis.fetch(...args) : null,
   setTimeout: wait = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout} = {}) {
   const storage = storageOrNull();
   const parts = {money: null, labels: null, i18n: null, theme: null, moneyViews: null, glossary: null, plain: null};
@@ -151,7 +164,7 @@ export function startExperience({api, network, document = globalThis.document, l
   // Name tags are a nicety: their reads are quiet, and skip the large token registry.
   const labelsReady = modules.labels.then(step(module => {
     const tagSources = {validators: () => api.validators({optional: true}), pools: () => api.pools({optional: true})};
-    const labels = module?.createLabels ? attempt(() => module.createLabels({api: tagSources})) : null;
+    const labels = module?.createLabels ? attempt(() => module.createLabels({api: tagSources, fetch: fetchImpl, setTimeout: wait, clearTimeout: cancel})) : null;
     if (!labels) return null;
     attempt(() => { void labels.load(); });
     // Tags refresh themselves when the reader comes back to the tab (the module honours its own time-to-live).

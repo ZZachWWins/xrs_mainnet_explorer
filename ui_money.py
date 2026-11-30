@@ -12,6 +12,8 @@ exact raw XRS integer is not known) the spot stays empty, or holds a dash in a
 table cell that would otherwise be blank. No view adds a sentence about it.
 Help marks are kept to the three terms a newcomer is least likely to know:
 "Staked" and "Blocks proposed" on a wallet, and "Market cap" on the network page.
+The wallet page also gets its Watch button, the one page for an address that names no
+wallet, and a stake card that is drawn only when the wallet stakes or proposes blocks.
 """
 
 # Small functions appended to the bundle. They may use v (React), a (the JSX runtime),
@@ -42,6 +44,17 @@ function XerisMoneyPrice({empty="—",lead=""}){const money=XerisKit.useMoney();
 function XerisMoneyWalletValue({raw}){return XerisMoneyOn()?a.jsxs("div",{className:"wallet-value",children:[a.jsx("p",{className:"wallet-value-line",children:XerisMoneyFiat(raw,{className:"wallet-value-amount"})}),a.jsx("p",{className:"wallet-value-rate",children:a.jsx(XerisMoneyPrice,{empty:null,lead:"1 XRS = "})})]}):null}
 '''
 
+
+# The wallet page's own pieces, placed right after the wallet view (they keep state and words of their own, so they
+# stay out of the money helpers above):
+#   XerisWalletFacts       whether a wallet's stake card has anything to say: it stakes, has proposed blocks, or is a validator
+#   XerisWatchSlot         the Watch / Watching button beside a wallet's address, from the wallets module once it has arrived
+#   XerisWalletMissing     the one calm page for an address that names no wallet on this network
+WALLET_HELPERS = r'''
+function XerisWalletFacts(t){const zero=value=>value===0||value==="0";return!t||t.is_validator===true||!(zero(t.stake)&&zero(t.blocks_proposed))}
+function XerisWatchSlot({address}){const[Button,setButton]=v.useState(null);v.useEffect(()=>{const make=window.XerisExplorerWatch;if(typeof make!=="function")return;let alive=true;Promise.resolve().then(()=>make(v)).then(found=>{if(alive&&typeof found==="function")setButton(()=>found)},()=>{});return()=>{alive=false}},[]);return Button?a.jsx(Button,{address}):null}
+function XerisWalletMissing({address}){const text=String(address??""),shown=text.length>128?text.slice(0,128)+"…":text,testnet=window.XerisExplorerAPI.network==="testnet";const search=()=>{try{const field=document.querySelector(".explorer-search input");if(field){field.focus();field.select()}}catch{}};return a.jsxs("main",{className:"history-view wallet-missing-view",children:[a.jsxs("header",{className:"record-head",children:[a.jsxs(A,{to:"/balances",className:"record-back",children:[a.jsx(Kl,{size:16}),a.jsx("span",{children:"Back to Wallets"})]}),a.jsx("h1",{className:"record-title",children:"No wallet found"})]}),a.jsxs("section",{className:"history-state wallet-missing",children:[a.jsx("h2",{children:testnet?"No wallet with this address was found on Xeris Testnet.":"No wallet with this address was found on Xeris Mainnet Beta."}),a.jsx("p",{className:"wallet-missing-address",translate:"no",children:shown}),a.jsxs("p",{children:[a.jsx("span",{children:"Check that the address is complete and has no typing mistakes."})," ",a.jsx("span",{children:"If it belongs to the other network, choose that network at the foot of the page."})]}),a.jsxs("div",{className:"wallet-missing-actions",children:[a.jsx("button",{type:"button",onClick:search,children:"Search again"}),a.jsx(A,{to:"/balances",className:"history-primary-action",children:"Browse wallets"})]})]})]})}
+'''
 
 def apply(code):
     asserted = 0
@@ -89,7 +102,7 @@ def apply(code):
             'break-all",children:e}),a.jsx(Xo,{text:e})]})')
         text = one(text, address, 'a.jsxs("div",{className:"wallet-identity",children:[' +
             address.replace(' w-fit mx-auto md:mx-0"', ' w-fit"').replace('break-all",children:e}', 'break-all",translate:"no",children:e}') +
-            ',a.jsx(XerisKit.NameTag,{address:e})]})', 'wallet address and name tag')
+            ',a.jsx(XerisKit.NameTag,{address:e}),a.jsx(XerisWatchSlot,{address:e})]})', 'wallet address, name tag and Watch button')
         text = one(text, 'className:"text-sm font-bold text-text-dim uppercase tracking-widest",children:"Current Balance"',
             'className:"text-sm font-bold text-text-dim uppercase tracking-widest",children:"Balance"', 'wallet balance label')
         balance = ('a.jsxs("div",{className:"text-4xl font-display font-black text-white mb-2",children:[t&&t.balance!=null?'
@@ -106,10 +119,18 @@ def apply(code):
             'children:XerisMoneyXrs(t?t.stake:null,"stacked")})', 'wallet stake and its value')
         text = one(text, 'a.jsx("span",{className:"text-text-dim text-sm",children:"Blocks Proposed"}),a.jsxs("span",{className:"text-green-400 font-mono text-sm",'
             'children:t&&t.blocks_proposed!=null?String(t.blocks_proposed):"—"})',
-            'a.jsx("span",{className:"text-text-dim text-sm",children:' + term('blocks-proposed', 'Blocks proposed') + '}),a.jsx("span",{className:"wallet-fact",'
+            'a.jsx("span",{className:"text-text-dim text-sm",children:' + term('blocks-proposed', 'Lifetime blocks proposed') + '}),a.jsx("span",{className:"wallet-fact",'
             'children:t&&t.blocks_proposed!=null?XerisMoneyCount(t.blocks_proposed):"—"})', 'wallet blocks proposed')
+        # An address that names no wallet gets one calm page of its own, never a half-drawn wallet.
+        text = one(text, 'return i||lastAddress.current!==e?', 'return!XerisOwnerAddress(e)||walletMissing===e?a.jsx(XerisWalletMissing,{address:e}):i||lastAddress.current!==e?', 'wallet that does not exist')
+        # The stake card is drawn only when it has something to say; then it has a heading like the balance card and starts at the top.
+        text = one(text, 'a.jsxs("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12",children:[a.jsxs("div",{className:"glass-card relative overflow-hidden group"',
+            'a.jsxs("div",{className:XerisWalletFacts(t)?"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12":"grid grid-cols-1 gap-8 mb-12",children:[a.jsxs("div",{className:"glass-card relative overflow-hidden group"', 'wallet cards in one or two columns')
+        text = one(text, 'a.jsxs("div",{className:"glass-card flex flex-col justify-center gap-4",children:[',
+            'XerisWalletFacts(t)&&a.jsxs("div",{className:"glass-card wallet-facts flex flex-col gap-4",children:[a.jsx("h2",{className:"text-sm font-bold text-text-dim uppercase tracking-widest",children:"Staking"}),', 'wallet stake card only when it says something')
         return text
     view('ov', 'XerisOwnerAddress', wallet)
+    code = one(code, 'function XerisOwnerAddress(', WALLET_HELPERS.strip('\n') + '\nfunction XerisOwnerAddress(', 'wallet page helpers')
 
     # 2) Wallets list: the value column follows the reader's currency through the shared price.
     def wallets(text):
@@ -160,7 +181,7 @@ def apply(code):
     # 3) Validators: each stake with its value under it. Column headings stay plain text.
     def validators(text):
         text = one(text, 'a.jsx("th",{className:"data-table-header text-right",children:"Blocks Proposed"})',
-            'a.jsx("th",{className:"data-table-header text-right",children:"Blocks proposed"})', 'validator blocks heading')
+            'a.jsx("th",{className:"data-table-header text-right",children:"Lifetime blocks proposed"})', 'validator blocks heading')
         text = one(text, 'children:o.stake!=null?window.XerisExplorerFormat(o.stake,9,0):"—"',
             'children:o.stake!=null?XerisMoneyAmount(o.stake,window.XerisExplorerFormat(o.stake,9,0),"stacked"):"—"', 'validator stake value')
         text = one(text, 'children:o.blocks_proposed!=null?String(o.blocks_proposed):"—"', 'children:o.blocks_proposed!=null?XerisMoneyCount(o.blocks_proposed):"—"',

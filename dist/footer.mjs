@@ -1,7 +1,7 @@
-// The site footer and the three labelled fields in the top bar. Plain DOM, built once
-// at startup from text only. The top bar carries Currency, Language and Appearance as
-// compact fields; the footer is the full home of the same three, plus the network
-// choice. Every control reads its store and listens to it, so a change made in one
+// The site footer and the two labelled fields in the top bar. Plain DOM, built once
+// at startup from text only. On a wide screen the top bar carries Currency and Language
+// as compact fields (a phone leaves them out); the footer is the full home of those
+// two and Appearance, plus the network choice. Every control reads its store and listens to it, so a change made in one
 // place shows in the other. Any store may be missing: only its control is left out.
 //
 // The page ships a plain footer with working Mainnet and Testnet buttons. This module
@@ -21,8 +21,9 @@ const MAX_LINKS = 12, MAX_CURRENCIES = 300, MAX_LANGUAGES = 100;
 // Keys that move a closed menu to another option, and how soon after one the menu's
 // change counts as that key's doing (in a closed menu it follows at once).
 const STEP_KEY = /^(?:Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/, STEP_MS = 120;
-// Said once, under the currency menu. The space that cannot break keeps "1 xUSDC" on one line.
-const PRICE_NOTE = 'Values use the on-chain XRS price, with 1\u00A0xUSDC shown as $1.';
+// Said once, under the currency menu, and true whichever currency is chosen. The spaces that cannot
+// break keep "1 xUSDC" and "1 US dollar" on one line each.
+const PRICE_NOTE = 'Values use the XRS price on the chain, where 1\u00A0xUSDC counts as 1\u00A0US dollar.';
 // Drawn on a 24-unit grid with the current text colour.
 const ICONS = Object.freeze({
   external: [['path', {d: 'M8 16 16 8M9.5 8H16v6.5'}]],
@@ -277,8 +278,8 @@ export function mountFooter({document = globalThis.document, network, money = nu
     if (content) {
       const brand = piece(() => h('div', {className: 'site-footer-brand'},
         h('h2', {className: 'site-footer-name'}, internal('/', {className: 'site-footer-home'},
-          h('img', {className: 'site-footer-mark is-on-dark', src: '/logos/logodark.png', alt: '', width: 32, height: 32, decoding: 'async'}),
-          h('img', {className: 'site-footer-mark is-on-light', src: '/logos/logolight.png', alt: '', width: 32, height: 32, decoding: 'async'}),
+          h('img', {className: 'site-footer-mark is-on-dark', src: '/logos/logodark.png', alt: '', width: 32, height: 32, decoding: 'async', loading: 'lazy'}),
+          h('img', {className: 'site-footer-mark is-on-light', src: '/logos/logolight.png', alt: '', width: 32, height: 32, decoding: 'async', loading: 'lazy'}),
           h('span', {translate: 'no'}, 'Xeris Explorer'))),
         h('p', {className: 'site-footer-lead'}, 'Look up any block, transaction, wallet or token on the Xeris network.')));
 
@@ -350,7 +351,6 @@ export function mountFooter({document = globalThis.document, network, money = nu
         return h('div', {className: 'site-footer-bottom'},
           h('p', {className: 'site-footer-legal'},
             h('span', {translate: 'no'}, year ? `© ${year} Xeris Technologies LLC` : '© Xeris Technologies LLC'),
-            h('span', null, 'Read-only explorer'),
             h('span', null, 'Security audited. Built on the CertiK-audited Xeris L1 core.')),
           top);
       });

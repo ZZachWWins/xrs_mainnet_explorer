@@ -22,6 +22,19 @@ export function parseArchiveJSON(text) {
 // The direct Function route remains usable when a site's SPA rewrite shadows /api.
 const HISTORY_BASE='/.netlify/functions/history';
 const integer = value => Number.isSafeInteger(value) && value >= 0;
+// The archive refuses an identifier it could never hold (block 0, a block number with leading
+// zeros, an address or signature of the wrong length) as an invalid request. Those are "not
+// found" for a reader, so they are told apart here with the archive's own rules, before any
+// request, instead of reading as an outage.
+const BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/,BASE58_ALPHABET='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function base58Size(id,expected){
+  if(!BASE58.test(id)||id.length<expected||id.length>Math.ceil(expected*1.366))return false;
+  let value=0n;for(const char of id)value=value*58n+BigInt(BASE58_ALPHABET.indexOf(char));
+  return id.match(/^1*/)[0].length+(value===0n?0:Math.ceil(value.toString(16).length/2))===expected;
+}
+const holdable={block:id=>/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))||HASH.test(id),
+  transaction:id=>base58Size(id,64),address:id=>base58Size(id,32)};
+const RECORD_PATH=/^\/(block|transaction|address)\/([^/?]+)/;
 const retryAfterMilliseconds=(value,clock)=>{if(typeof value!=='string'||value.length>128)return 0;
   const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-clock;
   // A reader would not wait longer than a minute; a larger value from upstream is not obeyed.
@@ -43,6 +56,51 @@ export function validateCoverage(body) {
     ||c.snapshot_age_ms!=null&&!integer(c.snapshot_age_ms)
     ||c.snapshot_tip_timestamp_ms!=null&&!integer(c.snapshot_tip_timestamp_ms))throw new HistoryError('INVALID_ARCHIVE','Historical archive provenance is invalid.');
   return c;
+}
+// Daily summary bounds: about 27 years of days, and far more producers, kinds and
+// tokens per day than the chain has; anything larger is refused, not trimmed.
+const DAILY_DAYS=10_000,DAILY_KEYS=1000,DAILY_KINDS=64,DAY_MS=86_400_000;
+const DAILY_OUTCOMES=['confirmed','partial','failed','unknown'];
+const DAILY_DAY_KEYS=['day','first_slot','last_slot','blocks','proposers','transactions','kinds','xrs_moved_raw','xrs_unknown_raw','token_transfers','active','new','finished'];
+const plainObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const exactKeys=(value,keys)=>plainObject(value)&&Object.keys(value).sort().join(',')===[...keys].sort().join(',');
+const counts=(value,limit,keyTest,valueTest)=>{if(!plainObject(value))return false;const entries=Object.entries(value);
+  return entries.length<=limit&&entries.every(([key,count])=>keyTest(key)&&valueTest(count));};
+/**
+ * Checks a /daily answer field by field. Days are consecutive UTC dates, every block
+ * and transaction of the archive is counted once (in a day or as undated), and only
+ * the last day is still going. Throws INVALID_ARCHIVE on anything else.
+ */
+export function validateDaily(body) {
+  const c=validateCoverage(body),d=body.data,bad=()=>{throw new HistoryError('INVALID_ARCHIVE','Historical daily summary is invalid.');};
+  if(!exactKeys(d,['complete_through_slot','days','undated'])||d.complete_through_slot!==c.tip.slot||!Array.isArray(d.days)||d.days.length>DAILY_DAYS
+    ||!exactKeys(d.undated,['blocks','transactions'])||!integer(d.undated.blocks)||!integer(d.undated.transactions))bad();
+  let blocks=d.undated.blocks,transactions=d.undated.transactions,previous=null;
+  d.days.forEach((day,position)=>{
+    if(!exactKeys(day,DAILY_DAY_KEYS)||typeof day.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(day.day))bad();
+    const time=Date.parse(day.day+'T00:00:00Z');
+    if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==day.day||previous!==null&&time!==previous+DAY_MS)bad();
+    previous=time;
+    const t=day.transactions;
+    if(!integer(day.blocks)||!exactKeys(t,['total',...DAILY_OUTCOMES])||!integer(t.total)||DAILY_OUTCOMES.some(k=>!integer(t[k]))
+      ||DAILY_OUTCOMES.reduce((sum,k)=>sum+t[k],0)!==t.total||day.finished!==(position<d.days.length-1))bad();
+    if(day.blocks===0){
+      // A calendar day with no block: only the edges of the list must hold blocks.
+      if(day.first_slot!==null||day.last_slot!==null||t.total!==0||position===0||position===d.days.length-1)bad();
+    }else if(!integer(day.first_slot)||!integer(day.last_slot)||day.first_slot<c.indexed_from||day.first_slot>day.last_slot
+      ||day.last_slot>d.complete_through_slot||day.blocks>day.last_slot-day.first_slot+1)bad();
+    let produced=0;
+    if(!counts(day.proposers,DAILY_KEYS,key=>/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(key),value=>integer(value)&&value>0&&(produced+=value)<=day.blocks))bad();
+    if(!counts(day.kinds,DAILY_KINDS,key=>/^[a-z][a-z0-9_]{0,63}$/.test(key),value=>integer(value)&&value<=t.total))bad();
+    if(!counts(day.token_transfers,DAILY_KEYS,key=>/^[\x21-\x7e]{1,128}$/.test(key),value=>exactKeys(value,['total','confirmed'])
+      &&integer(value.total)&&value.total>0&&integer(value.confirmed)&&value.confirmed<=value.total))bad();
+    if([day.xrs_moved_raw,day.xrs_unknown_raw].some(v=>typeof v!=='string'||!/^(?:0|[1-9][0-9]{0,39})$/.test(v))
+      ||!integer(day.active)||!integer(day.new)||day.active>t.total||day.new>day.active
+      ||t.total===0&&(day.xrs_moved_raw!=='0'||day.xrs_unknown_raw!=='0'||Object.keys(day.token_transfers).length>0))bad();
+    blocks+=day.blocks;transactions+=t.total;
+  });
+  if(blocks!==c.counts.blocks||transactions!==c.counts.transactions)bad();
+  return body;
 }
 function validateRecord(kind,row,coverage) {
   if(!row||typeof row!=='object'||!integer(row.slot)||row.slot<coverage.indexed_from||row.slot>coverage.tip.slot)throw new HistoryError('INVALID_ARCHIVE','Historical record is outside its declared coverage.');
@@ -86,9 +144,11 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   }catch{}};
   const retained=path=>{const stored=cached(path);if(!stored)return null;const age=Math.max(0,now()-stored.observedAtMs);
     return{...stored.value,coverage:{...stored.value.coverage,stale:true,snapshot_age_ms:age}}};
-  async function read(path,{persist=true}={}) {
+  async function read(path,{persist=true,check=null}={}) {
     if(network!=='mainnet') throw new HistoryError('DISABLED','Historical archive is available on Mainnet. Testnet remains selected.');
-    if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)) throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
+    if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily') throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
+    const target=RECORD_PATH.exec(path);
+    if(target&&!holdable[target[1]](target[2]))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.');
     const notBefore=retryNotBefore.get(path)||0;
     if(notBefore>now()){
       const fallback=retained(path);if(fallback)return fallback;
@@ -99,7 +159,14 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new HistoryError('UNAVAILABLE','Historical archive request timed out.'));},timeoutMs);});
     try {
       const response=await Promise.race([fetchImpl(HISTORY_BASE+path,{method:'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal}),deadline]);
-      if(response.headers.get('x-xeris-network')!=='mainnet'||response.headers.get('x-xeris-chain-id')!==CHAIN) throw new HistoryError('INVALID_ARCHIVE','Historical archive network binding failed.');
+      if(response.headers.get('x-xeris-network')!=='mainnet'||response.headers.get('x-xeris-chain-id')!==CHAIN){
+        // A gateway error page (the Function crashed or timed out at the edge) carries
+        // neither header: that is an outage, not a wrong archive. A header that names
+        // another network or chain, or an OK answer without them, still fails closed.
+        if(!response.ok&&response.headers.get('x-xeris-network')===null&&response.headers.get('x-xeris-chain-id')===null)
+          throw new HistoryError('UNAVAILABLE','Historical archive is not published or is temporarily unavailable.',{retryAfterMs:0,status:response.status});
+        throw new HistoryError('INVALID_ARCHIVE','Historical archive network binding failed.');
+      }
       if(!response.body||Number(response.headers.get('content-length')||0)>4_194_304) throw new HistoryError('INVALID_ARCHIVE','Historical archive response is invalid.');
       reader=response.body.getReader();const chunks=[];let size=0;
       while(true){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;size+=value.byteLength;if(size>4_194_304)throw new HistoryError('INVALID_ARCHIVE','Historical archive response is too large.');chunks.push(value);}
@@ -108,9 +175,13 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       if(!response.ok){
         if(response.status===404&&body.coverage){validateCoverage(body);throw new HistoryError('NOT_INDEXED','No matching record in this archive generation.',body);}
         const retryAfterMs=response.status===429||response.status===503?retryAfterMilliseconds(response.headers.get('retry-after'),now()):0;
+        // Should the archive's rules ever be stricter than the check above, a refused record or
+        // address identifier is still "not found". A refused list cursor stays an error.
+        if(response.status===400&&target&&!path.includes('?'))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.',{status:400});
         throw new HistoryError(response.status===410?'EXPIRED':'UNAVAILABLE',response.status===410?'This archive page expired. Start again from the latest snapshot.':'Historical archive is not published or is temporarily unavailable.',{retryAfterMs,status:response.status});
       }
-      validateCoverage(body);retryNotBefore.delete(path);retryFailures.delete(path);if(persist)remember(path,body);return body;
+      // A checked answer only is kept, so a retained copy is never a malformed one.
+      validateCoverage(body);if(check)check(body);retryNotBefore.delete(path);retryFailures.delete(path);if(persist)remember(path,body);return body;
     }catch(error){if(reader)void reader.cancel().catch(()=>{});const failure=error instanceof HistoryError?error:new HistoryError('UNAVAILABLE','Historical archive is not published or is temporarily unavailable.');
       if(failure.code==='UNAVAILABLE'&&failure.retryAfterMs>0){retryNotBefore.set(path,now()+failure.retryAfterMs);retryFailures.set(path,failure)}
       const fallback=failure.code==='UNAVAILABLE'?retained(path):null;if(fallback)return fallback;throw failure;}
@@ -141,6 +212,15 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
         if(value.type==='transaction'?row.signature!==query:HASH.test(query)?row.hash!==query:row.slot!==Number(query))throw new HistoryError('INVALID_ARCHIVE','Historical search does not match this query.');
       }
       return value;
+    },
+    // One small answer for every chart that counts by day. Resolves to null while the
+    // archive does not serve it (route not deployed, summary not built yet, or down
+    // with no retained copy), so callers keep to what they did before.
+    daily:async()=>{
+      let value;
+      try{value=await read('/daily',{check:validateDaily});}
+      catch(error){if(error instanceof HistoryError&&['UNAVAILABLE','NOT_INDEXED'].includes(error.code))return null;throw error;}
+      return validateDaily(value);
     },
     record:async(kind,identifier)=>{
       if(!['block','transaction'].includes(kind))throw new HistoryError('INVALID_REQUEST','Invalid record type.');

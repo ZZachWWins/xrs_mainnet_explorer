@@ -62,20 +62,23 @@ export function dashboardLoader(api, emit) {
       if (!active || pending) return;
       pending = true;
       try {
-        await Promise.allSettled([
+        const reads = [
           api.blocks().then(rows => { if (active) emit.blocks(rows); }).catch(error => { if (active) emit.blocksError(error); }),
           api.stats().then(value => { if (active) emit.stats(value); }).catch(error => { if (active) emit.statsError(error); }),
-          api.transactions(1, 5).then(value => {
-            if (!Array.isArray(value.data)) throw new Error('Recent transactions are unavailable');
-            if (!active) return;
-            const rows = value.data.slice(0, 5), call = ++timing, current = () => active && call === timing;
-            emit.transactions(rows);
-            // Block times are paced and can back off for a minute; they finish on their own
-            // and never hold the next refresh. Only the newest rows are completed.
-            void enrichTransactionTimes(api, rows, current).then(enriched => { if (current()) emit.transactions(enriched); })
-              .catch(error => { if (current()) emit.transactionsError(error); });
-          }).catch(error => { if (active) emit.transactionsError(error); }),
-        ]);
+        ];
+        // Recent transactions are read only for a caller that shows them. The overview lists its own
+        // (history-views.mjs RecentActivity), so it asks for none and the node is spared the read.
+        if (typeof emit.transactions === 'function') reads.push(api.transactions(1, 5).then(value => {
+          if (!Array.isArray(value.data)) throw new Error('Recent transactions are unavailable');
+          if (!active) return;
+          const rows = value.data.slice(0, 5), call = ++timing, current = () => active && call === timing;
+          emit.transactions(rows);
+          // Block times are paced and can back off for a minute; they finish on their own
+          // and never hold the next refresh. Only the newest rows are completed.
+          void enrichTransactionTimes(api, rows, current).then(enriched => { if (current()) emit.transactions(enriched); })
+            .catch(error => { if (current()) emit.transactionsError?.(error); });
+        }).catch(error => { if (active) emit.transactionsError?.(error); }));
+        await Promise.allSettled(reads);
       } finally { pending = false; }
     },
     dispose() { active = false; },
@@ -101,15 +104,16 @@ export function loadPoolsView(api, emit) {
   return () => { active = false; };
 }
 
+/** A transaction's outcome: its word, the colour of the compiled views, and the glossary id that explains it. */
 export function transactionStatus(status) {
   const states = {
-    confirmed: {label: 'Confirmed', color: 'text-green-400'},
-    included: {label: 'Included', color: 'text-text-dim'},
-    success: {label: 'Success', color: 'text-green-400'},
-    failed: {label: 'Failed', color: 'text-red-400'},
-    partial: {label: 'Partial', color: 'text-yellow-400'},
-    pending: {label: 'Pending', color: 'text-yellow-400'},
-    queued: {label: 'Queued', color: 'text-yellow-400'},
+    confirmed: {label: 'Confirmed', color: 'text-green-400', term: 'outcome-confirmed'},
+    included: {label: 'Included', color: 'text-text-dim', term: 'outcome-included'},
+    success: {label: 'Success', color: 'text-green-400', term: 'outcome-success'},
+    failed: {label: 'Failed', color: 'text-red-400', term: 'outcome-failed'},
+    partial: {label: 'Partial', color: 'text-yellow-400', term: 'outcome-partial'},
+    pending: {label: 'Pending', color: 'text-yellow-400', term: 'outcome-pending'},
+    queued: {label: 'Queued', color: 'text-yellow-400', term: 'outcome-pending'},
   };
-  return Object.hasOwn(states, status) ? states[status] : {label: 'Recorded', color: 'text-text-dim'};
+  return Object.hasOwn(states, status) ? states[status] : {label: 'Recorded', color: 'text-text-dim', term: 'outcome-recorded'};
 }

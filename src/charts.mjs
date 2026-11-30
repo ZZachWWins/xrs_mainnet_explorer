@@ -7,6 +7,7 @@
 // Colors come only from CSS classes and the chart tokens in styles/80-charts.css, so
 // both themes stay in step. Text is always passed as children or attributes, never as
 // markup, because block data comes from strangers.
+import {localCount} from './numbers.mjs';
 
 const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const FALLBACK_WIDTH = 640, MIN_WIDTH = 120, MAX_WIDTH = 4000;
@@ -149,7 +150,8 @@ export function areaPath(points, baseline) {
 /** A bar standing on its baseline: round corners at the data end, square where it meets the axis. */
 export function barPath(x, y, width, height, radius = 4) {
   if (![x, y, width, height].every(finite) || width <= 0 || height <= 0) return '';
-  const r = clamp(Math.min(radius, width / 2, height), 0, 4);
+  // The top corners are the small corner token, or square: a narrow or shallow bar never gets a round end.
+  const r = width >= 12 && height >= 4 ? clamp(Math.min(radius, height), 0, 4) : 0;
   const bottom = y + height, right = x + width;
   if (r <= 0) return `M${px(x)},${px(bottom)}V${px(y)}H${px(right)}V${px(bottom)}Z`;
   return `M${px(x)},${px(bottom)}V${px(y + r)}A${px(r)},${px(r)} 0 0 1 ${px(x + r)},${px(y)}H${px(right - r)}` +
@@ -244,6 +246,23 @@ export function formatPointTime(ms, {locale = 'en-US', timeZone, now = Date.now(
   try { return clean(cachedFormat('date', locale, options).format(new Date(ms))); } catch { return '—'; }
 }
 
+/* ---- Series colors ------------------------------------------------------------ */
+
+/**
+ * The color slot (0 to 3) of the series at `index` among `count`, or null for the muted key.
+ * There are four series colors. Up to four series each get their own. With more, the first
+ * three keep theirs and every later one is muted and told apart by its name, so a fifth series
+ * never borrows the first one's color. Lanes, shares and tables all ask here, so one validator
+ * has one color everywhere.
+ */
+export function seriesSlot(index, count = SERIES_SLOTS) {
+  if (!Number.isInteger(index) || index < 0) return null;
+  const total = Number.isInteger(count) && count > 0 ? count : SERIES_SLOTS;
+  return index < (total > SERIES_SLOTS ? SERIES_SLOTS - 1 : SERIES_SLOTS) ? index : null;
+}
+/** The class that paints a mark in its series color: "chart-s1" to "chart-s4", or "chart-muted". */
+export function seriesClass(index, count = SERIES_SLOTS) { const slot = seriesSlot(index, count); return slot === null ? 'chart-muted' : 'chart-s' + (slot + 1); }
+
 /* ---- Layout (pure) ------------------------------------------------------------ */
 
 const AXIS_FONT = 12;
@@ -315,7 +334,8 @@ export function lineLayout(points, {width = FALLBACK_WIDTH, height = 220, yAxis 
 /**
  * Lanes of events on one time axis. Lane labels sit in a gutter at the left wide enough
  * for the longest one (never more than four tenths of the width); each event is a thin
- * tick in its lane's row. Events in no known lane are left out.
+ * tick in its lane's row. Events in no known lane are left out. A lane's `slot` is its
+ * color (see seriesSlot): null from the fourth lane on when there are more than four.
  */
 export function laneLayout(lanes, events, {width = FALLBACK_WIDTH, laneHeight = 36, xDomain = null, locale = 'en-US', offsetMs = localOffset, timeZone} = {}) {
   const rows = (Array.isArray(lanes) ? lanes : []).filter(lane => lane && (typeof lane.id === 'string' || typeof lane.id === 'number')).slice(0, 12);
@@ -324,22 +344,23 @@ export function laneLayout(lanes, events, {width = FALLBACK_WIDTH, laneHeight = 
   laneHeight = clamp(finite(laneHeight) ? laneHeight : 36, 24, 80);
   const top = 4, bottom = 28, right = 12;
   const longest = Math.max(0, ...rows.map(lane => textWidth(lane.label ?? lane.id, 13)));
-  const gutter = Math.round(clamp(longest + 30, 72, Math.max(72, width * 0.4)));
+  // Room for a label (a shortened address is 13 characters) and a clear gap before the first mark, even on a phone.
+  const gutter = Math.round(clamp(longest + 36, 72, Math.max(72, width * 0.46)));
   const plot = {left: gutter, top, right: Math.max(gutter + 20, width - right), bottom: top + Math.max(1, rows.length) * laneHeight};
   plot.width = plot.right - plot.left; plot.height = plot.bottom - plot.top;
   const domain = timeDomain(data.map(event => event.x), xDomain);
   const x = linearScale(domain, [plot.left, plot.right]);
   const markHeight = Math.max(10, laneHeight - 14);
   // How many characters of a label fit in the gutter; only a longer one ends in "…".
-  const fits = Math.max(4, Math.floor((gutter - 30) / (13 * 0.6) + 0.5));
+  const fits = Math.max(4, Math.floor((gutter - 36) / (13 * 0.6) + 0.5));
   return {plot, width, height: plot.bottom + bottom, laneHeight, data,
     lanes: rows.map((lane, at) => {
       const name = String(lane.label ?? lane.id);
-      return {id: lane.id, label: name.length > fits ? name.slice(0, fits - 1) + '…' : name, full: name, slot: at % SERIES_SLOTS,
+      return {id: lane.id, label: name.length > fits ? name.slice(0, fits - 1) + '…' : name, full: name, slot: seriesSlot(at, rows.length),
         y: top + at * laneHeight, middle: top + at * laneHeight + laneHeight / 2};
     }),
     xs: data.map(event => x(event.x)),
-    ticks: data.map(event => { const lane = index.get(event.lane); return {lane, slot: lane % SERIES_SLOTS, y: top + lane * laneHeight + (laneHeight - markHeight) / 2, height: markHeight}; }),
+    ticks: data.map(event => { const lane = index.get(event.lane); return {lane, slot: seriesSlot(lane, rows.length), y: top + lane * laneHeight + (laneHeight - markHeight) / 2, height: markHeight}; }),
     xTicks: timeAxis(domain, plot, width, {locale, offsetMs, timeZone})};
 }
 
@@ -377,7 +398,18 @@ export function barLayout(bars, {width = FALLBACK_WIDTH, height = 200, yAxis = '
   return {plot, width, height, data, slot, barWidth, bars: shapes, yTicks: values.map((value, index) => ({value, y: y(value), text: yTexts[index]}))};
 }
 
-/** A sparkline's line inside width × height, with room for its end dot. */
+/** Half the side of the square that marks one point on a line. */
+export const POINT_MARK = 4;
+/**
+ * The mark for one point on a line: a small square, ringed in the surface color so it reads
+ * on top of the line. The explorer draws no round dots anywhere.
+ */
+export function pointMark(h, x, y, props = {}) {
+  const at = value => Math.round((value - POINT_MARK) * 10) / 10;
+  return h('rect', {x: at(x), y: at(y), width: POINT_MARK * 2, height: POINT_MARK * 2, ...props});
+}
+
+/** A sparkline's line inside width × height. `end` is where its newest value sits. */
 export function sparkLayout(values, {width = 120, height = 36, pad = 6} = {}) {
   const data = (Array.isArray(values) ? values : []).map(value => finite(value) ? value : finite(value?.y) ? value.y : null).filter(value => value !== null);
   if (!data.length) return {path: '', end: null, data};
@@ -392,15 +424,16 @@ export function sparkLayout(values, {width = 120, height = 36, pad = 6} = {}) {
 
 /**
  * Shares of one whole. More than four parts keep the first three and fold the rest
- * into one more part, so no fifth color is ever needed. Parts at zero stay in the
- * legend but draw nothing.
+ * into one more part, so no fifth color is ever needed. The three that stay are the
+ * ones seriesSlot gives a color, so a share and its lane always match. Parts at zero
+ * stay in the legend but draw nothing.
  */
 export function shareLayout(shares, {otherLabel = 'Other'} = {}) {
   let parts = (Array.isArray(shares) ? shares : []).filter(share => share && finite(share.value) && share.value >= 0)
     .map(share => ({key: share.key ?? share.label, label: String(share.label ?? share.key ?? ''), value: share.value, other: false}));
   if (parts.length > SERIES_SLOTS) {
-    const rest = parts.slice(SERIES_SLOTS - 1);
-    parts = [...parts.slice(0, SERIES_SLOTS - 1), {key: '__other', label: otherLabel, value: rest.reduce((sum, share) => sum + share.value, 0), other: true, count: rest.length}];
+    const colored = parts.filter((part, index) => seriesSlot(index, parts.length) !== null), rest = parts.slice(colored.length);
+    parts = [...colored, {key: '__other', label: otherLabel, value: rest.reduce((sum, share) => sum + share.value, 0), other: true, count: rest.length}];
   }
   const total = parts.reduce((sum, share) => sum + share.value, 0);
   return {total, parts: parts.map((part, index) => ({...part, slot: index, fraction: total > 0 ? part.value / total : 0}))};
@@ -409,7 +442,8 @@ export function shareLayout(shares, {otherLabel = 'Other'} = {}) {
 /* ---- Components --------------------------------------------------------------- */
 
 let instances = 0;
-const slotClass = slot => 'chart-s' + ((Number.isInteger(slot) && slot >= 0 ? slot : 0) % SERIES_SLOTS + 1);
+// A slot of null is the muted key. Anything else that is not a slot number falls back to the first color.
+const slotClass = slot => slot === null ? 'chart-muted' : 'chart-s' + ((Number.isInteger(slot) && slot >= 0 ? slot : 0) % SERIES_SLOTS + 1);
 
 /**
  * The chart kit. `t` translates an English string for the page; `locale` names the
@@ -459,6 +493,16 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     return [ref, Math.round(clamp(fixedOk ? fixed : measured ?? FALLBACK_WIDTH, MIN_WIDTH, MAX_WIDTH))];
   }
 
+  // The point the reader chose is remembered by what it is (its key), not by where it sits in
+  // the data. New blocks arrive every few seconds: the choice stays on the same block as the rest
+  // moves along, and is gone when that block leaves the chart. `keys` has one key per point.
+  function useChosen(keys) {
+    const [chosen, setChosen] = React.useState(null);
+    const active = chosen === null ? -1 : keys.indexOf(chosen);
+    return [active, index => setChosen(Number.isInteger(index) && index >= 0 && index < keys.length ? keys[index] : null)];
+  }
+  const keyOf = (item, fallback) => typeof item?.key === 'string' || typeof item?.key === 'number' ? item.key : fallback;
+
   // Rows a caller gives for a point: {value, label, series}. A caller that throws,
   // or returns something else, gets the plain value instead of a broken chart.
   function tipRows(make, item, index, fallback) {
@@ -466,7 +510,7 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     try { rows = typeof make === 'function' ? make(item, index) : null; } catch { rows = null; }
     if (!Array.isArray(rows)) rows = fallback;
     return rows.filter(row => row && (typeof row.value === 'string' || finite(row.value))).slice(0, MAX_TIP_ROWS)
-      .map(row => ({value: String(row.value), label: typeof row.label === 'string' && row.label ? row.label : null, series: Number.isInteger(row.series) ? row.series : null}));
+      .map(row => ({value: String(row.value), label: typeof row.label === 'string' && row.label ? row.label : null, series: Number.isInteger(row.series) ? row.series : null, muted: row.muted === true}));
   }
 
   // The one tooltip: values lead, names follow. It is hidden from screen readers,
@@ -476,11 +520,12 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     return h('div', {className: 'chart-tip' + (toLeft ? ' is-left' : ''), 'aria-hidden': 'true', style: toLeft ? {right: Math.round(width - x + 12) + 'px'} : {left: Math.round(x + 12) + 'px'}},
       title ? h('div', {className: 'chart-tip-title'}, title) : null,
       ...rows.map((row, index) => h('div', {key: index, className: 'chart-tip-row'},
-        row.series !== null ? h('span', {className: 'chart-key-line ' + slotClass(row.series), 'aria-hidden': 'true'}) : null,
-        h('strong', {className: 'chart-tip-value'}, row.value),
+        row.series !== null || row.muted ? h('span', {className: 'chart-key-line ' + slotClass(row.muted ? null : row.series), 'aria-hidden': 'true'}) : null,
+        h('strong', {className: 'chart-tip-value'}, say(row.value)),
         row.label ? h('span', {className: 'chart-tip-label'}, say(row.label)) : null)));
   }
-  const spoken = (title, rows) => [title, ...rows.map(row => row.label ? row.value + ' ' + say(row.label) : row.value)].filter(Boolean).join(', ');
+  // What a screen reader hears for the chosen point. Each part is translated on its own before they are joined.
+  const spoken = (title, rows) => [title, ...rows.map(row => row.label ? say(row.value) + ' ' + say(row.label) : say(row.value))].filter(Boolean).join(', ');
 
   function axes(layout, {bottomLabels = true} = {}) {
     const {plot} = layout;
@@ -540,8 +585,9 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
       h('div', {className: 'chart-plot' + (active >= 0 ? ' has-active' : ''), ...events},
         h('svg', {className: 'chart-svg', width: '100%', height, viewBox: `0 0 ${layout.width} ${height}`, 'aria-hidden': 'true', focusable: 'false'}, ...svgChildren),
         active >= 0 ? tooltip(title, rows, x, layout.width) : null,
-        h('span', {className: 'chart-sr', 'aria-live': 'polite'}, active >= 0 ? spoken(title, rows) : '')),
-      events.tabIndex === 0 ? h('span', {id: hintId, className: 'chart-sr'}, say(hint) + (extraHint ? ' ' + say(extraHint) : '')) : null);
+        h('span', {className: 'chart-sr', 'aria-live': 'polite', translate: 'no'}, active >= 0 ? spoken(title, rows) : '')),
+      // Two whole sentences, each its own text, so each is one entry for a translator.
+      events.tabIndex === 0 ? h('span', {id: hintId, className: 'chart-sr'}, h('span', null, say(hint)), extraHint ? ' ' : null, extraHint ? h('span', null, say(extraHint)) : null) : null);
   }
 
   /**
@@ -552,23 +598,23 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
    * @param {'number'|'count'|'seconds'} [props.yAxis='number'] Picks the tick steps and the default tick text.
    * @param {(value:number)=>string} [props.formatY] Text of a y tick, with its unit.
    * @param {(value:number)=>string} [props.formatValue] Default tooltip value when `tooltip` is not given.
-   * @param {number} [props.average] Draws a reference line labelled with `averageLabel` and the value.
-   * @param {string} [props.averageLabel='Average']
+   * @param {number} [props.average] Draws a reference line at this value. The line carries no text of its own, so
+   *   nothing sits on top of the newest points: name it in the legend with an item of kind 'ref'.
    * @param {(point, index)=>{value:string, label?:string, series?:number}[]} [props.tooltip] Tooltip rows for a point.
    * @param {(ms:number)=>string} [props.formatX] Tooltip title for a point (default: its clock time).
    * @param {[number, number]} [props.xDomain] Fixed time range in ms.
    * @param {number} [props.height=220] @param {number} [props.width] Fixed width; otherwise the container's.
    * @param {number} [props.series=0] Color slot 0 to 3. @param {string} [props.emptyText='No data yet']
    */
-  function LineChart({points = [], label = '', yAxis = 'number', formatY, formatValue, average = null, averageLabel = 'Average', tooltip: rowsFor,
+  function LineChart({points = [], label = '', yAxis = 'number', formatY, formatValue, average = null, tooltip: rowsFor,
     formatX, xDomain = null, height = 220, width: fixedWidth, series = 0, emptyText = 'No data yet'} = {}) {
     const [ref, width] = useWidth(fixedWidth);
-    const [active, setActive] = React.useState(-1);
-    const hintId = useStableId('chart-hint');
     height = clamp(finite(height) ? height : 220, 100, 800);
     const layout = lineLayout(points, {width, height, yAxis, average, xDomain, formatY, locale: lang(), offsetMs, timeZone});
+    const [at, setActive] = useChosen(layout.data.map(item => keyOf(item, item.x)));
+    const hintId = useStableId('chart-hint');
     if (!layout.data.length) return h('div', {ref, className: 'chart chart-line'}, emptyPlot(height, emptyText));
-    const at = active < layout.data.length ? active : -1, point = layout.data[at];
+    const point = layout.data[at];
     const valueText = typeof formatValue === 'function' ? formatValue : value => safeText(defaultYFormat(yAxis, lang()), value, '—');
     const rows = point ? tipRows(rowsFor, point, at, [{value: safeText(valueText, point.y, '—')}]) : [];
     const title = point ? (typeof formatX === 'function' ? safeText(formatX, point.x, '') : formatPointTime(point.x, {locale: lang(), timeZone, now: now()})) : '';
@@ -579,14 +625,12 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
       layout.area ? h('path', {className: 'chart-area ' + slot, d: layout.area}) : null,
       layout.path ? h('path', {className: 'chart-line-path ' + slot, d: layout.path}) : null,
       layout.average ? h('g', {className: 'chart-ref'},
-        h('line', {className: 'chart-ref-line', x1: plot.left, x2: plot.right, y1: px(layout.average.y), y2: px(layout.average.y)}),
-        h('text', {className: 'chart-ref-label', x: plot.right, y: px(Math.max(plot.top + 10, layout.average.y - 6)), textAnchor: 'end'},
-          h('tspan', null, say(averageLabel)), ' ', h('tspan', {className: 'chart-num'}, layout.average.text))) : null,
+        h('line', {className: 'chart-ref-line', x1: plot.left, x2: plot.right, y1: px(layout.average.y), y2: px(layout.average.y)})) : null,
       // A lone point has no line to sit on, so it is drawn as a marker.
-      ...(layout.data.length === 1 ? [0] : layout.markers).map(index => h('circle', {key: 'm' + index, className: 'chart-marker ' + slot, cx: px(layout.xs[index]), cy: px(layout.ys[index]), r: 4})),
+      ...(layout.data.length === 1 ? [0] : layout.markers).map(index => pointMark(h, layout.xs[index], layout.ys[index], {key: 'm' + index, className: 'chart-marker ' + slot})),
       at >= 0 ? h('g', {className: 'chart-cursor'},
         h('line', {className: 'chart-crosshair', x1: px(layout.xs[at]), x2: px(layout.xs[at]), y1: plot.top, y2: plot.bottom}),
-        h('circle', {className: 'chart-marker is-active ' + slot, cx: px(layout.xs[at]), cy: px(layout.ys[at]), r: 4})) : null,
+        pointMark(h, layout.xs[at], layout.ys[at], {className: 'chart-marker is-active ' + slot})) : null,
     ];
     return plotShell({ref, layout, height, className: 'chart-line', handlers, active: at, title, rows, x: at >= 0 ? layout.xs[at] : 0, svgChildren, hintId, hint: ARROWS_HINT});
   }
@@ -605,14 +649,14 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
    */
   function LaneChart({lanes = [], events = [], label = '', tooltip: rowsFor, formatX, onActivate, xDomain = null, laneHeight = 36, width: fixedWidth, emptyText = 'No data yet'} = {}) {
     const [ref, width] = useWidth(fixedWidth);
-    const [active, setActive] = React.useState(-1);
+    const layout = laneLayout(lanes, events, {width, laneHeight, xDomain, locale: lang(), offsetMs, timeZone});
+    const [at, setActive] = useChosen(layout.data.map(item => keyOf(item, item.lane + '@' + item.x)));
     const hintId = useStableId('chart-hint');
     const memo = React.useRef(null);
-    const layout = laneLayout(lanes, events, {width, laneHeight, xDomain, locale: lang(), offsetMs, timeZone});
     if (!layout.data.length || !layout.lanes.length) return h('div', {ref, className: 'chart chart-lanes'}, emptyPlot(layout.height, emptyText));
-    const at = active < layout.data.length ? active : -1, event = layout.data[at];
+    const event = layout.data[at];
     const lane = event ? layout.lanes[layout.ticks[at].lane] : null;
-    const rows = event ? tipRows(rowsFor, event, at, [{value: lane.full, series: lane.slot}]) : [];
+    const rows = event ? tipRows(rowsFor, event, at, [{value: lane.full, series: lane.slot, muted: lane.slot === null}]) : [];
     const title = event ? (typeof formatX === 'function' ? safeText(formatX, event.x, '') : formatPointTime(event.x, {locale: lang(), timeZone, now: now()})) : '';
     const activate = typeof onActivate === 'function' ? index => { try { onActivate(layout.data[index], index); } catch { /* the page handles its own errors */ } } : null;
     const handlers = interactive({count: layout.data.length, active: at, setActive, label, hintId, width, memo, onActivate: activate, extraHint: activate ? OPEN_HINT : null,
@@ -623,7 +667,7 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
       const tick = layout.ticks[index], key = tick.lane + ':' + Math.round(layout.xs[index]);
       if (seen.has(key)) return [];
       seen.add(key);
-      return [h('rect', {key: 't' + index, className: 'chart-tick-mark ' + slotClass(tick.slot), x: px(layout.xs[index] - 1), y: px(tick.y), width: 2, height: px(tick.height), rx: 1})];
+      return [h('rect', {key: 't' + index, className: 'chart-tick-mark ' + slotClass(tick.slot), x: px(layout.xs[index] - 1), y: px(tick.y), width: 2, height: px(tick.height)})];
     });
     const {plot} = layout;
     const svgChildren = [
@@ -633,12 +677,12 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
         ...layout.xTicks.map((tick, index) => h('text', {key: 'x' + index, className: 'chart-tick', x: px(tick.x), y: plot.bottom + 18, textAnchor: 'middle'}, tick.text))),
       h('g', {className: 'chart-lane-labels'}, ...layout.lanes.map((row, index) => h('g', {key: 'l' + index},
         // The key is the same small square the legend and the tables use: never a bar down the side of anything.
-        h('rect', {className: 'chart-lane-key ' + slotClass(row.slot), x: 0, y: px(row.middle - 5), width: 10, height: 10, rx: 2}),
+        h('rect', {className: 'chart-lane-key ' + slotClass(row.slot), x: 0, y: px(row.middle - 5), width: 10, height: 10}),
         h('text', {className: 'chart-lane-label', x: 16, y: px(row.middle), dy: '0.32em'}, row.label)))),
       h('g', {className: 'chart-ticks'}, ...ticks),
       at >= 0 ? h('g', {className: 'chart-cursor'},
         h('line', {className: 'chart-crosshair', x1: px(layout.xs[at]), x2: px(layout.xs[at]), y1: plot.top, y2: plot.bottom}),
-        h('rect', {className: 'chart-tick-mark is-active ' + slotClass(layout.ticks[at].slot), x: px(layout.xs[at] - 2), y: px(layout.ticks[at].y - 2), width: 4, height: px(layout.ticks[at].height + 4), rx: 2})) : null,
+        h('rect', {className: 'chart-tick-mark is-active ' + slotClass(layout.ticks[at].slot), x: px(layout.xs[at] - 2), y: px(layout.ticks[at].y - 2), width: 4, height: px(layout.ticks[at].height + 4)})) : null,
     ];
     return plotShell({ref, layout, height: layout.height, className: 'chart-lanes' + (activate ? ' is-linked' : ''), handlers, active: at, title, rows, x: at >= 0 ? layout.xs[at] : 0, svgChildren, hintId, hint: ARROWS_HINT});
   }
@@ -658,13 +702,13 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
    */
   function BarChart({bars = [], label = '', yAxis = 'count', formatValue, formatY, tooltip: rowsFor, showValues = true, height = 200, width: fixedWidth, series = 0, emptyText = 'No data yet'} = {}) {
     const [ref, width] = useWidth(fixedWidth);
-    const [active, setActive] = React.useState(-1);
-    const hintId = useStableId('chart-hint');
     height = clamp(finite(height) ? height : 200, 100, 800);
     const valueFormat = typeof formatValue === 'function' ? formatValue : value => formatNumber(value, {locale: lang(), digits: 1});
     const layout = barLayout(bars, {width, height, yAxis, formatValue: valueFormat, formatY, showValues, locale: lang()});
+    const [at, setActive] = useChosen(layout.data.map((item, index) => keyOf(item, 'bar ' + index)));
+    const hintId = useStableId('chart-hint');
     if (!layout.data.length) return h('div', {ref, className: 'chart chart-bars'}, emptyPlot(height, emptyText));
-    const at = active < layout.data.length ? active : -1, bar = layout.data[at];
+    const bar = layout.data[at];
     const rows = bar ? tipRows(rowsFor, bar, at, [{value: layout.bars[at].value}]) : [];
     const title = bar ? String(bar.label ?? bar.key ?? '') : '';
     const slot = slotClass(series), {plot} = layout;
@@ -675,7 +719,7 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
       h('g', {className: 'chart-bar-group'}, ...layout.bars.map(shape => h('g', {key: 'b' + shape.index, className: 'chart-bar-slot' + (shape.index === at ? ' is-active' : '')},
         // The hit area is the whole slot, top to bottom: far larger than the bar.
         h('rect', {className: 'chart-hit', x: px(shape.hit.x), y: plot.top, width: px(shape.hit.width), height: plot.height}),
-        shape.zero ? h('rect', {className: 'chart-bar-empty', x: px(shape.x), y: plot.bottom - 2, width: px(shape.width), height: 2, rx: 1})
+        shape.zero ? h('rect', {className: 'chart-bar-empty', x: px(shape.x), y: plot.bottom - 2, width: px(shape.width), height: 2})
           : h('path', {className: 'chart-bar ' + slot, d: shape.path}),
         shape.showValue ? h('text', {className: 'chart-value', x: px(shape.center), y: px(Math.min(plot.bottom - 2, shape.y) - 5), textAnchor: 'middle'}, shape.value) : null,
         shape.label !== null ? h('text', {className: 'chart-tick', x: px(shape.center), y: plot.bottom + 18, textAnchor: 'middle'}, shape.label) : null))),
@@ -696,28 +740,31 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     const layout = sparkLayout(values, {width, height});
     return h('div', {ref, className: 'chart-spark'},
       h('svg', {className: 'chart-svg', width: '100%', height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true', focusable: 'false'},
-        layout.path ? h('path', {className: 'chart-spark-line', d: layout.path}) : null,
-        layout.end ? h('circle', {className: 'chart-marker chart-s1', cx: px(layout.end[0]), cy: px(layout.end[1]), r: 4}) : null),
+        // The line alone: the figure above it already says where it ends. A lone value has no line, so it gets a mark.
+        layout.path ? h('path', {className: 'chart-spark-line', d: layout.path}) : layout.end ? pointMark(h, layout.end[0], layout.end[1], {className: 'chart-marker chart-s1'}) : null),
       h('span', {className: 'chart-sr'}, words(label)));
   }
 
   /**
    * A legend: a short stroke for a line, a small rectangle for bars and shares, then the name.
-   * @param {{label:string, series:number, value?:string, kind?:'line'|'box'|'dot'}[]} props.items An item's own `kind` overrides the legend's.
-   * @param {'line'|'box'|'dot'} [props.kind='box']
+   * @param {{label:string, series:number, value?:string, share?:string, kind?:'line'|'box'|'mark'|'ref'}[]} props.items An item's own
+   *   `kind` overrides the legend's. `share` is a percentage shown before the value.
+   * @param {'line'|'box'|'mark'|'ref'} [props.kind='box']
    */
-  // A dot keys a chart's marked points (the ringed markers of a line), next to the line's own stroke.
-  const keyClass = kind => kind === 'line' ? 'chart-key-line' : 'chart-key-box';
+  // A mark keys a chart's marked points (the ringed squares on a line), next to the line's own stroke;
+  // 'ref' keys a reference line such as an average, drawn as that thin neutral rule.
+  const keyClass = kind => kind === 'line' ? 'chart-key-line' : kind === 'ref' ? 'chart-key-ref' : 'chart-key-box';
   function Legend({items = [], kind = 'box'} = {}) {
     const list = (Array.isArray(items) ? items : []).filter(item => item && item.label != null);
     if (!list.length) return null;
     return h('ul', {className: 'chart-legend'}, ...list.map((item, index) => h('li', {key: index, className: 'chart-legend-item'},
-      (item.kind || kind) === 'dot'
+      (item.kind || kind) === 'mark'
         // Drawn as the marker itself, ring and all, so the key looks exactly like the marks it names.
-        ? h('svg', {className: 'chart-key-dot', width: 12, height: 12, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false'},
-          h('circle', {className: 'chart-marker ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index)), cx: 6, cy: 6, r: 4}))
-        : h('span', {className: keyClass(item.kind || kind) + ' ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index)), 'aria-hidden': 'true'}),
+        ? h('svg', {className: 'chart-key-mark', width: 12, height: 12, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false'},
+          pointMark(h, 6, 6, {className: 'chart-marker ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index))}))
+        : h('span', {className: keyClass(item.kind || kind) + ((item.kind || kind) === 'ref' ? '' : ' ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index))), 'aria-hidden': 'true'}),
       h('span', {className: 'chart-legend-label'}, words(String(item.label))),
+      item.share != null ? h('span', {className: 'chart-legend-share', translate: 'no'}, String(item.share)) : null,
       item.value != null ? h('span', {className: 'chart-legend-value'}, String(item.value)) : null)));
   }
 
@@ -731,13 +778,13 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
    */
   function ShareBar({shares = [], label = '', formatValue, otherLabel = 'Other', width: fixedWidth, emptyText = 'No data yet'} = {}) {
     const [ref, width] = useWidth(fixedWidth);
-    const [active, setActive] = React.useState(-1);
-    const hintId = useStableId('chart-hint');
     const layout = shareLayout(shares, {otherLabel: say(otherLabel)});
     const amount = value => safeText(typeof formatValue === 'function' ? formatValue : value => formatNumber(value, {locale: lang()}), value, '—');
     const drawn = layout.parts.filter(part => part.value > 0);
+    const [at, setActive] = useChosen(drawn.map(item => String(item.key)));
+    const hintId = useStableId('chart-hint');
     if (!(layout.total > 0)) return h('div', {ref, className: 'chart chart-share'}, emptyPlot(28, emptyText));
-    const at = active < drawn.length ? active : -1, part = drawn[at];
+    const part = drawn[at];
     const percent = fraction => formatPercent(fraction, {locale: lang()});
     const rows = part ? [{value: percent(part.fraction), label: null, series: part.other ? null : part.slot}, {value: amount(part.value), label: null, series: null}] : [];
     const gaps = Math.max(0, drawn.length - 1) * 2;
@@ -748,15 +795,14 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     const {extraHint, ...events} = handlers;
     return h('div', {ref, className: 'chart chart-share'},
       h('div', {className: 'chart-plot' + (at >= 0 ? ' has-active' : ''), ...events},
-        h('div', {className: 'chart-share-bar', 'aria-hidden': 'true'}, ...drawn.map((item, index) => {
-          const text = percent(item.fraction), fits = textWidth(text, 13) + 16 <= centers[index].size;
-          return h('div', {key: String(item.key), className: 'chart-share-part ' + (item.other ? 'chart-muted' : slotClass(item.slot)) + (index === at ? ' is-active' : ''),
-            style: {flexGrow: item.value, flexBasis: 0}}, fits ? h('span', {className: 'chart-share-text'}, text) : null);
-        })),
+        // The bar is color alone; each share is written beside its name in the legend, where it is always readable.
+        h('div', {className: 'chart-share-bar', 'aria-hidden': 'true'}, ...drawn.map((item, index) =>
+          h('div', {key: String(item.key), className: 'chart-share-part ' + (item.other ? 'chart-muted' : slotClass(item.slot)) + (index === at ? ' is-active' : ''),
+            style: {flexGrow: item.value, flexBasis: 0}}))),
         at >= 0 ? tooltip(part.label, rows, centers[at].center, width) : null,
-        h('span', {className: 'chart-sr', 'aria-live': 'polite'}, at >= 0 ? spoken(part.label, rows) : '')),
+        h('span', {className: 'chart-sr', 'aria-live': 'polite', translate: 'no'}, at >= 0 ? spoken(part.label, rows) : '')),
       h('span', {id: hintId, className: 'chart-sr'}, say(ARROWS_HINT)),
-      Legend({items: layout.parts.map(item => ({label: item.label, series: item.slot, other: item.other, value: amount(item.value)}))}));
+      Legend({items: layout.parts.map(item => ({label: item.label, series: item.slot, other: item.other, share: percent(item.fraction), value: amount(item.value)}))}));
   }
 
   function tableView(table, id) {
@@ -770,8 +816,9 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
         h('thead', null, h('tr', null, ...columns.map(column => h('th', {key: String(column.key), scope: 'col', className: column.numeric ? 'is-numeric' : undefined}, say(String(column.label ?? column.key)))))),
         h('tbody', null, ...shown.map((row, index) => h('tr', {key: row.key ?? index}, ...columns.map((column, at) =>
           h(at === 0 ? 'th' : 'td', {key: String(column.key), ...(at === 0 ? {scope: 'row'} : {}), className: column.numeric ? 'is-numeric' : undefined}, cell(column, row))))))),
-      total > shown.length ? h('p', {className: 'chart-table-note'}, say('Showing the newest'), ' ', h('span', {className: 'chart-num'}, formatNumber(shown.length, {locale: lang()})),
-        ' ', say('rows.'), ' ', h('span', {className: 'chart-num'}, formatNumber(total - shown.length, {locale: lang()})), ' ', say('older rows are left out.')) : null);
+      // One sentence with its numbers in it, written the reader's way, so one pattern translates it.
+      total > shown.length ? h('p', {className: 'chart-table-note'},
+        say(`Showing the newest ${localCount(shown.length, lang())} of ${localCount(total, lang())} rows; older rows are left out.`)) : null);
   }
 
   /**
@@ -784,7 +831,7 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
    *   The same numbers as the chart, newest first; at most the newest 50 rows are shown.
    * @param {*} props.children The chart.
    */
-  function ChartFrame({title = '', level = 2, summary = null, ranges = null, range = null, onRange, table = null, children = null, className = ''} = {}) {
+  function ChartFrame({title = '', level = 2, summary = null, ranges = null, range = null, onRange, table = null, children = null, className = '', titleHint = null} = {}) {
     const [showTable, setShowTable] = React.useState(false);
     const id = useStableId('chart-frame');
     const choices = (Array.isArray(ranges) ? ranges : []).filter(choice => choice && choice.key != null);
@@ -793,7 +840,8 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     return h('section', {className: 'chart-frame' + (typeof className === 'string' && className ? ' ' + className : ''), 'aria-labelledby': id + '-title'},
       h('div', {className: 'chart-frame-head'},
         h('div', {className: 'chart-frame-text'},
-          h(level === 3 ? 'h3' : 'h2', {className: 'chart-title', id: id + '-title'}, say(title)),
+          // The explanation bubble sits beside the heading, not inside it, so the heading's own name stays the title alone.
+          h('div', {className: 'chart-title-row'}, h(level === 3 ? 'h3' : 'h2', {className: 'chart-title', id: id + '-title'}, say(title)), titleHint ?? null),
           summary ? h('p', {className: 'chart-summary'}, words(summary)) : null),
         h('div', {className: 'chart-controls'},
           choices.length ? h('div', {className: 'chart-ranges', role: 'group', 'aria-label': say('Range')}, ...choices.map(choice =>
@@ -804,9 +852,13 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
       h('div', {className: 'chart-frame-body', id: id + '-body'}, asTable ? tableView(table, id + '-table') : children));
   }
 
-  return Object.freeze({LineChart, LaneChart, BarChart, Sparkline, ShareBar, Legend, ChartFrame});
+  return Object.freeze({LineChart, LaneChart, BarChart, Sparkline, ShareBar, Legend, ChartFrame, pointMark: (x, y, props) => pointMark(h, x, y, props)});
 }
 
-/** Every English string the kit itself can show, for the page translator's catalog. */
-export const CHART_TEXT = Object.freeze(['Show table', 'Show chart', 'Range', 'Average', 'Other', 'No data yet', 'Showing the newest', 'rows.',
-  'older rows are left out.', 'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Press Enter to open the selected one.']);
+/**
+ * Every fixed English string the kit itself can show, for the page translator's catalog. Two
+ * more are sentences with values in them, each one text for one pattern: "Average 3.8 sec"
+ * (the reference line) and "Showing the newest 50 of 120 rows; older rows are left out."
+ */
+export const CHART_TEXT = Object.freeze(['Show table', 'Show chart', 'Range', 'Other', 'No data yet',
+  'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Press Enter to open the selected one.']);

@@ -1,0 +1,91 @@
+/* The validators list and one validator (src/validator-views.mjs). The page container, the
+   headings and the figure boxes are the site's own (history-view, 26-page-kit.css, the
+   overview's home-stat boxes); the table is the maintained lists' table. What is here is the
+   validators' own arrangement: which figures share a row, the full address on wide screens,
+   and each validator as one card on a phone. Every color is a design token. */
+
+.validators-num,.validators-age{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.validators-fresh{min-height:24px;margin:0 0 4px;color:var(--x-text-dim);font:400 14px/24px Inter,system-ui,sans-serif;white-space:nowrap}
+
+/* Figures: three boxes over the list, five over one validator. */
+.validators-figures{margin:0 0 28px}
+.home-stats.validators-stats.is-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.home-stats.validators-stats.is-six{grid-template-columns:repeat(3,minmax(0,1fr))}
+.validators-stats .home-stat-value .validators-age{font:inherit}
+.validators-stats .home-stat-sub a{color:var(--x-accent)}
+@media(max-width:767px){
+  .home-stats.validators-stats.is-three,.home-stats.validators-stats.is-six{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .home-stats.validators-stats>.home-stat:last-child:nth-child(odd){grid-column:1/-1}
+  /* A box is half the screen wide here, so an age ("vor 1 Std. 53 Min.") wraps onto a second line instead of being cut. */
+  .validators-stats .home-stat-value{overflow:visible;white-space:normal;text-overflow:clip;height:auto}
+  .validators-stats .home-stat-value .validators-age{display:block;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
+}
+
+/* The list. */
+.validators-table-wrap{margin:0 0 24px}
+.validators-table th,.validators-table td{white-space:nowrap}
+.validators-table .is-numeric{text-align:end}
+.validators-table thead .glossary-term{white-space:nowrap}
+#root .validators-table tbody th{color:var(--x-text);font-weight:400;text-align:start;letter-spacing:0}
+/* The row heading is a th, so it would take the header cells' line; it keeps the same line as the cells beside it. */
+#root .validators-table tbody th{border-bottom-color:var(--explorer-hairline)!important}
+.validators-who{min-width:0}
+.validators-table tr:last-child th{border-bottom:0}
+#root .validators-link,.validators-link{color:var(--x-accent);text-decoration:none}
+#root .validators-link:hover,.validators-link:hover{text-decoration:underline;text-underline-offset:3px}
+#root .validators-link:focus-visible,.validators-link:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
+.validators-address{font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.validators-short{display:none}
+@media(max-width:1180px){.validators-full{display:none}.validators-short{display:inline}}
+.validators-who .name-tag{margin-inline-start:8px}
+/* A figure with its second line under it: the worth of a stake, the share of all blocks, the block an age belongs to. */
+.validators-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
+.validators-latest .validators-stack,.validators-time .validators-stack{align-items:flex-start}
+.validators-stack .fiat-secondary{margin-inline-start:0;color:var(--x-text-dim);font-size:13px}
+.validators-quiet{color:var(--x-text-dim);font-size:13px;line-height:1.4}
+#root a.validators-quiet{color:var(--x-text-dim)}
+#root a.validators-quiet:hover{color:var(--x-accent)}
+/* A cell's own label is for the phone's cards; on wider screens the column heading says it. */
+.validators-label{display:none}
+
+/* One validator. */
+.validator-record .record-head-aside{align-self:center}
+.validators-wallet{white-space:nowrap}
+.validators-chart .chart-summary{min-height:45px}
+.validators-section{margin:0 0 16px}
+#root .validators-section-title,.validators-section-title{margin:28px 0 12px;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
+.validators-blocks .is-numeric{text-align:end}
+.validators-blocks .is-zero{color:var(--x-text-faint)}
+.validators-absent p{max-width:640px;color:var(--x-text-body)}
+.validators-absent .history-record-actions{margin-top:16px}
+.validators-blocks-failed{margin:0 0 24px}
+
+/* On a phone each validator is one card: its address on the first line, then its figures as
+   label and value in two columns. Nothing scrolls sideways and no text is cut. */
+@media(max-width:767px){
+  .validators-table td[data-label]::before,.validators-table th[data-label]::before{content:none}
+  .validators-table tr{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+  #root .validators-table tbody th,#root .validators-table td{display:block;padding:0;border:0!important;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:start;grid-column:auto}
+  #root .validators-table .validators-who{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:15px}
+  .validators-who .name-tag{margin-inline-start:0}
+  .validators-label{display:block;margin:0 0 4px;color:var(--x-text-dim);font:400 12px/1.4 Inter,system-ui,sans-serif;white-space:normal}
+  /* The "?" takes no room of its own, so it stays beside the last word instead of wrapping alone. */
+  .validators-label.has-hint{padding-inline-end:24px}
+  .validators-label.has-hint .glossary-hint{margin-inline-end:-24px}
+  .validators-table-wrap{margin-bottom:40px}
+  .validators-table .validators-stack,.validators-latest .validators-stack{align-items:flex-start}
+  .validators-table .validators-num{font-size:16px;font-weight:600;color:var(--x-text)}
+  .validators-blocks tr{grid-template-columns:minmax(0,1fr) auto;gap:8px 16px}
+  #root .validators-blocks td{grid-column:auto;text-align:start}
+  #root .validators-blocks td.validators-time{grid-column:1/-1}
+  #root .validators-blocks td.is-numeric{grid-row:1;grid-column:2;text-align:end}
+}
+@media(max-width:480px){
+  .validators-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #root .validators-table td,#root .validators-table tbody th{grid-column:auto}
+  #root .validators-table .validators-who{grid-column:1/-1}
+  .validators-blocks tr{grid-template-columns:minmax(0,1fr) auto}
+  #root .validators-blocks td{grid-column:auto}
+  #root .validators-blocks td.validators-time{grid-column:1/-1}
+  #root .validators-blocks td.is-numeric{grid-row:1;grid-column:2}
+}

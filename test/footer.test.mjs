@@ -80,8 +80,7 @@ function createPage({network = 'mainnet', withQuick = true, withContent = true, 
   for (const button of selector.children) button.addEventListener('click', () => clicks.push(button.getAttribute('data-network')));
   const plain = el('div', {class: 'footer-network', id: 'footer-network'}, el('span', {class: 'footer-network-label'}, 'Network'), selector);
   const footer = el('footer', {class: 'site-footer', id: 'site-footer'}, ...(withContent ? [el('div', {id: 'site-footer-content'})] : []), plain);
-  const audit = el('div', {class: 'network-audit'}, el('strong', {}, 'SECURITY AUDITED'), el('span', {}, 'Built on the CertiK-audited Xeris L1 core.'));
-  const bar = el('header', {class: 'network-bar'}, el('div', {class: 'network-identification'}, el('span', {id: 'network-status'}, 'Mainnet Beta · Live')), audit,
+  const bar = el('header', {class: 'network-bar'}, el('div', {class: 'network-identification'}, el('span', {id: 'network-status'}, 'Mainnet Beta · Live')),
     ...(withQuick ? [el('div', {class: 'quick-controls', id: 'quick-controls'})] : []));
   const main = el('main', {id: 'explorer-content', class: appMounted ? 'min-h-screen' : 'connection-panel'});
   const body = el('body', {}, bar, main, footer);
@@ -384,9 +383,11 @@ test('each missing store removes only its own control, in the top bar and in the
 // ---- what the footer says -----------------------------------------------------------------
 test('the price note is said once, plainly, and nothing reads like a disclaimer', () => {
   const page = mount(), said = texts(page.content());
-  // "1 xUSDC" is kept on one line by a space that cannot break; to a reader and a translator it is an ordinary space.
-  const note = 'Values use the on-chain XRS price, with 1\u00A0xUSDC shown as $1.';
-  assert.equal(note.replace(/\s+/g, ' '), 'Values use the on-chain XRS price, with 1 xUSDC shown as $1.');
+  // "1 xUSDC" and "1 US dollar" are kept on one line each by a space that cannot break; to a reader and a translator
+  // it is an ordinary space. The sentence names no currency sign, so it is true whichever currency is chosen.
+  const note = 'Values use the XRS price on the chain, where 1\u00A0xUSDC counts as 1\u00A0US dollar.';
+  assert.equal(note.replace(/\s+/g, ' '), 'Values use the XRS price on the chain, where 1 xUSDC counts as 1 US dollar.');
+  assert.doesNotMatch(note, /\$/);
   assert.equal(said.filter(text => text === note).length, 1);
   assert.equal(byId(page.body, byId(page.body, 'site-footer-currency').getAttribute('aria-describedby')).textContent, note);
   const whole = [...said, ...texts(page.quick())].join(' | ');
@@ -399,10 +400,11 @@ test('the price note is said once, plainly, and nothing reads like a disclaimer'
     `${note} | Mainnet is the real network. Testnet is for trying things out, and its coins have no value.`);
 });
 
-test('the bottom bar carries the year, the read-only line, the full audit sentence and a way back up', () => {
+test('the bottom bar carries the year, the full audit sentence and a way back up, and no read-only note', () => {
   const page = mount(), bottom = byClass(page.content(), 'site-footer-bottom')[0];
   assert.deepEqual(byClass(bottom, 'site-footer-legal')[0].children.map(node => node.textContent),
-    ['© 2026 Xeris Technologies LLC', 'Read-only explorer', 'Security audited. Built on the CertiK-audited Xeris L1 core.']);
+    ['© 2026 Xeris Technologies LLC', 'Security audited. Built on the CertiK-audited Xeris L1 core.']);
+  assert.doesNotMatch(texts(page.content()).join(' | '), /read-only/i);
   assert.equal(byClass(bottom, 'site-footer-legal')[0].children[0].getAttribute('translate'), 'no');
   const top = byTag(bottom, 'button')[0];
   assert.equal(top.textContent, 'Back to top');
@@ -549,7 +551,7 @@ test('the footer and control styles take every colour from the palette and keep 
     assert.doesNotMatch(rules, /gradient\(|!important/, name);
     // Nothing is set in capitals; the one use of uppercase is the first letter of a sentence.
     for (const [, selector] of rules.matchAll(/([^{}]+)\{[^{}]*text-transform:uppercase[^{}]*\}/g)) assert.match(selector.trim(), /::first-letter$/, `${name}: ${selector}`);
-    for (const token of rules.match(/var\(--x-[a-z-]+/g) ?? []) assert.match(token, /^var\(--x-(?:bg|border|text|accent|brand|on-brand|positive|negative|warning|focus|radius)/, `${name}: ${token}`);
+    for (const token of rules.match(/var\(--x-[a-z-]+/g) ?? []) assert.match(token, /^var\(--x-(?:bg|border|text|accent|brand|on-brand|positive|negative|warning|focus|radius|gutter)/, `${name}: ${token}`);
   }
   assert.match(kit, /\.name-tag\{/);
   // One height, one corner and one outline for every control, and a tick on the chosen option.
@@ -559,12 +561,17 @@ test('the footer and control styles take every colour from the palette and keep 
   assert.match(kit, /\.site-field:has\(select:focus-visible\)\{outline:3px solid var\(--x-focus\)/);
   assert.match(kit, /@media\(prefers-reduced-motion:reduce\)/);
   assert.match(footer, /@media\(prefers-reduced-motion:reduce\)/);
-  // The long audit sentence is not shown in the top bar; the footer has it.
-  assert.match(kit, /\.network-audit span\{display:none\}/);
+  // The audit sentence is not in the top bar at all; the footer has it.
+  assert.doesNotMatch(kit, /network-audit/);
+  // The top bar, the plain network row and the footer keep their edges on the one page gutter.
+  assert.match(kit, /\.network-bar\{[^}]*padding:8px max\(var\(--x-gutter,40px\),calc\(\(100% - 1280px\)\/2 \+ var\(--x-gutter,40px\)\)\)/);
+  assert.match(kit, /\.footer-network\{[^}]*padding:24px var\(--x-gutter,40px\)\}/);
+  assert.match(footer, /\.site-footer-inner\{[^}]*padding:56px var\(--x-gutter,40px\) 24px\}/);
+  assert.doesNotMatch((kit + footer).replace(/\/\*[\s\S]*?\*\//g, ''), /padding:[^;}]*\b12px\b[^;}]*\}/, 'no narrower gutter of its own under 480px');
   // The plain network row still has a style for the day the footer cannot load.
   assert.match(kit, /\.footer-network\{/);
-  // On a phone a language is named in full: its field may take more than half the row.
-  assert.match(kit, /\.quick-controls \.site-field\.is-language\{min-width:auto;max-width:\d+%\}/);
+  // On a phone the top bar is one quiet line: Currency and Language are in the footer's Preferences only.
+  assert.match(kit, /@media\(max-width:767px\)\{[\s\S]*?\.quick-controls\{display:none\}/);
   // A section link answers a tap anywhere on its row.
   assert.match(footer, /\.site-footer-explore \.site-footer-links a::after\{content:"";position:absolute;inset:0\}/);
   assert.match(footer, /\.site-footer-links li\{position:relative/);

@@ -84,6 +84,56 @@ export function routeRequest(input, method = 'GET', body = null) {
   if (url.searchParams.has('token_id')) throw new Error('Exact legacy token lookup is Testnet only');
   return {network, url: NETWORKS[network].origin + path + url.search, method: 'GET', body: null};
 }
+// The reads every open page repeats. Netlify's CDN may answer these for the given number
+// of seconds, so many visitors share one read of the node instead of each making their own.
+// Only a first page is shared: `query` lists the only fields the address may carry, and
+// `firstPage` requires page=1. Detail lookups, later pages and everything else are never shared.
+const SHARED_READS = new Map([
+  ['/v2/stats', {seconds: 2, query: []}],
+  ['/v2/blocks', {seconds: 2, query: ['page', 'page_size'], firstPage: true}],
+  ['/v2/transactions', {seconds: 2, query: ['page', 'page_size'], firstPage: true}],
+  ['/market/supply', {seconds: 2, query: []}],
+  ['/v2/validators', {seconds: 10, query: []}],
+  ['/v2/pools', {seconds: 10, query: ['limit']}],
+  ['/v2/tokens', {seconds: 30, query: ['limit']}],
+  ['/v2/contracts', {seconds: 30, query: ['limit']}],
+]);
+// The market feed is valid for 20 seconds after the node observed it, and pages ask for it
+// again every 15 seconds. A copy is shared only while it would still have this long left
+// once the CDN's time is up, so a shared copy never makes the price drop off a page.
+export const SHARED_SUPPLY_LEFT_MS = 15_000;
+/** How many seconds the CDN may share a GET answer at this address, or 0 when it may not. */
+export function sharedSeconds(input, method = 'GET') {
+  if (method !== 'GET') return 0;
+  let url;
+  try { url = new URL(input, 'https://explorer.invalid'); } catch { return 0; }
+  const match = url.pathname.match(/^\/(?:networks|\.netlify\/functions\/explorer)\/(mainnet|testnet)(\/.*)$/);
+  const rule = match && SHARED_READS.get(match[2]);
+  if (!rule) return 0;
+  const keys = [...url.searchParams.keys()];
+  if (keys.some(key => !rule.query.includes(key)) || new Set(keys).size !== keys.length) return 0;
+  if (rule.firstPage && url.searchParams.get('page') !== '1') return 0;
+  return rule.seconds;
+}
+// The site owner turns shared answers off by setting XERIS_EDGE_CACHE=off; anything else leaves them on.
+export const edgeCacheOn = value => typeof value !== 'string' || value.trim().toLowerCase() !== 'off';
+// A market feed is shared only with a readable expiry that leaves the margin above intact.
+function supplyShareable(text, observedAt, seconds) {
+  try {
+    const expires = JSON.parse(text)?.expires_at_ms;
+    return typeof expires === 'string' && /^\d{1,16}$/.test(expires) &&
+      Number(expires) - observedAt >= seconds * 1000 + SHARED_SUPPLY_LEFT_MS;
+  } catch { return false; }
+}
+// The node can answer 200 with an error in the body ({"success": false, "error": ...}), and
+// the browser treats that, and any body that is not a plain object, as a failed read. Such an
+// answer stays with the one visitor who asked, as every error does, so it is never shared.
+function bodyShareable(text) {
+  try {
+    const value = JSON.parse(text);
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && value.success !== false && !value.error;
+  } catch { return false; }
+}
 // The node, or anything in front of it, chooses this value. A reader would not wait
 // longer than a minute, so a larger value is passed on as one minute.
 function retryAfterHeader(value, now) {
@@ -91,7 +141,9 @@ function retryAfterHeader(value, now) {
   const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - now) / 1000);
   return Number.isFinite(seconds) && seconds >= 0 ? String(Math.min(60, seconds)) : null;
 }
-export async function proxyResponse(request, {fetchImpl = fetch, timeoutMs, now = Date.now} = {}) {
+// edgeCache: the deployed function passes true unless the owner turned it off; the local
+// preview and tests leave it out, so their answers never carry the CDN's instructions.
+export async function proxyResponse(request, {fetchImpl = fetch, timeoutMs, now = Date.now, edgeCache = false} = {}) {
   const headers = {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, max-age=0',
     'X-Content-Type-Options': 'nosniff'};
   let route;
@@ -112,6 +164,7 @@ export async function proxyResponse(request, {fetchImpl = fetch, timeoutMs, now 
     const response = await Promise.race([fetchImpl(route.url, {method: route.method, body: route.body,
       headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'Cache-Control': 'no-cache'},
       redirect: 'error', cache: 'no-store', signal: controller.signal}), deadline]);
+    const observedAt = now();
     const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     const supportedType = route.archiveCheckpoint ? contentType === 'application/json'
       : ['application/json', 'text/plain'].includes(contentType);
@@ -156,7 +209,16 @@ export async function proxyResponse(request, {fetchImpl = fetch, timeoutMs, now 
       output = JSON.stringify({success: true, data: {slot: pin.checkpointSlot, hash: pin.checkpointHash}});
     } else { JSON.parse(text); output = text; } // Legacy REST can label valid JSON text/plain.
     if (new TextEncoder().encode(output).byteLength > 4_194_304) throw new Error('Projected response too large');
-    return new Response(output, {status: 200, headers});
+    // The time the node was read travels with the answer, so a copy the CDN hands out a
+    // moment later still shows its real age. The browser itself is always told not to keep it.
+    const answered = {...headers, 'X-Xeris-Observed-At': String(observedAt)};
+    const seconds = edgeCache ? sharedSeconds(request.url, request.method) : 0;
+    if (seconds && bodyShareable(output) &&
+        (!new URL(request.url).pathname.endsWith('/market/supply') || supplyShareable(output, observedAt, seconds))) {
+      answered['Netlify-CDN-Cache-Control'] = `public, s-maxage=${seconds}`;
+      answered['Netlify-Vary'] = 'query';
+    }
+    return new Response(output, {status: 200, headers: answered});
   } catch {
     return new Response(JSON.stringify({success: false, error: `${NETWORKS[route.network].name} data unavailable; no other network was queried`,
       error_code: controller.signal.aborted ? 'TIMEOUT' : 'UPSTREAM_UNAVAILABLE'}), {status: 502, headers});

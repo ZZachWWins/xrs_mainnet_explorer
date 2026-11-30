@@ -16,6 +16,9 @@ import {rawUnits, compactUSD} from '../src/network.mjs';
 import * as loaders from '../src/view-loaders.mjs';
 
 // Read as these patches left it: the number writer's patches (ui_numbers.py, tested in ui-numbers.test.mjs) come after them.
+// These tests read the bundle as it is before the number patches, where a bare count still goes through the
+// machine's own toLocaleString(). The expected figure is written the same way, whatever language the machine is set to.
+const DEVICE_ZERO = (0).toLocaleString();
 const bundle = beforeNumberPatches(readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8'));
 const start = bundle.indexOf('function XerisNativeAmount('), end = bundle.indexOf('function hv(){', start);
 assert.ok(start >= 0 && end > start, 'build the explorer before running these tests');
@@ -69,7 +72,7 @@ function stubKit({priced = true} = {}) {
  * Renders one compiled view, nested components included, with hooks kept per component.
  * `kit` is the kit itself, or a function given the stand-in React that returns it.
  */
-function harness(name, {api = {}, params = {}, kit = stubKit()} = {}) {
+function harness(name, {api = {}, params = {}, kit = stubKit(), page = {}} = {}) {
   const stores = new Map(), pending = [], timers = new Map();
   let current = null, dirty = false, timerId = 0;
   const React = {
@@ -108,12 +111,13 @@ function harness(name, {api = {}, params = {}, kit = stubKit()} = {}) {
   const jsx = (type, props, key) => element(type, props, key);
   if (typeof kit === 'function') kit = kit(React);
   Object.assign(scope, {a: {jsx, jsxs: jsx}, v: React, A: 'Link', $r: () => params, console: {error() {}, warn() {}, log() {}},
+    document: {hidden: false, addEventListener() {}, removeEventListener() {}},
     q: value => value ? typeof value === 'string' ? value : Array.from(value).map(byte => byte.toString(16).padStart(2, '0')).join('') : '',
     Qo: (...parts) => parts.filter(Boolean).join(' '),
     setInterval: (callback, delay) => { const id = ++timerId; timers.set(id, {callback, delay, repeat: true}); return id; }, clearInterval: id => timers.delete(id),
     setTimeout: (callback, delay) => { const id = ++timerId; timers.set(id, {callback, delay, repeat: false}); return id; }, clearTimeout: id => timers.delete(id),
     window: {XerisExplorerAPI: selected, XerisExplorerFormat: rawUnits, XerisExplorerUSD: compactUSD, XerisExplorerViews: loaders,
-      XerisExplorerNavigation: () => () => null, XerisExplorerHistory: () => history, XerisExplorerKit: () => kit},
+      XerisExplorerNavigation: () => () => null, XerisExplorerHistory: () => history, XerisExplorerKit: () => kit, ...page},
     sf: selected.stats, cf: selected.validators, uf: selected.balances, Ur: selected.tokens, cg: selected.pools, ng: selected.account,
     yc: selected.accountTransactions, tn: selected.block, tg: selected.transaction, of: selected.transactions});
   vm.runInNewContext(componentSource + ';globalThis.__view=' + name + ';globalThis.__helpers={XerisMoneyRaw,XerisMoneyFiat,XerisMoneyXrs,XerisMoneyRowAmount,XerisMoneyMarketCap,hs}', scope, {timeout: 2000});
@@ -130,11 +134,11 @@ test('every currency, help and name-tag patch is present exactly once in the bui
     ov: ['children:"Wallet"', '," Back to Wallets"]', 'className:"wallet-identity"', 'a.jsx(XerisKit.NameTag,{address:e})',
       'className:"text-sm font-bold text-text-dim uppercase tracking-widest",children:"Balance"})',
       'a.jsx(XerisMoneyWalletValue,{raw:t?t.balance:null})', 'a.jsx(XerisKit.Term,{id:"staking",children:"Staked"})', 'XerisMoneyXrs(t?t.stake:null,"stacked")',
-      'a.jsx(XerisKit.Term,{id:"blocks-proposed",children:"Blocks proposed"})', 'XerisMoneyCount(t.blocks_proposed)'],
+      'a.jsx(XerisKit.Term,{id:"blocks-proposed",children:"Lifetime blocks proposed"})', 'XerisMoneyCount(t.blocks_proposed)'],
     nv: ['"data-label":"Value"},XerisMoneyFiat(raw,{empty:"—"})', 'h("th",{scope:"col",className:"data-table-header accounts-number"},"Value")', 'h(XerisKit.NameTag,{address:account})',
       '"Wallets")', 'className:"accounts-identity"'],
     mv: ['XerisMoneyAmount(o.stake,window.XerisExplorerFormat(o.stake,9,0),"stacked")', 'a.jsx("th",{className:"data-table-header text-right",children:"Stake (XRS)"})',
-      'a.jsx("th",{className:"data-table-header text-right",children:"Blocks proposed"})', 'XerisMoneyCount(o.blocks_proposed)'],
+      'a.jsx("th",{className:"data-table-header text-right",children:"Lifetime blocks proposed"})', 'XerisMoneyCount(o.blocks_proposed)'],
     lv: ['a.jsx(XerisMoneyPrice,{})', 'XerisMoneyMarketCap(e==null?void 0:e.market_cap_quote_raw,e==null?void 0:e.market_cap_quote_decimals)', 'XerisMoneyWhole(e.total_staked)',
       'a.jsx(XerisKit.Term,{id:"market-cap",children:"Market cap"})', 'children:"XRS price"})', 'children:"Circulating supply"})', 'children:"Total supply"})',
       'children:"Total staked"})', 'children:"Registered validators"})', '"Supply and value"]'],
@@ -144,7 +148,7 @@ test('every currency, help and name-tag patch is present exactly once in the bui
   };
   const following = {ov: 'XerisOwnerAddress', nv: 'rv', mv: 'hv', lv: 'Xo', rv: 'ul', sv: 'dl', av: 'Xs'};
   for (const [view, parts] of Object.entries(expected)) for (const part of parts) assert.equal(count(between(view, following[view]), part), 1, `${view}: ${part}`);
-  // Help marks: two on the wallet page (Staked, Blocks proposed), one on the network page (Market cap), and none
+  // Help marks: two on the wallet page (Staked, Lifetime blocks proposed), one on the network page (Market cap), and none
   // anywhere else in these views. A table column heading never carries one.
   const marks = {ov: 2, lv: 1};
   for (const [view, next] of Object.entries(following)) {
@@ -224,10 +228,10 @@ test('wallet page shows the balance, its value directly beneath, the price of 1 
     assert.deepEqual(fiatRaws(tree), ['28853866036905200', '1000000000000']);
     const facts = withClass(tree, 'wallet-fact').map(text); assert.equal(facts.length, 2);
     assert.match(facts[0], /^1,000 XRS\s+value-of-1000000000000$/); assert.equal(facts[1], '62,436');
-    // The balance label is plain; help marks stay on the two staking terms only.
-    const label = nodes(tree, node => node.type === 'h2'); assert.equal(label.length, 1); assert.equal(text(label[0]), 'Balance'); assert.deepEqual(terms(label[0]), []);
+    // The two cards are headed in plain words; help marks stay on the two staking terms only.
+    const label = nodes(tree, node => node.type === 'h2'); assert.deepEqual(label.map(text), ['Balance', 'Staking']); assert.deepEqual(label.flatMap(terms), []);
     assert.deepEqual(terms(tree), ['staking', 'blocks-proposed']);
-    assert.deepEqual(marked(tree, 'term-marker').map(text), ['Staked', 'Blocks proposed']); assert.equal(marked(tree, 'hint-marker').length, 0);
+    assert.deepEqual(marked(tree, 'term-marker').map(text), ['Staked', 'Lifetime blocks proposed']); assert.equal(marked(tree, 'hint-marker').length, 0);
     assert.deepEqual(marked(tree, 'name-tag-marker').map(node => node.props['data-address']), [wallet]);
     assert.equal(nodes(tree, node => node.props.translate === 'no' && text(node) === wallet).length, 1);
     assert.doesNotMatch(text(tree), /live node|Account Details|Testnet/); assert.doesNotMatch(text(tree), NOTES);
@@ -242,8 +246,9 @@ test('wallet page accepts a numeric balance, and asks for no value when the bala
     try {
       ui.render(); const tree = await ui.settled();
       assert.deepEqual(fiatRaws(tree), expected, String(balance));
-      // A stake of zero is shown as it is, with no value under it.
-      assert.equal(text(withClass(tree, 'wallet-fact')[0]), '0 XRS');
+      // A wallet that stakes nothing and has proposed no blocks has no stake card: it would only say two zeros (F39).
+      assert.equal(withClass(tree, 'wallet-fact').length, 0); assert.doesNotMatch(text(tree), /Staked|Staking|Lifetime blocks proposed/);
+      assert.deepEqual(nodes(tree, node => typeof node.props.className === 'string' && node.props.className.startsWith('grid ')).map(node => node.props.className), ['grid grid-cols-1 gap-8 mb-12']);
       // Without an exact balance the value line is empty; the price of 1 XRS does not depend on the balance.
       if (!expected.length) assert.equal(text(withClass(tree, 'wallet-value-line')[0]), '');
       assert.equal(text(withClass(tree, 'wallet-value-rate')[0]), '1 XRS = $0.01423');
@@ -256,7 +261,7 @@ test('wallet page with no price shows the balance alone, with no sentence and no
   const account = async value => ({address: value, balance: '5000000000', stake: '7000000000', blocks_proposed: 3});
   // Everything the page says when it has no value to show: the same labels and amounts as ever, and not a word more.
   // ("Known address" is the stub's name tag.)
-  const expected = ['Back to Wallets', 'Wallet', address(2), 'Known address', 'Balance', '5 XRS', 'Staked', '7 XRS', 'Blocks proposed', '3'].join(' ');
+  const expected = ['Back to Wallets', 'Wallet', address(2), 'Known address', 'Balance', '5 XRS', 'Staking', 'Staked', '7 XRS', 'Lifetime blocks proposed', '3'].join(' ');
   let ui = harness('ov', {params: {address: address(2)}, kit: stubKit({priced: false}), api: {account}});
   try {
     ui.render(); let tree = await ui.settled();
@@ -363,7 +368,7 @@ test('validators show each stake with its value, and no value for a missing stak
     assert.equal(marked(rows[0], 'fiat-marker')[0].props['data-class'], 'fiat-secondary');
     assert.match(text(rows[2]), /—/);
     // Column headings are plain words, and the page carries no help mark at all.
-    assert.deepEqual(nodes(tree, node => node.type === 'th').map(tidy), ['#', 'Identity / Address', 'Stake (XRS)', 'Status', 'Blocks proposed']);
+    assert.deepEqual(nodes(tree, node => node.type === 'th').map(tidy), ['#', 'Identity / Address', 'Stake (XRS)', 'Status', 'Lifetime blocks proposed']);
     assert.deepEqual(terms(tree), []); assert.doesNotMatch(text(tree), NOTES);
   } finally { ui.dispose(); }
   // With no price the stake stands alone on Mainnet, and on Testnet no value is asked for even where one could be given.
@@ -394,7 +399,7 @@ test('network figures put price and market cap in the reader\'s currency and val
     const card = nodes(tree, node => node.type === 'section' && /Supply and value/.test(text(node))); assert.equal(card.length, 1);
     const rows = nodes(card[0], node => node.props.className === 'flex justify-between items-center').map(row => inside(row).map(tidy));
     assert.deepEqual(rows, [['XRS price', '$0.01423'], ['Market cap', 'micros-2873436208402'], ['Circulating supply', '201,873,234 XRS'], ['Total supply', '—'],
-      ['Total staked', '3,000 XRS value-of-3000000000000'], ['Registered validators', '0']]);
+      ['Total staked', '3,000 XRS value-of-3000000000000'], ['Registered validators', DEVICE_ZERO]]);
     // "Market cap" is the one label on the page with a help mark.
     assert.deepEqual(terms(tree), ['market-cap']); assert.deepEqual(marked(tree, 'term-marker').map(text), ['Market cap']); assert.equal(marked(tree, 'hint-marker').length, 0);
     assert.doesNotMatch(text(tree), NOTES);
@@ -476,9 +481,8 @@ test('token units are never given a money value: pools, tokens and contracts sta
 });
 
 test('with the real money module a value reads like the amount beside it: the currency symbol and the figure', async t => {
-  let modules;
-  try { modules = await Promise.all(['money', 'money-views', 'glossary'].map(name => import(`../src/${name}.mjs`))); }
-  catch { t.skip('experience modules are not present'); return; }
+  // These modules are part of the tree: one that fails to load is a failure here, not a skipped test.
+  const modules = await Promise.all(['money', 'money-views', 'glossary'].map(name => import(`../src/${name}.mjs`)));
   const [{createMoney}, {createMoneyViews}, {createGlossary}] = modules, now = Date.UTC(2026, 10, 30, 12, 0, 0);
   // 1 XRS = $0.01423: 1e9 raw units * 1423 / 1e8 = 14,230 millionths of a dollar.
   let price = null;
@@ -499,8 +503,8 @@ test('with the real money module a value reads like the amount beside it: the cu
     assert.equal(text(withClass(tree, 'wallet-value-line')[0]), '$14,230.00'); assert.equal(text(withClass(tree, 'wallet-value-rate')[0]), '1 XRS = $0.01423');
     assert.equal(tidy(withClass(tree, 'wallet-fact')[0]), '2,500 XRS $35.58');
     assert.deepEqual(withClass(tree, 'fiat').map(node => node.props['data-currency']), ['USD', 'USD', 'USD']);
-    // The real help marks: one beside "Staked", one beside "Blocks proposed", none beside the balance or its value.
-    assert.deepEqual(withClass(tree, 'glossary-term').map(node => tidy(node).replace(/ \?$/, '')), ['Staked', 'Blocks proposed']);
+    // The real help marks: one beside "Staked", one beside "Lifetime blocks proposed", none beside the balance or its value.
+    assert.deepEqual(withClass(tree, 'glossary-term').map(node => tidy(node).replace(/ \?$/, '')), ['Staked', 'Lifetime blocks proposed']);
     assert.equal(withClass(tree, 'glossary-button').length, 2);
     // Another currency repaints every figure in place, still with nothing in front of it.
     assert.equal(money.setCurrency('EUR'), true); tree = page.render();
@@ -525,10 +529,102 @@ test('with the real money module a value reads like the amount beside it: the cu
   try {
     network.render(); const tree = await network.settled();
     assert.deepEqual(shown(tree), ['$0.01423', '$2.87M', '$1.42M']);
-    assert.match(tidy(tree), /XRS price \$0\.01423 Market cap \? \$2\.87M Circulating supply 201,873,234 XRS Total supply — Total staked 100,000,000 XRS \$1\.42M Registered validators 0/);
+    assert.match(tidy(tree), /XRS price \$0\.01423 Market cap \? \$2\.87M Circulating supply 201,873,234 XRS Total supply — Total staked 100,000,000 XRS \$1\.42M Registered validators /);
+    assert.ok(tidy(tree).includes('Registered validators ' + DEVICE_ZERO));
     assert.deepEqual(withClass(tree, 'glossary-term').map(node => tidy(node).replace(/ \?$/, '')), ['Market cap']); assert.equal(withClass(tree, 'glossary-button').length, 1);
     assert.doesNotMatch(text(tree), NOTES);
   } finally { network.dispose(); }
+});
+
+// The wallet page's own top: what it draws for an address that is no wallet, when the stake card is drawn, and the Watch button.
+const MISSING = 'No wallet found';
+test('an address that is no wallet gets one calm page and is never sent to the node', async () => {
+  for (const [typed, why] of [['notarealaddress', 'not an address at all'], ['8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzx', 'cut off: allowed characters, too few bytes'],
+    ['8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8T0', 'a character base58 never uses']]) {
+    let reads = 0;
+    const ui = harness('ov', {params: {address: typed}, api: {account: async () => { reads++; throw new Error('must not be read'); },
+      accountTransactions: async () => { reads++; throw new Error('must not be read'); }}});
+    try {
+      ui.render(); const tree = await ui.settled();
+      assert.equal(reads, 0, why);
+      assert.equal(tree.type, 'main'); assert.equal(tree.props.className, 'history-view wallet-missing-view');
+      assert.deepEqual(nodes(tree, node => node.type === 'h1').map(tidy), [MISSING], why);
+      assert.deepEqual(nodes(tree, node => node.type === 'h2').map(tidy), ['No wallet with this address was found on Xeris Mainnet Beta.']);
+      // What was typed is shown back as it is, never translated.
+      const echo = withClass(tree, 'wallet-missing-address'); assert.equal(echo.length, 1); assert.equal(tidy(echo[0]), typed); assert.equal(echo[0].props.translate, 'no');
+      assert.match(tidy(tree), /Check that the address is complete and has no typing mistakes\. If it belongs to the other network, choose that network at the foot of the page\./);
+      // Ways on: back to Wallets (twice: the back link and the plain link) and the search box.
+      assert.deepEqual(nodes(tree, node => node.type === 'Link').map(node => node.props.to), ['/balances', '/balances']);
+      assert.deepEqual(nodes(tree, node => node.type === 'button').map(tidy), ['Search again']);
+      // Nothing of a wallet is half drawn, and nothing asks the reader to try again.
+      assert.doesNotMatch(tidy(tree), /Balance|Staked|Lifetime|Try again|could not|XRS|—/);
+      assert.equal(withClass(tree, 'wallet-value').length, 0);
+    } finally { ui.dispose(); }
+  }
+  const testnet = harness('ov', {params: {address: 'notarealaddress'}, api: {network: 'testnet'}});
+  try {
+    testnet.render(); const tree = await testnet.settled();
+    assert.deepEqual(nodes(tree, node => node.type === 'h2').map(tidy), ['No wallet with this address was found on Xeris Testnet.']);
+  } finally { testnet.dispose(); }
+});
+
+test('a node answer that names no wallet says so; a failure that may pass keeps the wallet and asks to try again', async () => {
+  const failing = (code, retryable) => async () => { throw Object.assign(new Error('read failed'), {code, retryable}); };
+  for (const code of ['UNSUPPORTED_ENDPOINT', 'RECORD_UNAVAILABLE']) {
+    const ui = harness('ov', {params: {address: address(4)}, api: {account: failing(code, false)}});
+    try {
+      ui.render(); const tree = await ui.settled();
+      assert.deepEqual(nodes(tree, node => node.type === 'h1').map(tidy), [MISSING], code);
+      assert.equal(tidy(withClass(tree, 'wallet-missing-address')[0]), address(4));
+    } finally { ui.dispose(); }
+  }
+  const busy = harness('ov', {params: {address: address(4)}, api: {account: failing('RATE_LIMITED', true)}});
+  try {
+    busy.render(); const tree = await busy.settled();
+    assert.deepEqual(nodes(tree, node => node.type === 'h1').map(tidy), ['Wallet']);
+    assert.match(tidy(tree), /We could not refresh this account yet\. Try again\./);
+  } finally { busy.dispose(); }
+  // A real address the chain has never seen is an ordinary empty wallet: 0 XRS, not an error.
+  const empty = harness('ov', {params: {address: address(5)}, api: {account: async value => ({address: value, balance: 0, stake: 0, is_validator: false, blocks_proposed: 0})}});
+  try {
+    empty.render(); const tree = await empty.settled();
+    assert.deepEqual(nodes(tree, node => node.type === 'h1').map(tidy), ['Wallet']); assert.match(tidy(tree), /Balance 0 XRS/);
+    assert.doesNotMatch(tidy(tree), new RegExp(MISSING));
+  } finally { empty.dispose(); }
+});
+
+test('the stake card is drawn for a wallet that stakes, has proposed blocks or is a validator, and never for two zeros', async () => {
+  const facts = async account => {
+    const ui = harness('ov', {params: {address: address(6)}, api: {account: async value => ({address: value, ...account})}});
+    try { ui.render(); const tree = await ui.settled(); return {cards: withClass(tree, 'wallet-facts').length, grid: nodes(tree, node => typeof node.props.className === 'string' && node.props.className.startsWith('grid '))[0].props.className, text: tidy(tree)}; }
+    finally { ui.dispose(); }
+  };
+  for (const account of [{balance: '5', stake: '1000000000', blocks_proposed: 0}, {balance: '5', stake: 0, blocks_proposed: 12}, {balance: '5', stake: '0', blocks_proposed: 0, is_validator: true}]) {
+    const seen = await facts(account);
+    assert.equal(seen.cards, 1, JSON.stringify(account)); assert.equal(seen.grid, 'grid grid-cols-1 md:grid-cols-2 gap-8 mb-12');
+    assert.match(seen.text, /Staking Staked .* Lifetime blocks proposed/);
+  }
+  const plain = await facts({balance: '5', stake: 0, blocks_proposed: 0, is_validator: false});
+  assert.equal(plain.cards, 0); assert.equal(plain.grid, 'grid grid-cols-1 gap-8 mb-12'); assert.doesNotMatch(plain.text, /Staking|Staked|Lifetime blocks proposed/);
+});
+
+test('the Watch button sits beside the address once the wallets module hands it over, and is simply absent without it', async () => {
+  const asked = [];
+  const WatchButton = ({address: value}) => element('button', {className: 'watch-marker', 'aria-pressed': false, children: 'Watch ' + value});
+  const ui = harness('ov', {params: {address: address(7)}, page: {XerisExplorerWatch: React => { asked.push(typeof React.createElement); return Promise.resolve(WatchButton); }}});
+  try {
+    // The button is asked for when the wallet is drawn, and arrives a moment later.
+    ui.render(); await ui.settled(); const tree = await ui.settled();
+    assert.deepEqual(asked, ['function'], 'asked once, with the page\'s own React');
+    const identity = withClass(tree, 'wallet-identity'); assert.equal(identity.length, 1);
+    assert.deepEqual(withClass(identity[0], 'watch-marker').map(tidy), ['Watch ' + address(7)]);
+  } finally { ui.dispose(); }
+  // A module that fails to arrive leaves the address and its name tag exactly as they were.
+  const failed = harness('ov', {params: {address: address(7)}, page: {XerisExplorerWatch: () => Promise.reject(new Error('offline'))}});
+  try {
+    failed.render(); await failed.settled(); const tree = await failed.settled();
+    assert.equal(withClass(tree, 'watch-marker').length, 0); assert.match(tidy(withClass(tree, 'wallet-identity')[0]), new RegExp(address(7) + ' Known address$'));
+  } finally { failed.dispose(); }
 });
 
 test('the patch module refuses a bundle it cannot patch completely', t => {

@@ -1,0 +1,81 @@
+{
+ "schema_version": 1,
+ "chain_id": "xeris-mainnet-v4",
+ "pool_id": "xrs-xusdc-mainnet-v1",
+ "token_a": "xrs_native",
+ "token_a_decimals": 9,
+ "token_b": "xeris_usdc",
+ "token_b_decimals": 6,
+ "basis": "Replayed from the archive: constant product, fee taken from the input, amounts rounded down.",
+ "checked": {
+  "observed_at_ms": 1796018386017,
+  "slot": 192073,
+  "reserve_a": "2466055199338",
+  "reserve_b": "35101886"
+ },
+ "entries": [
+  {
+   "slot": 27201,
+   "time_ms": 1795483184538,
+   "signature": "2ouM1ZotTQb9iKk9oS5PUnpNWZPsVGRbUuUDvbrQmwD3LbVb3KxuNonmLqNTgnkqe1J3deDNA1HuTPJY8Lih5uD3",
+   "event": "pool_created",
+   "fee_bps": 30,
+   "amounts": {
+    "amount_a": "709700000000",
+    "amount_b": "10099031"
+   },
+   "reserve_a": "709700000000",
+   "reserve_b": "10099031"
+  },
+  {
+   "slot": 28171,
+   "time_ms": 1795486140621,
+   "signature": "FjUgCALGvdKqHacncpP2JtpfFk7azxwYX6wrRMRpWjw39PHWix8acDdxmERafUUtC5D8GXsby1Ng84RsSnuoynj",
+   "event": "swap",
+   "amounts": {
+    "direction": "b_to_a",
+    "amount_in": "500000",
+    "amount_out": "33383761746"
+   },
+   "reserve_a": "676316238254",
+   "reserve_b": "10599031"
+  },
+  {
+   "slot": 28288,
+   "time_ms": 1795486491823,
+   "signature": "4yaEHTBvoQqVn3iY8pXiV7WJEqGATRyN3mfbKh55rkFbFNdS3uEJAp9nXuzNSgukxdN8scuDjSbVpXRzrRz9NBbA",
+   "event": "swap",
+   "amounts": {
+    "direction": "a_to_b",
+    "amount_in": "33383761746",
+    "amount_out": "497145"
+   },
+   "reserve_a": "709700000000",
+   "reserve_b": "10101886"
+  },
+  {
+   "slot": 47595,
+   "time_ms": 1795545902394,
+   "signature": "3DXj7mTKaXuFg3qRnAtZEfCM4tzrdtvd7FZqBwtSRX6aSjGZYQZ7M7bq6Mjt69So3nUHWLDDg3GUfuvG5xYAbgGn",
+   "event": "liquidity_added",
+   "amounts": {
+    "amount_a": "702542079735",
+    "amount_b": "10000000"
+   },
+   "reserve_a": "1412242079735",
+   "reserve_b": "20101886"
+  },
+  {
+   "slot": 156168,
+   "time_ms": 1795894256656,
+   "signature": "43AcsKHkvcwxrBaLNpceA9icLdEJVdnZkaEuCBEbwamwGbqPDkKhHf6CfxE9A5Mhgp76ivriqqwNZXxSCujnhcQV",
+   "event": "liquidity_added",
+   "amounts": {
+    "amount_a": "1053813119603",
+    "amount_b": "15000000"
+   },
+   "reserve_a": "2466055199338",
+   "reserve_b": "35101886"
+  }
+ ]
+}

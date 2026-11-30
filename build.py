@@ -23,13 +23,14 @@ VENDOR = ROOT / 'vendor'
 MANIFEST = 'build-manifest.json'
 # The module graph bootstrap.mjs loads before anything else runs.
 CORE_MODULES = ('network.mjs', 'accounts.mjs', 'explorer-api.mjs', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs',
-                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs')
+                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs', 'page-kit.mjs')
 # Experience modules are optional at runtime; the ones that exist are published.
 OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs',
                     'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')
 # Modules of one page, published but never preloaded: bootstrap.mjs fetches them when that
 # page opens, so they cannot slow the first paint of any other page.
-PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs')
+PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs',
+                'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'watchlist.mjs', 'price-history.mjs')
 PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text', 'ui_numbers')
 # A classic script, so it still runs when the module graph cannot load at all.
 STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the loader turns into a short
@@ -49,7 +50,13 @@ STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the load
     button.type = 'button'; button.textContent = 'Refresh';
     button.addEventListener('click', function () { location.reload(); });
     panel.appendChild(heading); panel.appendChild(button);
+    // The failure is announced, the skip link points at it, and the keyboard lands on it.
+    panel.setAttribute('role', 'alert');
+    var lost = !document.activeElement || document.activeElement === document.body || document.activeElement === loader;
     root.replaceChildren(panel); root.setAttribute('aria-busy', 'false'); loader.hidden = true;
+    var skip = document.getElementById('skip-to-content');
+    if (skip) skip.href = '#explorer-content';
+    if (lost) try { panel.focus({preventScroll: true}); } catch (error) { /* focus is a nicety */ }
     var choices = document.querySelectorAll('#network-selector button[data-network]');
     for (var i = 0; i < choices.length; i++) choices[i].addEventListener('click', function (event) {
       var name = event.currentTarget.getAttribute('data-network');
@@ -125,8 +132,116 @@ def previous_files(dist):
         return []
 
 
-def build(dist=DIST):
+# The names directory: data/names.json, edited by hand, names addresses the owner vouches
+# for. A file that breaks a rule stops the build; src/labels.mjs applies the same rules again
+# in the page (its RESERVED_NAMES, RESERVED_WORDS, NAME_PATTERN and NAME_LIMITS).
+NAMES = ROOT / 'data/names.json'
+NAME_KINDS = ('team', 'treasury', 'exchange', 'bridge', 'partner', 'other')
+_LETTER = 'A-Za-zÀ-ÖØ-öø-ɏ'
+NAME_PATTERN = re.compile(f"^[{_LETTER}0-9][{_LETTER}0-9 .&'-]*$")
+RESERVED_NAMES = frozenset((
+    'account', 'accounts', 'address', 'block', 'blocks', 'burn', 'contract', 'contracts', 'explorer', 'fee', 'fees',
+    'from', 'home', 'liquidity pool', 'mainnet', 'mainnet beta', 'me', 'mint', 'named by xeris', 'names', 'native', 'network', 'none', 'overview', 'pool', 'pools',
+    'produced by', 'program', 'reward', 'rewards', 'search', 'stake', 'staking', 'system', 'system program', 'testnet', 'this wallet', 'to', 'token', 'tokens',
+    'transaction', 'transactions', 'unknown', 'validator', 'validators', 'wallet', 'wallets', 'watchlist', 'wxrs', 'xeris', 'xeris explorer', 'xrs', 'xusdc', 'you', 'your wallet'))
+RESERVED_WORDS = frozenset(('block', 'blocks', 'contract', 'contracts', 'pool', 'pools', 'program', 'programs', 'system', 'token', 'tokens',
+    'transaction', 'transactions', 'validator', 'validators'))
+BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+
+def check_names(text):
+    """Returns the normalised directory, or raises ValueError saying what is wrong and where."""
+    import unicodedata
+
+    def unique(pairs):
+        keys = [key for key, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f'a key appears twice in one object: {sorted(k for k in set(keys) if keys.count(k) > 1)}')
+        return dict(pairs)
+    try:
+        document = json.loads(text, object_pairs_hook=unique)
+    except json.JSONDecodeError as error:
+        raise ValueError(f'not valid JSON ({error})') from None
+    if not isinstance(document, dict) or set(document) != {'version', 'names'}:
+        raise ValueError('the file must be {"version": 1, "names": [...]} with nothing else at the top')
+    if document['version'] != 1 or isinstance(document['version'], bool):
+        raise ValueError('"version" must be 1')
+    if not isinstance(document['names'], list):
+        raise ValueError('"names" must be a list')
+    if len(document['names']) > 2000:
+        raise ValueError(f'{len(document["names"])} entries; at most 2,000 are allowed')
+    spaced = lambda value: re.sub(' +', ' ', unicodedata.normalize('NFC', value)).strip()
+    names, seen_addresses, seen_names = [], {}, {}
+    for number, entry in enumerate(document['names'], 1):
+        where = f'entry {number}'
+        if not isinstance(entry, dict):
+            raise ValueError(f'{where}: must be an object with "address", "name" and "kind"')
+        unknown = sorted(set(entry) - {'address', 'name', 'kind', 'note'})
+        if unknown:
+            raise ValueError(f'{where}: unknown key {", ".join(map(repr, unknown))}; the keys are address, name, kind and note')
+        address = entry.get('address')
+        valid = isinstance(address, str) and 32 <= len(address) <= 44 and all(c in BASE58 for c in address)
+        if valid:
+            number_value = 0
+            for c in address:
+                number_value = number_value * 58 + BASE58.index(c)
+            valid = len(address) - len(address.lstrip('1')) + (number_value.bit_length() + 7) // 8 == 32
+        if not valid:
+            raise ValueError(f'{where}: "address" must be a Xeris address (32 bytes written in base58), got {address!r}')
+        where = f'entry {number} ({address})'
+        if address == '1' * 32:
+            raise ValueError(f'{where}: this is the system program, which the explorer already names')
+        if address in seen_addresses:
+            raise ValueError(f'{where}: the same address is already entry {seen_addresses[address]}')
+        seen_addresses[address] = number
+        name = entry.get('name')
+        if not isinstance(name, str) or not spaced(name):
+            raise ValueError(f'{where}: "name" is missing')
+        name = spaced(name)
+        if len(name) > 32:
+            raise ValueError(f'{where}: the name {name!r} is {len(name)} characters; at most 32 are allowed')
+        if not NAME_PATTERN.match(name) or not re.search(f'[{_LETTER}]', name):
+            raise ValueError(f'{where}: the name {name!r} may hold only letters, digits, spaces and . & \' - and must start with a letter or digit')
+        words = re.findall(f'[{_LETTER}0-9]+', name.lower())
+        if ' '.join(words) in RESERVED_NAMES or RESERVED_WORDS.intersection(words):
+            raise ValueError(f'{where}: the name {name!r} could be mistaken for the explorer\'s own words or for another kind of record')
+        if name.lower() in seen_names:
+            raise ValueError(f'{where}: the name {name!r} is already used by entry {seen_names[name.lower()]}')
+        seen_names[name.lower()] = number
+        if entry.get('kind') not in NAME_KINDS:
+            raise ValueError(f'{where}: "kind" must be one of {", ".join(NAME_KINDS)}, got {entry.get("kind")!r}')
+        clean = {'address': address, 'name': name, 'kind': entry['kind']}
+        if 'note' in entry:
+            note = entry['note']
+            if not isinstance(note, str):
+                raise ValueError(f'{where}: "note" must be text')
+            note = spaced(note)
+            if any(unicodedata.category(c).startswith('C') for c in note):
+                raise ValueError(f'{where}: the note holds a line break, tab or hidden character')
+            if len(note) > 160:
+                raise ValueError(f'{where}: the note is {len(note)} characters; at most 160 are allowed')
+            if note:
+                clean['note'] = note
+        names.append(clean)
+    return {'version': 1, 'names': names}
+
+
+def publish_names(out, source=NAMES):
+    """Checks the names directory and publishes it as /names.json; no file, no names."""
+    source = Path(source)
+    if not source.exists():
+        return
+    try:
+        directory = check_names(source.read_text(encoding='utf-8'))
+    except (ValueError, UnicodeDecodeError) as error:
+        raise SystemExit(f'Build stopped: {source.name} has a problem: {error}') from None
+    out.write_text('names.json', json.dumps(directory, ensure_ascii=False, separators=(',', ':')) + '\n')
+
+
+def build(dist=DIST, names=NAMES):
     default_network = re.search(r"export const DEFAULT_NETWORK = '(mainnet|testnet)';", (ROOT / 'src/network.mjs').read_text()).group(1)
+    # The site's public address is set once, in src/link-preview.mjs; link previews need it absolute.
+    site_origin = re.search(r"export const SITE_ORIGIN = '(https://[a-z0-9.-]+)';", (ROOT / 'src/link-preview.mjs').read_text()).group(1)
     dist = Path(dist)
     owned = previous_files(dist)
     dist.mkdir(parents=True, exist_ok=True)
@@ -135,6 +250,14 @@ def build(dist=DIST):
         if logo.is_file():
             out.copy(logo, Path('logos') / logo.relative_to(VENDOR / 'logos'))
     out.copy(VENDOR / 'favicon.ico', 'favicon.ico')
+    # The picture a shared link shows (drawn by scripts/build-og-card.mjs), and a robots.txt
+    # that lets every crawler read every page.
+    out.copy(ROOT / 'static/og.png', 'og.png')
+    out.write_text('robots.txt', 'User-agent: *\nAllow: /\n')
+    # The two typefaces are served from this site (static/fonts), so a visit asks no other company for them.
+    for font in sorted((ROOT / 'static/fonts').iterdir()):
+        if font.is_file():
+            out.copy(font, Path('fonts') / font.name)
     out.copy(VENDOR / 'assets/index-bamvo4ap.css', 'assets/explorer-ui.css')
     for filename in ('bootstrap.mjs', 'explorer.css') + CORE_MODULES:
         out.copy(ROOT / 'src' / filename, filename)
@@ -142,6 +265,7 @@ def build(dist=DIST):
     for filename in optional + [name for name in PAGE_MODULES if (ROOT / 'src' / name).exists()]:
         out.copy(ROOT / 'src' / filename, filename)
     out.write_text('startup-guard.js', STARTUP_GUARD)
+    publish_names(out, names)
     # Translation catalogs are published; the English source list is a build input only.
     if (ROOT / 'locales').is_dir():
         for catalog in sorted((ROOT / 'locales').glob('*.json')):
@@ -276,6 +400,15 @@ def build(dist=DIST):
         # The Network page; the compiled view stays as its fallback. typeof keeps the route table
         # readable on its own (the route tests evaluate it without the page's constants).
         'path:"/stats",element:a.jsx(lv,{})': 'path:"/stats",element:a.jsx(typeof XerisNetworkRoute==="function"?XerisNetworkRoute:lv,{Fallback:lv})',
+        # Pages kept as modules of their own (src/bootstrap.mjs PAGE_MODULES). Each is told which view to draw,
+        # and keeps the compiled view as its fallback.
+        'path:"/tokens",element:a.jsx(iv,{})': 'path:"/tokens",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:iv,{view:"tokens",Fallback:iv})',
+        'path:"/token/:id",element:a.jsx(cv,{})': 'path:"/token/:id",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:cv,{view:"token",Fallback:cv})',
+        'path:"/contracts",element:a.jsx(uv,{})': 'path:"/contracts",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:uv,{view:"contracts",Fallback:uv})',
+        'path:"/contract/:id",element:a.jsx(dv,{})': 'path:"/contract/:id",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:dv,{view:"contract",Fallback:dv})',
+        'path:"/pools",element:a.jsx(pv,{})': 'path:"/pools",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:pv,{view:"pools",Fallback:pv})',
+        'path:"/validators",element:a.jsx(mv,{})': 'path:"/validators",element:a.jsx(typeof XerisValidatorsRoute==="function"?XerisValidatorsRoute:mv,{view:"validators",Fallback:mv})',
+        'path:"/balances",element:a.jsx(nv,{})': 'path:"/balances",element:a.jsx(typeof XerisWalletsRoute==="function"?XerisWalletsRoute:nv,{view:"wallets",Fallback:nv})',
     }
     for before, after in routes.items():
         if code.count(before) != 1: raise RuntimeError('Archive route boundary changed: ' + before)
@@ -283,13 +416,21 @@ def build(dist=DIST):
     extra = ','.join('a.jsx(Ce,{path:' + json.dumps(path) + ',element:a.jsx(XerisHistoryRoute,{kind:' + json.dumps(kind) + '})})'
         for path, kind in [('/history','blocks'),('/history/blocks','blocks'),('/history/transactions','transactions'),
             ('/history/block/:id','block'),('/history/transaction/:id','transaction'),('/history/address/:id','address')])
+    # Addresses the compiled bundle never had: one validator (a validator is a wallet, so the wallet page is its
+    # fallback) and the reader's watchlist (the wallets list is its fallback).
+    extra += (',a.jsx(Ce,{path:"/validator/:address",element:a.jsx(typeof XerisValidatorsRoute==="function"?XerisValidatorsRoute:ov,{view:"validator",Fallback:ov})})'
+              ',a.jsx(Ce,{path:"/watchlist",element:a.jsx(typeof XerisWalletsRoute==="function"?XerisWalletsRoute:nv,{view:"watchlist",Fallback:nv})})')
     anchor = 'a.jsxs(Wh,{children:['
     if code.count(anchor) != 1: raise RuntimeError('Archive router boundary changed')
     code = code.replace(anchor, anchor + extra + ',')
     # Qd is the bundle's useNavigate: a chart mark opens its block the way a link does.
     if code.count('function Qd(){let{isDataRoute:e}') != 1: raise RuntimeError('Navigation hook boundary changed')
     code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr),'
-        'XerisNetworkRoute=typeof window.XerisExplorerNetwork==="function"?window.XerisExplorerNetwork(v,A,Qd):({Fallback})=>a.jsx(Fallback,{});function hv(){', 1)
+        'XerisNetworkRoute=typeof window.XerisExplorerNetwork==="function"?window.XerisExplorerNetwork(v,A,Qd):({Fallback})=>a.jsx(Fallback,{}),'
+        # $r is the bundle's useParams and Dr its useLocation: a page module reads its own address with them.
+        'XerisPage=name=>typeof window[name]==="function"?window[name](v,A,Qd,$r,Dr):({Fallback})=>a.jsx(Fallback,{}),'
+        'XerisMarketRoute=XerisPage("XerisExplorerMarket"),XerisValidatorsRoute=XerisPage("XerisExplorerValidators"),'
+        'XerisWalletsRoute=XerisPage("XerisExplorerWallets");function hv(){', 1)
     # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
     # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
     for name in PATCH_MODULES:
@@ -305,23 +446,39 @@ def build(dist=DIST):
     # The browser fetches the bundle (largest, so first) and the whole startup graph at once instead of
     # discovering it one import level at a time. Same-origin, so CSP script-src 'self' holds.
     preload = ''.join(f'<link rel="modulepreload" href="/{name}">' for name in ('assets/explorer-ui.js?boot=1',) + CORE_MODULES + tuple(optional))
+    # The head carries the link-preview defaults. The lines marked data-preview and the
+    # og:url placeholder are rewritten per page by netlify/edge-functions/link-preview.js
+    # (src/link-preview.mjs matches each whole line), so each stays alone on its line.
     out.write_text('index.html', '''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens.">
-<link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+<meta name="color-scheme" content="dark light">
+<title data-preview="title">Xeris Explorer</title>
+<meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens." data-preview="description">
+<meta name="theme-color" content="#010414">
+<meta property="og:site_name" content="Xeris Explorer">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Xeris Explorer" data-preview="og:title">
+<meta property="og:description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens." data-preview="og:description">
+<!--preview:og:url-->
+<meta property="og:image" content="@SITE@/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Xeris Explorer. Look up any wallet, transaction, block or token on the Xeris network.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin.woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
 @THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script src="/startup-guard.js"></script><script type="module" src="/bootstrap.mjs"></script>
 </head><body class="bg-brand-navy text-text-body antialiased">
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>
 <header class="network-bar"><div class="network-identification"><span class="network-price" id="network-price" hidden></span><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness"></span></div>
-<div class="network-audit" aria-label="Security audit status"><strong>SECURITY AUDITED</strong><span>Built on the CertiK-audited Xeris L1 core.</span></div>
 <div class="quick-controls" id="quick-controls"></div></header>
 <div class="data-notice" id="data-notice" role="status" hidden></div>
-<main class="startup-loader" id="startup-loader" tabindex="-1" role="status" aria-live="polite"><span class="loading-ring" aria-hidden="true"></span><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></main>
+<main class="startup-loader" id="startup-loader" tabindex="-1"><span class="loading-ring" aria-hidden="true"></span><div class="startup-status" role="status" aria-live="polite"><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></div></main>
 <div id="root" aria-busy="true"></div>
 <footer class="site-footer" id="site-footer"><div id="site-footer-content"></div>
 <div class="footer-network" id="footer-network"><span class="footer-network-label">Network</span><div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button></div></div></footer>
-<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@PRELOAD@', preload).replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
+<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@PRELOAD@', preload).replace('@SITE@', site_origin).replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
     manifest = {'format': 1, 'recovered_ui': True, 'default_network': default_network,
         'read_only': True, 'source_sha256': hashlib.sha256(original.encode()).hexdigest(),
         'patched_ui_sha256': hashlib.sha256(code.encode()).hexdigest(), 'asserted_ui_corrections': len(changes) + len(token_changes) + 1 + reliability_count,

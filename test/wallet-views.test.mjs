@@ -4,10 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, CHART_ROW_CAP, WALLET_CHART_TEXT} from '../src/wallet-views.mjs';
+import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
+  WALLET_CHART_TEXT} from '../src/wallet-views.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {walletInsights} from '../src/wallet-insights.mjs';
+import {setNumberLocale} from '../src/numbers.mjs';
+import {createTranslator, normalizeSource} from '../src/i18n.mjs';
 
 const DAY = 86_400_000, NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
 const WALLET = 'W' + 'a'.repeat(43), SENDER = 'S' + 'b'.repeat(43), FRIEND = 'F' + 'c'.repeat(43), SHOP = 'H' + 'd'.repeat(43);
@@ -26,6 +29,36 @@ function row(n, slot, way, amount, {other = way === 'in' ? SENDER : FRIEND, stat
 const HISTORY = [row(5, 50, 'in', 1), row(4, 40, 'out', 20, {other: SHOP}), row(3, 30, 'out', 5), row(2, 20, 'out', 10), row(1, 10, 'in', 100)];
 const TIMES = new Map([[10, NOW - 4 * DAY], [20, NOW - 4 * DAY + 3_600_000], [30, NOW - 3 * DAY], [40, NOW - DAY], [50, NOW - 3_600_000]]);
 const BALANCE = xrs(66);
+// The same history when every row says when it happened.
+const TIMED = HISTORY.map(item => ({...item, timestamp: TIMES.get(item.slot)}));
+/** A long history, newest first: one transfer a minute, each in a block of its own. */
+const long = (count, {withTime = false} = {}) => Array.from({length: count}, (_, i) => {
+  const n = count - i, item = row(n, 1000 + n, n % 3 ? 'out' : 'in', 1);
+  return withTime ? {...item, timestamp: NOW - i * 60_000} : item;
+});
+/** A feed over rows in pages of 100, counting the pages it is asked for. */
+const paged = (rows, asked = [], mode = 'archive') => ({asked, page: async index => {
+  asked.push(index);
+  return {rows: rows.slice(index * 100, index * 100 + 100), mode, hasNext: rows.length > index * 100 + 100};
+}});
+
+// Every phrase of the view that carries a number or a date, as the catalog answers it: one
+// pattern for the whole phrase. NUMBER is the catalog's group for a number in any writing.
+const NUMBER = "(\\d[\\d.,’' ]*)";
+const PHRASES = [
+  {match: `^${NUMBER} received · ${NUMBER} sent$`, example: '3 received · 55 sent', replace: '$1 erhalten · $2 gesendet'},
+  {match: `^${NUMBER} days$`, example: '6 days', replace: '$1 Tage'},
+  {match: `^Out of ${NUMBER} days$`, example: 'Out of 6 days', replace: 'Von $1 Tagen'},
+  {match: '^Since (.+)$', example: 'Since Nov 26, 2026', replace: 'Seit $1'},
+  {match: `^${NUMBER} transfers$`, example: '2 transfers', replace: '$1 Überweisungen'},
+  {match: `^${NUMBER} transactions$`, example: '26 transactions', replace: '$1 Transaktionen'},
+  {match: `^Busiest day: ${NUMBER} transactions$`, example: 'Busiest day: 26 transactions', replace: 'Aktivster Tag: $1 Transaktionen'},
+  {match: `^These charts use the newest ${NUMBER} transactions\\.$`, example: 'These charts use the newest 300 transactions.', replace: 'Diese Diagramme zeigen die neuesten $1 Transaktionen.'},
+  {match: `^${NUMBER} have a block number but no time yet\\.$`, example: '2 have a block number but no time yet.', replace: '$1 haben eine Blocknummer, aber noch keine Zeit.'},
+  {match: `^Loading the full history: ${NUMBER} transactions so far$`, example: 'Loading the full history: 1,200 transactions so far', replace: 'Verlauf wird geladen: bisher $1 Transaktionen'},
+  {match: `^Reading block times: ${NUMBER} of ${NUMBER}$`, example: 'Reading block times: 40 of 300', replace: 'Blockzeiten werden gelesen: $1 von $2'},
+].map(entry => ({...entry, regex: new RegExp(entry.match)}));
+const phrase = value => PHRASES.some(entry => entry.regex.test(normalizeSource(value)));
 
 // Minimal recursive renderer: expands function components with per-instance hook state.
 function mount(build) {
@@ -63,12 +96,12 @@ const button = (tree, label) => find(tree, node => node.type === 'button' && cle
 const titles = tree => find(tree, withClass('chart-title')).map(clean);
 
 /** The Charts view on stand-ins. Returns the mounted view and what it asked for. */
-function chartsView({rows = HISTORY, times = TIMES, account = {balance: BALANCE}, mode = 'archive', capped = false, feed = null, collect = null, api, reader = null} = {}) {
+function chartsView({rows = HISTORY, times = TIMES, account = {balance: BALANCE}, mode = 'archive', capped = false, feed = null, collect = null, api, reader = null, t = value => value} = {}) {
   const asked = {feeds: [], accounts: [], timers: []};
   const blockTimes = createBlockTimes({minIntervalMs: 0, sleep: async () => {}, retryMs: 0, readers: [reader || (async slot => times.get(slot) ?? null)]});
   const ui = mount(React => {
     const views = createWalletViews(React, {
-      kit: {t: value => value, Fiat: ({raw}) => React.createElement('span', {className: 'fiat', 'data-raw': raw}, 'value-of-' + raw),
+      kit: {t, Fiat: ({raw}) => React.createElement('span', {className: 'fiat', 'data-raw': raw}, 'value-of-' + raw),
         NameTag: ({address}) => address === SHOP ? React.createElement('span', {className: 'name-tag'}, 'Shop') : null, i18n: {locale: () => 'en-US'}},
       link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
       feedFor: address => { asked.feeds.push(address); return feed || {page: async () => ({rows, mode, hasNext: false})}; },
@@ -88,6 +121,18 @@ test('a wallet opens on all of its history while it is young, and on the last 30
   assert.equal(defaultRange(NOW - 30 * DAY, NOW), 30);
   assert.equal(defaultRange(NOW - 400 * DAY, NOW), 30);
   for (const first of [null, undefined, NaN, 'x']) assert.equal(defaultRange(first, NOW), 'all');
+});
+
+test('the charts use 1,000 transactions when the rows say when they happened, and 300 when they do not', () => {
+  assert.equal(CHART_ROW_CAP, 1000); assert.equal(UNTIMED_ROW_CAP, 300);
+  assert.equal(chartRowCap(TIMED), CHART_ROW_CAP);
+  assert.equal(chartRowCap(HISTORY), UNTIMED_ROW_CAP);
+  // A few newer rows from the live node may carry a time above archive rows that carry none, or the other way round.
+  assert.equal(chartRowCap([...TIMED.slice(0, 2), ...HISTORY.slice(2)]), UNTIMED_ROW_CAP);
+  assert.equal(chartRowCap([...HISTORY.slice(0, 2), ...TIMED.slice(2)]), CHART_ROW_CAP);
+  assert.equal(chartRowCap([{timestamp: 0}]), CHART_ROW_CAP, 'a time of zero is still a time');
+  // Nothing to judge by: the ordinary limit, and never a throw.
+  for (const odd of [[], null, undefined, 5, 'x', [null, 7]]) assert.equal(chartRowCap(odd), CHART_ROW_CAP);
 });
 
 test('days are joined into at most the bars a screen can hold, with amounts added exactly', () => {
@@ -131,8 +176,12 @@ test('received and sent share one axis around a zero line', () => {
   const layout = flowLayout(groups, {width: 600, height: 280, formatY: value => value + ' XRS', formatX: group => 'd' + group.start / DAY});
   const {plot, zero, bars} = layout;
   assert.ok(zero > plot.top && zero < plot.bottom, 'the zero line is inside the plot');
-  // The larger side ends on a tick; the smaller side only gets the room its longest bar needs.
-  assert.equal(layout.yTicks.at(-1).y, plot.top);
+  // The larger side reaches its top tick and leaves a line of room above it for the bar's amount;
+  // the smaller side only gets the room its longest bar needs.
+  assert.ok(layout.yTicks.at(-1).y - plot.top >= 16 && layout.yTicks.at(-1).y - plot.top < 60);
+  // With room beside its neighbours, each bar end says its amount: the small sends can be read beside the large receipt.
+  assert.deepEqual(bars.map(bar => [bar.inText?.text ?? null, bar.outText?.text ?? null]), [['100 XRS', null], [null, '15 XRS'], ['1 XRS', '20 XRS']]);
+  assert.ok(bars[0].inText.y > plot.top && bars[2].outText.y <= plot.bottom + 2, 'the amounts stay inside the plot');
   assert.ok(plot.bottom - zero < (zero - plot.top) / 2);
   assert.ok(layout.yTicks.every(tick => tick.value >= 0), 'no tick is invented below a short side');
   assert.equal(layout.yTicks.find(tick => tick.value === 0).y, zero);
@@ -149,6 +198,8 @@ test('received and sent share one axis around a zero line', () => {
   // Many narrow bars: the newest always has a label and labels never crowd.
   const many = flowLayout(Array.from({length: 90}, (_, i) => ({start: i * DAY, inRaw: xrs(1), outRaw: '0'})), {width: 400, formatX: () => 'x'});
   assert.equal(many.bars.at(-1).label, 'x'); assert.ok(many.bars.filter(bar => bar.label !== null).length <= 8);
+  // Narrow bars carry no amounts (the tooltip has them), and then the larger side ends on its tick.
+  assert.ok(many.bars.every(bar => bar.inText === null && bar.outText === null)); assert.equal(many.yTicks.at(-1).y, many.plot.top);
   assert.deepEqual(flowLayout(null).bars, []);
   assert.equal(hangingBarPath(0, 10, 0, 5), ''); assert.match(hangingBarPath(0, 10, 20, 30), /^M0,10V36A4,4 0 0 0 4,40H16A4,4 0 0 0 20,36V10Z$/);
 });
@@ -192,7 +243,7 @@ test('while the history and block times are read the view says how far it is, th
     assert.deepEqual(titles(reading), [], 'no chart is drawn from a half-read history');
     release();
     const tree = await ui.ready();
-    assert.deepEqual(titles(tree), ['Balance', 'XRS in and out', 'Received from', 'Sent to', 'Activity by day']);
+    assert.deepEqual(titles(tree), ['Balance', 'XRS in and out', 'Activity by day', 'Received from', 'Sent to']);
     assert.deepEqual(ui.asked.feeds, [WALLET]); assert.deepEqual(ui.asked.accounts, [WALLET]);
     assert.equal(ui.asked.timers.length, 0, 'nothing is left waiting once every block time is known');
   } finally { ui.dispose(); }
@@ -205,7 +256,7 @@ test('the figures, the balance line and the lists match the wallet’s own trans
     // A young wallet opens on all of its history.
     assert.equal(button(tree, 'All').props['aria-pressed'], true);
     assert.deepEqual(find(tree, withClass('wallet-figures'))[0].children.map(clean),
-      ['Transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4', 'Longest streak 2 days Nov 26 – Nov 27']);
+      ['Lifetime transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4 Out of 5 days', 'Longest streak 2 days Nov 26 – Nov 27']);
     // The balance box is there because the transfers account for the balance; its table ends on the current balance.
     const expected = walletInsights({rows: HISTORY, times: slot => TIMES.get(slot), wallet: WALLET, balanceRaw: BALANCE, now: NOW, timeZone: 'UTC', range: 'all'});
     assert.equal(expected.balance.status, 'ready'); assert.equal(expected.balance.points.at(-1).balanceRaw, BALANCE);
@@ -221,9 +272,11 @@ test('the figures, the balance line and the lists match the wallet’s own trans
     assert.match(clean(find(lists[0], withClass('wallet-party'))[0]), /101 XRS value-of-101000000000 100% 2 transfers$/);
     // The calendar covers three months whatever the range, so a young wallet still gets a whole grid.
     assert.ok(find(tree, withClass('wallet-day')).length >= 84);
-    assert.match(clean(find(tree, withClass('wallet-calendar-key'))[0]), /^Fewer More Busiest day 2 transactions$/);
-    // Every number is its own element the page translator leaves alone; every word is a known string.
+    assert.match(clean(find(tree, withClass('wallet-calendar-key'))[0]), /^Fewer More Busiest day: 2 transactions$/);
+    // A figure that stands alone is its own element the page translator leaves alone, with no word beside it.
     for (const figure of find(tree, withClass('wallet-num'))) assert.equal(figure.props.translate, 'no');
+    for (const holder of find(tree, node => node.children?.some(withClass('wallet-num'))))
+      assert.deepEqual(holder.children.filter(child => typeof child === 'string' && /\p{L}/u.test(child)), [], 'no word is glued to a figure');
     assert.doesNotMatch(clean(tree), /≈|telemetry|[A-Z]{4,}(?<!XRS)/);
   } finally { ui.dispose(); }
 });
@@ -271,7 +324,7 @@ test('the range scopes the figures, the bars and the lists', async () => {
     let tree = await ui.ready();
     assert.deepEqual(['7 days', '30 days', '90 days', 'All'].map(label => button(tree, label).props['aria-pressed']), [false, false, false, true]);
     assert.equal(find(tree, withClass('chart-bar-slot')).length, 21, 'one bar slot per day since the first transaction');
-    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 6 3 received · 3 sent$/);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Lifetime transactions 6 3 received · 3 sent$/);
     assert.match(clean(find(find(tree, withClass('wallet-parties'))[0], withClass('wallet-party'))[0]), /104 XRS .* 3 transfers$/);
     button(tree, '7 days').props.onClick();
     tree = await ui.ready(2);
@@ -292,7 +345,7 @@ test('the balance box is left out whenever the transfers cannot account for the 
     const ui = chartsView({account});
     try {
       const tree = await ui.ready();
-      assert.deepEqual(titles(tree), ['XRS in and out', 'Received from', 'Sent to', 'Activity by day']);
+      assert.deepEqual(titles(tree), ['XRS in and out', 'Activity by day', 'Received from', 'Sent to']);
       assert.equal(find(tree, withClass('wallet-balance')).length, 0);
       assert.doesNotMatch(clean(tree), /not available|unavailable|could not/i, 'no empty frame and no apology');
     } finally { ui.dispose(); }
@@ -319,7 +372,24 @@ test('a block time that cannot be read is said in words, tried again later, and 
     tree = await ui.ready();
     assert.equal(find(tree, withClass('wallet-charts-note')).length, 0);
     assert.equal(titles(tree)[0], 'Balance');
-    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 5 /);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Lifetime transactions 5 /);
+  } finally { ui.dispose(); }
+});
+
+test('the charts are drawn at once when only a few block times are missing, and the missing ones are read again later', async () => {
+  // Sixty transfers in sixty blocks; two of the blocks do not give their time.
+  const rows = long(60), known = new Map(rows.map((item, i) => [item.slot, NOW - i * 60_000]));
+  known.delete(rows[20].slot); known.delete(rows[41].slot);
+  const ui = chartsView({rows, times: known});
+  try {
+    const tree = await ui.ready(12);
+    assert.ok(titles(tree).length > 0, 'drawn without waiting for a retry');
+    assert.equal(clean(find(tree, withClass('wallet-charts-note'))[0]), '2 have a block number but no time yet.');
+    // What is left waiting is the quiet later read, not a fast retry holding the page back.
+    assert.equal(ui.asked.timers.length, 1); assert.ok(ui.asked.timers[0].ms >= 10_000);
+    known.set(rows[20].slot, NOW - 20 * 60_000); known.set(rows[41].slot, NOW - 41 * 60_000);
+    ui.asked.timers.shift().run();
+    assert.equal(find(await ui.ready(12), withClass('wallet-charts-note')).length, 0, 'drawn again once the times arrive');
   } finally { ui.dispose(); }
 });
 
@@ -330,9 +400,11 @@ test('an empty wallet, a capped history, a history that is not complete and a fa
     assert.equal(clean(tree), 'This wallet has no transactions'); assert.deepEqual(titles(tree), []);
   } finally { empty.dispose(); }
 
-  const capped = chartsView({capped: true});
-  try { assert.equal(clean(find(await capped.ready(), withClass('wallet-charts-note'))[0]), 'These charts use the newest 1,000 transactions.'); } finally { capped.dispose(); }
-  assert.equal(CHART_ROW_CAP, 1000);
+  // The note names the limit that was used: 300 for rows without a time of their own, 1,000 for rows with one.
+  for (const [rows, note] of [[HISTORY, 'These charts use the newest 300 transactions.'], [TIMED, 'These charts use the newest 1,000 transactions.']]) {
+    const capped = chartsView({rows, capped: true});
+    try { assert.deepEqual(find(await capped.ready(), withClass('wallet-charts-note'))[0].children.map(clean), [note]); } finally { capped.dispose(); }
+  }
 
   // Recent rows from the live node are not a history: no chart is drawn from them.
   const recent = chartsView({mode: 'live'});
@@ -358,7 +430,7 @@ test('the history is read through the shared collector with the row cap, and sto
   let finish;
   const ui = chartsView({collect: (source, options) => { calls.push(options); return new Promise(resolve => { finish = () => resolve({rows: HISTORY, mode: 'archive', capped: false, cancelled: !options.active()}); }); }});
   ui.render(); await settle();
-  assert.equal(calls.length, 1); assert.equal(calls[0].cap, CHART_ROW_CAP); assert.equal(calls[0].active(), true);
+  assert.equal(calls.length, 1); assert.equal(calls[0].cap, UNTIMED_ROW_CAP, 'these rows carry no time'); assert.equal(calls[0].active(), true);
   calls[0].onProgress(300);
   assert.match(clean(ui.render()), /^Loading the full history: 300 transactions so far$/);
   ui.dispose();
@@ -367,18 +439,208 @@ test('the history is read through the shared collector with the row cap, and sto
   assert.deepEqual(titles(ui.render()), []);
 });
 
-test('every word the view shows is in its list of strings for translation', async () => {
-  const ui = chartsView();
+test('at most 300 transactions are read when the rows carry no time, and 1,000 when they do', async () => {
+  // No time on the rows: three pages of a hundred, and one block read for each of the 300.
+  let blocks = 0;
+  const untimed = paged(long(1200));
+  const bare = chartsView({feed: untimed, collect: collectActivity, reader: async slot => { blocks++; return NOW - (2200 - slot) * 60_000; }});
+  try {
+    const tree = await bare.ready(12);
+    assert.deepEqual([...new Set(untimed.asked)], [0, 1, 2], 'the walk stops at the third page');
+    assert.equal(blocks, UNTIMED_ROW_CAP);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 300 100 received · 200 sent$/);
+    assert.deepEqual(find(tree, withClass('wallet-charts-note'))[0].children.map(clean), ['These charts use the newest 300 transactions.']);
+  } finally { bare.dispose(); }
+
+  // A time on every row: ten pages, and no block is read at all.
+  blocks = 0;
+  const timed = paged(long(1200, {withTime: true}));
+  const full = chartsView({feed: timed, collect: collectActivity, reader: async () => { blocks++; return null; }});
+  try {
+    const tree = await full.ready(12);
+    assert.deepEqual([...new Set(timed.asked)], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.equal(blocks, 0, 'a row that says when it happened costs no block read');
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 1,000 /);
+    assert.deepEqual(find(tree, withClass('wallet-charts-note'))[0].children.map(clean), ['These charts use the newest 1,000 transactions.']);
+    assert.equal(full.asked.timers.length, 0);
+  } finally { full.dispose(); }
+
+  // A history short enough to be read whole says nothing about a limit.
+  const short = chartsView({feed: paged(long(250)), collect: collectActivity, reader: async slot => NOW - (2200 - slot) * 60_000});
+  try {
+    const tree = await short.ready(12);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Lifetime transactions 250 /);
+    assert.equal(find(tree, withClass('wallet-charts-note')).length, 0);
+  } finally { short.dispose(); }
+});
+
+test('recent rows from the live node cost one page and nothing more', async () => {
+  let walks = 0, blocks = 0;
+  const live = paged(long(1200), [], 'live');
+  const ui = chartsView({feed: live, collect: async (...args) => { walks++; return collectActivity(...args); }, reader: async () => { blocks++; return null; }});
   try {
     const tree = await ui.ready();
-    const known = new Set(WALLET_CHART_TEXT);
-    // Words are in spans, headings, labels and buttons of their own; numbers, dates and addresses are marked translate="no".
-    const words = find(tree, node => ['h3', 'dt', 'button', 'caption', 'p'].includes(node.type) || (node.type === 'span' && node.props.translate !== 'no' && !/^(?:fiat|name-tag)$/.test(node.props.className || '')))
-      .filter(node => node.children.length === 1 && typeof node.children[0] === 'string').map(node => node.children[0]).filter(value => /[A-Za-z]{2}/.test(value));
-    const unknown = [...new Set(words)].filter(value => !known.has(value) && !['Show table', 'Show chart', 'List', 'Charts'].includes(value));
-    assert.deepEqual(unknown, []);
-    assert.equal(new Set(WALLET_CHART_TEXT).size, WALLET_CHART_TEXT.length);
+    assert.equal(clean(tree), 'Charts need this wallet’s full history, which is still updating. Try again');
+    assert.deepEqual(live.asked, [0]); assert.equal(walks, 0); assert.equal(blocks, 0); assert.equal(ui.asked.timers.length, 0);
   } finally { ui.dispose(); }
+});
+
+test('a wallet whose block times are already known costs no block read', async () => {
+  // The resolver is shared by the whole page and keeps what it has learned.
+  let blocks = 0;
+  const reader = async slot => { blocks++; return TIMES.get(slot) ?? null; };
+  const first = chartsView({reader});
+  try { await first.ready(); assert.equal(blocks, HISTORY.length); } finally { first.dispose(); }
+  const again = mount(React => {
+    const views = createWalletViews(React, {kit: {t: value => value}, link: (to, label) => React.createElement('Link', {to}, label),
+      feedFor: () => paged(HISTORY), collect: collectActivity, times: first.blockTimes, now: () => NOW, timeZone: 'UTC', api: {account: async () => ({balance: BALANCE})},
+      wait: () => 0, cancel: () => {}});
+    return () => React.createElement(views.WalletCharts, {address: WALLET});
+  });
+  try {
+    assert.equal(titles(await again.ready())[0], 'Balance');
+    assert.equal(blocks, HISTORY.length, 'nothing was read a second time');
+  } finally { again.dispose(); }
+});
+
+/* ---- the words ---------------------------------------------------------------- */
+
+// Text the page translator may translate: the single text of an element that is not marked translate="no".
+// Nothing inside an element marked translate="no" is read, as on the page.
+function texts(tree) {
+  const out = [];
+  (function walk(node) {
+    if (!node || typeof node !== 'object' || node.props?.translate === 'no' || /^(?:fiat|name-tag)$/.test(node.props?.className || '')) return;
+    if (node.children.length === 1 && typeof node.children[0] === 'string') out.push(node.children[0]);
+    node.children.forEach(walk);
+  })(tree);
+  return out.filter(value => /\p{L}{2}/u.test(value));
+}
+const only = (node, label) => { assert.ok(node, label); assert.equal(node.children.length, 1, label); assert.equal(typeof node.children[0], 'string', label); assert.notEqual(node.props.translate, 'no', label); return node.children[0]; };
+
+test('a phrase with a number or a date in it is one text, so one pattern translates all of it', async () => {
+  for (const entry of PHRASES) assert.match(entry.example, entry.regex);
+  const ui = chartsView();
+  try {
+    let tree = await ui.ready();
+    const tiles = find(tree, withClass('wallet-figures'))[0].children, dd = tile => tile.children.filter(node => node.type === 'dd');
+    assert.equal(only(dd(tiles[0])[1], 'received and sent'), '2 received · 3 sent');
+    assert.equal(only(dd(tiles[1])[0], 'active for'), '5 days');
+    // The word and the date are one text; the exact time, the same for every reader, is in its title.
+    const since = dd(tiles[1])[1].children[0];
+    assert.equal(only(since, 'since'), 'Since Nov 26, 2026'); assert.equal(since.props.title, '2026-11-26 12:00:00 UTC');
+    assert.equal(find(tree, node => node.type === 'time').length, 0, 'a time element is read by patterns only, and its date alone is not the whole phrase');
+    assert.equal(only(dd(tiles[3])[0], 'longest streak'), '2 days');
+    assert.deepEqual(find(tree, withClass('wallet-party-count')).map(node => only(node, 'transfers')), ['2 transfers', '1 transfer', '2 transfers']);
+    assert.equal(only(find(tree, withClass('wallet-calendar-busiest'))[0], 'busiest day'), 'Busiest day: 2 transactions');
+    // A figure that stands alone stays its own element.
+    assert.deepEqual(dd(tiles[0])[0].children.map(node => [node.props.translate, clean(node)]), [['no', '5']]);
+    assert.deepEqual(dd(tiles[2])[0].children.map(node => [node.props.translate, clean(node)]), [['no', '4']]);
+    assert.deepEqual(dd(tiles[3])[1].children.map(node => [node.props.translate, clean(node)]), [['no', 'Nov 26 – Nov 27']]);
+    // In a tooltip the count is one text; an amount is a figure with its name after it.
+    const plot = name => find(find(tree, withClass(name))[0], withClass('chart-plot'))[0];
+    const tipRows = name => find(find(tree, withClass(name))[0], withClass('chart-tip-row'));
+    plot('wallet-flow').props.onKeyDown({key: 'ArrowLeft', preventDefault() {}});
+    plot('wallet-calendar').props.onKeyDown({key: 'ArrowLeft', preventDefault() {}});
+    tree = ui.render();
+    assert.deepEqual(tipRows('wallet-flow').at(-1).children.map(node => node.type), ['strong']);
+    assert.equal(only(tipRows('wallet-flow').at(-1).children[0], 'tooltip count'), '1 transaction');
+    assert.equal(only(tipRows('wallet-calendar')[0].children[0], 'calendar tooltip'), '1 transaction');
+    assert.equal(find(tipRows('wallet-flow')[0], node => node.type === 'strong')[0].props.translate, 'no');
+    // What a screen reader hears has the same phrase in it.
+    assert.match(clean(find(find(tree, withClass('wallet-flow'))[0], node => node.props?.['aria-live'] === 'polite')[0]), /, \+1 XRS Net, 1 transaction$/);
+    assert.match(clean(find(find(tree, withClass('wallet-calendar'))[0], node => node.props?.['aria-live'] === 'polite')[0]), /^Mon, Nov 30, 2026, 1 transaction$/);
+  } finally { ui.dispose(); }
+
+  // While reading: each line of progress is one text.
+  let finish;
+  const loading = chartsView({collect: (source, options) => new Promise(resolve => { finish = options; void resolve; })});
+  try {
+    loading.render(); await settle();
+    const line = () => only(find(loading.render(), withClass('wallet-charts-progress'))[0].children.at(-1), 'progress');
+    assert.equal(line(), 'Loading the full history…');
+    finish.onProgress(1); assert.equal(line(), 'Loading the full history: 1 transaction so far');
+    finish.onProgress(1200); assert.equal(line(), 'Loading the full history: 1,200 transactions so far');
+  } finally { loading.dispose(); }
+  const held = new Promise(() => {});
+  const reading = chartsView({reader: () => held});
+  try {
+    await reading.ready(3);
+    assert.equal(only(find(reading.render(), withClass('wallet-charts-progress'))[0].children.at(-1), 'block times'), 'Reading block times: 0 of 5');
+  } finally { reading.dispose(); }
+});
+
+test('the numbers inside a phrase are written the reader’s way and still answer to the same pattern', async () => {
+  // German for the phrases, as the catalog would hold them: exact strings first, then one pattern for each phrase.
+  const translator = createTranslator({strings: new Map([['Active for', 'Aktiv seit'], ['Transactions', 'Transaktionen'], ['1 day', '1 Tag']]), patterns: PHRASES});
+  try {
+    setNumberLocale('de-DE');
+    const german = chartsView({feed: paged(long(1200, {withTime: true})), collect: collectActivity, t: translator.t});
+    try {
+      const tree = await german.ready(12);
+      assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transaktionen 1\.000 334 erhalten · 666 gesendet$/);
+      // A history cut to its newest part cannot say how long the wallet has been active, so that figure is left out.
+      assert.equal(find(find(tree, withClass('wallet-figures'))[0], node => node.type === 'dt').map(clean).includes('Aktiv seit'), false);
+      assert.deepEqual(find(tree, withClass('wallet-charts-note'))[0].children.map(clean), ['Diese Diagramme zeigen die neuesten 1.000 Transaktionen.']);
+      assert.match(clean(find(tree, withClass('wallet-calendar-busiest'))[0]), /^Aktivster Tag: \d+ Transaktionen$/);
+      assert.deepEqual([...new Set(find(tree, withClass('wallet-party-count')).map(clean))].length, 2);
+      for (const count of find(tree, withClass('wallet-party-count')).map(clean)) assert.match(count, /^\d+ Überweisungen$/);
+    } finally { german.dispose(); }
+    // The whole history of a younger wallet does say it, as one phrase with its date.
+    const young = chartsView({feed: paged(long(40, {withTime: true})), collect: collectActivity, t: translator.t});
+    try {
+      const facts = find(await young.ready(12), withClass('wallet-figures'))[0].children.filter(Boolean).map(clean);
+      assert.match(facts.find(fact => fact.startsWith('Aktiv seit')), /^Aktiv seit (1 Tag|\d+ Tage) Seit \d+\. \S+ 2026$/);
+    } finally { young.dispose(); }
+    // A narrow space, an apostrophe, a point or no grouping at all: the page translator reads each as the same phrase.
+    const seen = new Set();
+    for (const locale of ['fr-FR', 'de-CH', 'ru-RU', 'pt-BR', 'en-IN', 'es-ES']) {
+      setNumberLocale(locale);
+      const ui = chartsView({feed: paged(long(1200, {withTime: true})), collect: collectActivity});
+      try {
+        const note = only(find(await ui.ready(12), withClass('wallet-charts-note'))[0].children[0], locale);
+        assert.equal(note, `These charts use the newest ${new Intl.NumberFormat(locale).format(1000)} transactions.`, locale);
+        assert.ok(phrase(note), locale + ': ' + note);
+        seen.add(note);
+      } finally { ui.dispose(); }
+    }
+    assert.ok(seen.size >= 4, 'the locales really do write a thousand differently');
+  } finally { setNumberLocale('en-US'); }
+});
+
+test('every word the view shows is a listed string or one listed phrase', async () => {
+  const known = new Set(WALLET_CHART_TEXT), shared = ['Show table', 'Show chart', 'List', 'Charts'];
+  const unknown = tree => [...new Set(texts(tree))].filter(value => !known.has(value) && !phrase(value) && !shared.includes(value));
+  // The pieces sentences used to be put together from are gone: each sentence is whole.
+  for (const piece of ['day', 'days', 'Since', 'received', 'sent', 'transaction', 'transactions', 'transfer', 'transfers', 'Busiest day']) assert.ok(!known.has(piece), piece);
+  assert.equal(known.size, WALLET_CHART_TEXT.length, 'no string is listed twice');
+  for (const value of WALLET_CHART_TEXT) assert.ok(!/\d{2}|[2-9]/.test(value) || /^(?:7|30|90) days$/.test(value), 'a number other than one belongs to a pattern: ' + value);
+  const ui = chartsView();
+  try {
+    let tree = await ui.ready();
+    assert.deepEqual(unknown(tree), []);
+    // With every tooltip open, and then with every table shown: only dates are left over, which Intl writes.
+    const dates = value => !/^(?:\w{3}, )?\w{3} \d{1,2}, 2026(?:, .*)?$/.test(value);
+    for (const [name, key] of [['wallet-balance', 'End'], ['wallet-flow', 'ArrowLeft'], ['wallet-calendar', 'ArrowLeft']])
+      find(find(tree, withClass(name))[0], withClass('chart-plot'))[0].props.onKeyDown({key, preventDefault() {}});
+    tree = ui.render();
+    assert.equal(find(tree, withClass('chart-tip')).length, 3);
+    assert.deepEqual(unknown(tree).filter(dates), []);
+    for (const show of find(tree, node => node.type === 'button' && clean(node) === 'Show table')) show.props.onClick();
+    tree = ui.render();
+    assert.equal(find(tree, node => node.type === 'table').length, 3);
+    assert.deepEqual(unknown(tree).filter(dates), []);
+  } finally { ui.dispose(); }
+  // The limit and the rows without a time.
+  const known30 = new Map(TIMES); known30.delete(30); known30.delete(40);
+  const noted = chartsView({times: known30, capped: true});
+  try {
+    let tree = await noted.ready();
+    for (let turn = 0; turn < 4 && !titles(tree).length; turn++) { noted.asked.timers.shift()?.run(); tree = await noted.ready(); }
+    assert.deepEqual(find(tree, withClass('wallet-charts-note'))[0].children.filter(node => typeof node !== 'string').map(node => only(node, 'note')),
+      ['These charts use the newest 300 transactions.', '2 have a block number but no time yet.']);
+    assert.deepEqual(unknown(tree), []);
+  } finally { noted.dispose(); }
 });
 
 /* ---- the switch on the wallet page -------------------------------------------- */
@@ -505,4 +767,55 @@ test('the charts stylesheet draws no pill, no stripe and no literal color', () =
   assert.doesNotMatch(css, /text-transform:\s*uppercase/);
   const built = readFileSync(new URL('../dist/experience.css', import.meta.url), 'utf8');
   for (const rule of ['.wallet-charts{', '.wallet-party{', '.wallet-day{']) assert.ok(built.includes(rule), 'missing from the built stylesheet: ' + rule);
+});
+
+test('a history cut to its newest part draws only the days it covers, and leaves out what only a whole history can say', async () => {
+  // 1,200 transfers, one every two hours: the newest 300 reach back 25 days, and the wallet is 100 days old.
+  const rows = Array.from({length: 1200}, (_, i) => ({...row(1200 - i, 5000 - i, i % 3 ? 'out' : 'in', 1), timestamp: null}));
+  const known = new Map(rows.map((item, i) => [item.slot, NOW - i * 2 * 3_600_000]));
+  const ui = chartsView({feed: paged(rows), collect: collectActivity, times: known, account: {balance: xrs(5000)}});
+  try {
+    let tree = await ui.ready(40);
+    assert.deepEqual(find(tree, withClass('wallet-charts-note'))[0].children.map(clean), ['These charts use the newest 300 transactions.']);
+    // Nothing that needs the whole history is claimed: no lifetime label, no age, no streak.
+    assert.deepEqual(find(find(tree, withClass('wallet-figures'))[0], node => node.type === 'dt').map(clean), ['Transactions']);
+    // Ninety days are asked for; the charts reach back only as far as the rows that were read.
+    button(tree, '90 days').props.onClick();
+    tree = await ui.ready(4);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children.find(Boolean)), /^Transactions 300 /);
+    const insights = walletInsights({rows: rows.slice(0, 300), times: slot => known.get(slot) ?? null, wallet: WALLET, balanceRaw: xrs(5000), now: NOW, timeZone: 'UTC',
+      range: 90, coveredFrom: known.get(rows[299].slot)});
+    assert.equal(insights.range.days, 26, 'the range starts on the day of the oldest row read');
+    assert.ok(insights.daily.every(day => day.count > 0), 'no empty day is drawn for a time nobody read');
+    // The balance line starts at the first transfer read: there is no made-up point at the start of the range.
+    assert.ok(insights.balance.points.every(point => point.signature !== null));
+    assert.ok(insights.calendar.weeks.flat().filter(day => day.inRange).length <= 26);
+    // The same rows as a whole history behave as before.
+    const whole = walletInsights({rows: rows.slice(0, 300), times: slot => known.get(slot) ?? null, wallet: WALLET, balanceRaw: xrs(5000), now: NOW, timeZone: 'UTC', range: 90});
+    assert.equal(whole.range.days, 90); assert.equal(whole.balance.points[0].signature, null);
+  } finally { ui.dispose(); }
+});
+
+test('the tiles and the chart headings carry their explanation bubbles', async () => {
+  const asked = [];
+  const ui = mount(React => {
+    const mark = id => { asked.push(id); return React.createElement('span', {className: 'glossary-hint', 'data-id': id}); };
+    const views = createWalletViews(React, {
+      kit: {t: value => value, Term: ({id, children}) => [children, mark(id)], Hint: ({id}) => mark(id), i18n: {locale: () => 'en-US'}},
+      link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
+      feedFor: () => ({page: async () => ({rows: HISTORY, mode: 'archive', hasNext: false})}), collect: collectActivity,
+      times: createBlockTimes({minIntervalMs: 0, sleep: async () => {}, retryMs: 0, readers: [async slot => TIMES.get(slot) ?? null]}), now: () => NOW, timeZone: 'UTC',
+      api: {account: async () => ({balance: BALANCE})}, wait: () => 0, cancel: () => {}});
+    return () => React.createElement(views.WalletCharts, {address: WALLET});
+  });
+  try {
+    const tree = await ui.ready(12);
+    for (const id of ['lifetime-transactions', 'active-for', 'days-active', 'longest-streak', 'balance-history', 'xrs-in-out', 'activity-calendar']) assert.ok(asked.includes(id), id);
+    // A chart's bubble sits beside its heading, never inside it: the heading stays the chart's own name.
+    for (const row of find(tree, withClass('chart-title-row'))) {
+      assert.equal(find(row.children[0], withClass('glossary-hint')).length, 0);
+      assert.equal(find(row, withClass('glossary-hint')).length, 1);
+    }
+    assert.equal(find(tree, withClass('chart-title-row')).length, 3);
+  } finally { ui.dispose(); }
 });

@@ -74,11 +74,12 @@ html :is(.site-choice,.site-footer .network-choice) button:focus-visible{z-index
 
 /* ==== Top bar =================================================================
    One calm row on the page's own grid: the XRS price, which network this is and
-   whether it is live, then on the right the three fields. Nothing in it is boxed
-   except the controls, and nothing in it makes the row jump: the two quiet notes
-   (how fresh the data is, and the audit) are shown only when there is room for
-   them whole, the freshness note first. */
-.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;padding:8px max(40px,calc((100vw - 1200px)/2));
+   whether it is live, then on the right the two compact fields. Nothing in it is
+   boxed except the controls, and nothing in it makes the row jump: the quiet note on
+   how fresh the data is shows only when there is room for it whole. Its edges are the
+   page's own gutter (--x-gutter), the line the logo, every page and the footer start on. */
+.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;
+  padding:8px max(var(--x-gutter,40px),calc((100% - 1280px)/2 + var(--x-gutter,40px)));
   border-bottom-color:var(--x-border-soft);font:500 14px/1.5 Inter,system-ui,sans-serif}
 .network-identification{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:2px 14px;width:auto;min-width:0}
 .network-identification>*{white-space:nowrap}
@@ -101,30 +102,22 @@ html[data-freshness="delayed"] #network-status{color:var(--x-warning)}
 html[data-freshness="unavailable"] #network-status{color:var(--x-negative)}
 html #network-freshness{color:var(--x-text-dim);font-size:13px;font-weight:400}
 html #network-freshness:empty{display:none}
-/* The audit statement is two quiet words here; the footer gives the full sentence. */
-.network-audit{display:none;margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;text-align:start}
-.network-audit strong{display:block;flex:none;min-height:0;padding:0;padding-inline-start:18px;border:0;border-inline-start:1px solid var(--x-border-soft);border-radius:0;background:none;
-  color:var(--x-text-dim);font:inherit;letter-spacing:0;text-transform:lowercase;white-space:nowrap}
-.network-audit strong::first-letter{text-transform:uppercase}
-.network-audit span{display:none}
-/* The three fields: one size, a clear gap, and never squeezed. If a long language name
+/* The two fields: one size, a clear gap, and never squeezed. If a long language name
    or price leaves no room beside them, they move together to a row of their own. */
 .quick-controls{display:flex;flex:none;align-items:stretch;gap:12px;margin-inline-start:auto}
 .quick-controls:empty{display:none}
 .quick-controls .site-field{flex:none;min-width:124px}
 
 @media(min-width:768px){
-  /* One row. Each quiet note is a strip one line high whose words drop out of sight,
-     whole, when the strip is narrower than they are, so a note is never cut short and
-     never pushes the fields down. The strips ask for no room of their own. */
+  /* One row. The freshness note is a strip one line high whose words drop out of sight,
+     whole, when the strip is narrower than they are, so it is never cut short and never
+     pushes the fields down. The strip asks for no room of its own. */
   .network-identification{display:contents}
   .network-identification>*{flex:none}
   .network-price{margin-inline-end:18px;padding-inline-end:18px}
   @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{margin-inline-end:18px}}
-  html #network-freshness,.network-audit{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden}
-  html #network-freshness{flex:1000 1 0;max-width:max-content}
-  .network-audit{flex:1 1 0}
-  #network-freshness::before,.network-audit::before{content:"";flex:none;width:18px;height:1.5em}
+  html #network-freshness{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden;flex:1000 1 0;max-width:max-content}
+  #network-freshness::before{content:"";flex:none;width:18px;height:1.5em}
   .quick-controls{padding-inline-start:18px}
 }
 @media(max-width:900px){
@@ -134,9 +127,9 @@ html #network-freshness:empty{display:none}
   .quick-controls .site-field::after{inset-inline-end:13px}
 }
 @media(max-width:767px){
-  /* Phones: the price and the network on one row, then Currency and Language side by
-     side at full width. Appearance is in the footer. */
-  .network-bar{row-gap:8px;padding:8px 16px 10px}
+  /* Phones: one quiet line, the price and the network. Currency, Language and Appearance
+     live in the footer's Preferences, so nothing is drawn above the logo. */
+  .network-bar{row-gap:8px;padding-block:8px 10px}
   .network-identification{flex:1 1 100%;min-height:28px;gap:2px 29px;overflow:hidden;overflow:clip visible}
   /* The line between the price and the network is drawn in the gap before the network.
      When a long price or status puts the network on a row of its own, the line falls
@@ -149,22 +142,11 @@ html #network-freshness:empty{display:none}
   /* The status line already says whether the data is live or late, in words and colour.
      The freshness note is left out here so the bar never changes height under a thumb. */
   html #network-freshness{display:none}
-  /* The two fields share the row equally. A language is always named in full, so its
-     field takes more than its half when a long name needs it, and Currency has the rest. */
-  .quick-controls{flex:1 1 100%;margin:0}
-  .quick-controls .site-field{flex:1 1 0;min-width:0}
-  .quick-controls .site-field.is-language{min-width:auto;max-width:68%}
-  /* There is room here for a larger label. */
-  .site-field-label{font-size:13px}
-}
-@media(max-width:480px){
-  .network-bar{padding:8px 12px 10px}
+  .quick-controls{display:none}
 }
 @media(max-width:359px){
-  /* The narrowest phones: a little tighter, so the same two fields still fit. */
+  /* The narrowest phones: a little tighter, so the price and the network share the line. */
   html #network-status,html[data-freshness] #network-status{font-size:13px}
-  .quick-controls .site-field{padding-inline:11px 32px}
-  .quick-controls .site-field::after{inset-inline-end:12px}
 }
 @media(prefers-reduced-motion:reduce){
   .site-field,.site-select select,.site-button,html :is(.site-choice,.site-footer .network-choice) button{transition:none}
@@ -178,8 +160,12 @@ html #network-freshness:empty{display:none}
    even if the footer itself cannot load. The footer moves them into its Network section. */
 .site-footer{display:block;margin:0;border-top:1px solid var(--x-border-soft);background:var(--x-bg-table);color:var(--x-text-body)}
 .site-footer [hidden]{display:none}
-.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px 40px}
+.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px var(--x-gutter,40px)}
 .footer-network-label{color:var(--x-text);font:600 15px/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
 .footer-network .network-choice{flex:0 1 320px}
-@media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
-@media(max-width:480px){.footer-network{padding:20px 12px}}
+@media(max-width:767px){.footer-network{padding-block:20px}.footer-network .network-choice{flex-basis:100%}}
+
+/* Japanese has no spaces to break at: where the browser can, a line breaks between phrases, never inside a word
+   or a date, and a long-vowel mark never starts a line. Range buttons keep each label on one line. */
+html:lang(ja) body{line-break:strict;word-break:auto-phrase}
+html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-filter{white-space:nowrap}

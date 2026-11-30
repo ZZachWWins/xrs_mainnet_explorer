@@ -77,8 +77,11 @@ test('a failed block-time read is retried later instead of being remembered as m
   assert.equal(await times.load(5), null);
   online = true; assert.equal(await times.load(5), null); assert.equal(reads, 1);
   clock = 20_001; assert.equal(await times.load(5), 1_795_000_000_005); assert.equal(reads, 2);
-  const cancelled = createBlockTimes({...fast, readers: [async () => assert.fail('must not read after navigation')]});
+  // Counted, not failed from inside: a reader that throws is caught and retried later, so an assert.fail there could never fail this test.
+  let afterNavigation = 0;
+  const cancelled = createBlockTimes({...fast, readers: [async slot => { afterNavigation++; return 1_795_000_000_000 + slot; }]});
   await cancelled.resolve([1, 2, 3], {active: () => false});
+  assert.equal(afterNavigation, 0, 'must not read after navigation');
 });
 
 test('a rate-limited source is paced, backed off and retried until every row has its time', async () => {
@@ -96,6 +99,58 @@ test('a rate-limited source is paced, backed off and retried until every row has
   const ordered = [...starts].sort((a, b) => a - b);
   assert.ok(ordered.every((at, i) => i === 0 || at - ordered[i - 1] >= 120)); assert.ok(pauses.some(ms => ms >= 1500));
   assert.equal(starts.length, 30);
+});
+
+test('a busy source that says when to come back is asked again then, while the other blocks are read', async () => {
+  let clock = 5_000_000, done = false; const reads = [], timers = [], busyUntil = new Map([[3, clock + 10_000], [7, clock + 10_000]]);
+  const sleep = ms => new Promise(resolve => { timers.push({at: clock + ms, resolve}); });
+  const times = createBlockTimes({now: () => clock, sleep, minIntervalMs: 120, concurrency: 2, readers: [async slot => {
+    reads.push({slot, at: clock});
+    if ((busyUntil.get(slot) ?? 0) > clock) throw Object.assign(new Error('busy'), {code: 'UNAVAILABLE', retryAfterMs: busyUntil.get(slot) - clock});
+    return 1_795_000_000_000 + slot;
+  }]});
+  const slots = Array.from({length: 10}, (_, i) => i + 1), started = clock;
+  const work = times.resolve(slots).then(() => { done = true; });
+  while (!done) { await tick(); if (timers.length) { timers.sort((a, b) => a.at - b.at); const next = timers.shift(); clock = Math.max(clock, next.at); next.resolve(); } }
+  await work;
+  assert.ok(slots.every(slot => times.get(slot) === 1_795_000_000_000 + slot), 'every block has its time after one call');
+  // The two refused blocks were read twice each: once at the start and once after the wait they were given.
+  for (const slot of [3, 7]) {
+    const mine = reads.filter(read => read.slot === slot);
+    assert.equal(mine.length, 2); assert.ok(mine[1].at >= busyUntil.get(slot));
+  }
+  // The other eight did not wait for them.
+  assert.ok(reads.filter(read => ![3, 7].includes(read.slot)).every(read => read.at - started < 2_000));
+  assert.equal(reads.length, 12);
+});
+
+test('a source that keeps saying it is busy slows every read, not only the refused blocks', async () => {
+  // The archive refuses everything for the first 25 seconds and asks for a 10-second wait each time.
+  let clock = 9_000_000, done = false; const started = clock, reads = [], timers = [];
+  const sleep = ms => new Promise(resolve => { timers.push({at: clock + ms, resolve}); });
+  const times = createBlockTimes({now: () => clock, sleep, minIntervalMs: 120, concurrency: 2, attempts: 3, readers: [async slot => {
+    reads.push(clock);
+    if (clock - started < 25_000) throw Object.assign(new Error('busy'), {code: 'UNAVAILABLE', retryAfterMs: 10_000});
+    return 1_795_000_000_000 + slot;
+  }]});
+  const slots = Array.from({length: 40}, (_, i) => i + 1);
+  const work = times.resolve(slots).then(() => { done = true; });
+  while (!done) { await tick(); if (timers.length) { timers.sort((a, b) => a.at - b.at); const next = timers.shift(); clock = Math.max(clock, next.at); next.resolve(); } }
+  await work;
+  // While it is busy the pool is paused for the time it asked: a handful of reads, not one every 120 ms.
+  const whileBusy = reads.filter(at => at - started < 25_000).length;
+  assert.ok(whileBusy <= 12, `read ${whileBusy} times while the source said it was busy`);
+  assert.ok(slots.filter(slot => times.get(slot) !== null).length >= 30, 'most blocks are read once it answers again');
+});
+
+test('a block that could not be read is left alone for a while, unless the caller asks for it again', async () => {
+  let clock = 1_000, online = false, reads = 0;
+  const times = createBlockTimes({now: () => clock, sleep: async ms => { clock += ms; }, minIntervalMs: 0, attempts: 1, retryMs: 20_000,
+    readers: [async slot => { reads++; if (!online) throw Object.assign(new Error('down'), {code: 'UNAVAILABLE'}); return 1_795_000_000_000 + slot; }]});
+  await times.resolve([9]); assert.equal(reads, 1); assert.equal(times.get(9), null);
+  online = true;
+  await times.resolve([9]); assert.equal(reads, 1, 'not asked again so soon');
+  await times.resolve([9], {force: true}); assert.equal(reads, 2); assert.equal(times.get(9), 1_795_000_000_009);
 });
 
 test('a block no source has is not retried in a loop, and does not slow the rest', async () => {
@@ -221,15 +276,19 @@ test('an address with no archived activity is an honest empty answer, with any l
 
 test('an unavailable archive falls back to the live node and says so; Testnet never contacts the archive', async () => {
   const rows = Array.from({length: 30}, (_, i) => liveRow(i + 1, 100 - i));
-  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('archive rows must not be requested')};
+  // Calls the archive must not get are recorded, not failed from inside: the feed catches an archive error and falls back to the node.
+  const asked = [];
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { asked.push('archive rows'); throw new Error('archive rows must not be requested'); }};
   const page = await createActivityFeed({api: liveApi(rows), history: down, address: WALLET, pageSize: 25}).page(0);
   assert.deepEqual([page.mode, page.reason, page.rows.length, page.total, page.pageCount, page.hasNext, page.complete], ['live', 'UNAVAILABLE', 25, 30, 2, true, false]);
   const broken = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), page: async () => { throw Object.assign(new Error('x'), {code: 'INVALID_ARCHIVE'}); }};
   assert.equal((await createActivityFeed({api: liveApi(rows), history: broken, address: WALLET}).page(0)).mode, 'live');
-  const testnet = {network: 'testnet', readiness: async () => assert.fail('no archive on Testnet'), page: async () => assert.fail('no archive on Testnet')};
+  const testnet = {network: 'testnet', readiness: async () => { asked.push('Testnet readiness'); throw new Error('no archive on Testnet'); },
+    page: async () => { asked.push('Testnet rows'); throw new Error('no archive on Testnet'); }};
   const recent = await createActivityFeed({api: liveApi(rows.slice(0, 3)), history: testnet}).page(0);
   assert.deepEqual([recent.mode, recent.reason, recent.rows.length, recent.complete], ['live', 'disabled', 3, true]);
   await assert.rejects(createActivityFeed({api: {accountTransactions: async () => { throw Error('offline'); }}, history: down, address: WALLET}).page(0));
+  assert.deepEqual(asked, []);
 });
 
 test('refresh surfaces only transactions that are actually new', async () => {
@@ -281,24 +340,53 @@ test('the wallet page lists every transaction with its date and time, direction 
   try {
     const tree = await ui.ready(), rows = find(tree, n => n.type === 'tr').slice(1);
     assert.equal(rows.length, 4); assert.match(text(tree), /Showing 1–4 of 4 transactions/); assert.match(text(tree), /Full history through block 1,000, plus 1 newer transaction\./);
+    // The visible range line is not a live region: the list refreshes itself every few seconds and must not be read out
+    // each time. A hidden status carries the same words, and changes only when the reader changes what is listed.
+    const range = find(tree, n => n.props?.className === 'activity-range')[0], spoken = find(tree, n => n.props?.className === 'sr-only' && n.props.role === 'status');
+    assert.equal(range.props.role, undefined); assert.equal(text(range), 'Showing 1–4 of 4 transactions');
+    assert.equal(spoken.length, 1); assert.equal(text(spoken[0]), 'Showing 1–4 of 4 transactions');
     // Every row has a real <time> with a full date; none is left as N/A or a bare clock time.
     const times = rows.map(row => find(row, n => n.type === 'time')[0]);
     assert.ok(times.every(Boolean)); assert.ok(times.every(node => /^2026-11-(20|28|29)T/.test(node.props.dateTime) && / UTC$/.test(node.props.title)));
     assert.ok(times.every(node => /\b2026\b/.test(text(node)))); assert.doesNotMatch(text(tree), /N\/A/);
     // The archive answered for archived blocks; only the newer live block asked the node. The pre-timed row cost nothing.
     assert.deepEqual(blockReads, [1004]); assert.equal(times[3].props.dateTime, '2026-11-20T08:00:00.000Z');
-    assert.deepEqual(rows.map(row => text(find(row, n => String(n.props.className).startsWith('activity-direction '))[0])), ['Out', 'Out', 'In', 'Out']);
+    // One column names the other side: "To" for money sent, "From" for money received. No row says "This wallet".
+    assert.deepEqual(rows.map(row => text(find(row, n => n.props.className === 'activity-with-word')[0])), ['To', 'To', 'From', 'To']);
+    assert.doesNotMatch(text(tree), /This wallet|\bOut\b/);
     assert.match(text(rows[2]), /\+5 XRS/); assert.match(text(rows[0]), /−2 XRS/);
     for (const [row, status] of [[rows[2], 'partial'], [rows[3], 'unrecognized']]) {
       const badge = find(row, n => String(n.props.className).startsWith('history-outcome'))[0];
       assert.equal(text(badge), transactionStatus(status).label); assert.ok(!badge.props.className.includes('is-positive'));
     }
-    assert.match(text(tree), /Received \/ sent\s+1 \/ 3/); assert.match(text(tree), /First activity\s+Nov 20, 2026/);
+    // The page writes dates in the reader's own zone, so the expected date is written the same way: in the far
+    // west (Pacific/Pago_Pago) 08:00 UTC on Nov 20 is still the evening of Nov 19.
+    const spaced = value => value.replace(/\s+/g, ' ');
+    assert.match(text(tree), /Received \/ sent\s+1 \/ 3/);
+    assert.ok(spaced(text(tree)).includes(`First activity ${spaced(formatDateTime(Date.UTC(2026, 10, 20, 8, 0, 0)))} `), spaced(text(tree)));
+  } finally { ui.dispose(); }
+});
+
+
+test('the spoken copy of the range is emptied a moment after it is said, so it is never read twice or out of date', async () => {
+  const records = [archived(1, 990), archived(2, 950, {from: OTHER, to: WALLET, amount: '5000000000'})];
+  const client = {...archiveClient(records), record: async (kind, slot) => ({data: {slot, poh_timestamp: Date.UTC(2026, 10, 28, 12, 0, 0) + slot * 1000}})};
+  const api = {...liveApi([]), block: async slot => ({slot, poh_timestamp: Date.UTC(2026, 10, 29, 12, 0, 0) + slot * 1000})};
+  const blockTimes = createBlockTimes({...fast, readers: [async slot => (await client.record('block', slot)).data.poh_timestamp]});
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api, blockTimes, spokenMs: 0}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    await ui.ready(); await new Promise(resolve => setTimeout(resolve, 5));
+    const tree = ui.render(), spoken = find(tree, n => n.props?.className === 'sr-only' && n.props.role === 'status');
+    // The live region is still there, ready for the next change, but holds no words; the visible line is the one current copy.
+    assert.equal(spoken.length, 1); assert.equal(text(spoken[0]), '');
+    assert.match(text(find(tree, n => n.props?.className === 'activity-range')[0]), /^Showing 1–2 of 2 transactions$/);
   } finally { ui.dispose(); }
 });
 
 test('when the archive is down the wallet still lists live rows and labels the list as recent only', async () => {
-  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('no archive rows'), record: async () => { throw Error('down'); }};
+  // A request for archive rows is recorded, not failed from inside: the page catches an archive error, so assert.fail there could never fail this test.
+  const asked = [];
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { asked.push('archive rows'); throw Error('no archive rows'); }, record: async () => { throw Error('down'); }};
   const api = {...liveApi([liveRow(1, 50), liveRow(2, 40)]), block: async slot => ({slot, poh_timestamp: Date.UTC(2026, 10, 29, 12, 0, 0)})};
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api, blockTimes: createBlockTimes({...fast, readers: [async slot => (await api.block(slot)).poh_timestamp]})}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
   try {
@@ -307,6 +395,7 @@ test('when the archive is down the wallet still lists live rows and labels the l
     assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Load full history').length, 1);
     // Without the archive the first activity is unknown, and no page of the node's list would show it.
     assert.match(text(tree), /First activity\s+—/); assert.doesNotMatch(text(tree), /Open the last page/);
+    assert.deepEqual(asked, []);
   } finally { ui.dispose(); }
 });
 
@@ -318,6 +407,31 @@ test('a wallet whose sources are both unreachable shows an error with retry, nev
     assert.match(text(tree), /Transactions could not be loaded\s+The network could not be reached\./); assert.doesNotMatch(text(tree), /No transactions found|No recent transactions|has no transactions/);
     assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Try again').length, 1);
   } finally { ui.dispose(); }
+});
+
+test('a page of transactions that fails to load hands the keyboard to the page content when its pager goes', async () => {
+  // 60 transactions, 25 to a page; the archive answers the first hundred and then stops answering.
+  const records = Array.from({length: 130}, (_, index) => archived(index + 1, 990 - index));
+  let failing = false;
+  const base = archiveClient(records);
+  const client = {...base, page: async (kind, cursor, address) => { if (failing && cursor) throw Object.assign(new Error('down'), {code: 'UNAVAILABLE'}); return base.page(kind, cursor, address); },
+    record: async (kind, slot) => ({data: {slot, poh_timestamp: Date.UTC(2026, 10, 28, 12, 0, 0) + slot * 1000}})};
+  const blockTimes = createBlockTimes({...fast, readers: [async slot => (await client.record('block', slot)).data.poh_timestamp]});
+  const original = globalThis.document, focused = [], body = {}, pressed = {isConnected: true}; let active = body;
+  globalThis.document = {body, hidden: false, get activeElement() { return active; }, getElementById: id => { assert.equal(id, 'explorer-content'); return {focus: options => focused.push(options)}; }};
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api: liveApi([]), blockTimes}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    let tree = await ui.ready();
+    const next = () => find(tree, n => n.type === 'button' && text(n) === 'Next' && !n.props['aria-disabled'])[0];
+    // A page that loads keeps its pager, so focus stays on the pressed button and nothing is moved.
+    active = pressed; next().props.onClick(); tree = await ui.ready();
+    assert.match(text(tree), /Showing 26–50 /); assert.deepEqual(focused, []);
+    // Walk to the end of the first hundred; the next page needs the archive again, and it fails.
+    for (let step = 0; step < 2; step++) { next().props.onClick(); tree = await ui.ready(); }
+    failing = true; next().props.onClick(); pressed.isConnected = false; active = body; tree = await ui.ready();
+    assert.match(text(tree), /Transactions could not be loaded/); assert.equal(find(tree, n => n.type === 'nav').length, 0);
+    assert.deepEqual(focused, [{preventScroll: true}], 'focus goes to the page content, once');
+  } finally { ui.dispose(); if (original === undefined) delete globalThis.document; else globalThis.document = original; }
 });
 
 test('built explorer times every list and embeds the complete activity panel in the wallet page', async () => {

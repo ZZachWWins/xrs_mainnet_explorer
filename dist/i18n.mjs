@@ -126,13 +126,14 @@ function fill(text, params) {
   });
 }
 
+const JOINED = ' · ', MAX_JOINED_PARTS = 4;
 /** (normalized key, patternsOnly) -> translation or null. Null when there is nothing to look up in. */
 function createLookup(catalog) {
   const strings = catalog?.strings instanceof Map ? catalog.strings : null;
   const patterns = Array.isArray(catalog?.patterns) ? catalog.patterns.filter(entry => entry?.regex instanceof RegExp && typeof entry.replace === 'string') : [];
   if (!strings?.size && !patterns.length) return null;
   const remembered = new Map();
-  return (key, patternsOnly = false) => {
+  const whole = (key, patternsOnly = false) => {
     const exact = patternsOnly ? undefined : strings?.get(key);
     if (typeof exact === 'string' && exact) return exact;
     if (!patterns.length || key.length > MAX_PATTERN_INPUT) return null;
@@ -149,6 +150,19 @@ function createLookup(catalog) {
     remembered.set(key, result);
     return result;
   };
+  // A browser tab's name is made of parts joined by " · " ("Transactions · Xeris Mainnet Beta Explorer").
+  // With `joined`, such a text that has no translation of its own is translated part by part; a part
+  // with no translation stays as written. Only the tab's name is read this way: anywhere else a part
+  // could be somebody's own name (a validator called "Pool"), which must never be translated.
+  return (key, patternsOnly = false, joined = false) => {
+    const found = whole(key, patternsOnly);
+    if (found !== null || !joined || !key.includes(JOINED)) return found;
+    const pieces = key.split(JOINED);
+    if (pieces.length > MAX_JOINED_PARTS || pieces.some(piece => !piece.trim())) return null;
+    let changed = false;
+    const text = pieces.map(piece => { const part = whole(piece, patternsOnly); if (part !== null) changed = true; return part ?? piece; }).join(JOINED);
+    return changed ? text : null;
+  };
 }
 
 /**
@@ -161,7 +175,7 @@ function translatorFrom(lookup) {
   const translate = (source, options) => {
     if (!lookup || typeof source !== 'string' || source.length > MAX_TEXT * 4) return null;
     const key = normalizeSource(source);
-    try { return translatableKey(key) ? lookup(key, options?.patternsOnly === true) : null; } catch { return null; }
+    try { return translatableKey(key) ? lookup(key, options?.patternsOnly === true, options?.joined === true) : null; } catch { return null; }
   };
   const t = (source, params) => {
     let text = '';
@@ -298,14 +312,16 @@ export function createI18n({storage = null, languages = globalThis.navigator?.la
     shapes.set(shape, count + 1); seen.add(key);
   }
   /** English source -> the text to show, or null to show the source itself. */
-  function render(source, patternsOnly) {
+  function render(source, patternsOnly, joined = false) {
     if (source.length > MAX_TEXT * 4) return null;
     const key = normalizeSource(source);
     if (!translatableKey(key)) return null;
     remember(key);
-    const found = lookup ? lookup(key, patternsOnly) : null;
+    const found = lookup ? lookup(key, patternsOnly, joined) : null;
     return found === null ? null : withEdges(source, found);
   }
+  // The browser tab's name (the text of <title>) is the one text read part by part.
+  const inTitle = node => { try { const parent = node?.parentNode; return String(parent?.tagName || parent?.nodeName || '').toUpperCase() === 'TITLE'; } catch { return false; } };
   // Only text we changed is remembered: {source: the English, written: what we put there}.
   function sourceOfText(node) {
     const value = typeof node.nodeValue === 'string' ? node.nodeValue : '', record = texts.get(node);
@@ -330,7 +346,7 @@ export function createI18n({storage = null, languages = globalThis.navigator?.la
   function translateRun(nodes, patternsOnly) {
     let source = '';
     for (const node of nodes) source += sourceOfText(node);
-    const text = render(source, patternsOnly);
+    const text = render(source, patternsOnly, inTitle(nodes[0]));
     if (text === null) { for (const node of nodes) putText(node, null); return; }
     putText(nodes[0], text);
     for (let index = 1; index < nodes.length; index++) putText(nodes[index], '');

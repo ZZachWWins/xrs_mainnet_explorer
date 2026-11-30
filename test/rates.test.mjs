@@ -157,7 +157,10 @@ test('a non-JSON type, a failed status, an oversized body, a redirect or a slow 
 });
 
 test('anything but a plain GET of the rates path is refused before the source is asked', async () => {
-  const never = async () => assert.fail('the rate source must not be asked');
+  // Counted, not failed from inside: the function answers a source that throws with a plain "unavailable", so an
+  // assert.fail in the source would be swallowed and the refusals below would still read as 405 or 400.
+  let asked = 0;
+  const never = async () => { asked++; throw new Error('the rate source must not be asked'); };
   const handler = createRatesFunction({fetchImpl: never, clock: () => NOON});
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) {
     const response = await get(handler, '/api/rates', {method});
@@ -176,6 +179,7 @@ test('anything but a plain GET of the rates path is refused before the source is
   // Not a real Request: still an answer, never a throw.
   for (const [bad, status] of [[{method: 'GET', url: 5}, 400], [{method: 'GET', url: 'https://explorer.example/api/rates\\x'}, 400], [{method: 'GET', url: 'x'.repeat(3000)}, 400],
     [{method: 'GET'}, 400], [{}, 405], [null, 405], [undefined, 405]]) assert.equal((await handler(bad)).status, status);
+  assert.equal(asked, 0, 'the rate source must not be asked');
   // The deployed handler is the same function with the real source; a refused request never reaches it.
   assert.equal(typeof defaultHandler, 'function');
   assert.deepEqual(await served(await get(defaultHandler, '/api/rates', {method: 'POST'}), 405), {error: {code: 'method_not_allowed'}});
@@ -323,10 +327,10 @@ test('the client asks only its own origin, sends no credentials and returns chec
   assert.deepEqual(JSON.parse(storage.values.get(KEY)), {base: 'USD', as_of: '2026-11-30', rates: rates.rates, observed_at_ms: NOON, stale: false});
   // Each load asks again, and the direct function route can be used instead.
   await client.load(); assert.equal(calls.length, 2);
-  const direct = createRatesClient({fetchImpl: async path => { calls.push({path}); return reply(DOCUMENT, {type: 'application/json'}); }, path: '/.netlify/functions/rates', storageKey: 'other'});
+  const direct = createRatesClient({fetchImpl: async path => { calls.push({path}); return reply(DOCUMENT, {type: 'application/json'}); }, path: '/.netlify/functions/rates', storageKey: 'other', now: () => NOON});
   assert.deepEqual(await direct.load(), NORMAL); assert.equal(calls.at(-1).path, '/.netlify/functions/rates');
   // When the function itself is serving kept rates, the reader is told so too.
-  assert.deepEqual(await createRatesClient({fetchImpl: page({...DOCUMENT, stale: true})}).load(), {...NORMAL, stale: true});
+  assert.deepEqual(await createRatesClient({fetchImpl: page({...DOCUMENT, stale: true}), now: () => NOON}).load(), {...NORMAL, stale: true});
 });
 
 test('when the request fails, the last good rates are returned marked stale, for at most seven days', async () => {
@@ -406,8 +410,8 @@ test('load never rejects, whatever the network, the answer or storage does', asy
   for (const [index, fetchImpl] of answers.entries()) assert.equal(await createRatesClient({fetchImpl, timeoutMs: 5, now: () => NOON}).load(), null, 'answer ' + index);
   assert.equal(large.cancelled, true); assert.equal(cancelled.cancelled, true); assert.equal(stalled.signal.aborted, true);
   // Exactly at the 256 KiB bound is still read.
-  assert.deepEqual(await createRatesClient({fetchImpl: async () => sized(262_144, DOCUMENT)}).load(), NORMAL);
-  assert.deepEqual(await createRatesClient({fetchImpl: async () => reply(DOCUMENT, {headers: {'content-length': '262144'}})}).load(), NORMAL);
+  assert.deepEqual(await createRatesClient({fetchImpl: async () => sized(262_144, DOCUMENT), now: () => NOON}).load(), NORMAL);
+  assert.deepEqual(await createRatesClient({fetchImpl: async () => reply(DOCUMENT, {headers: {'content-length': '262144'}}), now: () => NOON}).load(), NORMAL);
   // Storage that throws (private mode, blocked site data, quota) costs only the fallback.
   const broken = {getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('QuotaExceededError'); }, removeItem() { throw new Error('SecurityError'); }};
   assert.equal(await createRatesClient({fetchImpl: offline, storage: broken, now: () => NOON}).load(), null);

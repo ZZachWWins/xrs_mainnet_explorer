@@ -1,6 +1,10 @@
 // The explorer header: wordmark, exact-identifier search with live guidance, and the
 // section links. Search never asks the network anything: it only recognises the shape
 // of what was typed and routes to that page of this explorer.
+import {NETWORKS} from './network.mjs';
+import {shortIdentifier} from './activity.mjs';
+import {localCount} from './numbers.mjs';
+
 const PUBLIC_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 const HEX64 = /^[0-9a-fA-F]{64}$/, DIGITS = /^\d+$/, PLAIN = /^[A-Za-z0-9]+$/, SHORTENED = /…|\.{2,}/;
@@ -111,7 +115,13 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
-  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network'});
+  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network',
+  // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
+  typeShort: 'Type',
+  // Said in the help under the field while it is empty, on a device with a keyboard.
+  shortcut: 'Press / to search from any page.'});
+// The width at and under which the type menu is named by its short word.
+const NARROW_TYPE = 480;
 // The search field's hint, from the full sentence down to one word.
 const HINTS = Object.freeze([LABELS.field, LABELS.fieldShort, LABELS.search]);
 /** Index of the first (longest) hint whose drawn width fits the room; the last one when none does. */
@@ -163,9 +173,18 @@ export function searchLink(value, options = {}) {
   return Object.freeze({id: result.id, scope: alone.ok && alone.path === result.path ? 'auto' : result.scope, path: result.path});
 }
 
-/** The header link that stays lit for a page. `blocks` is true where the Blocks link exists (Mainnet). */
-export function activeSection(pathname, {blocks = false} = {}) {
+// The pool the XRS price is read from: the one pool every reader meets, known without asking the node.
+const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
+/**
+ * The header link that stays lit for a page. `blocks` is true where the Blocks link exists (Mainnet).
+ * `from` is where a contract page was opened from ('pools' or 'contracts'), when the link said so.
+ */
+export function activeSection(pathname, {blocks = false, from = null} = {}) {
   if (typeof pathname !== 'string') return null;
+  // A pool is a contract with its own list: its page lights Pools when it was opened from there, or is the
+  // price pool opened by its address. This is the same rule the page uses for its "Back to Pools" link.
+  const contract = /^\/contract\/([^/]+)$/.exec(pathname);
+  if (contract && (from === 'pools' || from !== 'contracts' && contract[1] === PRICE_POOL)) return '/pools';
   if (pathname === '/history' || pathname.startsWith('/history/')) {
     if (/^\/history\/transactions?(?:\/|$)/.test(pathname)) return '/transactions';
     if (pathname.startsWith('/history/address/')) return '/balances';
@@ -176,7 +195,34 @@ export function activeSection(pathname, {blocks = false} = {}) {
   for (const [section, detail] of [['/transactions', 'tx'], ['/balances', 'account'], ['/tokens', 'token'], ['/contracts', 'contract']]) {
     if (pathname === section || new RegExp(`^/${detail}/[^/]+$`).test(pathname)) return section;
   }
+  // One validator belongs to the validators list, and the watchlist to the wallets list.
+  if (/^\/validator\/[^/]+$/.test(pathname)) return '/validators';
+  if (pathname === '/watchlist') return '/balances';
   return ['/pools', '/validators', '/stats'].includes(pathname) ? pathname : null;
+}
+
+// What each kind of record is called in a heading and in the browser tab.
+const RECORD_WORDS = Object.freeze({account: 'Wallet', address: 'Wallet', tx: 'Transaction', transaction: 'Transaction', block: 'Block',
+  token: 'Token', contract: 'Contract', validator: 'Validator'});
+const LIST_TITLES = Object.freeze({...Object.fromEntries(SECTIONS.filter(([to]) => to !== '/')), '/history': 'Blocks', '/history/transactions': 'Transactions', '/watchlist': 'Watchlist'});
+/**
+ * What the browser tab calls a page: the section's name ("Transactions") or the record it shows
+ * ("Block 186,363", "Wallet 8TfDYQ…gAr8Tj"), so tabs, bookmarks and history entries can be told apart.
+ * Null for the overview, which carries the site's own name. `count` writes a block number.
+ */
+export function pageTitle(pathname, {count = value => String(value)} = {}) {
+  if (typeof pathname !== 'string' || !pathname || pathname.length > 400) return null;
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
+  if (path === '/') return null;
+  if (Object.hasOwn(LIST_TITLES, path)) return LIST_TITLES[path];
+  const record = /^\/(account|tx|block|token|contract|validator)\/([^/]+)$/.exec(path) || /^\/history\/(address|transaction|block)\/([^/]+)$/.exec(path);
+  if (!record) return 'Page not found';
+  const word = RECORD_WORDS[record[1]];
+  let id = record[2];
+  try { id = decodeURIComponent(id); } catch { return word; }
+  if (!PUBLIC_ID.test(id)) return word;
+  if (word === 'Block' && /^\d{1,15}$/.test(id)) return `${word} ${count(Number(id))}`;
+  return `${word} ${shortIdentifier(id)}`;
 }
 
 const ICONS = Object.freeze({
@@ -191,6 +237,7 @@ const ICONS = Object.freeze({
 
 export function createNavigation(React, Link, useLocation, useNavigate, {network = 'mainnet'} = {}) {
   const h = React.createElement, mainnet = network === 'mainnet';
+  const siteTitle = `Xeris ${(NETWORKS[network] || NETWORKS.mainnet).name} Explorer`;
   const links = SECTIONS.filter(([to]) => mainnet || to !== BLOCKS);
   const icon = (name, className) => h('svg', {className, viewBox: '0 0 20 20', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
     strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false'}, h('path', {d: ICONS[name]}));
@@ -209,18 +256,20 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     return media[width];
   };
   const hintFor = () => screenUpTo(380)?.matches === true ? LABELS.search : screenUpTo(520)?.matches === true ? LABELS.fieldShort : LABELS.field;
+  const narrowType = () => screenUpTo(NARROW_TYPE)?.matches === true;
   return function Navigation() {
     const location = useLocation(), navigate = useNavigate();
     const [open, setOpen] = React.useState(false), [query, setQuery] = React.useState(''),
       [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
-    const [fieldHint, setFieldHint] = React.useState(hintFor());
+    const [fieldHint, setFieldHint] = React.useState(hintFor()), [narrow, setNarrow] = React.useState(narrowType());
     // The three hints are also kept, unseen, beside the field. The page translator rewrites them like any
     // other text, so what is measured is the reader's own language, and the field shows the longest one that fits it.
     const hintCopies = React.useRef(null);
     React.useEffect(() => {
-      const watched = [screenUpTo(380), screenUpTo(520)].filter(query => query?.addEventListener), observers = [];
+      const watched = [screenUpTo(380), screenUpTo(520), screenUpTo(NARROW_TYPE)].filter(query => query?.addEventListener), observers = [];
       const follow = () => {
+        setNarrow(narrowType());
         try {
           const input = searchInput.current, copies = [...(hintCopies.current?.children || [])].map(node => node.textContent || '');
           const style = input && typeof input.clientWidth === 'number' && typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle(input) : null;
@@ -235,12 +284,21 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       try { if (hintCopies.current?.nodeType === 1 && typeof globalThis.MutationObserver === 'function') { const reworded = new globalThis.MutationObserver(follow); reworded.observe(hintCopies.current, {subtree: true, childList: true, characterData: true}); observers.push(reworded); } } catch { /* optional */ }
       return () => { for (const query of watched) query.removeEventListener('change', follow); for (const observer of observers) observer.disconnect(); };
     }, []);
-    const section = activeSection(location.pathname, {blocks: mainnet});
+    const section = activeSection(location.pathname, {blocks: mainnet, from: location.state?.from});
+    const firstPage = React.useRef(true);
     React.useEffect(() => {
       setOpen(false);setError(null);
-      if (keyboardNavigation.current) {
+      const page = globalThis.document, first = firstPage.current;
+      firstPage.current = false;
+      // The browser tab names the page. Both parts are written in English; the page's translator rewrites them.
+      try { const label = pageTitle(location.pathname, {count: localCount}); if (page) page.title = label ? `${label} · ${siteTitle}` : siteTitle; } catch { /* the tab keeps its title */ }
+      // After a page change, focus that was on a control the old page took with it moves to the new content,
+      // so the keyboard and a screen reader carry on from there. An ordinary first load takes no focus.
+      let lost = false;
+      try { const active = page?.activeElement; lost = !first && (!active || active === page.body || active.isConnected === false); } catch { lost = false; }
+      if (keyboardNavigation.current || lost) {
         keyboardNavigation.current = false;
-        document.getElementById('explorer-content')?.focus({preventScroll:true});
+        try { page?.getElementById('explorer-content')?.focus({preventScroll:true}); } catch { /* focus is a nicety */ }
       }
     }, [location.pathname]);
     React.useEffect(()=>{
@@ -253,8 +311,11 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       target.addEventListener('keydown',focusSearch);return()=>target.removeEventListener('keydown',focusSearch);
     },[]);
     function markNavigation(event, to) {
-      keyboardNavigation.current = !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
-        && event.button === 0 && event.detail === 0 && location.pathname !== to;
+      const plain = !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+        && event.button === 0 && location.pathname !== to;
+      // A page chosen with the keyboard, or from the open phone menu (which closes and takes the pressed
+      // link with it, however it was pressed), hands focus to the new page's content.
+      keyboardNavigation.current = plain && (event.detail === 0 || open);
     }
     function closeMenu(event) {
       if (event.key !== 'Escape') return;
@@ -292,6 +353,8 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     let hint = null;
     try { hint = error ? null : searchHint(query, scope, searchOptions()); } catch { hint = null; }
     const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
+    // With nothing typed yet, the help says how to come back to the field from anywhere. Touch screens hide it.
+    const tip = state === 'idle' && !query.trim();
     return h('header', {className:'explorer-header',onKeyDown:closeMenu},
       h('div', {className:'explorer-header-main'},
         h(Link, {to:'/',className:'explorer-wordmark','aria-label':LABELS.home,onClick:event=>markNavigation(event,'/')},
@@ -302,18 +365,20 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         h('div',{className:'explorer-search-field'},
           h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
             icon('search','explorer-search-icon'),
-            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:fieldHint,value:query,maxLength:512,
+            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,'aria-keyshortcuts':'/',placeholder:fieldHint,value:query,maxLength:512,
               onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),
             h('span',{className:'explorer-search-hints',ref:hintCopies,hidden:true,'aria-hidden':'true'},...HINTS.map(text=>h('span',{key:text},text))),
-            h('span',{className:'explorer-search-shortcut','aria-hidden':'true'},'/'),
-            h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}`},
+            // On the narrowest screens the closed field shows one short word over the menu; the open menu and a
+            // screen reader still read every choice in full, "Any type" included.
+            h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}${scope==='auto'&&narrow?' is-short':''}`},
+              scope==='auto'&&narrow&&h('span',{className:'explorer-search-type-short','aria-hidden':'true'},LABELS.typeShort),
               h('select',{'aria-label':LABELS.searchType,value:scope,onChange:event=>{setScope(event.target.value);setError(null);}},
                 ...TYPES.map(([value,label])=>h('option',{key:value,value},label))),
               icon('chevron','explorer-search-type-icon')),
             h('button',{type:'submit','aria-label':LABELS.search},icon('search','explorer-search-submit-icon'),h('span',null,LABELS.search))),
-          h('div',{className:`explorer-search-assist is-${state}`},
+          h('div',{className:`explorer-search-assist is-${tip?'tip':state}`},
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
             h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
@@ -321,7 +386,8 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
             hint?.progress&&h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`),
-            hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵')))),
+            hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
+            tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},
         ...links.map(([to,label])=>h(Link,{key:to,to,onClick:event=>{markNavigation(event,to);setOpen(false);},
           'aria-current':location.pathname===to?'page':section===to?'location':undefined},label))));

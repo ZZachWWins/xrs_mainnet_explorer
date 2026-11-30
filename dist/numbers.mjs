@@ -19,6 +19,8 @@ export function numberLocale() {
 const writers = new Map(), compacts = new Map();
 // How one locale writes numbers, worked out once. Null when the locale is not usable here.
 function writer(locale) {
+  // Anything but a locale name would make Intl fall back to the device's own locale without saying so.
+  if (typeof locale !== 'string' || !locale) return null;
   if (writers.has(locale)) return writers.get(locale);
   let made = null;
   try {

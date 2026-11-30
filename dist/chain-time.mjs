@@ -85,10 +85,10 @@ export function relativeAge(value, now = Date.now(), locale = currentLocale()) {
  * RECORD_MISMATCH, simply does not have the block.
  */
 export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs = 120, backoffMs = 1500, maxBackoffMs = 12_000, attempts = 3,
-  maxEntries = 5000, retryMs = 20_000, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  maxEntries = 5000, retryMs = 20_000, maxWaitMs = 15_000, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   storage = null, storageKey = 'xeris:explorer:block-times:v1', persistAfterMs = 3_600_000, maxStored = 3000} = {}) {
   const known = new Map(), pending = new Map(), failed = new Map();
-  let nextStart = 0, pausedUntil = 0, penalty = 0, dirty = false;
+  let nextStart = 0, pausedUntil = 0, penalty = 0, refusals = 0, dirty = false;
   const valid = slot => Number.isSafeInteger(slot) && slot > 0;
   // Definitive answers: this source does not hold the block. Asking again would not change it.
   const ABSENT = new Set(['NOT_INDEXED', 'RECORD_UNAVAILABLE', 'RECORD_MISMATCH']);
@@ -116,14 +116,18 @@ export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs =
     return true;
   }
   async function read(slot) {
-    let transient = false;
+    let transient = false, waitMs = 0;
     for (const reader of readers) {
-      try { if (remember(slot, await reader(slot))) return {value: known.get(slot), transient: false}; }
-      catch (error) { if (!ABSENT.has(error?.code)) transient = true; }
+      try { if (remember(slot, await reader(slot))) return {value: known.get(slot), transient: false, waitMs: 0}; }
+      catch (error) {
+        if (!ABSENT.has(error?.code)) transient = true;
+        // A source that is busy says when to come back; asking sooner only gets the same refusal.
+        if (Number.isFinite(error?.retryAfterMs) && error.retryAfterMs > 0) waitMs = Math.max(waitMs, Math.min(error.retryAfterMs, maxWaitMs));
+      }
     }
     failed.set(slot, now());
     if (failed.size > maxEntries) failed.delete(failed.keys().next().value);
-    return {value: null, transient};
+    return {value: null, transient, waitMs};
   }
   function attempt(slot, force = false) {
     if (!valid(slot)) return Promise.resolve({value: null, transient: false});
@@ -144,22 +148,41 @@ export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs =
     get: slot => known.get(slot) ?? null,
     remember,
     load: slot => attempt(slot).then(result => result.value),
-    /** Resolves every distinct slot; onProgress fires as times arrive. Never throws. */
-    async resolve(slots, {active = () => true, onProgress = () => {}} = {}) {
-      const queue = [...new Set([...slots].filter(valid))].filter(slot => !known.has(slot)), tries = new Map();
+    /**
+     * Resolves every distinct slot; onProgress fires as times arrive. Never throws. A block that could not be
+     * read is left alone for a while; `force` asks for it again now, for a caller that has done its own waiting.
+     */
+    async resolve(slots, {active = () => true, onProgress = () => {}, force = false} = {}) {
+      const queue = [...new Set([...slots].filter(valid))].filter(slot => !known.has(slot)), tries = new Map(), notBefore = new Map();
       let changed = false, reported = 0;
+      const due = slot => notBefore.get(slot) ?? 0;
       const worker = async () => {
         while (queue.length && active()) {
-          const slot = queue.shift();
+          // A block whose source asked for a wait is left until then, while the others are read.
+          const ready = queue.findIndex(slot => due(slot) <= now());
+          if (ready < 0) {
+            const first = queue.reduce((soonest, slot) => due(slot) < due(soonest) ? slot : soonest);
+            await sleep(Math.max(0, due(first) - now()));
+            notBefore.delete(first);
+            continue;
+          }
+          const slot = queue.splice(ready, 1)[0];
           if (known.has(slot)) continue;
           await turn();
           if (!active()) return;
-          const result = await attempt(slot, tries.has(slot));
-          if (result.value !== null) { penalty = 0; changed = true; if (active() && ++reported % 4 === 0) onProgress(); continue; }
+          const result = await attempt(slot, force || tries.has(slot));
+          if (result.value !== null) { penalty = 0; refusals = 0; changed = true; if (active() && ++reported % 4 === 0) onProgress(); continue; }
           if (!result.transient) continue;
-          penalty = Math.min(maxBackoffMs, penalty ? penalty * 2 : backoffMs);
-          pausedUntil = Math.max(pausedUntil, now() + penalty);
           tries.set(slot, (tries.get(slot) || 0) + 1);
+          if (result.waitMs > 0) {
+            notBefore.set(slot, now() + result.waitMs + 250);
+            // One refusal holds back only its own block. A second in a row means the source itself is busy,
+            // so every caller waits the time it asked for rather than reading on at full pace.
+            if (++refusals >= 2) pausedUntil = Math.max(pausedUntil, now() + result.waitMs);
+          } else {
+            penalty = Math.min(maxBackoffMs, penalty ? penalty * 2 : backoffMs);
+            pausedUntil = Math.max(pausedUntil, now() + penalty);
+          }
           if (tries.get(slot) < attempts) queue.push(slot);
         }
       };

@@ -254,11 +254,12 @@ html :is(.site-choice,.site-footer .network-choice) button:focus-visible{z-index
 
 /* ==== Top bar =================================================================
    One calm row on the page's own grid: the XRS price, which network this is and
-   whether it is live, then on the right the three fields. Nothing in it is boxed
-   except the controls, and nothing in it makes the row jump: the two quiet notes
-   (how fresh the data is, and the audit) are shown only when there is room for
-   them whole, the freshness note first. */
-.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;padding:8px max(40px,calc((100vw - 1200px)/2));
+   whether it is live, then on the right the two compact fields. Nothing in it is
+   boxed except the controls, and nothing in it makes the row jump: the quiet note on
+   how fresh the data is shows only when there is room for it whole. Its edges are the
+   page's own gutter (--x-gutter), the line the logo, every page and the footer start on. */
+.network-bar{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px 0;min-height:0;
+  padding:8px max(var(--x-gutter,40px),calc((100% - 1280px)/2 + var(--x-gutter,40px)));
   border-bottom-color:var(--x-border-soft);font:500 14px/1.5 Inter,system-ui,sans-serif}
 .network-identification{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:2px 14px;width:auto;min-width:0}
 .network-identification>*{white-space:nowrap}
@@ -281,30 +282,22 @@ html[data-freshness="delayed"] #network-status{color:var(--x-warning)}
 html[data-freshness="unavailable"] #network-status{color:var(--x-negative)}
 html #network-freshness{color:var(--x-text-dim);font-size:13px;font-weight:400}
 html #network-freshness:empty{display:none}
-/* The audit statement is two quiet words here; the footer gives the full sentence. */
-.network-audit{display:none;margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;text-align:start}
-.network-audit strong{display:block;flex:none;min-height:0;padding:0;padding-inline-start:18px;border:0;border-inline-start:1px solid var(--x-border-soft);border-radius:0;background:none;
-  color:var(--x-text-dim);font:inherit;letter-spacing:0;text-transform:lowercase;white-space:nowrap}
-.network-audit strong::first-letter{text-transform:uppercase}
-.network-audit span{display:none}
-/* The three fields: one size, a clear gap, and never squeezed. If a long language name
+/* The two fields: one size, a clear gap, and never squeezed. If a long language name
    or price leaves no room beside them, they move together to a row of their own. */
 .quick-controls{display:flex;flex:none;align-items:stretch;gap:12px;margin-inline-start:auto}
 .quick-controls:empty{display:none}
 .quick-controls .site-field{flex:none;min-width:124px}
 
 @media(min-width:768px){
-  /* One row. Each quiet note is a strip one line high whose words drop out of sight,
-     whole, when the strip is narrower than they are, so a note is never cut short and
-     never pushes the fields down. The strips ask for no room of their own. */
+  /* One row. The freshness note is a strip one line high whose words drop out of sight,
+     whole, when the strip is narrower than they are, so it is never cut short and never
+     pushes the fields down. The strip asks for no room of its own. */
   .network-identification{display:contents}
   .network-identification>*{flex:none}
   .network-price{margin-inline-end:18px;padding-inline-end:18px}
   @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{margin-inline-end:18px}}
-  html #network-freshness,.network-audit{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden}
-  html #network-freshness{flex:1000 1 0;max-width:max-content}
-  .network-audit{flex:1 1 0}
-  #network-freshness::before,.network-audit::before{content:"";flex:none;width:18px;height:1.5em}
+  html #network-freshness{display:flex;flex-wrap:wrap;justify-content:flex-start;align-content:flex-start;min-width:0;height:1.5em;overflow:hidden;flex:1000 1 0;max-width:max-content}
+  #network-freshness::before{content:"";flex:none;width:18px;height:1.5em}
   .quick-controls{padding-inline-start:18px}
 }
 @media(max-width:900px){
@@ -314,9 +307,9 @@ html #network-freshness:empty{display:none}
   .quick-controls .site-field::after{inset-inline-end:13px}
 }
 @media(max-width:767px){
-  /* Phones: the price and the network on one row, then Currency and Language side by
-     side at full width. Appearance is in the footer. */
-  .network-bar{row-gap:8px;padding:8px 16px 10px}
+  /* Phones: one quiet line, the price and the network. Currency, Language and Appearance
+     live in the footer's Preferences, so nothing is drawn above the logo. */
+  .network-bar{row-gap:8px;padding-block:8px 10px}
   .network-identification{flex:1 1 100%;min-height:28px;gap:2px 29px;overflow:hidden;overflow:clip visible}
   /* The line between the price and the network is drawn in the gap before the network.
      When a long price or status puts the network on a row of its own, the line falls
@@ -329,22 +322,11 @@ html #network-freshness:empty{display:none}
   /* The status line already says whether the data is live or late, in words and colour.
      The freshness note is left out here so the bar never changes height under a thumb. */
   html #network-freshness{display:none}
-  /* The two fields share the row equally. A language is always named in full, so its
-     field takes more than its half when a long name needs it, and Currency has the rest. */
-  .quick-controls{flex:1 1 100%;margin:0}
-  .quick-controls .site-field{flex:1 1 0;min-width:0}
-  .quick-controls .site-field.is-language{min-width:auto;max-width:68%}
-  /* There is room here for a larger label. */
-  .site-field-label{font-size:13px}
-}
-@media(max-width:480px){
-  .network-bar{padding:8px 12px 10px}
+  .quick-controls{display:none}
 }
 @media(max-width:359px){
-  /* The narrowest phones: a little tighter, so the same two fields still fit. */
+  /* The narrowest phones: a little tighter, so the price and the network share the line. */
   html #network-status,html[data-freshness] #network-status{font-size:13px}
-  .quick-controls .site-field{padding-inline:11px 32px}
-  .quick-controls .site-field::after{inset-inline-end:12px}
 }
 @media(prefers-reduced-motion:reduce){
   .site-field,.site-select select,.site-button,html :is(.site-choice,.site-footer .network-choice) button{transition:none}
@@ -358,11 +340,47 @@ html #network-freshness:empty{display:none}
    even if the footer itself cannot load. The footer moves them into its Network section. */
 .site-footer{display:block;margin:0;border-top:1px solid var(--x-border-soft);background:var(--x-bg-table);color:var(--x-text-body)}
 .site-footer [hidden]{display:none}
-.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px 40px}
+.footer-network{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;box-sizing:border-box;max-width:1280px;margin:0 auto;padding:24px var(--x-gutter,40px)}
 .footer-network-label{color:var(--x-text);font:600 15px/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
 .footer-network .network-choice{flex:0 1 320px}
-@media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
-@media(max-width:480px){.footer-network{padding:20px 12px}}
+@media(max-width:767px){.footer-network{padding-block:20px}.footer-network .network-choice{flex-basis:100%}}
+
+/* Japanese has no spaces to break at: where the browser can, a line breaks between phrases, never inside a word
+   or a date, and a long-vowel mark never starts a line. Range buttons keep each label on one line. */
+html:lang(ja) body{line-break:strict;word-break:auto-phrase}
+html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-filter{white-space:nowrap}
+
+/* The headings every page shares (src/page-kit.mjs): one for a list page, one for a record's
+   page. They sit on the page's own left edge, the same line the logo and the footer start on. */
+:root{--x-gutter:40px}
+@media(max-width:767px){:root{--x-gutter:16px}}
+
+/* A list page: the heading, one sentence, and a small note on the right. */
+.page-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 32px;margin:0 0 32px}
+.page-head-text{flex:1 1 420px;min-width:0;max-width:760px}
+#root .page-head .page-title,.page-head .page-title{margin:0 0 12px;color:var(--x-text);font:800 clamp(28px,3.4vw,40px)/1.15 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.035em;text-transform:none;text-wrap:balance}
+.page-lede{margin:0;color:var(--x-text-body);font:400 18px/1.6 Inter,system-ui,sans-serif;text-wrap:balance}
+.page-head-aside{flex:0 0 auto;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+
+/* One record: the way back to its list, then what it is and its full identifier. */
+.record-head{margin:0 0 32px}
+#root .record-back,.record-back{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 12px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;text-decoration:none}
+#root .record-back:hover,.record-back:hover{color:var(--x-text)}
+#root .record-back:focus-visible,.record-back:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
+.record-head-main{display:flex;flex-wrap:wrap;align-items:center;gap:16px 20px;min-width:0}
+.record-tile{flex:none;display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:var(--x-radius-card,10px);background:var(--x-brand);color:var(--x-on-brand)}
+.record-head-text{flex:1 1 320px;min-width:0}
+#root .record-head .record-title,.record-head .record-title{margin:0 0 8px;color:var(--x-text);font:800 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.03em;text-transform:none;overflow-wrap:anywhere}
+.record-identity{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.record-id{min-width:0;padding:6px 10px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-inset);color:var(--x-accent);
+  font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.record-head-aside{flex:0 0 auto;margin-inline-start:auto;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.page-copy{flex:none}
+@media(max-width:640px){
+  .page-head,.record-head{margin-bottom:24px}
+  .page-lede{font-size:17px}
+  .record-tile{width:48px;height:48px}
+}
 
 /* Glossary help: a small round "?" beside a term and the note it opens
    (src/glossary.mjs). Every colour is a design token, so both themes follow.
@@ -419,7 +437,8 @@ html #network-freshness:empty{display:none}
    token. Nothing animates except a short colour change on hover, which is switched
    off for readers who ask for reduced motion. */
 .site-footer{font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
-.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px 40px 24px}
+/* Its edges are the page's own gutter, the line the logo and every page start on. */
+.site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px var(--x-gutter,40px) 24px}
 .site-footer :where(p,h2,ul){margin:0}
 .site-footer a{color:var(--x-text-body);text-decoration:none;transition:color .15s ease}
 .site-footer a:hover{color:var(--x-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
@@ -497,7 +516,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   .site-footer-field.is-appearance .site-footer-notes{margin:0}
 }
 @media(max-width:767px){
-  .site-footer-inner{padding:40px 16px 20px}
+  .site-footer-inner{padding-block:40px 20px}
   .site-footer-grid,.site-footer-row,.site-footer-fields,.site-footer-field.is-appearance{column-gap:24px}
 }
 @media(max-width:639px){
@@ -508,7 +527,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
   .site-footer-bottom{align-items:flex-start;flex-direction:column}
 }
 @media(max-width:480px){
-  .site-footer-inner{padding:36px 12px 20px}
+  .site-footer-inner{padding-block:36px 20px}
 }
 @media(prefers-reduced-motion:reduce){
   .site-footer a{transition:none}
@@ -520,13 +539,13 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 /* Header: wordmark, guided search and the section links. Loaded after explorer.css
    and refines its header rules; every colour is a palette token so day and night match. */
 .explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border)}
-.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px 40px 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px var(--x-gutter,40px) 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
 
 .explorer-wordmark{flex:0 0 auto;min-height:44px;color:var(--x-text);border-radius:var(--x-radius,6px)}
 .explorer-wordmark span span{color:var(--x-accent)}
 
 /* Search: the text box leads, the type choice is a quiet second step. */
-.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:720px}
+.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:780px}
 .explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:48px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
 .explorer-search:focus-within{border-color:var(--x-focus);box-shadow:0 0 0 3px var(--x-focus-halo)}
 .explorer-search:has(input[aria-invalid=true]){border-color:var(--x-negative)}
@@ -535,17 +554,21 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
   font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
-.explorer-search-shortcut{width:auto;margin:0 10px 0 2px;border:0;background:none;color:var(--x-text-dim)}
-.explorer-search:focus-within .explorer-search-shortcut{display:none}
 /* Unseen copies of the field's hints, kept only so their width can be measured in the reader's language. */
 .explorer-search-hints{display:none!important}
 .explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
 .explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}
-.explorer-search select{-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
+/* The type menu is as wide as the type it shows, not its longest option, so the text box keeps the room. */
+.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
+/* The narrowest phones: the closed menu is named by one short word laid over it, which also gives the field its width.
+   The menu itself stays whole and on top, so a tap opens it and its choices read in full. */
+.explorer-search-type-short{display:none}
+.explorer-search-type.is-short .explorer-search-type-short{display:block;padding:0 26px 0 10px;font:500 16px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.explorer-search-type.is-short select{position:absolute;inset:0;width:100%;max-width:none;color:transparent}
 .explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:46px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 18px;
   border:0;border-radius:0 calc(var(--x-radius,6px) - 1px) calc(var(--x-radius,6px) - 1px) 0;background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .explorer-search button:hover{background:var(--x-brand-hover);color:var(--x-on-brand)}
@@ -559,13 +582,17 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search-assist{position:absolute;z-index:5;top:calc(100% + 6px);left:0;right:0;box-sizing:border-box;display:none;align-items:flex-start;gap:10px;padding:10px 12px;
   border:1px solid var(--x-border);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);
   font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:left;pointer-events:none;animation:explorer-assist-arrive .14s ease-out both}
-.explorer-search-field:focus-within .explorer-search-assist,.explorer-search-assist.is-error{display:flex}
+/* Guidance and errors show while the field is in use. After that the red edge marks a rejected entry, so the
+   box never sits over the section links below it. */
+.explorer-search-field:focus-within .explorer-search-assist{display:flex}
 .explorer-search-assist.is-idle{padding:0;border:0;background:none;box-shadow:none;animation:none}
 .explorer-search-assist p{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}
 .explorer-search-assist p>span{display:block}
 /* While an error shows, the empty polite region stays available to screen readers but takes no room. */
-.explorer-search-assist.is-error .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.explorer-search-assist:is(.is-error,.is-tip) .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .explorer-search-assist .explorer-search-tip{color:var(--x-text-dim)}
+/* While the field is empty: how to come back to it from any page. */
+.explorer-search-assist.is-tip{color:var(--x-text-dim)}
 .explorer-search-assist-icon{flex:0 0 auto;margin-top:1px;color:var(--x-text-dim)}
 .explorer-search-assist.is-ready{color:var(--x-text)}
 .explorer-search-assist.is-ready .explorer-search-assist-icon{color:var(--x-positive)}
@@ -578,7 +605,8 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 @keyframes explorer-assist-arrive{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 
 /* Section links. Longer words in other languages wrap onto a second row instead of scrolling out of sight. */
-.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 30px;flex-wrap:wrap;gap:0 6px;overflow:visible}
+/* A link's words start on the gutter: the link's own 10px of padding is taken from it. */
+.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 6px;overflow:visible}
 .explorer-navigation a{position:relative;min-height:48px;padding:0 10px;border-bottom:0;border-radius:var(--x-radius,6px);color:var(--x-text-dim);font:500 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.005em}
 .explorer-navigation a:hover{color:var(--x-text)}
 .explorer-navigation a[aria-current]{color:var(--x-text);font-weight:500}
@@ -594,10 +622,10 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 @media(min-width:901px){.explorer-search-assist:not(.is-idle){min-height:58px;align-items:center}}
 /* Tablet and phone: the links fold into a menu and the search takes its own full row, always in view. */
 @media(max-width:900px){
- .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px 40px 18px}
+ .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px var(--x-gutter,40px) 18px}
  .explorer-menu{display:inline-flex;margin-left:auto}
  .explorer-search-field{flex-basis:100%;max-width:none}
- .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px 40px 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
+ .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px var(--x-gutter,40px) 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
  .explorer-navigation.is-open{display:grid}
  .explorer-navigation a{min-height:48px;padding:4px 12px;border-bottom:0;border-radius:var(--x-radius,6px);font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
  .explorer-navigation a:hover{background:var(--x-bg-hover)}
@@ -606,24 +634,26 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  .explorer-navigation a[aria-current]::after{content:none}
 }
 @media(max-width:767px){
- .explorer-header-main{padding:12px 16px 16px}
+ .explorer-header-main{padding-block:12px 16px}
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
- .explorer-search select{max-width:106px;padding:0 26px 0 10px}
+ /* Wide enough for the longest "any type" in the languages offered; a shorter one takes only the room it needs. */
+ .explorer-search select{max-width:134px;padding:0 26px 0 10px}
  .explorer-search-type-icon{right:7px}
- .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px 14px}
+ .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding-block:8px 14px}
 }
 @media(max-width:480px){
- .explorer-header-main{padding:10px 12px 14px}
- .explorer-navigation{padding:8px 12px 12px}
+ .explorer-header-main{padding-block:10px 14px}
+ .explorer-navigation{padding-block:8px 12px}
  .explorer-search-icon{display:none}
  .explorer-search input{padding-left:12px}
  .explorer-search button{width:46px;min-width:46px;margin-left:0;padding:0}
  .explorer-search button>span{display:none}
  .explorer-search-submit-icon{display:block}
 }
-@media(hover:none){.explorer-search-enter,.explorer-search-shortcut{display:none}}
+/* The keyboard shortcut is told only where there is a keyboard to press it on. */
+@media(hover:none){.explorer-search-enter,.explorer-search-field .explorer-search-assist.is-tip{display:none}}
 /* Where the system replaces colours, the open section is marked by an underline instead of a tint. */
 @media(forced-colors:active){.explorer-navigation a[aria-current]{text-decoration:underline;text-underline-offset:6px}.explorer-navigation a[aria-current]::after{content:none}}
 @media(prefers-reduced-motion:reduce){.explorer-search-assist{animation:none}}
@@ -635,21 +665,20 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
    Corners are var(--x-radius) or var(--x-radius-small): nothing here is a pill,
    and a status is plain coloured words (see 90-shape.css). */
 
-/* Page top: where you are, then the title. The content starts right after. */
-.history-view .history-breadcrumb{margin-bottom:18px}
-.history-breadcrumb>span[aria-hidden="true"]{color:var(--x-text-dim)}
-.history-view .history-hero{margin-bottom:4px}
-#root .history-view .history-hero h1,.history-view .history-hero h1{margin:0}
-.history-view .history-hero>div>p{margin:8px 0 0;font-size:14px}
+/* The top of every page is the shared page kit heading (src/page-kit.mjs, 26-page-kit.css).
+   On a block page the previous and next blocks sit on its right, as full-height links
+   that are easy to press, with no box around them. */
+.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:0 24px;margin:0}
+.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:0}
+.history-view a.history-adjacent-link,.history-adjacent-end{display:inline-flex;align-items:center;min-height:44px;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.history-adjacent-end{color:var(--x-text-dim)}
+@media(max-width:640px){
+ .history-view .record-head-aside:has(>.history-adjacent){flex:1 1 100%;margin-inline-start:0}
+ .history-view .history-adjacent{justify-content:space-between;width:100%}
+}
 
-/* Previous and next block share one line, at any width. */
-.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 16px}
-.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:auto}
-
-/* Sections: one sentence-case heading each, with any actions on its right (under it when there is no room). */
+/* Sections: one sentence-case heading each. */
 .history-view .history-section-heading{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 24px}
-.history-view .history-record-actions{width:auto;gap:12px}
-.history-view .history-record-actions>*{flex:0 0 auto}
 #root .history-view .history-section-heading h2,.history-view .history-section-heading h2{margin:0}
 #root .history-view h3,.history-view h3{letter-spacing:0;text-transform:none}
 .history-section-heading+.history-instruction,.history-section-heading+.history-record-list,.history-section-heading+.history-table-wrap,.history-section-heading+.history-empty-inline{margin-top:14px}
@@ -664,12 +693,27 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 /* From / To: the address, with the name tag of a known address under it. */
 .activity-party-stack{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;max-width:100%;vertical-align:middle}
 .activity-party-stack>.name-tag,.history-identifier-stack>.name-tag{margin-left:0}
+/* A directory name can be 32 letters long: in a table or a sentence it is cut short with an ellipsis (its title holds all of it), so a row never outgrows its card. A block box, so the ellipsis shows. */
+table .name-tag,.tx-party .name-tag,.wallet-party-address .name-tag{display:inline-block;max-width:16ch;overflow:hidden;text-overflow:ellipsis}
 .history-view .activity-party.is-self{font-family:Inter,system-ui,sans-serif;font-size:13px;color:var(--x-text-dim)}
 .history-identifier-stack{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%}
 .history-identifier-stack>.history-identifier-row{max-width:100%}
 .history-identifier-stack.is-inline{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .history-identifier-stack>a{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.activity-direction{border-radius:var(--x-radius-small)}
+/* A wallet's list names the other side in one column: "To 6Vci5F…UMb7tw", "From 9w1q4q…XZ6SGn". */
+.activity-with{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;min-width:0}
+.activity-with-word{color:var(--x-text-dim);font-size:13px}
+.activity-with-both{display:flex;flex-direction:column;gap:4px}
+/* The type opens the transaction: in the table it reads as plain text until pointed at. */
+.history-view a.activity-type{color:var(--x-text);text-decoration:none}
+.history-view a.activity-type:hover{color:var(--x-accent);text-decoration:underline}
+.activity-cell-block{font-variant-numeric:tabular-nums}
+/* The block number beside the time is for the card layout only; the table has its own Block column. */
+.activity-card-block{display:none}
+/* A block with no transactions shows its 0 quietly, so the blocks that did something stand out. */
+.history-block-table td.block-cell-count.is-zero{color:var(--x-text-dim)}
+/* A heading with a "?" keeps the label and the button on one line. */
+.history-table th.has-hint .glossary-term{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 
 /* Copy buttons are a quiet icon beside the value they copy; the box appears on hover and after a copy. */
 .history-view .history-copy:not(.is-copied){border-color:transparent;background:transparent!important;color:var(--x-text-dim)}
@@ -723,9 +767,22 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .tx-amount{white-space:nowrap}
 .tx-amount strong{font-weight:800}
 .tx-amount .fiat-secondary{font-size:max(.62em,13px);font-weight:500}
-.tx-outcome{margin:12px 0 0;color:var(--x-text-body);font-size:15px;line-height:1.5}
-.tx-when{margin:4px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-when{margin:8px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-story-status .glossary-term{display:inline-flex;align-items:center;gap:6px}
+
+/* Block page: one plain sentence, then who produced it and the block before it. */
+.block-sentence{margin:0;color:var(--x-text);font:600 clamp(17px,1.6vw,20px)/1.5 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
+.block-summary .history-details{margin-top:12px}
+
+/* The built-in program is named in words, with its bubble and its copy button beside it. */
+.history-program .glossary-term{display:inline-flex;align-items:center;gap:6px}
+/* The built-in program is named in words, so its name is set as words, not as an identifier. */
+.history-identifier-row.history-program>a,.history-program .glossary-term>a{font-family:inherit;word-break:normal}
 .tx-when-divider{margin:0 8px;color:var(--x-text-faint)}
+
+/* The raw record's actions are named in words, side by side, inside the closed box. */
+.history-raw-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 12px}
+.history-view .history-copy-text{min-height:44px}
 
 /* The two closed rows that end a page (raw record, archive coverage) are quiet and alike. */
 .history-view details.history-raw,.history-view details.history-coverage{padding-top:6px;padding-bottom:6px;box-shadow:none}
@@ -777,6 +834,13 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  /* In the headline the pads sit behind the words, so a tap on one address never lands on the other. */
  .tx-headline{isolation:isolate}
  .tx-headline a::after{z-index:-1}
+}
+
+/* The older pages' back link and their "raw state" disclosure are a single line of text: on a touch
+   screen each gets room to be pressed. */
+@media(pointer:coarse),(max-width:640px){
+  #explorer-content a.text-text-dim.mb-6{display:inline-flex;align-items:center;min-height:44px}
+  #explorer-content details>summary.text-text-dim{padding-block:12px}
 }
 
 /* Values in the reader's currency and name tags that ui_money.py adds to the
@@ -859,21 +923,34 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
 /* The box's one column is held to the box, so a long word in a label wraps instead of pushing the box wider. */
 @supports(grid-template-rows:subgrid){.home-stat{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:subgrid;grid-row:span 3;row-gap:0}}
-.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:anywhere;hyphens:auto}
+/* A label wraps between its words and never inside one ("Circulating / supply", not "sup- / ply"); only a single
+   word longer than the whole box is hyphenated. Japanese and Chinese have no spaces, so there the line breaks between
+   phrases ("累計 / トランザクション"), never inside a word. */
+.home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word;text-wrap:balance}
+/* Only a long word ("Marktkapitalisierung") may be hyphenated, and only where it cannot fit whole. */
+.home-stat-label{hyphens:auto;hyphenate-limit-chars:14 6 6}
+:is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1,.home-lede){line-break:strict;word-break:auto-phrase}
+/* A Japanese label breaks only where its translation marks a break (a zero-width space between two words), never
+   inside a katakana word; a label with no such mark still breaks rather than overflow. */
+:lang(ja) .home-stat-label{word-break:keep-all;text-wrap:wrap}
 /* A help mark takes no room of its own on the line (its label keeps that room free at its end), so it always
    stays beside the last word and is never left alone on a second line. */
 .home-stat-label.has-hint{padding-inline-end:24px}
 .home-stat-label .glossary-hint{margin-inline-end:-24px}
 .home-stat-value{min-height:36px;margin:6px 0 0;overflow:hidden;container-type:inline-size;color:var(--x-text);font:700 26px/36px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;
   font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap;text-overflow:ellipsis}
-/* A figure is set at the full size whenever it fits. A long one (a price in bitcoin, a nine-digit count) is
-   sized to the room its cell has, from its own length, and never below 15px: no digit is ever cut off. It
-   keeps the line's height and baseline, so the row does not move. */
-.home-figure{line-height:1}
-.home-figure.has-unit{--home-unit:34px}
-@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc((100cqw - var(--home-unit,0px))/(var(--home-chars,1)*.62))))}}
+/* A figure is set at the full size whenever it fits. Its unit stands beside it, and moves to the line under it
+   when the two do not fit side by side, so the number keeps the size of its neighbours. Only a number too long for
+   its cell on its own (a price in bitcoin, a nine-digit count) is sized to the room, from its drawn width in
+   digits, and never below 15px: no digit is ever cut off. */
+.home-figure{display:inline-flex;flex-wrap:wrap;align-items:baseline;column-gap:.3em;max-width:100%;line-height:1;vertical-align:baseline}
+.home-figure-number{white-space:nowrap}
+.home-figure.has-unit{line-height:36px}
+@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc(100cqw/(var(--home-chars,1)*.62))))}}
 .home-stat-value .fiat{font:inherit;letter-spacing:inherit}
-.home-stat-sub{min-height:22px;margin:2px 0 0;overflow:hidden;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis}
+/* The line under a figure wraps rather than being cut ("On Xeris Mainnet Beta" is longer in some languages). The
+   boxes in a row share its height, so their figures stay level. */
+.home-stat-sub{min-height:22px;margin:2px 0 0;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:normal;text-wrap:balance}
 .home-unit{color:var(--x-text-dim);font:600 14px/1 Inter,system-ui,sans-serif;letter-spacing:0}
 .home-missing{color:var(--x-text-faint)}
 /* A figure from an older price keeps showing as it is; its title says how old. */
@@ -903,8 +980,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table tbody tr:last-child{border-bottom:0}
 #root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
 #root .home-table .home-col-count{text-align:right;padding-inline-end:28px}
-/* Where a block's date has to wrap, it breaks after the day and never leaves the time zone alone on a line. */
-#root .home-table tbody td:last-child{text-wrap:balance}
+/* A block's date and its time each stay whole; where the cell is narrow the time takes the line under the date. */
+.home-when{white-space:nowrap}
 /* The same count as a phrase, used where the column has no room (see the narrow layout). */
 .home-count-phrase{display:none}
 /* Links in a row are as tall as the row's 44px target. */
@@ -917,10 +994,13 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
 .home-activity .view-loading{box-sizing:border-box;min-height:413px}
 
-/* The activity rows belong to the shared recent-activity list. The panel places them and sets their type at
-   this page's sizes; six rows stand as tall as the six blocks beside them. */
-.home-activity>:not(.home-list-head){margin:4px 24px 24px}
-.home-activity .recent-activity{gap:7px}
+/* The activity rows belong to the shared recent-activity list. Here they are drawn like the blocks beside them:
+   rows on the panel itself, divided by the same thin rule, with the same side padding and hover. */
+.home-activity>:not(.home-list-head){margin:0 12px 8px}
+.home-activity .recent-activity{gap:0;border-top:1px solid var(--x-border-soft)}
+.home-activity .recent-activity li{min-height:64px;box-sizing:border-box;padding:10px 12px;border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
+.home-activity .recent-activity li:last-child{border-bottom:0}
+.home-activity .recent-activity li:hover{background:var(--x-bg-hover)}
 .home-activity .recent-signature{font-size:14px;line-height:20px}
 .home-activity .recent-value strong{font-size:15px;line-height:20px}
 .home-activity .recent-route,.home-activity .recent-value time,.home-activity .recent-value span{font-size:13px;line-height:18px}
@@ -949,7 +1029,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   #root .home-table .home-col-count{padding-inline-end:16px}
   /* The narrower list keeps a transaction's value and age on one line by standing a little closer to its edge. */
   .home-activity .home-list-head{padding-inline:16px}
-  .home-activity>:not(.home-list-head){margin-inline:16px}
+  .home-activity>:not(.home-list-head){margin-inline:8px}
+  .home-activity .recent-activity li{padding-inline:8px}
 }
 @media(max-width:1023px){
   .home-lists{grid-template-columns:minmax(0,1fr)}
@@ -966,6 +1047,11 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-stats.is-mainnet{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:639px){
+  /* A Japanese, Chinese or Korean label is often one long word with no space to break at ("累計トランザクション").
+     In a phone's half-width box it is set a size smaller; where it still does not fit beside its "?", it takes a
+     second line by the language's own line-breaking rules, and the "?" stays beside its last characters, never
+     alone on a line. */
+  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label{font-size:13px}
   #root .home-welcome{margin-bottom:24px}
   .home-lede{font-size:17px}
   .home-stats{--home-gap:12px}
@@ -980,7 +1066,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   #root .home-table tbody td{padding-block:6px}
   #root .home-table .view-loading{min-height:401px}
   .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
-  .home-activity>:not(.home-list-head){margin:4px 16px 16px}
+  .home-activity>:not(.home-list-head){margin:0 6px 6px}
+  .home-activity .recent-activity li{padding-inline:10px}
   /* The value and the time each take a line, so every row is the same height whatever its age reads. */
   .home-activity .recent-meta{flex-direction:column;align-items:flex-end}
   .home-activity .view-loading{min-height:521px}
@@ -993,7 +1080,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-activity .recent-route{white-space:normal}
 }
 @media(prefers-reduced-motion:reduce){
-  .home-more,.home-arrow,.home-next-links a{transition:none}
+  .home-more,.home-arrow,.home-next-links a,.home-activity .recent-activity li{transition:none}
   .home-more:hover .home-arrow,.home-next-links a:hover .home-arrow{transform:none}
 }
 @media print{.home-next,.home-more{display:none}}
@@ -1024,6 +1111,8 @@ html[data-theme="light"]{
   background:var(--x-chart-surface);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .chart-frame-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 20px;margin:0 0 14px}
 .chart-frame-text{min-width:0;flex:1 1 260px}
+/* A chart's heading and the "?" that explains it, side by side. */
+.chart-title-row{display:flex;align-items:center;gap:2px;min-width:0}
 #root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 #root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
 .chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}
@@ -1069,9 +1158,6 @@ html[data-theme="light"]{
 .chart-spark-line{fill:none;stroke:var(--x-chart-muted);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .chart-marker{fill:var(--chart-ink);stroke:var(--x-chart-surface);stroke-width:2}
 .chart-ref-line{stroke:var(--x-chart-ref);stroke-width:1;shape-rendering:crispEdges}
-/* The average's label keeps a ring of card color, so it stays readable where the line crosses it. */
-.chart-ref-label{fill:var(--x-text-body);font:500 12px Inter,system-ui,sans-serif;paint-order:stroke;stroke:var(--x-chart-surface);stroke-width:4px;stroke-linejoin:round}
-.chart-ref-label .chart-num{font-weight:600;font-variant-numeric:tabular-nums}
 .chart-tick-mark,.chart-lane-key{fill:var(--chart-ink)}
 .chart-tick-mark.is-active{stroke:var(--x-chart-surface);stroke-width:2}
 .chart-crosshair{stroke:var(--x-chart-crosshair);stroke-width:1;shape-rendering:crispEdges;pointer-events:none}
@@ -1082,12 +1168,13 @@ html[data-theme="light"]{
 
 /* One horizontal bar split into shares, with 2px of card between the parts. */
 .chart-share-bar{display:flex;gap:2px;height:28px}
-.chart-share-part{display:flex;align-items:center;min-width:0;padding:0 8px;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
+/* On a touch screen the bar keeps its height and gains room above and below to be pressed. */
+@media(pointer:coarse){.chart-share .chart-plot{padding-block:8px}}
+.chart-share-part{min-width:0;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
 /* The part being read is lifted by a ring of card color and its own ink. */
 .chart-share-part.is-active{box-shadow:0 0 0 2px var(--x-chart-surface),0 0 0 4px var(--chart-ink)}
 /* The share bar's tooltip opens above it, so it never covers the legend it explains. */
 .chart-share .chart-tip{top:auto;bottom:calc(100% + 8px)}
-.chart-share-text{color:var(--chart-on);font:600 13px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 /* The tooltip: the value is the strong part, the name after it is quieter. */
 .chart-tip{position:absolute;top:8px;z-index:2;box-sizing:border-box;min-width:120px;max-width:min(280px,70%);padding:8px 12px;border:1px solid var(--x-chart-tip-edge);
@@ -1096,13 +1183,16 @@ html[data-theme="light"]{
 .chart-tip-row{display:flex;align-items:baseline;gap:8px;min-width:0}
 .chart-tip-value{color:var(--x-text);font:600 14px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .chart-tip-label{min-width:0;color:var(--x-text-dim);overflow-wrap:anywhere}
-.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;border-radius:1px;background:var(--chart-ink);transform:translateY(-4px)}
-.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--chart-ink)}
-.chart-key-dot{flex:none;display:block;overflow:visible}
+.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;background:var(--chart-ink);transform:translateY(-4px)}
+/* The key of a reference line, such as an average: the same thin neutral rule the plot draws. */
+.chart-key-ref{flex:none;display:inline-block;width:12px;height:1px;background:var(--x-chart-ref);transform:translateY(-4px)}
+.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;background:var(--chart-ink)}
+.chart-key-mark{flex:none;display:block;overflow:visible}
 
 .chart-legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:12px 0 0;padding:0;list-style:none}
 .chart-legend-item{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--x-text-body);font:500 14px/1.4 Inter,system-ui,sans-serif}
 .chart-legend-value{color:var(--x-text-dim);font-weight:400;font-variant-numeric:tabular-nums}
+.chart-legend-share{color:var(--x-text);font-weight:600;font-variant-numeric:tabular-nums}
 
 .chart-spark{min-width:0}
 .chart-empty{display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:var(--x-radius-small,4px);background:var(--x-bg-inset)}
@@ -1118,7 +1208,7 @@ html[data-theme="light"]{
 #root .chart-table thead th,.chart-table thead th{color:var(--x-text-dim);font-weight:500}
 #root .chart-table tbody th,.chart-table tbody th{color:var(--x-text);font-weight:500}
 .chart-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums}
-.chart-table-note{margin:10px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.chart-table-note{margin:10px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
 
 @media(max-width:640px){
   .chart-frame{padding:16px 16px 18px}
@@ -1135,7 +1225,7 @@ html[data-theme="light"]{
    Figures and sentences that carry numbers use tabular numerals in reserved line
    boxes, so a new block changes numbers without moving anything. */
 
-#root main.network,main.network{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:40px 24px 96px;color:var(--x-text-body)}
+#root main.network,main.network{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:40px var(--x-gutter,40px) 96px;color:var(--x-text-body)}
 .network-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
 
 /* 1. Heading: the overview's scale, with how fresh the data is at the right. */
@@ -1152,7 +1242,8 @@ html[data-theme="light"]{
 .home-stats.network-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 @supports(grid-template-rows:subgrid){.network-stats .home-stat{grid-row:span 4}}
 .network-stats .home-stat-value .network-num{font:inherit}
-.network-of{color:var(--x-text-dim);font:600 15px/1 Inter,system-ui,sans-serif;letter-spacing:0}
+/* A line of words in the row under a tile's second line, where other tiles draw their trend. */
+.network-stat-detail{display:block;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-wrap:balance}
 .network-stat-trend{min-height:32px;margin:10px 0 0}
 .network-stats .chart-spark{max-width:220px}
 
@@ -1193,6 +1284,8 @@ html[data-theme="light"]{
 .network-table-wrap{margin:0 -12px}
 .network-table{width:100%;border-collapse:collapse;color:var(--x-text-body);font:400 15px/1.45 Inter,system-ui,sans-serif}
 #root .network-table th,#root .network-table td,.network-table th,.network-table td{padding:6px 12px;border-bottom:1px solid var(--x-border-soft);text-align:start;vertical-align:middle;text-transform:none;letter-spacing:0}
+/* One divider color across the whole row, in both themes (the compiled styles give data cells their own). */
+#root .network-table tbody th,#root .network-table tbody td{border-bottom-color:var(--x-border-soft)!important}
 #root .network-table tbody tr:last-child>*,.network-table tbody tr:last-child>*{border-bottom:0}
 #root .network-table thead th,.network-table thead th{padding-block:10px;color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif;white-space:nowrap}
 #root .network-table tbody th,.network-table tbody th{color:var(--x-text);font-weight:500}
@@ -1204,9 +1297,10 @@ html[data-theme="light"]{
 .network-address{font:500 14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
 .network-money{display:inline-flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
 .network-money .fiat-secondary{color:var(--x-text-dim);font-size:13px}
-.network-meter-row{display:grid;grid-template-columns:minmax(72px,140px) 3.5em 3em;align-items:center;gap:12px}
-.network-meter{display:block;height:8px;overflow:hidden;border-radius:4px;background:var(--x-chart-grid)}
-.network-meter-fill{display:block;height:100%;border-radius:4px;background:var(--chart-ink)}
+.network-meter-row{display:grid;grid-template-columns:minmax(72px,1fr) 3.5em 3em;align-items:center;gap:12px}
+/* A thin bar is square at both ends: a corner as large as half its height would draw a round cap. */
+.network-meter{display:block;height:8px;overflow:hidden;background:var(--x-chart-grid)}
+.network-meter-fill{display:block;height:100%;background:var(--chart-ink)}
 .network-meter-row>.network-num{text-align:end}
 .network-meter-share{color:var(--x-text-dim);font-size:14px;text-align:end}
 .network-table .is-idle{color:var(--x-text-dim)}
@@ -1216,6 +1310,8 @@ html[data-theme="light"]{
 .network-figures-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 24px;margin:4px 0 0}
 .network-figures-grid.is-two{grid-template-columns:repeat(2,minmax(0,1fr));max-width:640px}
 .network-figure{min-width:0}
+/* Figures in one row share their rows, so a label that wraps moves the whole row's values down together. */
+@supports(grid-template-rows:subgrid){.network-figure{display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:0}.network-figure dt{align-self:end}}
 .network-figure dt{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif}
 .network-figure-value{min-height:32px;margin:4px 0 0;overflow-wrap:anywhere;color:var(--x-text);font:700 22px/32px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .network-figure-value .fiat{font:inherit;letter-spacing:inherit}
@@ -1224,7 +1320,9 @@ html[data-theme="light"]{
 /* Narrower screens ------------------------------------------------------------- */
 /* Below a laptop's width the second line of a figure is too narrow for one line of words: it gets
    two, in every box, so the boxes of a row stay level. */
-@media(max-width:1023px){.network-stats .home-stat-sub{min-height:44px;white-space:normal;text-wrap:balance}}
+/* A tile's second line runs to two lines where it has to; it is never cut short. */
+.network-stats .home-stat-sub{white-space:normal;text-wrap:balance}
+@media(max-width:1023px){.network-stats .home-stat-sub{min-height:44px}}
 @media(max-width:899px){
   .network-figures-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   /* The validators table becomes one stacked row per validator, each value under its own label. */
@@ -1242,7 +1340,7 @@ html[data-theme="light"]{
   #root .network-table td .network-link{min-height:0}
 }
 @media(max-width:767px){
-  #root main.network,main.network{padding:28px 16px 64px}
+  #root main.network,main.network{padding-block:28px 64px}
   .network-head{margin-bottom:24px}
   .network-fresh{min-width:0;text-align:start}
   .home-stats.network-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1315,6 +1413,12 @@ html[data-theme="light"]{
 /* Received from / Sent to: the amount leads; the share is drawn as a thin bar with its
    figure and the number of transfers beside it. */
 .wallet-parties-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;min-width:0}
+/* The daily bars and the small calendar share a row on a wide page; each keeps its own box. */
+.wallet-flow-row{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+@media(min-width:1100px){.wallet-flow-row{grid-template-columns:minmax(0,2fr) minmax(320px,1fr)}}
+/* In the narrow box the table button stays beside the heading; the sentence under it wraps instead. */
+.wallet-flow-row .chart-frame-text{flex-basis:150px}
+.wallet-flow-row .wallet-calendar-busiest{flex-basis:100%;margin-inline-start:0}
 .wallet-party-list{margin:10px 0 0;padding:0;list-style:none}
 .wallet-party{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px 16px;padding:12px 0;border-top:1px solid var(--x-border-soft)}
 .wallet-party:first-child{padding-top:2px;border-top:0}
@@ -1328,10 +1432,10 @@ html[data-theme="light"]{
 .wallet-party-amount{text-align:end}
 .wallet-party-xrs{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif}
 .wallet-party-share{grid-column:1/-1;display:flex;align-items:center;gap:12px;min-width:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
-.wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;border-radius:2px;background:var(--x-chart-grid);overflow:hidden}
-.wallet-party-bar{display:block;height:100%;border-radius:2px;background:var(--chart-ink)}
+.wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;background:var(--x-chart-grid);overflow:hidden}
+.wallet-party-bar{display:block;height:100%;background:var(--chart-ink)}
 .wallet-party-percent{flex:none;min-width:5ch;color:var(--x-text-body);font-weight:600;text-align:end}
-.wallet-party-count{flex:none;min-width:11ch;text-align:end;white-space:nowrap}
+.wallet-party-count{flex:none;min-width:11ch;font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap}
 .wallet-parties-empty{margin:10px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
 
 /* Activity by day: one hue from light to dark by the number of transactions; an empty
@@ -1342,12 +1446,16 @@ html[data-theme="light"]{
 .wallet-day.is-level-2,.wallet-day-key.is-level-2{--day-ink:color-mix(in srgb,var(--x-chart-1) 52%,var(--x-chart-surface))}
 .wallet-day.is-level-3,.wallet-day-key.is-level-3{--day-ink:color-mix(in srgb,var(--x-chart-1) 76%,var(--x-chart-surface))}
 .wallet-day.is-level-4,.wallet-day-key.is-level-4{--day-ink:var(--x-chart-1)}
+/* On the dark surface the lightest step must still stand apart from a day with nothing. */
+html:not([data-theme="light"]) .wallet-day.is-level-1,html:not([data-theme="light"]) .wallet-day-key.is-level-1{--day-ink:color-mix(in srgb,var(--x-chart-1) 45%,var(--x-chart-surface))}
+html:not([data-theme="light"]) .wallet-day.is-level-2,html:not([data-theme="light"]) .wallet-day-key.is-level-2{--day-ink:color-mix(in srgb,var(--x-chart-1) 62%,var(--x-chart-surface))}
+html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="light"]) .wallet-day-key.is-level-3{--day-ink:color-mix(in srgb,var(--x-chart-1) 80%,var(--x-chart-surface))}
 .wallet-day{fill:var(--day-ink)}
 .wallet-day.is-active{stroke:var(--x-text);stroke-width:2}
 .wallet-calendar-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:14px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
 .wallet-calendar-scale{display:inline-flex;gap:3px}
-.wallet-day-key{display:block;width:12px;height:12px;border-radius:3px;background:var(--day-ink)}
-.wallet-calendar-busiest{margin-inline-start:16px;color:var(--x-text-body)}
+.wallet-day-key{display:block;width:12px;height:12px;background:var(--day-ink)}
+.wallet-calendar-busiest{margin-inline-start:16px;color:var(--x-text-body);font-variant-numeric:tabular-nums}
 
 @media(max-width:899px){
   .wallet-parties-row{grid-template-columns:minmax(0,1fr)}
@@ -1356,7 +1464,9 @@ html[data-theme="light"]{
   .wallet-charts{gap:12px}
   .wallet-charts .chart-frame{padding:14px 14px 16px}
   .wallet-charts-bar{align-items:flex-start;flex-direction:column}
-  .wallet-charts-bar .activity-filter-group{width:100%}
+  /* The label sits above its buttons, so the row is never wider than the box in a longer language. */
+  .wallet-charts-bar .activity-filter-group{flex-direction:column;align-items:stretch;gap:6px;width:100%;min-width:0}
+  .wallet-charts>*{min-width:0}
   .wallet-charts-bar .activity-filters{flex:1}
   .wallet-charts-bar .activity-filter{flex:1 1 0;min-width:0;padding-inline:8px}
   /* On a phone the address has a line to itself, so it is never broken into pieces. */
@@ -1380,6 +1490,314 @@ html[data-theme="light"]{
    by the legend and by each list's heading, never by color alone. */
 .wallet-flow .chart-s1,.wallet-party-bar.chart-s1{--chart-ink:var(--x-positive)}
 .wallet-flow .chart-s2,.wallet-party-bar.chart-s2{--chart-ink:var(--x-negative)}
+
+/* Tokens, pools and contracts (src/market-views.mjs). The lists use the site's tables; a
+   token, a pool and a contract use the wallet page's pattern: a lead box with the figure
+   people came for, and a box of plain facts beside it. Labels are sentence case in the
+   body face; figures use tabular numerals; only identifiers and addresses are set in
+   monospace. Every color is a design token, and every corner a shape token. */
+
+.market-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.market-amount{white-space:nowrap;font-variant-numeric:tabular-nums}
+.market-unit{color:var(--x-text-dim)}
+.market-quiet{display:block;margin-top:2px;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif;white-space:normal}
+.market-id{color:var(--x-text-body);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.market-worth{display:block;margin-top:2px;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.history-view a.market-address,.market-address{font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.market-owner{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.market-owner .name-tag,.market-list .name-tag{margin-left:0}
+.market-owner-network{color:var(--x-text-body)}
+.market-status.is-active{color:var(--x-positive)}
+.market-status.is-inactive{color:var(--x-text-dim)}
+
+/* Lists: the shared table, numbers to the right, the first cell names the row. */
+.market-table .is-numeric{text-align:end}
+.history-view a.market-token-link,.history-view a.market-contract-link{font-weight:600;text-decoration:none}
+.history-view a.market-token-link{font-size:16px}
+.history-view a.market-token-link:hover,.history-view a.market-contract-link:hover{text-decoration:underline}
+.market-row-link{cursor:pointer}
+
+/* A record: the lead box and the facts box side by side, each only as tall as it needs. */
+.market-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;margin:0 0 32px}
+.market-card{box-sizing:border-box;min-width:0;padding:24px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body)}
+.history-view .market-label{margin:0 0 8px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none}
+.market-figure{margin:0;color:var(--x-text);font:700 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+.market-figure .market-amount{white-space:normal}
+.market-figure .market-unit{margin-inline-start:.15em;color:var(--x-accent);font-size:.55em;letter-spacing:0}
+.market-figure-worth{margin:8px 0 0;color:var(--x-text);font:700 22px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.market-rate{margin:6px 0 0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.market-facts{margin:0}
+.market-fact{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px;padding:14px 0;border-top:1px solid var(--x-border-soft)}
+.market-fact:first-child{padding-top:0;border-top:0}
+.market-fact:last-child{padding-bottom:0}
+.market-fact dt{color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
+.market-fact dd{min-width:0;max-width:100%;margin:0 0 0 auto;color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:end;overflow-wrap:anywhere}
+.market-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px}
+.market-share{white-space:nowrap}
+.history-view a.market-sentence-link{font-weight:500}
+
+/* A pool: its name and the way to its page, then three boxes: price, what it holds, its fee. */
+.market-pools{display:grid;gap:24px}
+.market-pool-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:0 0 20px}
+.market-pool-name{min-width:0}
+.history-view .market-pool-title{margin:0 0 4px;font:800 24px/1.25 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.history-view .market-pool-title a{color:var(--x-text);text-decoration:none}
+.history-view .market-pool-title a:hover{text-decoration:underline}
+.history-view a.market-action{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 18px;border:1px solid var(--x-border-strong);
+  border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);color:var(--x-text);font:600 14px/1.2 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap}
+.history-view a.market-action:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.market-boxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.market-box{box-sizing:border-box;min-width:0;padding:16px 18px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.market-figure-mid{margin:0;color:var(--x-text);font:700 20px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.market-sides{display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none}
+.market-side{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;color:var(--x-text-body);font:500 15px/1.45 Inter,system-ui,sans-serif}
+.market-side .market-worth{display:inline;margin:0}
+/* On a pool's own page the three are rows of one box, divided by hairlines. */
+.market-boxes.is-stacked{grid-template-columns:minmax(0,1fr);gap:0}
+.market-boxes.is-stacked .market-box{padding:18px 0;border:0;border-top:1px solid var(--x-border-soft);border-radius:0;background:none}
+.market-boxes.is-stacked .market-box:first-child{padding-top:0;border-top:0}
+.market-boxes.is-stacked .market-box:last-child{padding-bottom:0}
+.market-boxes.is-stacked .market-figure-mid{font-size:24px}
+
+/* Sections under the boxes: the price over time, what happened, the registry's addresses. */
+.market-section,.market-history{margin:32px 0 0}
+.history-view .market-section-title{margin:0 0 6px;color:var(--x-text);font:700 22px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.market-section-lede{margin:0 0 16px;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
+.market-history .chart-frame{margin:0}
+.market-step{stroke-linejoin:miter;stroke-linecap:butt}
+.market-list{margin:0;padding:0;list-style:none}
+.market-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:12px 0;border-top:1px solid var(--x-border-soft)}
+.market-list li:first-child{border-top:0;padding-top:4px}
+
+/* Everything the node reports for the contract, closed until opened. */
+.market-raw{margin:32px 0 0;padding:0 22px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
+/* The summary keeps the browser's own open and closed arrow, as the site's other disclosures do. */
+.history-view .market-raw summary{display:list-item;box-sizing:border-box;min-height:56px;padding:17px 0;color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif}
+.market-raw summary::marker{color:var(--x-text-dim)}
+.market-raw summary:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
+.market-raw[open]{padding-bottom:22px}
+.history-view .market-raw pre{margin:0;color:var(--x-text-body)}
+
+@media(max-width:1023px){
+  .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
+  .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}
+}
+@media(max-width:767px){
+  .market-cards{grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:24px}
+  .market-card{padding:18px}
+  .market-boxes{grid-template-columns:minmax(0,1fr);gap:12px}
+  .market-boxes>.market-box:last-child:nth-child(odd){grid-column:auto}
+  .market-pool-head{align-items:flex-start;flex-direction:column}
+  .history-view a.market-action{width:100%}
+  /* A row is a short card: its name on top, then each value under its own label. */
+  .market-table .market-token-cell::before{content:none!important}
+  .market-table .is-numeric{text-align:start}
+  .market-table .market-stack{align-items:flex-start}
+  .market-table .market-amount{white-space:normal;overflow-wrap:anywhere}
+  .market-raw{padding:0 16px}
+}
+@media(prefers-reduced-motion:reduce){.market-card,.market-raw{transition:none}}
+@media print{.market-raw{display:none}}
+
+/* The validators list and one validator (src/validator-views.mjs). The page container, the
+   headings and the figure boxes are the site's own (history-view, 26-page-kit.css, the
+   overview's home-stat boxes); the table is the maintained lists' table. What is here is the
+   validators' own arrangement: which figures share a row, the full address on wide screens,
+   and each validator as one card on a phone. Every color is a design token. */
+
+.validators-num,.validators-age{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.validators-fresh{min-height:24px;margin:0 0 4px;color:var(--x-text-dim);font:400 14px/24px Inter,system-ui,sans-serif;white-space:nowrap}
+
+/* Figures: three boxes over the list, five over one validator. */
+.validators-figures{margin:0 0 28px}
+.home-stats.validators-stats.is-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.home-stats.validators-stats.is-six{grid-template-columns:repeat(3,minmax(0,1fr))}
+.validators-stats .home-stat-value .validators-age{font:inherit}
+.validators-stats .home-stat-sub a{color:var(--x-accent)}
+@media(max-width:767px){
+  .home-stats.validators-stats.is-three,.home-stats.validators-stats.is-six{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .home-stats.validators-stats>.home-stat:last-child:nth-child(odd){grid-column:1/-1}
+  /* A box is half the screen wide here, so an age ("vor 1 Std. 53 Min.") wraps onto a second line instead of being cut. */
+  .validators-stats .home-stat-value{overflow:visible;white-space:normal;text-overflow:clip;height:auto}
+  .validators-stats .home-stat-value .validators-age{display:block;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
+}
+
+/* The list. */
+.validators-table-wrap{margin:0 0 24px}
+.validators-table th,.validators-table td{white-space:nowrap}
+.validators-table .is-numeric{text-align:end}
+.validators-table thead .glossary-term{white-space:nowrap}
+#root .validators-table tbody th{color:var(--x-text);font-weight:400;text-align:start;letter-spacing:0}
+/* The row heading is a th, so it would take the header cells' line; it keeps the same line as the cells beside it. */
+#root .validators-table tbody th{border-bottom-color:var(--explorer-hairline)!important}
+.validators-who{min-width:0}
+.validators-table tr:last-child th{border-bottom:0}
+#root .validators-link,.validators-link{color:var(--x-accent);text-decoration:none}
+#root .validators-link:hover,.validators-link:hover{text-decoration:underline;text-underline-offset:3px}
+#root .validators-link:focus-visible,.validators-link:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
+.validators-address{font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.validators-short{display:none}
+@media(max-width:1180px){.validators-full{display:none}.validators-short{display:inline}}
+.validators-who .name-tag{margin-inline-start:8px}
+/* A figure with its second line under it: the worth of a stake, the share of all blocks, the block an age belongs to. */
+.validators-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
+.validators-latest .validators-stack,.validators-time .validators-stack{align-items:flex-start}
+.validators-stack .fiat-secondary{margin-inline-start:0;color:var(--x-text-dim);font-size:13px}
+.validators-quiet{color:var(--x-text-dim);font-size:13px;line-height:1.4}
+#root a.validators-quiet{color:var(--x-text-dim)}
+#root a.validators-quiet:hover{color:var(--x-accent)}
+/* A cell's own label is for the phone's cards; on wider screens the column heading says it. */
+.validators-label{display:none}
+
+/* One validator. */
+.validator-record .record-head-aside{align-self:center}
+.validators-wallet{white-space:nowrap}
+.validators-chart .chart-summary{min-height:45px}
+.validators-section{margin:0 0 16px}
+#root .validators-section-title,.validators-section-title{margin:28px 0 12px;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
+.validators-blocks .is-numeric{text-align:end}
+.validators-blocks .is-zero{color:var(--x-text-faint)}
+.validators-absent p{max-width:640px;color:var(--x-text-body)}
+.validators-absent .history-record-actions{margin-top:16px}
+.validators-blocks-failed{margin:0 0 24px}
+
+/* On a phone each validator is one card: its address on the first line, then its figures as
+   label and value in two columns. Nothing scrolls sideways and no text is cut. */
+@media(max-width:767px){
+  .validators-table td[data-label]::before,.validators-table th[data-label]::before{content:none}
+  .validators-table tr{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+  #root .validators-table tbody th,#root .validators-table td{display:block;padding:0;border:0!important;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:start;grid-column:auto}
+  #root .validators-table .validators-who{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:15px}
+  .validators-who .name-tag{margin-inline-start:0}
+  .validators-label{display:block;margin:0 0 4px;color:var(--x-text-dim);font:400 12px/1.4 Inter,system-ui,sans-serif;white-space:normal}
+  /* The "?" takes no room of its own, so it stays beside the last word instead of wrapping alone. */
+  .validators-label.has-hint{padding-inline-end:24px}
+  .validators-label.has-hint .glossary-hint{margin-inline-end:-24px}
+  .validators-table-wrap{margin-bottom:40px}
+  .validators-table .validators-stack,.validators-latest .validators-stack{align-items:flex-start}
+  .validators-table .validators-num{font-size:16px;font-weight:600;color:var(--x-text)}
+  .validators-blocks tr{grid-template-columns:minmax(0,1fr) auto;gap:8px 16px}
+  #root .validators-blocks td{grid-column:auto;text-align:start}
+  #root .validators-blocks td.validators-time{grid-column:1/-1}
+  #root .validators-blocks td.is-numeric{grid-row:1;grid-column:2;text-align:end}
+}
+@media(max-width:480px){
+  .validators-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #root .validators-table td,#root .validators-table tbody th{grid-column:auto}
+  #root .validators-table .validators-who{grid-column:1/-1}
+  .validators-blocks tr{grid-template-columns:minmax(0,1fr) auto}
+  #root .validators-blocks td{grid-column:auto}
+  #root .validators-blocks td.validators-time{grid-column:1/-1}
+  #root .validators-blocks td.is-numeric{grid-row:1;grid-column:2}
+}
+
+/* The wallets list and the watchlist (src/wallets-views.mjs), the Watch button on a wallet's
+   page, and the wallet page's own top (ui_money.py). The tables are the maintained lists'
+   tables (history-table in explorer.css); this sheet only adds what a list of wallets needs.
+   Every color is a design token, every corner a shape token. */
+
+/* "All wallets | Watching": the same kind of control as a wallet's List | Charts switch,
+   two ordinary choices side by side, the current one filled and ticked. They are links,
+   because each is a page of its own. The two touch, with no gap between them, also on phones
+   where the frame gives every nav a gap. */
+.wallets-switch,#root nav.wallets-switch{display:flex;flex-wrap:wrap;gap:0;margin:-8px 0 24px}
+.history-view a.wallets-switch-choice{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:44px;min-height:44px;box-sizing:border-box;
+  margin:0;padding:8px 16px;border:1px solid var(--x-border);border-radius:0;background:var(--x-bg-inset);color:var(--x-text-body);
+  font:500 14px/1.3 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.history-view a.wallets-switch-choice+a.wallets-switch-choice{margin-inline-start:-1px}
+.history-view a.wallets-switch-choice:first-child{border-start-start-radius:var(--x-radius,6px);border-end-start-radius:var(--x-radius,6px)}
+.history-view a.wallets-switch-choice:last-child{border-start-end-radius:var(--x-radius,6px);border-end-end-radius:var(--x-radius,6px)}
+.history-view a.wallets-switch-choice:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.history-view a.wallets-switch-choice:focus-visible{z-index:2;outline:2px solid var(--x-focus);outline-offset:2px}
+.history-view a.wallets-switch-choice[aria-current="page"]{z-index:1;border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand);font-weight:700}
+.history-view a.wallets-switch-choice[aria-current="page"]::before{content:"";flex:none;width:5px;height:10px;margin-block-start:-3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+
+/* The line above the table: how many wallets, and on phones the order. */
+.wallets-toolbar{align-items:center}
+.wallets-phone-sort{display:none}
+
+/* The wallet: its shortened address is a link (accent, underlined, as on every list), the small
+   copy control right after it, and any name tag after that. */
+.wallets-identity{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0}
+.wallets-table .history-identifier-row.is-compact{justify-content:flex-start;gap:4px}
+.history-view a.wallets-link{font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.wallets-identity .name-tag{flex:0 0 auto;margin-left:0}
+.history-view .wallets-table .history-copy{width:36px;min-width:36px;min-height:36px}
+
+/* Balances line up on the decimal separator: the whole part is right-aligned and the fraction
+   sits in a box wide enough for a separator and four digits. The balance and its value are
+   drawn with the same weight, so neither reads as the lesser figure. The figure style sits on
+   the inner figure, never on the cell, so a phone card's labels above them stay alike. */
+.wallets-table th.history-number,.wallets-table td.history-number{text-align:right}
+.wallets-amount{display:inline-flex;justify-content:flex-end;align-items:baseline;white-space:nowrap}
+.wallets-amount,.wallets-value{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.wallets-fraction{display:inline-block;min-width:5ch;text-align:start}
+.wallets-value .fiat{color:inherit;font:inherit}
+.wallets-missing{color:var(--x-text-faint)}
+.wallets-cell-age{color:var(--x-text-body);font-size:14px}
+
+/* A heading a reader can sort by: plain heading text that is a real button, with an arrow
+   after it. A faint double arrow marks the headings that can sort; the current one shows its way. */
+.history-view .wallets-sort{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:-8px 0;padding:0;border:0;border-radius:var(--x-radius-small,4px);
+  background:none;color:inherit;font:inherit;letter-spacing:inherit;cursor:pointer}
+.history-view .wallets-sort:hover{background:none;color:var(--x-text)}
+.history-view .wallets-sort:active{transform:none}
+.history-view .wallets-sort:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.history-view .wallets-sort.is-active{color:var(--x-text);font-weight:600}
+.wallets-sort-mark{display:inline-block;min-width:1ch;color:var(--x-text-faint);font-weight:400}
+.wallets-sort.is-active .wallets-sort-mark{color:var(--x-text)}
+
+/* The watchlist's own control on each row: a quiet button, not the page's main action. */
+.wallets-cell-action{text-align:right}
+.history-view .wallets-stop{min-height:36px;padding:6px 12px;border:1px solid var(--x-border);background:transparent;color:var(--x-text-body);font-weight:500}
+.history-view .wallets-stop:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.wallets-state p{margin:0;color:var(--x-text-body);line-height:1.6}
+.wallets-state h2+p{margin-top:4px}
+
+@media(max-width:767px){
+  .wallets-switch,#root nav.wallets-switch{gap:0;margin:-4px 0 20px}
+  .wallets-phone-sort{display:grid;gap:6px;width:100%;color:var(--x-text-dim);font:400 12px/1.4 Inter,system-ui,sans-serif}
+  .wallets-phone-sort select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--x-border);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);
+    color:var(--x-text);font:400 15px/1.4 Inter,system-ui,sans-serif}
+  .wallets-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wallets-table td.wallets-cell-wallet,.wallets-table td.wallets-cell-age,.wallets-table td.wallets-cell-action{grid-column:1/-1}
+  .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:auto}
+  .wallets-table th.history-number,.wallets-table td.history-number,.wallets-cell-action{text-align:start}
+  .wallets-amount{justify-content:flex-start}
+  .wallets-fraction{min-width:0}
+  .history-view .wallets-table .history-copy{width:44px;min-width:44px;min-height:44px}
+  .history-view .wallets-stop{width:100%;min-height:44px}
+}
+@media(max-width:380px){
+  .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:1/-1}
+}
+
+/* Watch / Watching on a wallet's page: an ordinary button with a plain word and an outline star.
+   Pressed, it is filled like any chosen control. */
+.watch-toggle-wrap{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.watch-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:8px 14px;border:1px solid var(--x-border);
+  border-radius:var(--x-radius,6px);background:var(--x-bg-inset);color:var(--x-text-body);font:500 14px/1.3 Inter,system-ui,sans-serif;cursor:pointer;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.watch-toggle:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.watch-toggle:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.watch-toggle[aria-pressed="true"]{border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand);font-weight:600}
+.watch-toggle-icon{flex:none;width:18px;height:18px}
+.watch-toggle-note{color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.watch-toggle-note:empty{display:none}
+
+/* Wallet page: the stake card has a heading like the balance card beside it, and starts at the top. */
+#root .wallet-facts>h2{margin:0 0 4px}
+
+/* An address that is no wallet: one calm box with what was asked for, what to check and the ways on. */
+.wallet-missing{max-width:760px}
+.wallet-missing p{margin:0 0 10px;color:var(--x-text-body);font:400 16px/1.6 Inter,system-ui,sans-serif}
+#root .wallet-missing h2{margin:0 0 12px;color:var(--x-text);font:700 20px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
+.wallet-missing p.wallet-missing-address{margin:0 0 14px;padding:8px 10px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-inset);
+  color:var(--x-text);font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wallet-missing-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+@media(prefers-reduced-motion:reduce){.history-view a.wallets-switch-choice,.watch-toggle{transition:none}}
+@media print{.wallets-switch,.wallets-phone-sort,.watch-toggle-wrap,.wallets-cell-action{display:none}}
 
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
    small corners; boxes that hold content (a figure, a panel, a record) are rounded

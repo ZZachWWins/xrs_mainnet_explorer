@@ -10,7 +10,10 @@ const LABELS = {native_transfer: 'Native transfer', legacy_transfer: 'Native tra
   token_burn: 'Token burn', wrap_xrs: 'Wrap XRS', unwrap_xrs: 'Unwrap XRS', contract_call: 'Contract call', contract_deploy: 'Contract deployment',
   stake: 'Stake', unstake: 'Unstake', attestation: 'Attestation', pq_transfer: 'Post-quantum transfer', zk_private_transfer: 'Private transfer'};
 
-export function shortIdentifier(value, leading = 12, trailing = 10) {
+// One way of shortening every address, signature and hash on the site: the first six and the last six
+// characters. People check an identifier by its ends, so the ends must read the same wherever it appears.
+export const SHORT_LEAD = 6, SHORT_TAIL = 6;
+export function shortIdentifier(value, leading = SHORT_LEAD, trailing = SHORT_TAIL) {
   const text = String(value ?? '—');
   return text.length > leading + trailing + 3 ? text.slice(0, leading) + '…' + text.slice(-trailing) : text;
 }
@@ -21,6 +24,15 @@ export function formatRawXrs(value) {
   if (raw > U64_MAX) return null;
   const base = 10n ** BigInt(XRS_DECIMALS), whole = raw / base, fraction = String(raw % base).padStart(XRS_DECIMALS, '0').replace(/0+$/, '');
   return `${whole.toLocaleString('en-US')}${fraction ? '.' + fraction : ''} XRS`;
+}
+
+// The explanation bubble for each kind of transaction (src/glossary.mjs ids).
+const TYPE_TERMS = {native_transfer: 'native-transfer', legacy_transfer: 'native-transfer', token_transfer: 'token-transfer', token_mint: 'token-mint',
+  token_burn: 'token-burn', wrap_xrs: 'wrap-xrs', unwrap_xrs: 'unwrap-xrs', contract_call: 'contract-call', contract_deploy: 'contract-deploy',
+  stake: 'stake', unstake: 'unstake', attestation: 'attestation', pq_transfer: 'post-quantum-transfer', zk_private_transfer: 'private-transfer'};
+/** The glossary id that explains a kind of transaction ('native_transfer' → 'native-transfer'), or null. */
+export function typeTerm(kind) {
+  return typeof kind === 'string' && Object.hasOwn(TYPE_TERMS, kind) ? TYPE_TERMS[kind] : null;
 }
 
 export function instructionLabel(decoded) {

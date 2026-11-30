@@ -78,11 +78,23 @@ LOOPBACK HTTP (127.0.0.1:56003; GET only)
   /history/transaction/{signature}
   /history/address/{address}[?cursor=...]
   /history/accounts[?cursor=...]
+  /history/daily              Kept daily summary; no identifier, no query.
   /history/search?q={slot-or-hash-or-signature-or-address}
 
 Malformed pagination cursors return HTTP400. Cursors whose indexed snapshot
 changed or disappeared return HTTP410; restart pagination from its first page.
 An archive or database failure returns HTTP503 and is not treated as expiry.
+Every HTTP503 carries Retry-After: 2.
+
+Requests are answered on their own threads, each with its own read-only SQLite
+snapshot, at most 8 at once (MAX_REQUESTS in cloud_archive.py; the unit's
+TasksMax=16 leaves room for the refresh worker and its receipt child). A
+connection beyond that is answered HTTP503 {"error":"Archive busy"} with
+Retry-After at once, by the accept loop, so a slow or abusive client can no
+longer queue the identity checkpoint and every other route behind it. Each
+connection has 3 seconds in total to send its whole request, however slowly it
+trickles in, and then 3 seconds in total to take its answer; past either the
+connection is closed and its slot given back.
 
 The accounts route returns basis="earliest_indexed_activity", up to100 rows
 {address, first_seen_slot, first_seen_timestamp_ms}, truncated, cursor,
@@ -94,12 +106,24 @@ Missing timestamps are null. Existing address-coverage limits still apply.
 Rows sort by earliest slot, then address. A cursor retains its original tip even
 after later appends; reorgs invalidate it. Stale history is returned with its
 honest coverage.stale value, rather than inventing fresh timestamps.
-Each request uses a read-only SQLite snapshot and caps work at2s/5million VM
-instructions and101 retrieved rows. Budget exhaustion returns503 without
-invalidating the separate checkpoint gate. The initial50,257-block public
-baseline returned6 addresses in0.106s/1.659million VM instructions on the Mac.
-Measure the deployed host. If future data growth reaches these bounds, add a
-separately reviewed derived address index; do not remove request work limits.
+The rows are kept, not worked out per request: the earlier per-request scan of
+every address and block reached its 2-second bound on the live archive and
+answered HTTP503 every time. The refresh keeps one row per address with its
+first slot in the derived table account_first (metadata key accounts_state),
+in the same transaction as the block writes, the same way as the daily summary
+below: behind a watermark, at most 20,000 blocks and 3 seconds per refresh. A
+reorganisation removes the rows first seen above the common ancestor and
+recounts the replaced blocks. Each refresh compares the number of blocks and
+of transaction address rows up to the watermark with what it counted; a
+difference without a reorganisation (an offline import into a copied index)
+rebuilds the table from nothing in the same steps. A request reads one indexed
+page of that table, still capped at 2s/5 million VM instructions and 101 rows.
+Until the watermark reaches the tip the route answers HTTP503 with
+error.code "not_ready" and an "accounts" object (status, complete_through_slot,
+tip_slot) without reading the table; "unavailable" there means a failure in
+this code, which never fails the refresh and is rebuilt by the next one. The
+site's Wallets page leaves its "First recorded" column out while the route
+does not answer 200, exactly as it does today.
 
 Requests choose no path, source URL, network, key or database. Bind a reviewed
 reverse proxy to only these public routes; preserve the frontend's exact fixed
@@ -136,10 +160,127 @@ hash is present in this verified index. Use an operator-controlled temporary
 snapshot; no persistent broader node-directory ACL is required. Do not copy a
 live SQLite file directly, guess success from inclusion, or alter L1 state.
 
+DAILY SUMMARY (/history/daily)
+
+One small answer with a row per UTC day, from the first indexed block's day
+to the tip's day, so charts do not need many reads. Each day gives its first
+and last slot, blocks produced, blocks per producer, transactions by stored
+outcome (confirmed, partial, failed, unknown) and by instruction kind as
+wire.py names them, XRS moved by native transfers whose instruction is known
+to have run (a decimal string), native amounts still waiting on an outcome,
+token transfers per token id, active signers, signers seen for the first
+time, and whether a later day has begun. Unknown is never counted as success.
+Blocks with no usable timestamp are counted apart under "undated", never put
+in a day. A timestamp is not usable when it is missing, before 2026-11-23 (the
+day of block 1), or more than a day past the block before it (a producer with
+a wrong clock), so the first block after a halt longer than a day is counted
+there too. A calendar day with no block at all is listed with zero figures. The
+answer carries the same generation and coverage as every other route, plus
+data.complete_through_slot, which equals coverage.tip.slot.
+
+The summary is kept in four derived tables (daily, daily_blocks,
+daily_signers, daily_dirty) and metadata key daily_state. It is updated in
+the same SQLite transaction as each refresh's block writes, before coverage
+and generation are published. A reorganisation recomputes the replaced days;
+an outcome imported later (by the refresh or by the offline receipt tools) or
+a block time filled in later marks its day to be recomputed on the next
+refresh. A block stored below the summary's watermark without a
+reorganisation (a gap or earlier slots filled with the offline tools in a
+copied index) is noticed by a block count on the next refresh, and the
+summary is rebuilt in the steps below. A request only reads the kept rows; it
+never scans blocks.
+
+First start on an existing index: the tables are created empty and the
+summary is built behind a watermark, at most 20,000 blocks (and 3 seconds)
+per refresh. A 191,000-block index therefore takes about ten refreshes,
+roughly 8 minutes. Until the watermark reaches the tip, /history/daily
+answers HTTP 503 with error.code "not_ready" and a "daily" object giving
+status, complete_through_slot and tip_slot; every other route is unchanged.
+A failure inside the summary code is rolled back to a savepoint, marks the
+summary unavailable (the route answers 503) and never fails the refresh or
+any other route; the next refresh rebuilds the summary from nothing in the
+same bounded steps. A failed refresh rolls the summary back with it.
+
+COMPATIBILITY. The service opens an index written by either earlier version
+(the five original tables, or those plus the four daily-summary tables written
+by the not-yet-deployed daily-summary code) and adds what is missing: the four
+summary tables, account_first, and an index on addresses(signature). A summary
+already built is kept, not rebuilt. The offline history_index.py commands
+(query, export and the rest) add none of these, so reading the step-1 backup
+with the new files leaves it usable by the earlier code. The EARLIER code cannot
+open an index the new service has touched: its table check refuses it
+("unrelated index database").
+
+DEPLOYING THE DAILY SUMMARY AND THE KEPT FIRST-RECORDED ROWS (one set of steps)
+
+The running service predates both. These steps deploy the threaded server, the
+daily summary (/history/daily) and the kept first-recorded rows behind
+/history/accounts together, in this order.
+
+1. Take a consistent backup first (the service may keep running):
+     sudo -u xeris-archive python3 -c 'import sqlite3; s = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3"); t = sqlite3.connect("/var/lib/xeris-explorer-history/index-before-redeploy.sqlite3"); s.backup(t); t.close(); s.close()'
+   Check the backup only with sqlite3 or the history_index.py commands, never
+   by pointing the service at it: the service adds its tables to any index it
+   opens, and the earlier code would then refuse the backup.
+2. Copy the four files cloud_archive.py, history_index.py, wire.py and
+   receipt_effects.py from services/history-index into /opt/xeris/history-index
+   (root-owned, as before). Keep a copy of the four files they replace, for
+   going back. There is no new file, no new dependency, and the unit file is
+   unchanged (TasksMax=16 is still enough).
+3. Restart the unit (use the name it was installed under), for example:
+     sudo systemctl restart xeris-cloud-archive
+4. Check the service is healthy, then watch both build:
+     curl -s http://127.0.0.1:56003/health
+     for route in daily accounts; do curl -s -o /tmp/$route.json -w "$route %{http_code}\n" http://127.0.0.1:56003/history/$route; done
+     python3 -c 'import json; b = json.load(open("/tmp/daily.json")); print(b.get("daily") or b.get("error") or (b["data"]["complete_through_slot"], b["data"]["days"][-1]["day"]))'
+     python3 -c 'import json; b = json.load(open("/tmp/accounts.json")); print(b.get("accounts") or b.get("error") or (len(b["data"]), b["truncated"], b["snapshot_tip"]))'
+   The second command prints each route's HTTP status; the last two print the
+   progress. While building, a route answers 503 and its "daily" or "accounts"
+   object shows complete_through_slot rising by up to 20,000 each refresh
+   ("unavailable" means the next refresh rebuilds it). A 191,000-block index
+   takes about ten refreshes, roughly 8 minutes, for both together; during
+   those refreshes each one may take up to 6 seconds longer, well inside the
+   120-second freshness bound. When both print 200, the daily line shows the
+   complete slot and today's date, and the accounts line shows up to 100 rows,
+   whether more follow, and the tip they were cut at. Then check the cap does
+   not get in the way of ordinary use:
+     for i in $(seq 1 20); do curl -s -o /dev/null -w '%{http_code} ' http://127.0.0.1:56003/history/coverage & done; wait; echo
+   Twenty requests at once print mostly 200; a few 503 are the cap working.
+5. On the reviewed reverse proxy on mainnetrpc.xerisweb.com, beside the existing
+   /history/... routes, GET only, publish /history/daily (no query string) and
+   make sure /history/accounts is published (the explorer sends no query; the
+   service also takes ?cursor=):
+     GET /history/daily     ->  http://127.0.0.1:56003/history/daily
+     GET /history/accounts  ->  http://127.0.0.1:56003/history/accounts
+   If the proxy is nginx, the lines are:
+     location = /history/daily { limit_except GET { deny all; } proxy_pass http://127.0.0.1:56003/history/daily; }
+     location = /history/accounts { limit_except GET { deny all; } proxy_pass http://127.0.0.1:56003/history/accounts; }
+   If it is Caddy:
+     handle /history/daily { reverse_proxy 127.0.0.1:56003 }
+     handle /history/accounts { reverse_proxy 127.0.0.1:56003 }
+   Keep the same rate limit as the other history routes, and let the proxy pass
+   the service's Retry-After header on (both do by default). Then check:
+     curl -s https://mainnetrpc.xerisweb.com/history/daily | head -c 300
+     curl -s https://mainnetrpc.xerisweb.com/history/accounts | head -c 300
+6. Deploy the site (the "main" branch on Netlify). The steps may happen in any
+   order: until the service, the proxy and the site all have a route, the
+   browser's history.daily() resolves to null, the Wallets page leaves out
+   its "First recorded" column, and pages keep their present reads.
+
+GOING BACK. Stop the service, remove the kept tables, put back the four files
+kept in step 2, and start it again:
+
+  sudo systemctl stop xeris-cloud-archive
+  sudo -u xeris-archive python3 -c 'import sqlite3; d = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3"); d.execute("DELETE FROM metadata WHERE key IN (?, ?)", ("daily_state", "accounts_state")); d.commit(); d.executescript("DROP TABLE IF EXISTS daily; DROP TABLE IF EXISTS daily_blocks; DROP TABLE IF EXISTS daily_signers; DROP TABLE IF EXISTS daily_dirty; DROP TABLE IF EXISTS account_first;"); d.close()'
+
+The index on addresses(signature) may stay: the earlier code checks tables, not
+indexes. Going forward again is steps 2 to 4; both kept tables rebuild from nothing.
+
 NETLIFY BLOBS
 
 The existing history-index export and integrity-checked Blob publisher remain
 the separate public immutable-copy path. Export from a consistent SQLite backup
 of the activated archive generation, preserving declared coverage/generation.
-No Blob credentials are loaded by this service. Do not replace the live network
+No Blob credentials are loaded by this service. Exports do not include the
+daily summary; the stored-copy reader answers 503 for /daily. Do not replace the live network
 identity check with an old static archive checkpoint by itself.

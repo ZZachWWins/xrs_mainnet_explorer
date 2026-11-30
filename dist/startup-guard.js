@@ -15,7 +15,13 @@
     button.type = 'button'; button.textContent = 'Refresh';
     button.addEventListener('click', function () { location.reload(); });
     panel.appendChild(heading); panel.appendChild(button);
+    // The failure is announced, the skip link points at it, and the keyboard lands on it.
+    panel.setAttribute('role', 'alert');
+    var lost = !document.activeElement || document.activeElement === document.body || document.activeElement === loader;
     root.replaceChildren(panel); root.setAttribute('aria-busy', 'false'); loader.hidden = true;
+    var skip = document.getElementById('skip-to-content');
+    if (skip) skip.href = '#explorer-content';
+    if (lost) try { panel.focus({preventScroll: true}); } catch (error) { /* focus is a nicety */ }
     var choices = document.querySelectorAll('#network-selector button[data-network]');
     for (var i = 0; i < choices.length; i++) choices[i].addEventListener('click', function (event) {
       var name = event.currentTarget.getAttribute('data-network');

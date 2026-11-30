@@ -14,7 +14,16 @@ const GAP_MS = 400;
 const BACKOFF_MS = 5000, MAX_BACKOFF_MS = 60_000;
 // Twenty newest blocks cover about forty seconds; after a longer pause a full page is read.
 const CATCH_UP_AFTER_MS = 40_000;
-const SAMPLES = 60, DAYS = 14, DAILY_PAGES = 10, TIME_SLOTS = 200, DAY_MS = 86_400_000;
+// The oldest an answer's read time may be and still be believed; the same limit as
+// MAX_ANSWER_AGE_MS in explorer-api.mjs, which works the time out from the CDN's Age.
+const ANSWER_AGE_LIMIT_MS = 32_000;
+const SAMPLES = 60, DAYS = 14, DAILY_PAGES = 10, DAY_MS = 86_400_000;
+// The daily chart reads a block's time only to find where one day ends and the next begins: at most
+// this many in one pass. A block whose time could not be read is left alone for half an hour.
+const DAILY_READS = 40, MISSING_MS = 1_800_000;
+// A reader's own clock is often minutes off, so a block time up to a day ahead of it is still believed:
+// the gaps between blocks do not depend on this clock at all. No block of this chain is from before 2020.
+const FUTURE_MS = DAY_MS, EARLIEST_MS = 1_577_836_800_000;
 
 const ADDRESS = /^[A-Za-z0-9_.:-]{1,128}$/;
 const DIGITS = /^(?:0|[1-9]\d{0,39})$/;
@@ -24,12 +33,26 @@ const rawAmount = value => typeof value === 'string' && DIGITS.test(value) ? val
   : Number.isSafeInteger(value) && value >= 0 ? String(value) : typeof value === 'bigint' && value >= 0n ? String(value) : null;
 const list = value => Array.isArray(value) ? value : [];
 
-/** One node block row -> {slot, hash, proposer, txCount, time}; null when it has no usable block number. */
-export function telemetryBlock(row) {
+/**
+ * A block time this browser can believe, given its own clock `now`: not from before the chain
+ * and not from the future. Null otherwise. Without a clock only the shape is checked.
+ */
+export function plausibleTime(ms, now) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  if (typeof now !== 'number' || !Number.isFinite(now)) return ms;
+  return ms >= EARLIEST_MS && ms <= now + FUTURE_MS ? ms : null;
+}
+
+/**
+ * One node block row -> {slot, hash, proposer, txCount, time}; null when it has no usable block
+ * number. With `now` (this browser's clock) a time that cannot be right is dropped, so one block
+ * dated 1970 or next year never stretches a chart or an average.
+ */
+export function telemetryBlock(row, {now} = {}) {
   if (!row || typeof row !== 'object' || !Number.isSafeInteger(row.slot) || row.slot < 1) return null;
   const txCount = count(row.tx_count ?? row.transaction_count ?? row.txCount);
   return {slot: row.slot, hash: text(row.hash), proposer: text(row.proposer), txCount,
-    time: timestampMs(row.poh_timestamp ?? row.timestamp ?? row.time)};
+    time: plausibleTime(timestampMs(row.poh_timestamp ?? row.timestamp ?? row.time), now)};
 }
 
 /**
@@ -42,15 +65,16 @@ export function telemetryBlock(row) {
  * produced block. Inside one read every block but the oldest is linked. With
  * `joinsAbove` the caller vouches that the read ends right below the next newer
  * known block (an older page of the same list). A read with a row that has no
- * block number cannot be placed, so none of its blocks are linked.
+ * block number cannot be placed, so none of its blocks are linked. `now` is passed on to
+ * telemetryBlock.
  */
-export function mergeBlocks(known, incoming, {cap = MAX_BLOCKS, joinsAbove = false} = {}) {
+export function mergeBlocks(known, incoming, {cap = MAX_BLOCKS, joinsAbove = false, now} = {}) {
   try {
     const bySlot = new Map();
     for (const block of list(known)) if (block && Number.isSafeInteger(block.slot) && block.slot > 0) bySlot.set(block.slot, {...block, linked: block.linked === true});
     const rows = list(incoming), batch = new Map();
     let placeable = true;
-    for (const row of rows) { const block = telemetryBlock(row); if (!block) { placeable = false; continue; } if (!batch.has(block.slot)) batch.set(block.slot, block); }
+    for (const row of rows) { const block = telemetryBlock(row, {now}); if (!block) { placeable = false; continue; } if (!batch.has(block.slot)) batch.set(block.slot, block); }
     const slots = [...batch.keys()].sort((a, b) => a - b);
     slots.forEach((slot, index) => {
       const before = bySlot.get(slot);
@@ -80,16 +104,40 @@ export function newestRun(blocks) {
 /**
  * Each block with `seconds` since the previous produced block and `skipped`, how
  * many block numbers were passed over in between (a validator that missed its turn).
- * Both are null when the previous block is not known or a time is missing.
+ * Both are null when the previous block is not known or a time is missing. Block times only
+ * move forward, so a block whose time is out of line with the others cannot be placed (`placed`
+ * is false): nothing is measured to it, and nothing from it to the block after.
  */
 export function blockIntervals(blocks) {
   const all = list(blocks).filter(block => block && Number.isSafeInteger(block.slot));
+  const placed = forwardRun(all.map(block => block.time));
   return all.map((block, index) => {
     const previous = index > 0 && block.linked === true ? all[index - 1] : null;
     const ordered = previous && previous.slot < block.slot;
-    const elapsed = ordered && Number.isFinite(block.time) && Number.isFinite(previous.time) && block.time >= previous.time ? (block.time - previous.time) / 1000 : null;
-    return {...block, seconds: elapsed, skipped: ordered ? block.slot - previous.slot - 1 : null};
+    const elapsed = ordered && placed.has(index) && placed.has(index - 1) ? (block.time - previous.time) / 1000 : null;
+    return {...block, placed: placed.has(index), seconds: elapsed, skipped: ordered ? block.slot - previous.slot - 1 : null};
   });
+}
+
+/**
+ * Which of a list of times, in block order, run forward together: the largest set in which no
+ * time is earlier than one before it. The few left out are the odd ones, whether one block is
+ * dated far ahead of its neighbours or far behind. Of two blocks that only disagree with each
+ * other, the earlier one is kept. Returns the set of kept positions.
+ */
+export function forwardRun(times) {
+  const all = list(times), tails = [], tailAt = [], before = new Array(all.length).fill(-1);
+  // Read from the newest back, so that a tie is settled in favour of the earlier block.
+  for (let index = all.length - 1; index >= 0; index--) {
+    if (!Number.isFinite(all[index])) continue;
+    const value = -all[index];
+    let low = 0, high = tails.length;
+    while (low < high) { const middle = (low + high) >> 1; if (tails[middle] <= value) low = middle + 1; else high = middle; }
+    tails[low] = value; tailAt[low] = index; before[index] = low > 0 ? tailAt[low - 1] : -1;
+  }
+  const kept = new Set();
+  for (let index = tails.length ? tailAt[tails.length - 1] : -1; index >= 0; index = before[index]) kept.add(index);
+  return kept;
 }
 
 /** Block time in seconds over the given intervals: average, median, last, shortest, longest. */
@@ -242,20 +290,27 @@ export function dailyBuckets(items, {now = Date.now(), days = DAYS, timeZone} = 
  * A row with no time takes the day of the known times on both sides of its block
  * when they agree, since block times only move forward. Anything that still could
  * land in a day makes that day `complete: false`, and `unknownTimes` says how many
- * rows have no time.
+ * rows have no time. Today is `ongoing`: its count is right so far and still rising.
+ * `settled` (a Map of "YYYY-MM-DD" -> count) holds finished days counted in full
+ * before; such a day keeps that count and is complete whatever the rows say.
+ * `marks` are further known block times ([slot, ms]) to place rows by.
  */
-export function dailyTransactions({rows = [], tip = null, reachedEnd = false, blocks = [], timeOf = () => null, now = Date.now(), days = DAYS, timeZone} = {}) {
-  const base = dailyBuckets([], {now, days, timeZone}), zone = base.timeZone, buckets = base.days.map(day => ({...day, complete: true}));
+export function dailyTransactions({rows = [], tip = null, reachedEnd = false, blocks = [], timeOf = () => null, now = Date.now(), days = DAYS, timeZone, settled = null, marks = []} = {}) {
+  const base = dailyBuckets([], {now, days, timeZone}), zone = base.timeZone, buckets = base.days.map(day => ({...day, complete: true, ongoing: day.end > now}));
   if (!buckets.length) return {timeZone: zone, days: [], total: 0, unknownTimes: 0, incompleteDays: 0};
   const first = buckets[0].start, last = buckets.at(-1).end, index = new Map(buckets.map((bucket, at) => [bucket.date, at]));
-  const lookup = slot => { try { return timestampMs(timeOf(slot)); } catch { return null; } };
+  // A time from the future is no time at all.
+  const sane = value => { const ms = timestampMs(value); return ms !== null && ms <= now + FUTURE_MS ? ms : null; };
+  const lookup = slot => { try { return sane(timeOf(slot)); } catch { return null; } };
+  const keptCount = bucket => { try { const kept = bucket.ongoing ? null : settled?.get?.(bucket.date); return Number.isSafeInteger(kept) && kept >= 0 ? kept : null; } catch { return null; } };
   const run = newestRun(list(blocks).filter(block => block && Number.isSafeInteger(block.slot)));
   // Every known slot -> time, from rows, live blocks and the archive tip.
   const anchors = new Map();
-  for (const block of run) if (Number.isFinite(block.time)) anchors.set(block.slot, block.time);
+  for (const mark of list(marks)) { const at = Array.isArray(mark) && Number.isSafeInteger(mark[0]) ? sane(mark[1]) : null; if (at !== null) anchors.set(mark[0], at); }
+  for (const block of run) { const at = sane(block.time); if (at !== null) anchors.set(block.slot, at); }
   const tipSlot = Number.isSafeInteger(tip?.slot) ? tip.slot : null;
-  if (tipSlot !== null) { const at = timestampMs(tip.time) ?? lookup(tipSlot); if (at !== null) anchors.set(tipSlot, at); }
-  const timed = list(rows).filter(row => row && Number.isSafeInteger(row.slot)).map(row => ({slot: row.slot, time: timestampMs(row.time) ?? anchors.get(row.slot) ?? lookup(row.slot)}));
+  if (tipSlot !== null) { const at = sane(tip.time) ?? lookup(tipSlot); if (at !== null) anchors.set(tipSlot, at); }
+  const timed = list(rows).filter(row => row && Number.isSafeInteger(row.slot)).map(row => ({slot: row.slot, time: sane(row.time) ?? anchors.get(row.slot) ?? lookup(row.slot)}));
   for (const row of timed) if (row.time !== null) anchors.set(row.slot, row.time);
   const points = [...anchors].sort((a, b) => a[0] - b[0]);
   const around = slot => {
@@ -264,15 +319,19 @@ export function dailyTransactions({rows = [], tip = null, reachedEnd = false, bl
     return {below: below?.[1] ?? null, above: above?.[1] ?? null};
   };
   const dayOf = ms => ms < first || ms >= last ? null : index.get(dayKey(ms, zone)) ?? null;
-  const unsure = (from, to) => { for (const bucket of buckets) if (bucket.end > from && bucket.start <= to) bucket.complete = false; };
+  // Marks the days a stretch of time touches as possibly holding more. A day counted in full before stays as it is.
+  const unsure = (from, to) => {
+    let open = false;
+    for (const bucket of buckets) if (bucket.end > from && bucket.start <= to && keptCount(bucket) === null) { bucket.complete = false; open = true; }
+    return open;
+  };
   let unknownTimes = 0;
   const place = (slot, time, amount) => {
     if (time !== null) { const at = dayOf(time); if (at !== null) buckets[at].count += amount; return; }
     const {below, above} = around(slot);
     if (above !== null && above < first) return;                 // older than the days shown
     if (below !== null && above !== null && dayKey(below, zone) === dayKey(above, zone)) { const at = dayOf(below); if (at !== null) buckets[at].count += amount; return; }
-    unknownTimes += amount;
-    unsure(below ?? first, above ?? last);
+    if (unsure(below ?? first, above ?? last)) unknownTimes += amount;
   };
   for (const row of timed) if (tipSlot === null || row.slot <= tipSlot) place(row.slot, row.time, 1);
   // The archive's oldest row read is where its coverage ends unless the walk got past the first day.
@@ -284,17 +343,115 @@ export function dailyTransactions({rows = [], tip = null, reachedEnd = false, bl
   // Blocks above the archive tip. The live run covers them only from its oldest block on.
   const newer = run.filter(block => tipSlot === null || block.slot > tipSlot);
   for (const block of newer) {
-    if (count(block.txCount) === null) { unsure(block.time ?? first, block.time ?? last); continue; }
-    if (block.txCount) place(block.slot, Number.isFinite(block.time) ? block.time : null, block.txCount);
+    const at = sane(block.time);
+    if (count(block.txCount) === null) { unsure(at ?? first, at ?? last); continue; }
+    if (block.txCount) place(block.slot, at, block.txCount);
   }
   const reachesTip = tipSlot !== null && run.length > 0 && run[0].slot <= tipSlot + 1;
   if (!reachesTip) {
-    const from = tipSlot !== null ? anchors.get(tipSlot) ?? first : first;
-    const to = newer.find(block => Number.isFinite(block.time))?.time ?? now;
+    // Without the tip's own time, the latest known time at or below it is where the unknown stretch starts.
+    const from = tipSlot !== null ? anchors.get(tipSlot) ?? around(tipSlot).below ?? first : first;
+    const to = newer.map(block => sane(block.time)).find(at => at !== null) ?? now;
     unsure(from, to);
   }
+  for (const bucket of buckets) { const kept = keptCount(bucket); if (kept !== null) { bucket.count = kept; bucket.complete = true; } }
   return {timeZone: zone, days: buckets, total: buckets.reduce((sum, bucket) => sum + bucket.count, 0), unknownTimes,
     incompleteDays: buckets.filter(bucket => !bucket.complete).length};
+}
+
+/**
+ * Which block times to read next so every block in `slots` can be given its local day, with
+ * as few reads as possible. Block times only move forward, so two blocks on the same day have
+ * everything between them on that day too: a time is worth reading only where the day changes.
+ * `anchors` are the block times already known ([slot, ms]); `days` the local days, oldest
+ * first ({start, end}); everything before the first day is one stretch ("older").
+ *
+ * Each stretch of unknown blocks between two known times is looked at on its own. Same day at
+ * both ends: nothing to read. Different days: one block is read, picked where the day should
+ * change if blocks kept an even pace (every third round the middle one instead, so an uneven
+ * pace still halves the stretch). No known time on a side: the outermost block on that side.
+ * `skip` holds blocks whose time could not be read. Returns [] when nothing more can be learned.
+ */
+export function nextDayReads(slots, anchors, days, {skip = null, round = 0} = {}) {
+  const spans = list(days).filter(day => day && Number.isFinite(day.start) && Number.isFinite(day.end));
+  if (!spans.length) return [];
+  // -1 for older than every day shown, else the day's position (one past the last for anything later).
+  const dayAt = ms => { if (ms < spans[0].start) return -1; let at = 0; while (at < spans.length && ms >= spans[at].end) at++; return at; };
+  const known = new Map();
+  for (const entry of list(anchors)) if (Array.isArray(entry) && Number.isSafeInteger(entry[0]) && Number.isFinite(entry[1])) known.set(entry[0], entry[1]);
+  const points = [...known].sort((a, b) => a[0] - b[0]);
+  const wanted = [...new Set(list(slots).filter(slot => Number.isSafeInteger(slot) && slot > 0 && !known.has(slot)))].sort((a, b) => a - b);
+  const picks = [];
+  let at = 0, cursor = 0;
+  while (at < wanted.length) {
+    while (cursor < points.length && points[cursor][0] < wanted[at]) cursor++;
+    const below = cursor > 0 ? points[cursor - 1] : null, above = cursor < points.length ? points[cursor] : null;
+    let end = at;
+    while (end < wanted.length && (above === null || wanted[end] < above[0])) end++;
+    const open = wanted.slice(at, end).filter(slot => !skip?.has?.(slot));
+    at = end;
+    if (!open.length) continue;
+    if (above === null) { picks.push(open.at(-1)); if (below === null && open.length > 1) picks.push(open[0]); continue; }
+    if (dayAt(above[1]) === -1) continue;                         // all of it is older than the days shown
+    if (below === null) { picks.push(open[0]); continue; }
+    if (below[1] > above[1] || dayAt(below[1]) === dayAt(above[1])) continue;
+    if (round % 3 === 2) { picks.push(open[open.length >> 1]); continue; }
+    const day = dayAt(below[1]), boundary = day === -1 ? spans[0].start : spans[Math.min(day, spans.length - 1)].end;
+    const guess = below[0] + (boundary - below[1]) / (above[1] - below[1]) * (above[0] - below[0]);
+    let pick = open[0];
+    for (const slot of open) { if (slot <= guess) pick = slot; else break; }
+    picks.push(pick);
+  }
+  return picks;
+}
+
+// ---- Finished days, kept between visits ------------------------------------------
+
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+const exactKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join(',') === [...keys].sort().join(',');
+/**
+ * Reads the finished days kept by an earlier visit: Map of "YYYY-MM-DD" -> {count, slot, time}.
+ * `slot` and `time` name a block known to lie before that day's end (both null when none was).
+ * The whole record is dropped unless every part of it checks out: its version, its time zone,
+ * each date (a real day before today, no older than `oldest`), each count, and block numbers and
+ * times that are plausible and never run backwards from one day to the next.
+ */
+export function readDayCounts(storage, key, {timeZone, today, oldest, now = Date.now()} = {}) {
+  const none = new Map();
+  let raw = null;
+  try { raw = storage?.getItem?.(key) ?? null; } catch { return none; }
+  if (raw === null) return none;
+  try {
+    if (typeof raw !== 'string' || raw.length > 8192) throw new Error('size');
+    const saved = JSON.parse(raw);
+    if (!exactKeys(saved, ['version', 'timeZone', 'days']) || saved.version !== 1 || saved.timeZone !== timeZone || !saved.days || typeof saved.days !== 'object' || Array.isArray(saved.days)) throw new Error('shape');
+    const dates = Object.keys(saved.days).sort();
+    if (dates.length > 62) throw new Error('size');
+    const out = new Map();
+    let lastSlot = 0, lastTime = 0;
+    for (const date of dates) {
+      const entry = saved.days[date];
+      if (!DAY_KEY.test(date) || dayKey(Date.parse(date + 'T12:00:00Z'), 'UTC') !== date || !(date < today)) throw new Error('date');
+      if (!exactKeys(entry, ['count', 'slot', 'time']) || !Number.isSafeInteger(entry.count) || entry.count < 0 || entry.count > 1e9) throw new Error('count');
+      if (entry.slot === null && entry.time === null) { if (date >= oldest) out.set(date, {count: entry.count, slot: null, time: null}); continue; }
+      if (!Number.isSafeInteger(entry.slot) || entry.slot < 1 || !Number.isSafeInteger(entry.time) || plausibleTime(entry.time, now) === null) throw new Error('block');
+      // The block lies before the end of its day, and neither numbers nor times run backwards.
+      if (dayKey(entry.time, timeZone) > date || entry.slot < lastSlot || entry.time < lastTime) throw new Error('order');
+      lastSlot = entry.slot; lastTime = entry.time;
+      if (date >= oldest) out.set(date, {count: entry.count, slot: entry.slot, time: entry.time});
+    }
+    return out;
+  } catch {
+    try { storage?.removeItem?.(key); } catch { /* storage is optional */ }
+    return none;
+  }
+}
+/** Saves the finished days. Storage that is full or switched off is not an error. */
+export function writeDayCounts(storage, key, timeZone, days) {
+  try {
+    if (!storage?.setItem) return;
+    storage.setItem(key, JSON.stringify({version: 1, timeZone, days: Object.fromEntries([...days].sort((a, b) => a[0] < b[0] ? -1 : 1))}));
+  } catch { /* storage is optional */ }
 }
 
 // ---- The store -----------------------------------------------------------------
@@ -316,7 +473,8 @@ export function backoffDelay(failures, error) {
  *
  * @typedef {object} Freshness   Present on every part that is read on its own.
  * @property {FeedStatus} status
- * @property {number|null} updatedAt   This browser's clock (ms) at the last good read; null before one.
+ * @property {number|null} updatedAt   This browser's clock (ms) at the last good read; null before one. For
+ *                                     the blocks it is when the node was read, which a shared answer puts seconds back.
  * @property {number|null} staleSince  Clock (ms) of the first failed read since the last good one; null while reads succeed.
  *                                     When set, the numbers shown are those of `updatedAt`.
  * @property {number|null} retryAt     When the next attempt after a failure is due (ms); null when not failing.
@@ -369,23 +527,24 @@ export function backoffDelay(failures, error) {
  *   did not check out). `supplyStale` is true while the supply shown is a kept copy past its expiry.
  * @property {{status: 'loading'|'ready'|'partial'|'unavailable', updatedAt: number|null, staleSince: number|null, retryAt: number|null,
  *   timeZone: string, total: number, unknownTimes: number, incompleteDays: number,
- *   days: {date: string, start: number, end: number, count: number, complete: boolean}[]}} daily
+ *   days: {date: string, start: number, end: number, count: number, complete: boolean, ongoing: boolean}[]}} daily
  *   Transactions per day for the last 14 local days, oldest first, today last; `date` is "YYYY-MM-DD" in
  *   `timeZone`, `start`/`end` the day's bounds in ms (a day can be 23 or 25 hours). `count` is never more
- *   than happened; a day with `complete: false` may have more. `partial` means some days are not complete;
- *   `unknownTimes` transactions have no known time yet. `unavailable` on Testnet or when the archive cannot be
- *   read and nothing was read before; `days` is then empty.
+ *   than happened; a day with `complete: false` may have more. `ongoing` is true for today, which is not
+ *   over yet. `partial` means some days are not complete; `unknownTimes` transactions have no known time yet.
+ *   `unavailable` on Testnet or when the archive cannot be read and nothing was read before; `days` is then empty.
  */
 
 /**
  * The network page's store. All reads are made here; the page only subscribes.
  * `api` is an explorer API (recentBlocks, stats, validators); `history` the Mainnet
  * history client, or null; `blockTimes` a createBlockTimes pool for archive rows
- * that carry no time.
+ * that carry no time. `storage` (localStorage or null) keeps the count of each finished
+ * day between visits, under a key named after `network`.
  */
 export function createTelemetry({api, history = null, blockTimes = null, now = Date.now, monotonic = null,
   setTimeout: later = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout, document: page = globalThis.document,
-  timeZone, range: initialRange = 100} = {}) {
+  timeZone, range: initialRange = 100, storage = null, network = 'mainnet'} = {}) {
   const clock = () => { try { const value = now(); return Number.isFinite(value) ? value : Date.now(); } catch { return Date.now(); } };
   const stopwatch = typeof monotonic === 'function' ? monotonic : typeof globalThis.performance?.now === 'function' && now === Date.now ? () => globalThis.performance.now() : clock;
   const archive = history && typeof history.page === 'function' && history.network !== 'testnet' ? history : null;
@@ -396,20 +555,38 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
   // `older` is internal: a failed older page slows older pages only, the newest blocks stay current.
   let feeds = {blocks: feed(), older: feed(), validators: feed(), chain: feed(), daily: feed()};
   let catchUpNext = false;
-  // Pages are counted from the newest block, so they slide as blocks arrive, and a page can
-  // come from a slightly older moment than the blocks held. `olderShift` moves the next page
-  // up or down from the plain guess; `olderMisses` counts pages in a row that did not fit.
-  // After three misses the walk pauses for a poll and tries again; after four such rounds it stops.
-  // A page that keeps coming back from an older moment is a kept copy of that one address, so a
-  // miss also changes the page size: the same blocks, asked for at another address.
-  const OLDER_SIZES = [100, 99, 98, 97];
-  let olderShift = 0, olderMisses = 0, olderRounds = 0, olderSize = 0;
-  const missedOlder = () => {
-    olderMisses++; olderSize = (olderSize + 1) % OLDER_SIZES.length;
-    if (olderMisses < 3) { due.older = clock() + GAP_MS; return; }
-    olderShift = 0; olderMisses = 0;
+  // Pages are counted from the node's newest block, which moves on while older pages are read.
+  // The next page is therefore chosen by how far down the blocks held already reach: it has to
+  // start no lower than the block after the oldest one held, so nothing is skipped, and should
+  // reach as far past it as it can. A page of 100 would often end just where the held blocks do,
+  // so a few slightly smaller sizes are tried as well and the one that gains most is asked for.
+  // A page that does not fit after all (a kept copy from an older moment) is not asked for again
+  // in this walk. After three misses the walk pauses for a poll; after four such rounds it stops.
+  const OLDER_SIZES = Array.from({length: 11}, (_, index) => PAGE - index);
+  const olderTried = new Set();
+  let olderMisses = 0, olderRounds = 0;
+  const olderPage = held => {
+    let best = null;
+    for (const size of OLDER_SIZES) {
+      const number = Math.floor(held / size) + 1;
+      if (number > MAX_PAGE || olderTried.has(number + ':' + size)) continue;
+      const gain = Math.min(number * size, nodeTotal ?? Infinity) - held;
+      if (gain > 0 && (!best || gain > best.gain)) best = {number, size, gain, last: nodeTotal !== null && number * size >= nodeTotal};
+    }
+    return best;
+  };
+  const missedOlder = address => {
+    olderTried.add(address);
+    if (++olderMisses < 3) { due.older = clock() + GAP_MS; return; }
+    olderMisses = 0; olderTried.clear();
     if (++olderRounds >= 4) olderDone = true; else due.older = clock() + POLL_MS;
   };
+  const resetOlder = () => { olderMisses = 0; olderRounds = 0; olderTried.clear(); };
+  // The daily chart: the count of each finished day, kept between visits, and blocks whose time could not be read.
+  const zone = readerTimeZone(timeZone);
+  const dayStore = 'xeris:explorer:day-counts:v1:' + (typeof network === 'string' && /^[a-z]{1,20}$/.test(network) ? network : 'mainnet');
+  const missing = new Map();
+  let dayCounts = new Map(), dayCountsRead = false;
   let running = false, generation = 0, timer = null, nodeBusy = false, lastNodeStart = -Infinity, dailyBusy = false;
   let cached = null;
   const pauses = new Set();
@@ -424,7 +601,12 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     const view = snapshot();
     for (const listener of [...listeners]) { try { listener(view); } catch { /* one view cannot stop the others */ } }
   }
-  function succeed(name) { feeds[name] = {status: 'ready', updatedAt: clock(), staleSince: null, retryAt: null, failures: 0}; }
+  // `at` is when the node was read for this answer, which a shared answer puts a few seconds back.
+  // A time ahead of this clock, or further behind it than any shared answer is kept, is not believed.
+  function succeed(name, at) {
+    const current = clock(), updatedAt = Number.isSafeInteger(at) && at <= current && current - at <= ANSWER_AGE_LIMIT_MS ? at : current;
+    feeds[name] = {status: 'ready', updatedAt, staleSince: null, retryAt: null, failures: 0};
+  }
   function fail(name, error) {
     const previous = feeds[name], failures = previous.failures + 1, at = clock() + backoffDelay(failures, error);
     feeds[name] = {status: previous.updatedAt === null ? 'unavailable' : previous.status, updatedAt: previous.updatedAt,
@@ -479,42 +661,47 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     const took = stopwatch() - started;
     if (Number.isFinite(took) && took >= 0) samples = [...samples, {at: clock(), ms: Math.round(took)}].slice(-SAMPLES);
     if (Number.isSafeInteger(result.total)) nodeTotal = result.total;
-    const top = blocks.at(-1)?.slot ?? null, slots = result.blocks.map(telemetryBlock).filter(Boolean).map(block => block.slot);
+    const top = blocks.at(-1)?.slot ?? null, slots = result.blocks.map(row => telemetryBlock(row)).filter(Boolean).map(block => block.slot);
     // Two reads join only when they share a block; otherwise blocks may be missing in between.
     const overlaps = top === null || !slots.length || Math.min(...slots) <= top;
     // More blocks arrived than twenty: the full first page is read next, through the usual spacing.
-    if (!overlaps && size === NEWEST) { succeed('blocks'); catchUpNext = true; due.blocks = clock(); return; }
+    if (!overlaps && size === NEWEST) { succeed('blocks', result.observedAtMs); catchUpNext = true; due.blocks = clock(); return; }
     // Still no shared block: what lies between is unknown, so only the new run is kept.
-    blocks = newestRun(mergeBlocks(blocks, result.blocks));
-    if (!overlaps) olderDone = false;
-    succeed('blocks');
+    blocks = newestRun(mergeBlocks(blocks, result.blocks, {now: clock()}));
+    if (!overlaps) { olderDone = false; resetOlder(); }
+    succeed('blocks', result.observedAtMs);
     due.blocks = clock() + POLL_MS;
     if (needsOlder() && due.older === null) due.older = clock();
   }
   async function readOlder() {
     const run = generation;
     if (!needsOlder()) return;
-    const size = OLDER_SIZES[olderSize], held = newestRun(blocks), pageNumber = Math.max(1, Math.floor(held.length / size) + 1 + olderShift);
-    if (pageNumber > MAX_PAGE || nodeTotal !== null && (held.length >= nodeTotal || (pageNumber - 1) * size >= nodeTotal)) { olderDone = true; return; }
+    const held = newestRun(blocks), next = olderPage(held.length);
+    // Nothing older to ask for, or only a block or two at the very end of what the node keeps: by
+    // the time that page answered they would be gone, and the range fills up from new blocks anyway.
+    if (!next || nodeTotal !== null && held.length >= nodeTotal || next.last && next.gain < 3) { olderDone = true; return; }
+    const {number, size} = next, address = number + ':' + size;
     let result;
-    try { result = fresh(await api.recentBlocks(pageNumber, size), size); }
+    try { result = fresh(await api.recentBlocks(number, size), size); }
     catch (error) { if (run === generation) due.older = fail('older', error); return; }
     if (run !== generation) return;
     if (Number.isSafeInteger(result.total)) nodeTotal = result.total;
     const oldest = held[0]?.slot;
-    const slots = result.blocks.map(telemetryBlock).filter(Boolean).map(block => block.slot);
+    const slots = result.blocks.map(row => telemetryBlock(row)).filter(Boolean).map(block => block.slot);
     succeed('older');
     if (!slots.length) { olderDone = true; return; }
     // A page joins the run when it shares a block with it, or ends right below it (one missed
     // turn at most in between). One that ends further down is from an older moment (a kept
-    // copy of the page) or skipped ahead: what lies between is unknown, so it is not joined,
-    // and a newer page is asked for next.
-    if (Math.max(...slots) < oldest - 2) { olderShift--; missedOlder(); return; }
-    // Nothing older on this page: the run already reaches past it, so the next page down is asked for.
-    if (Math.min(...slots) >= oldest) { olderShift++; missedOlder(); return; }
-    const merged = newestRun(mergeBlocks(blocks, result.blocks, {joinsAbove: true}));
+    // copy of the page): what lies between is unknown, so it is not joined.
+    if (Math.max(...slots) < oldest - 2) { missedOlder(address); return; }
+    // Nothing older on this page. If it was the last page the node has, there is nothing older at all.
+    if (Math.min(...slots) >= oldest) {
+      if (result.blocks.length < size || nodeTotal !== null && number * size >= nodeTotal) olderDone = true; else missedOlder(address);
+      return;
+    }
+    const merged = newestRun(mergeBlocks(blocks, result.blocks, {joinsAbove: true, now: clock()}));
     if (!merged.length || merged[0].slot >= oldest) { olderDone = true; return; }
-    blocks = merged; olderShift = 0; olderMisses = 0; olderRounds = 0;
+    blocks = merged; resetOlder();
     due.older = needsOlder() ? clock() + GAP_MS : null;
   }
   async function readStats() {
@@ -552,8 +739,26 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
       pauses.add(entry);
     });
   }
-  async function walkArchive(active) {
-    const cutoff = dailyBuckets([], {now: clock(), timeZone}).days[0]?.start ?? clock() - DAYS * DAY_MS;
+  const sane = value => plausibleTime(timestampMs(value), clock());
+  // A block time already in hand: from the live blocks held, the shared block-time pool or a day kept from an earlier visit.
+  function knownTimes() {
+    const live = new Map(), kept = new Map();
+    for (const block of newestRun(blocks)) if (Number.isFinite(block.time)) live.set(block.slot, block.time);
+    for (const day of dayCounts.values()) if (day.slot !== null) kept.set(day.slot, day.time);
+    return slot => live.get(slot) ?? (() => { try { return sane(blockTimes?.get?.(slot)); } catch { return null; } })() ?? kept.get(slot) ?? null;
+  }
+  // The days shown, and the block below which every transaction belongs to a day already counted in full.
+  function dayPlan() {
+    const days = dailyBuckets([], {now: clock(), timeZone: zone}).days, today = days.at(-1)?.date ?? dayKey(clock(), zone);
+    if (!dayCountsRead) { dayCountsRead = true; dayCounts = readDayCounts(storage, dayStore, {timeZone: zone, today, oldest: days[0]?.date ?? today, now: clock()}); }
+    for (const date of [...dayCounts.keys()]) if (!(date < today) || date < (days[0]?.date ?? today)) dayCounts.delete(date);
+    const open = days.find(day => !dayCounts.has(day.date));
+    let floor = null;
+    for (const [date, day] of dayCounts) if (open && date < open.date && day.slot !== null && (!floor || day.slot > floor.slot)) floor = {slot: day.slot, time: day.time};
+    return {days, floor};
+  }
+  async function walkArchive(active, {days, floor}, timeOf) {
+    const cutoff = days[0]?.start ?? clock() - DAYS * DAY_MS;
     for (let restart = 0; restart < 2; restart++) {
       const rows = [], seen = new Set();
       let cursor = null, tip = null, reachedEnd = false, expired = false;
@@ -573,8 +778,9 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
         for (const row of list(response?.data)) {
           if (!row || typeof row.signature !== 'string' || !Number.isSafeInteger(row.slot) || seen.has(row.signature)) continue;
           seen.add(row.signature);
-          const time = timestampMs(row.block_time_ms);
-          if (time !== null && time < cutoff) { older = true; break; }
+          const time = sane(row.block_time_ms);
+          // Past the days shown, or down to a day already counted in full: nothing further down is needed.
+          if ((time ?? timeOf(row.slot) ?? Infinity) < cutoff || floor && row.slot <= floor.slot) { older = true; break; }
           rows.push({slot: row.slot, time});
         }
         cursor = typeof response?.cursor === 'string' ? response.cursor : null;
@@ -584,20 +790,64 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     }
     return null;
   }
+  // Reads the few block times that decide where each day ends (see nextDayReads). False when it was cut short.
+  async function settleDays(walked, days, active) {
+    const untimed = [...new Set(walked.rows.filter(row => row.time === null).map(row => row.slot))];
+    const tipSlot = Number.isSafeInteger(walked.tip?.slot) && walked.tip.slot > 0 ? walked.tip.slot : null;
+    // Rows that carry their own time need no block read at all, so the tip is not read for them either.
+    const wanted = tipSlot !== null && sane(walked.tip.time) === null && (untimed.length || !walked.rows.length) ? [...untimed, tipSlot] : untimed;
+    if (!wanted.length || typeof blockTimes?.resolve !== 'function') return true;
+    for (const [slot, at] of missing) if (clock() - at >= MISSING_MS) missing.delete(slot);
+    for (let round = 0, budget = DAILY_READS; budget > 0; round++) {
+      const timeOf = knownTimes(), anchors = [];
+      for (const block of newestRun(blocks)) if (Number.isFinite(block.time)) anchors.push([block.slot, block.time]);
+      for (const day of dayCounts.values()) if (day.slot !== null) anchors.push([day.slot, day.time]);
+      for (const row of walked.rows) { const at = row.time ?? timeOf(row.slot); if (at !== null) anchors.push([row.slot, at]); }
+      if (tipSlot !== null) { const at = sane(walked.tip.time) ?? timeOf(tipSlot); if (at !== null) anchors.push([tipSlot, at]); }
+      const picks = nextDayReads(wanted, anchors, days, {skip: missing, round}).slice(0, budget);
+      if (!picks.length) return true;
+      budget -= picks.length;
+      try { await blockTimes.resolve(picks, {active}); } catch { /* times stay unknown */ }
+      if (!active()) return false;
+      const after = knownTimes();
+      for (const slot of picks) if (after(slot) === null) missing.set(slot, clock());
+    }
+    return true;
+  }
+  // A finished day whose count is complete, and which a later block has closed, is kept for the next visit.
+  function keepFinishedDays(counted, walked, timeOf) {
+    const points = new Map();
+    for (const block of newestRun(blocks)) if (Number.isFinite(block.time)) points.set(block.slot, block.time);
+    for (const row of walked.rows) { const at = row.time ?? timeOf(row.slot); if (at !== null) points.set(row.slot, at); }
+    if (Number.isSafeInteger(walked.tip?.slot)) { const at = sane(walked.tip.time) ?? timeOf(walked.tip.slot); if (at !== null) points.set(walked.tip.slot, at); }
+    for (const day of dayCounts.values()) if (day.slot !== null) points.set(day.slot, day.time);
+    const ordered = [...points].sort((a, b) => a[0] - b[0]);
+    let changed = false;
+    for (const day of counted.days) {
+      if (day.ongoing || !day.complete || dayCounts.has(day.date)) continue;
+      // The last known block before the day's end, provided one after it is known too.
+      const closing = ordered.findIndex(([, at]) => at >= day.end);
+      if (closing < 0) continue;
+      const edge = closing > 0 ? ordered[closing - 1] : null;
+      dayCounts.set(day.date, {count: day.count, slot: edge ? edge[0] : null, time: edge ? edge[1] : null});
+      changed = true;
+    }
+    if (changed) writeDayCounts(storage, dayStore, zone, dayCounts);
+  }
   async function runDaily() {
     const run = generation, active = () => run === generation && running && !hidden();
     dailyBusy = true; due.daily = null;
     try {
-      const walked = await walkArchive(active);
-      if (!walked) { if (run === generation) due.daily = clock(); return; }
-      const liveTimes = new Map(blocks.map(block => [block.slot, block.time]));
-      const known = slot => (Number.isFinite(liveTimes.get(slot)) ? liveTimes.get(slot) : null) ?? (() => { try { return blockTimes?.get?.(slot) ?? null; } catch { return null; } })();
-      const wanted = [...new Set([...walked.rows.filter(row => row.time === null).map(row => row.slot),
-        ...(walked.tip?.slot && timestampMs(walked.tip.time) === null ? [walked.tip.slot] : [])])]
-        .filter(slot => known(slot) === null).sort((a, b) => b - a).slice(0, TIME_SLOTS);
-      if (wanted.length && typeof blockTimes?.resolve === 'function') { try { await blockTimes.resolve(wanted, {active}); } catch { /* times stay unknown */ } }
+      const plan = dayPlan();
+      const walked = await walkArchive(active, plan, knownTimes());
+      // The newest blocks come with their times. Their first page is on its way when the page opens:
+      // it is waited for (two seconds at most), so none of those times is read a second time.
+      for (let turn = 0; walked && turn < 5 && feeds.blocks.status === 'loading' && active(); turn++) await pause(GAP_MS);
+      if (!walked || !active() || !await settleDays(walked, plan.days, active)) { if (run === generation) due.daily = clock(); return; }
       if (run !== generation) return;
-      archived = {...walked, timeOf: known};
+      const timeOf = knownTimes();
+      archived = {...walked, timeOf};
+      try { keepFinishedDays(counted(), walked, timeOf); } catch { /* the chart does not depend on what is kept */ }
       succeed('daily'); due.daily = clock() + DAILY_MS;
     } catch (error) {
       if (run !== generation) return;
@@ -607,6 +857,9 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
       if (run === generation) { dailyBusy = false; changed(); schedule(); }
     }
   }
+  const counted = () => dailyTransactions({rows: archived.rows, tip: archived.tip, reachedEnd: archived.reachedEnd, blocks: newestRun(blocks), timeOf: archived.timeOf,
+    now: clock(), timeZone: zone, settled: new Map([...dayCounts].map(([date, day]) => [date, day.count])),
+    marks: [...dayCounts.values()].filter(day => day.slot !== null).map(day => [day.slot, day.time])});
 
   function build() {
     const run = newestRun(blocks), window = blockIntervals(run).slice(-range);
@@ -615,11 +868,11 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     const reads = samples.map(sample => sample.ms);
     const strip = ({failures, ...rest}) => rest;
     let daily;
-    if (!archive) daily = {status: 'unavailable', updatedAt: null, staleSince: null, retryAt: null, timeZone: readerTimeZone(timeZone), total: 0, unknownTimes: 0, incompleteDays: 0, days: []};
-    else if (!archived) daily = {...strip(feeds.daily), status: feeds.daily.status === 'unavailable' ? 'unavailable' : 'loading', timeZone: readerTimeZone(timeZone), total: 0, unknownTimes: 0, incompleteDays: 0, days: []};
+    if (!archive) daily = {status: 'unavailable', updatedAt: null, staleSince: null, retryAt: null, timeZone: zone, total: 0, unknownTimes: 0, incompleteDays: 0, days: []};
+    else if (!archived) daily = {...strip(feeds.daily), status: feeds.daily.status === 'unavailable' ? 'unavailable' : 'loading', timeZone: zone, total: 0, unknownTimes: 0, incompleteDays: 0, days: []};
     else {
-      const counted = dailyTransactions({rows: archived.rows, tip: archived.tip, reachedEnd: archived.reachedEnd, blocks: run, timeOf: archived.timeOf, now: clock(), timeZone});
-      daily = {...strip(feeds.daily), status: counted.incompleteDays || counted.unknownTimes ? 'partial' : 'ready', ...counted};
+      const days = counted();
+      daily = {...strip(feeds.daily), status: days.incompleteDays || days.unknownTimes ? 'partial' : 'ready', ...days};
     }
     return {
       running, hidden: hidden(), range, ranges: [...RANGES],
@@ -676,7 +929,7 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     setRange(value) {
       if (!RANGES.includes(value)) return false;
       if (value === range) return true;
-      range = value; olderDone = false; olderShift = 0; olderMisses = 0; olderRounds = 0;
+      range = value; olderDone = false; resetOlder();
       if (running && needsOlder() && due.older === null) due.older = clock();
       changed(); schedule();
       return true;
