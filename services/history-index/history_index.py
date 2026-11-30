@@ -26,6 +26,10 @@ TABLES={'metadata','blocks','transactions','addresses','reorgs'}
 # The daily summary kept by cloud_archive.py. An index written before it existed has
 # none of these tables and still opens; they are created together or not at all.
 DAILY_TABLES={'daily','daily_blocks','daily_signers','daily_dirty'}
+# Each address's first recorded slot, kept by cloud_archive.py for /history/accounts.
+# It arrived after the daily summary, so an index with only the summary still opens.
+ACCOUNT_TABLES={'account_first'}
+KNOWN_TABLES=(TABLES,TABLES|DAILY_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES)
 
 def canonical(value):return json.dumps(json_safe(value),sort_keys=True,separators=(',',':'),allow_nan=False)
 def readonly(path):
@@ -97,7 +101,7 @@ def normalize_block(block,wires,source):
 
 class Index:
     def __init__(self,path,daily=False):
-        """daily=True (the cloud refresh only) creates the daily summary tables.
+        """daily=True (the cloud refresh only) creates the daily summary and first-recorded tables.
 
         Every other caller leaves a file without them as it is, so the earlier code
         can still open a backup that was only read or queried with these tools.
@@ -106,7 +110,7 @@ class Index:
         require(not self.path.is_symlink(),'index symlink rejected');self.path.parent.mkdir(parents=True,exist_ok=True)
         self.db=sqlite3.connect(self.path);self.db.row_factory=sqlite3.Row
         names={r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if names and names not in (TABLES,TABLES|DAILY_TABLES):
+        if names and names not in KNOWN_TABLES:
             self.db.close();raise ValueError('unrelated index database')
         if names and self.meta('chain_id')!=CHAIN:
             self.db.close();raise ValueError('wrong chain index')
@@ -121,7 +125,9 @@ class Index:
         self.keeps_daily=daily or DAILY_TABLES<=names
         # One transaction, so a crash never leaves a partial set the check above refuses.
         # daily_dirty lists slots whose stored outcome or time changed after ingest.
-        if daily and not DAILY_TABLES<=names:self.db.executescript('''BEGIN;
+        # account_first lists each address once with its first recorded slot; the index on
+        # addresses(signature) lets it be built, and a reorganisation's cascade run, by lookup.
+        if daily and not DAILY_TABLES|ACCOUNT_TABLES<=names:self.db.executescript('''BEGIN;
         CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS daily_blocks(slot INTEGER PRIMARY KEY,day TEXT);
         CREATE INDEX IF NOT EXISTS daily_blocks_day ON daily_blocks(day,slot);
@@ -129,6 +135,9 @@ class Index:
         CREATE INDEX IF NOT EXISTS daily_signers_day ON daily_signers(day);
         CREATE INDEX IF NOT EXISTS daily_signers_slot ON daily_signers(slot);
         CREATE TABLE IF NOT EXISTS daily_dirty(slot INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS account_first(address TEXT PRIMARY KEY,slot INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS account_first_order ON account_first(slot,address);
+        CREATE INDEX IF NOT EXISTS addresses_signature ON addresses(signature);
         COMMIT;''')
         self.db.execute('INSERT OR IGNORE INTO metadata VALUES(?,?)',('chain_id',CHAIN))
         require(self.meta('chain_id')==CHAIN,'wrong chain index');self.db.commit()

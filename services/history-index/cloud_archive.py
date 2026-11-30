@@ -61,6 +61,13 @@ RECEIPT_SECONDS = 4
 RECEIPT_RESPONSE = 256 * 1024
 RECEIPT_ID = 'xeris-archive-receipt-v1'
 DAILY_VERSION = 1
+# The first-recorded table behind /history/accounts is kept the same way as the daily
+# summary: built behind a watermark in bounded steps inside the refresh.
+ACCOUNTS_VERSION = 1
+ACCOUNTS_STEP_BLOCKS = 20_000
+ACCOUNTS_STEP_SECONDS = 3
+ACCOUNTS_CHUNK = 1000
+SYSTEM_ADDRESS = '1' * 32
 # Blocks the daily summary takes on in one refresh, and the time it may spend. The
 # first build over an existing archive therefore runs over several refreshes.
 DAILY_STEP_BLOCKS = 20_000
@@ -411,6 +418,74 @@ def daily_answer(index, coverage):
             value['finished'] = offset < (last - first).days
             days.append(value)
     return {'complete_through_slot': state['through_slot'], 'days': days, 'undated': state['undated']}, None
+
+
+def account_counts(db, through):
+    """Blocks, and address rows of transactions, at or below the watermark."""
+    return (db.execute('SELECT count(*) FROM blocks WHERE slot<=?', (through,)).fetchone()[0],
+            db.execute('SELECT count(*) FROM transactions t JOIN addresses a ON a.signature=t.signature '
+                       'WHERE t.slot<=?', (through,)).fetchone()[0])
+
+
+def update_accounts(index, reorg_slot=None, budget=None):
+    """Bring each address's first recorded slot up to the blocks of this transaction.
+
+    Follows update_daily: the caller holds the writer transaction, every block at or
+    below the watermark through_slot is counted, one call takes on at most
+    ACCOUNTS_STEP_BLOCKS new blocks, and the route answers not ready until the
+    watermark reaches the tip. An appearance is an address row of a transaction or a
+    block's proposer, as before; the system address is left out.
+    """
+    deadline = time.monotonic() + (ACCOUNTS_STEP_SECONDS if budget is None else budget)
+    revision = int(index.meta('revision') or 0)
+    state = parse(index.meta('accounts_state') or 'null')
+    usable = (type(state) is dict and state.get('version') == ACCOUNTS_VERSION
+              and state.get('status') in ('building', 'ready')
+              and all(type(state.get(key)) is int for key in ('through_slot', 'revision', 'blocks', 'appearances')))
+    # A replacement this call was not told about, or more than one, starts again.
+    if usable and state['revision'] != (revision - 1 if reorg_slot is not None else revision):
+        usable = False
+    db = index.db
+
+    def reset():
+        db.execute('DELETE FROM account_first')
+        return 0
+    through = state['through_slot'] if usable else reset()
+    if reorg_slot is not None and reorg_slot < through:
+        # Rows at or below the common ancestor are untouched by the replacement, and an
+        # address first seen there keeps that slot. Later ones are counted again.
+        db.execute('DELETE FROM account_first WHERE slot>?', (reorg_slot,))
+        through = reorg_slot
+    elif through and account_counts(db, through) != (state['blocks'], state['appearances']):
+        # A block or address row stored or removed below the watermark without a
+        # revision change (an offline import into a copied index, say). Start again.
+        through = reset()
+    taken = 0
+    while taken < ACCOUNTS_STEP_BLOCKS and time.monotonic() < deadline:
+        rows = db.execute("SELECT slot,json_extract(data,'$.proposer') FROM blocks WHERE slot>? ORDER BY slot LIMIT ?",
+                          (through, min(ACCOUNTS_CHUNK, ACCOUNTS_STEP_BLOCKS - taken))).fetchall()
+        if not rows:
+            break
+        first = {}
+        for slot, proposer in rows:
+            first.setdefault(proposer, slot)
+        for address, slot in db.execute(
+                'SELECT a.address,min(t.slot) FROM transactions t JOIN addresses a ON a.signature=t.signature '
+                'WHERE t.slot>? AND t.slot<=? GROUP BY a.address', (through, rows[-1][0])).fetchall():
+            if slot < first.get(address, slot + 1):
+                first[address] = slot
+        # Blocks are taken in slot order, so a row already kept is the earlier one.
+        db.executemany('INSERT OR IGNORE INTO account_first VALUES(?,?)', [
+            (address, slot) for address, slot in first.items()
+            if type(address) is str and ACCOUNT.fullmatch(address) and address != SYSTEM_ADDRESS])
+        through, taken = rows[-1][0], taken + len(rows)
+    tip = db.execute('SELECT max(slot) FROM blocks').fetchone()[0]
+    blocks, appearances = account_counts(db, through)
+    state = {'version': ACCOUNTS_VERSION, 'status': 'ready' if tip is not None and through == tip else 'building',
+             'through_slot': through, 'tip_slot': tip, 'revision': revision,
+             'blocks': blocks, 'appearances': appearances}
+    index.setmeta('accounts_state', h.canonical(state))
+    return state
 
 
 class CloudArchive:
@@ -777,6 +852,7 @@ class CloudArchive:
                         # Same transaction as the blocks and outcomes it counts, and
                         # before coverage, so one generation's summary and tip agree.
                         self.keep_daily(index, reorg_slot)
+                        self.keep_accounts(index, reorg_slot)
                         verified = self.now()
                         next_anchor = boundaries[0] if len(boundaries) > STABLE_RECORDS else anchor
                         generation = {'tip': {'slot': last_slot, 'hash': last_hash},
@@ -801,14 +877,22 @@ class CloudArchive:
 
     @staticmethod
     def keep_daily(index, reorg_slot):
-        """Optional: a summary failure is recorded and never fails the refresh.
+        return CloudArchive.kept(index, update_daily, 'daily_state', DAILY_VERSION, reorg_slot)
 
-        Its writes roll back to a savepoint, the summary is marked unavailable (the
-        route answers not ready), and the next refresh rebuilds it in steps.
+    @staticmethod
+    def keep_accounts(index, reorg_slot):
+        return CloudArchive.kept(index, update_accounts, 'accounts_state', ACCOUNTS_VERSION, reorg_slot)
+
+    @staticmethod
+    def kept(index, update, key, version, reorg_slot):
+        """Optional: a failure in a kept table is recorded and never fails the refresh.
+
+        Its writes roll back to a savepoint, it is marked unavailable (its route
+        answers not ready), and the next refresh rebuilds it in steps.
         """
         try:
             with h.atomic(index.db):
-                return update_daily(index, reorg_slot)
+                return update(index, reorg_slot)
         except Exception:
             if not index.db.in_transaction:
                 # SQLite itself ended the refresh transaction (disk full, I/O
@@ -816,7 +900,7 @@ class CloudArchive:
                 raise
             try:
                 with h.atomic(index.db):
-                    index.setmeta('daily_state', h.canonical({'version': DAILY_VERSION, 'status': 'unavailable'}))
+                    index.setmeta(key, h.canonical({'version': version, 'status': 'unavailable'}))
             except Exception:
                 pass
             return None
@@ -952,9 +1036,10 @@ class CloudArchive:
     def accounts(self, index, coverage, limit, cursor):
         """Earliest indexed activity, never inferred wallet creation or balance.
 
-        Query-only on the existing coherent SQLite snapshot. A deterministic VM
-        budget and wall deadline protect the node host from growing scan cost.
-        No public request opens the ledger or materializes an unbounded list.
+        Pages through the first-recorded table the refresh keeps; no request scans
+        blocks or addresses. While that table is still being built for the current
+        tip, the answer is "not ready" at once. A deterministic VM budget and wall
+        deadline still bound the page read.
         """
         self.validate_cursor(index, 'accounts', None, cursor)
         tip, before = coverage['tip'], None
@@ -965,26 +1050,32 @@ class CloudArchive:
         common = {'basis': 'earliest_indexed_activity', 'snapshot_tip': tip}
         if not tip:
             return {**common, 'data': [], 'cursor': None, 'truncated': False}
+        state = parse(index.meta('accounts_state') or 'null')
+        current = coverage['tip']
+        if not (type(state) is dict and state.get('version') == ACCOUNTS_VERSION and state.get('status') == 'ready'
+                and current and state.get('through_slot') == current['slot']
+                and state.get('revision') == coverage.get('revision')):
+            progress = state if type(state) is dict else {}
+            return {'data': None, 'accounts': {'status': progress.get('status', 'building'),
+                                               'complete_through_slot': progress.get('through_slot'),
+                                               'tip_slot': current['slot'] if current else None},
+                    'error': {'code': 'not_ready', 'message': 'First recorded activity is not ready yet.'}}
         deadline, steps = time.monotonic() + ACCOUNT_QUERY_SECONDS, 0
         def progress():
             nonlocal steps
             steps += 1000
             return int(steps > ACCOUNT_QUERY_VM_STEPS or time.monotonic() >= deadline)
+        # The table is kept at the current tip. Rows first seen after a cursor's own
+        # tip are left out, so a later page keeps the snapshot its first page had.
+        query = ("SELECT f.address,f.slot AS first_seen_slot,json_extract(b.data,'$.poh_timestamp') AS stamp "
+                 'FROM account_first f LEFT JOIN blocks b ON b.slot=f.slot WHERE f.slot<=? ')
+        params = [tip['slot']]
+        if before:
+            query += 'AND (f.slot,f.address)>(?,?) '
+            params.extend(before)
         index.db.set_progress_handler(progress, 1000)
         try:
-            rows = index.db.execute('''WITH appearances AS (
-                SELECT a.address,t.slot FROM addresses a JOIN transactions t USING(signature) WHERE t.slot<=?
-                UNION ALL SELECT json_extract(data,'$.proposer'),slot FROM blocks WHERE slot<=?
-              ), first_seen AS (
-                SELECT address,min(slot) AS first_seen_slot FROM appearances
-                WHERE address IS NOT NULL AND address!=? GROUP BY address
-              ) SELECT f.address,f.first_seen_slot,json_extract(b.data,'$.poh_timestamp') AS stamp
-                FROM first_seen f JOIN blocks b ON b.slot=f.first_seen_slot
-                WHERE (? IS NULL OR f.first_seen_slot>? OR (f.first_seen_slot=? AND f.address>?))
-                ORDER BY f.first_seen_slot,f.address LIMIT ?''',
-                (tip['slot'], tip['slot'], '1' * 32,
-                 before[0] if before else None, before[0] if before else None,
-                 before[0] if before else None, before[1] if before else None, limit + 1)).fetchall()
+            rows = index.db.execute(query + 'ORDER BY f.slot,f.address LIMIT ?', (*params, limit + 1)).fetchall()
         finally:
             index.db.set_progress_handler(None, 0)
         require(time.monotonic() < deadline, 'account query exceeded time bound')
@@ -1033,7 +1124,7 @@ class CloudArchive:
             require((identifier is not None) == (kind in ('block', 'transaction', 'address')), 'invalid identifier')
             require(not params or kind in ('blocks', 'transactions', 'address', 'accounts'), 'cursor not supported')
             result = self.historical(kind, identifier, cursor=params.get('cursor', [None])[0])
-            if kind == 'daily' and result['data'] is None:
+            if kind in ('daily', 'accounts') and result['data'] is None:
                 # Not built yet (or being rebuilt): a temporary state, not a missing record.
                 return 503, result
             return (404 if result.get('data') is None else 200), result

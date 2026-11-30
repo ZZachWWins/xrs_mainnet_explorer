@@ -277,7 +277,8 @@ class DailySummaryTests(unittest.TestCase):
     def test_a_database_written_by_the_earlier_code_opens_and_builds(self):
         db = sqlite3.connect(self.fixture.index_path)
         db.executescript('DROP TABLE IF EXISTS daily;DROP TABLE IF EXISTS daily_blocks;'
-                         'DROP TABLE IF EXISTS daily_signers;DROP TABLE IF EXISTS daily_dirty;')
+                         'DROP TABLE IF EXISTS daily_signers;DROP TABLE IF EXISTS daily_dirty;'
+                         'DROP TABLE IF EXISTS account_first;')
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         db.close()
         self.assertEqual(names, history.TABLES)
@@ -289,10 +290,10 @@ class DailySummaryTests(unittest.TestCase):
         db = sqlite3.connect(self.fixture.index_path)
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         db.close()
-        self.assertEqual(names, history.TABLES | history.DAILY_TABLES)
+        self.assertEqual(names, history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
 
     def test_the_table_check_still_refuses_anything_else(self):
-        for extra in ('CREATE TABLE unrelated(x)', 'DROP TABLE daily_dirty'):
+        for extra in ('CREATE TABLE unrelated(x)', 'DROP TABLE daily_dirty', 'DROP TABLE daily'):
             with self.subTest(extra=extra):
                 path = self.fixture.root / 'other.sqlite3'
                 path.unlink(missing_ok=True)
@@ -436,7 +437,8 @@ class DailySummaryTests(unittest.TestCase):
         source, target = sqlite3.connect(self.fixture.index_path), sqlite3.connect(backup)
         source.backup(target)
         source.close()
-        target.executescript('DROP TABLE daily;DROP TABLE daily_blocks;DROP TABLE daily_signers;DROP TABLE daily_dirty;')
+        target.executescript('DROP TABLE daily;DROP TABLE daily_blocks;DROP TABLE daily_signers;DROP TABLE daily_dirty;'
+                             'DROP TABLE account_first;')
         target.close()
         index = history.Index(backup)
         self.assertFalse(index.keeps_daily)
@@ -456,7 +458,7 @@ class DailySummaryTests(unittest.TestCase):
         db = sqlite3.connect(backup)
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         db.close()
-        self.assertEqual(names, history.TABLES | history.DAILY_TABLES)
+        self.assertEqual(names, history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
 
 
 if __name__ == '__main__':
