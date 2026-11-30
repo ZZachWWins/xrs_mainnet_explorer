@@ -712,17 +712,19 @@ async function readTable({module: file, export: name, field}) {
 }
 
 /**
- * src/plain.mjs builds each transaction sentence from parts, and the transaction page
- * shows every text part as its own run between the links ("sent", "to", "to itself").
- * The wording is collected by running the module over every kind of row, so a change
- * of wording there is picked up without touching this script. Returns null when the
- * module does not exist.
+ * src/plain.mjs writes each transaction sentence as one template with named places
+ * ("{from} sent {what} to {to}"), which a language translates whole and in its own word
+ * order. The wording is collected by running the module over every kind of row, so a
+ * change of wording there is picked up without touching this script. Returns null when
+ * the module does not exist.
  */
 async function sentenceParts(settings) {
   const file = path.join(ROOT, settings.module);
   if (!fs.existsSync(file)) return null;
   const source = fs.readFileSync(file, 'utf8'), module = await import(pathToFileURL(file).href);
   const describe = module[settings.describe || 'describeActivity'], outcome = module[settings.outcome || 'outcomeSentence'];
+  // The module names its own translatable wording: whole-sentence templates such as "{from} sent {what} to {to}".
+  const sources = module[settings.sources || 'sentenceSources'];
   const fixed = new Set(), shapes = new Set();
   const collect = value => {
     const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
@@ -745,10 +747,11 @@ async function sentenceParts(settings) {
       for (const amount of amounts) for (const more of ['', ' +2']) for (const wallet of wallets) for (const direction of wallet ? [undefined, 'in', 'out', 'self'] : [null]) {
         const row = {kind, from, signer, ...target, token: tokenId, ...amount, type: 'Type' + more};
         row.direction = direction === undefined ? (from === wallet && target.to === wallet ? 'self' : from === wallet ? 'out' : target.to === wallet ? 'in' : null) : direction;
-        const said = describe(row, wallet ? {wallet} : undefined);
+        const said = describe(row, wallet ? {wallet} : undefined), whole = typeof sources === 'function';
+        if (whole) for (const text of sources(row, wallet ? {wallet} : undefined)) collect(text);
         for (const part of Array.isArray(said?.parts) ? said.parts : []) {
-          // A note ("…, one of 3 actions in this transaction") is shown as its own run, like a text part.
-          if (part?.type === 'text' || part?.type === 'note' || (part?.type === 'amount' && part.native !== true)) collect(part.value);
+          // A token amount ("5 units") is shown as its own run. Without templates, so is every text part and note.
+          if ((part?.type === 'amount' && part.native !== true) || (!whole && (part?.type === 'text' || part?.type === 'note'))) collect(part.value);
         }
       }
   }

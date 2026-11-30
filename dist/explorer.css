@@ -171,7 +171,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 @media(max-width:340px){
  #root .grid[class~="grid-cols-2"][class~="lg:grid-cols-5"]{grid-template-columns:1fr!important}
  #root .grid[class~="grid-cols-2"][class~="lg:grid-cols-5"]>:last-child:nth-child(odd){grid-column:auto}
- .explorer-wordmark{font-size:17px}.explorer-wordmark img{width:26px;height:26px}.explorer-search select{min-width:80px;max-width:80px}.explorer-search input{padding-left:8px;padding-right:8px}.explorer-search button{font-size:0;width:48px;position:relative}.explorer-search button::after{content:'Go';font-size:13px}
+ .explorer-wordmark{font-size:17px}.explorer-wordmark img{width:26px;height:26px}.explorer-search select{min-width:80px;max-width:80px}.explorer-search input{padding-left:8px;padding-right:8px}
  .history-metrics{grid-template-columns:1fr}
 }
 

@@ -27,12 +27,43 @@ export function shortAddress(value, lead = 4, tail = 4) {
 export const partText = part => part?.type === 'address' ? shortAddress(part.value) : typeof part?.value === 'string' ? part.value : '';
 
 const address = value => ({type: 'address', value});
-function sentence(verb, ...pieces) {
-  const parts = [];
-  for (const piece of pieces.flat(Infinity)) {
-    if (!piece) continue;
-    const part = typeof piece === 'string' ? {type: 'text', value: piece} : {...piece}, last = parts[parts.length - 1];
-    if (part.type === 'text' && last?.type === 'text') last.value += part.value; else parts.push(part);
+// A sentence is one English template with named places ("{from} sent {what} to {to}")
+// and what goes in each place. A translation of the template may put the places in any
+// order, so every language reads naturally. A place holds an address, amount, contract
+// or token part, fixed text such as 'XRS', or a smaller phrase with places of its own.
+const PLACE = /\{([a-z]{1,12})\}/g;
+const placesOf = text => [...text.matchAll(PLACE)].map(found => found[1]).sort().join(' ');
+const phrase = (template, slots = {}) => ({template, slots});
+const isPhrase = value => Boolean(value) && typeof value.template === 'string';
+
+// The reader's wording of a template, used only when it keeps every place exactly once.
+function wording(template, translate) {
+  if (typeof translate !== 'function') return null;
+  let text = null;
+  try { text = translate(template); } catch { text = null; }
+  return typeof text === 'string' && text.trim() && text !== template && text.length <= 400 && placesOf(text) === placesOf(template) ? text : null;
+}
+function lay(value, translate, out) {
+  const own = wording(value.template, translate), text = own ?? value.template, mark = own === null ? null : {translated: true};
+  const say = words => { if (words) out.push({type: 'text', value: words, ...mark}); };
+  let at = 0;
+  for (const found of text.matchAll(PLACE)) {
+    say(text.slice(at, found.index));
+    at = found.index + found[0].length;
+    const held = value.slots?.[found[1]];
+    if (isPhrase(held)) lay(held, translate, out);
+    else if (typeof held === 'string') { const told = wording(held, translate); out.push({type: 'text', value: told ?? held, ...(told === null ? null : {translated: true})}); }
+    else if (held && typeof held === 'object') out.push({...held});
+  }
+  say(text.slice(at));
+}
+function sentence(verb, said, note = null, translate = null) {
+  const laid = [], parts = [];
+  lay(said, translate, laid);
+  if (note) laid.push(note);
+  for (const part of laid) {
+    const last = parts[parts.length - 1];
+    if (part.type === 'text' && last?.type === 'text') { last.value += part.value; if (part.translated) last.translated = true; } else parts.push(part);
   }
   return {verb, headline: parts.map(partText).join(''), parts};
 }
@@ -52,9 +83,9 @@ function amountOf(row, xrs) {
   return units && {type: 'amount', value: `${units[1].replace(/\B(?=(\d{3})+$)/g, ',')} ${units[1] === '1' ? 'unit' : 'units'}`, raw: null, native: false};
 }
 function tokens(row) {
-  const amount = amountOf(row, false), token = id(row.token);
-  if (token) return [amount || 'units', ' of token ', {type: 'token', value: token}];
-  return amount ? [amount, ' of a token'] : 'tokens';
+  const amount = amountOf(row, false), token = id(row.token) ? {type: 'token', value: id(row.token)} : null;
+  if (token) return amount ? phrase('{amount} of token {token}', {amount, token}) : phrase('units of token {token}', {token});
+  return amount ? phrase('{amount} of a token', {amount}) : phrase('tokens');
 }
 
 function compose(row, wallet) {
@@ -68,60 +99,95 @@ function compose(row, wallet) {
   if (hint === 'self' && noSender && noRecipient) from = to = wallet;
   const who = value => value === wallet ? 'This wallet' : address(value);
   const xrs = () => amountOf(row, true) || 'XRS';
-  const named = contract ? ['the contract ', {type: 'contract', value: contract}] : 'a contract';
-  const act = (verb, what) => from ? sentence(verb, who(from), ` ${verb} `, what) : null;
-  const transfer = (what, sent, moved = sent, how = '') =>
-    from && from === to ? sentence(moved, who(from), ` ${moved} `, what, ' to itself', how)
-    : to && to === wallet ? sentence('received', 'This wallet received ', what, from && [' from ', address(from)], how)
-    : from ? sentence(sent, who(from), ` ${sent} `, what, to && [' to ', address(to)], how)
-    : to ? sentence('received', address(to), ' received ', what, how) : null;
+  const said = (verb, template, slots) => ({verb, said: phrase(template, slots)});
+  // `what` is the thing moved, held in the {what} place. `fixed` is wording that is part
+  // of the sentence itself ("a private transfer"), so each language translates it whole.
+  const act = (verb, what) => from ? said(verb, `{from} ${verb} {what}`, {from: who(from), what}) : null;
+  const transfer = ({what = null, fixed = ''}, sent, moved = sent, how = '') => {
+    const thing = fixed || '{what}', held = fixed ? {} : {what};
+    if (from && from === to) return said(moved, `{from} ${moved} ${thing} to itself${how}`, {from: who(from), ...held});
+    if (to && to === wallet) return said('received', `{to} received ${thing}${from ? ' from {from}' : ''}${how}`, {to: who(to), ...(from ? {from: address(from)} : null), ...held});
+    if (from) return said(sent, `{from} ${sent} ${thing}${to ? ' to {to}' : ''}${how}`, {from: who(from), ...(to ? {to: address(to)} : null), ...held});
+    return to ? said('received', `{to} received ${thing}${how}`, {to: address(to), ...held}) : null;
+  };
 
-  let said = null;
+  let told = null;
   switch (kind) {
-    case 'native_transfer': case 'legacy_transfer': said = transfer(xrs(), 'sent', 'moved'); break;
-    case 'token_transfer': said = transfer(tokens(row), 'transferred', 'moved'); break;
+    case 'native_transfer': case 'legacy_transfer': told = transfer({what: xrs()}, 'sent', 'moved'); break;
+    case 'token_transfer': told = transfer({what: tokens(row)}, 'transferred', 'moved'); break;
     case 'pq_transfer': {
       const amount = amountOf(row, true);
-      said = amount ? transfer(amount, 'sent', 'moved', ' in a post-quantum transfer') : transfer('a post-quantum transfer', 'made');
+      told = amount ? transfer({what: amount}, 'sent', 'moved', ' in a post-quantum transfer') : transfer({fixed: 'a post-quantum transfer'}, 'made');
       break;
     }
     // A private transfer hides its amount, so none is ever stated.
-    case 'zk_private_transfer': said = transfer('a private transfer', 'made'); break;
+    case 'zk_private_transfer': told = transfer({fixed: 'a private transfer'}, 'made'); break;
     case 'token_mint':
-      said = to && to === wallet && from !== wallet ? sentence('received', 'This wallet received ', tokens(row), from && [' created by ', address(from)])
-        : from ? sentence('created', who(from), ' created ', tokens(row), to && to !== from && [' for ', address(to)])
-        : to ? sentence('received', address(to), ' received ', tokens(row)) : null;
+      told = to && to === wallet && from !== wallet
+          ? said('received', `{to} received {what}${from ? ' created by {from}' : ''}`, {to: who(to), what: tokens(row), ...(from ? {from: address(from)} : null)})
+        : from ? said('created', `{from} created {what}${to && to !== from ? ' for {to}' : ''}`, {from: who(from), what: tokens(row), ...(to && to !== from ? {to: address(to)} : null)})
+        : to ? said('received', '{to} received {what}', {to: address(to), what: tokens(row)}) : null;
       break;
-    case 'token_burn': said = act('destroyed', tokens(row)); break;
-    case 'wrap_xrs': said = act('wrapped', xrs()); break;
-    case 'unwrap_xrs': said = act('unwrapped', xrs()); break;
-    case 'stake': said = act('staked', xrs()); break;
-    case 'unstake': said = act('unstaked', xrs()); break;
-    case 'contract_call': said = act('used', named); break;
-    case 'contract_deploy': said = act('created', named); break;
-    case 'attestation': said = act('submitted', 'an attestation'); break;
+    case 'token_burn': told = act('destroyed', tokens(row)); break;
+    case 'wrap_xrs': told = act('wrapped', xrs()); break;
+    case 'unwrap_xrs': told = act('unwrapped', xrs()); break;
+    case 'stake': told = act('staked', xrs()); break;
+    case 'unstake': told = act('unstaked', xrs()); break;
+    case 'contract_call': case 'contract_deploy': {
+      const verb = kind === 'contract_call' ? 'used' : 'created';
+      told = !from ? null : contract ? said(verb, `{from} ${verb} the contract {contract}`, {from: who(from), contract: {type: 'contract', value: contract}})
+        : said(verb, `{from} ${verb} a contract`, {from: who(from)});
+      break;
+    }
+    case 'attestation': told = from ? said('submitted', '{from} submitted an attestation', {from: who(from)}) : null; break;
   }
-  if (said) {
+  if (told) {
     // "Native transfer +2": the row shows one action of a transaction that had more.
     const extra = typeof row.type === 'string' && row.type.length <= 80 ? /\+([1-9]\d{0,2})$/.exec(row.type) : null;
     // The closing note is its own part, so a view can render it on its own and every language can translate it whole.
-    return extra ? sentence(said.verb, said.parts, {type: 'note', value: `, one of ${Number(extra[1]) + 1} actions in this transaction`}) : said;
+    return extra ? {...told, note: {type: 'note', value: `, one of ${Number(extra[1]) + 1} actions in this transaction`}} : told;
   }
   // Unknown kind or too little to go on: say only who made it.
   const maker = id(row.signer) || from, involved = Boolean(wallet) && (to === wallet || from === wallet);
-  if (maker && maker === wallet) return sentence('made', 'This wallet made a transaction');
-  if (maker) return sentence('made', address(maker), involved ? ' made a transaction involving this wallet' : ' made a transaction');
-  return sentence('made', involved ? 'This wallet was part of a transaction' : 'A transaction was made');
+  if (maker) return said('made', maker !== wallet && involved ? '{from} made a transaction involving this wallet' : '{from} made a transaction', {from: who(maker)});
+  return said('made', involved ? 'This wallet was part of a transaction' : 'A transaction was made');
 }
 
 /**
- * {verb, headline, parts} for one activity row. `wallet` is the wallet being viewed,
- * written as "This wallet". parts are {type: 'text'|'address'|'amount'|'contract'|'token', value}
- * (an amount also carries {raw, native}); joined with partText they are the headline. Never throws.
+ * {verb, headline, parts} for one activity row. `wallet` is the wallet
+ * being viewed, written as "This wallet". parts are {type: 'text'|'note'|'address'|'amount'|
+ * 'contract'|'token', value} (an amount also carries {raw, native}); joined with partText
+ * they are the headline. Pass `t` (English in, the reader's language out) to have the parts
+ * laid out in that language's own word order; text that came from a translation is marked
+ * {translated: true}. Never throws.
  */
 export function describeActivity(row, options) {
-  try { return compose(row && typeof row === 'object' ? row : {}, id(options?.wallet) || null); }
-  catch { return sentence('made', 'A transaction was made'); }
+  const translate = typeof options?.t === 'function' ? options.t : null;
+  try {
+    const told = compose(row && typeof row === 'object' ? row : {}, id(options?.wallet) || null);
+    return sentence(told.verb, told.said, told.note || null, translate);
+  } catch { return sentence('made', phrase('A transaction was made'), null, translate); }
+}
+
+/**
+ * Every English text of a row's sentence that a language catalog can translate: its
+ * template, the templates of the phrases inside it, fixed words such as "This wallet",
+ * and the closing note. Language tooling reads the wording from here. Never throws.
+ */
+export function sentenceSources(row, options) {
+  const found = new Set();
+  const walk = value => {
+    if (typeof value === 'string') { if (value.trim()) found.add(value); return; }
+    if (!isPhrase(value)) return;
+    found.add(value.template);
+    for (const held of Object.values(value.slots || {})) walk(held);
+  };
+  try {
+    const told = compose(row && typeof row === 'object' ? row : {}, id(options?.wallet) || null);
+    walk(told.said);
+    if (told.note) found.add(told.note.value);
+  } catch { found.add('A transaction was made'); }
+  return [...found];
 }
 
 // The status word itself is shown beside these, so the sentence never repeats it.

@@ -52,6 +52,18 @@ test('a status is words and color: no dot and no box around the label', () => {
   assert.equal(files.at(-1), 'styles/90-shape.css');
 });
 
+test('a direction word and a lone figure are plain text, not boxed chips', () => {
+  const shape = readFileSync(new URL('styles/90-shape.css', root), 'utf8');
+  assert.match(shape, /\.activity-direction,[^{]*\{[^}]*padding:0;border:0;[^}]*background:none\}/);
+  assert.match(shape, /#root span\.w-fit\.rounded\.text-xs\.font-bold\{padding:0;[^}]*background:none/);
+  // The compiled fee figure is the only element these classes select.
+  const bundle = readFileSync(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+  const chips = [...bundle.matchAll(/className:"([^"]*)"/g)].map(match => match[1].split(/\s+/))
+    .filter(names => ['w-fit', 'rounded', 'text-xs', 'font-bold'].every(name => names.includes(name)));
+  assert.ok(chips.length >= 1);
+  for (const names of chips) assert.ok(names.includes('bg-brand-deep/50'));
+});
+
 test('controls and cards in the maintained stylesheets take their corners from the two shape tokens', () => {
   // Only a token, a square corner, a true circle, or the corner of a decoration drawn by a pseudo-element.
   const token = /calc\(var\(--x-radius(?:-small)?(?:,\d+px)?\)\s*-\s*1px\)|var\(--x-radius(?:-small)?(?:,\d+px)?\)/g;

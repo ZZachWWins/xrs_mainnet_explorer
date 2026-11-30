@@ -603,12 +603,21 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,value),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
     }
     if(part.type==='note')return h('span',{key:index,className:'tx-note'},value);
-    return value;
+    // Words already laid out in the reader's language are final; the page translator leaves them alone.
+    return part.translated===true?h('span',{key:index,translate:'no'},value):value;
   }
 
   /** What a transaction did, how it ended and when, in words a first-time reader can follow. */
   function TransactionStory({value,row}) {
-    const said=attempt(()=>typeof K.describeActivity==='function'?K.describeActivity(row):null);
+    // The sentence is laid out in the reader's language, so it is drawn again once that language has loaded.
+    const language=attempt(()=>K.i18n,null),[,languageLoaded]=React.useState(0);
+    attempt(()=>K.useMoney());
+    React.useEffect(()=>{
+      let showing=true;
+      attempt(()=>{const ready=language?.ready;if(ready&&typeof ready.then==='function')ready.then(()=>{if(showing)languageLoaded(count=>count+1);},()=>{});});
+      return()=>{showing=false;};
+    },[language]);
+    const said=attempt(()=>typeof K.describeActivity==='function'?K.describeActivity(row,{t:K.t}):null);
     const parts=Array.isArray(said?.parts)?said.parts.filter(part=>part&&typeof part.value==='string'&&part.value):[];
     const outcome=attempt(()=>K.outcomeSentence(value.status),'');
     return h('section',{className:'history-record-section tx-story'},

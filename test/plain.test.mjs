@@ -621,3 +621,77 @@ test('a token\'s own name is given only when a token is asked about, so it never
   assert.deepEqual(used.parts.map(part => labels.label(part.value, part.type)?.name ?? null), ['Validator', null, null]);
   assert.deepEqual(used.parts.map(part => labels.label(part.value)?.name ?? null), ['Validator', null, null]);
 });
+
+// ---- whole sentences in the reader's language ----
+import {sentenceSources} from '../src/plain.mjs';
+import {readFileSync, readdirSync} from 'node:fs';
+
+test('a translated sentence puts the same parts in that language\'s own order', () => {
+  const japanese = {'{from} sent {what} to {to}': '{from}が{to}に{what}を送金しました', '{from} transferred {what} to {to}': '{from}が{to}に{what}を送金しました',
+    '{amount} of token {token}': 'トークン{token}の{amount}'};
+  const t = source => japanese[source] ?? source;
+  const sent = describeActivity(row('native_transfer', {...xrs(200), ...toC}), {t});
+  assert.equal(sent.headline, `${sA}が${sC}に200 XRSを送金しました`);
+  assert.deepEqual(sent.parts.map(part => part.type), ['address', 'text', 'address', 'text', 'amount', 'text']);
+  // Words that came from the translation are marked, so a page translator leaves them as they are.
+  assert.deepEqual(sent.parts.filter(part => part.type === 'text').map(part => [part.value, part.translated]), [['が', true], ['に', true], ['を送金しました', true]]);
+  assert.deepEqual(sent.parts[4], {type: 'amount', value: '200 XRS', raw: '200000000000', native: true});
+  // A phrase inside the sentence is translated as a phrase and laid out in its own order too.
+  const token = describeActivity(row('token_transfer', {...units(5000), ...toC}), {t});
+  assert.equal(token.headline, `${sA}が${sC}にトークン${TOKEN}の5,000 unitsを送金しました`);
+  assert.deepEqual(token.parts.map(part => part.type), ['address', 'text', 'address', 'text', 'token', 'text', 'amount', 'text']);
+  // The closing note stays its own part after the sentence.
+  const noted = describeActivity(row('native_transfer', {...xrs(200), ...toC, type: 'Native transfer +2'}), {t});
+  assert.deepEqual(noted.parts.at(-1), {type: 'note', value: ', one of 3 actions in this transaction'});
+});
+
+test('a translation that loses, repeats or invents a place is not used', () => {
+  const english = describeActivity(row('native_transfer', {...xrs(200), ...toC}));
+  for (const bad of ['{from} envió {what}', '{from} envió {what} a {to} y {to}', '{from} envió {what} a {to} {who}', '', '   ', 42, null, '{from} sent {what} to {to}', 'x'.repeat(401) + '{from}{what}{to}']) {
+    const said = describeActivity(row('native_transfer', {...xrs(200), ...toC}), {t: () => bad});
+    assert.deepEqual(said, english, JSON.stringify(bad));
+  }
+  // A translator that throws, or is not a function, leaves the English sentence.
+  assert.deepEqual(describeActivity(row('native_transfer', {...xrs(200), ...toC}), {t() { throw new Error('no catalog'); }}), english);
+  assert.deepEqual(describeActivity(row('native_transfer', {...xrs(200), ...toC}), {t: 'es'}), english);
+  assert.ok(english.parts.every(part => part.translated === undefined));
+});
+
+test('fixed words in a place are translated on their own, and names of things never are', () => {
+  const t = source => ({'{to} received {what} from {from}': '{to} recibió {what} de {from}', 'This wallet': 'Esta billetera', 'XRS': 'equis'}[source] ?? source);
+  const said = describeActivity(row('native_transfer', {...xrs(200), from: C, to: A, toKind: 'address'}, A), {wallet: A, t});
+  assert.equal(said.headline, `Esta billetera recibió 200 XRS de ${sC}`);
+  // An address, amount, contract or token is data: it is placed, never passed to the translator.
+  const asked = [];
+  describeActivity(row('token_transfer', {...units(5), ...toC}), {t: source => { asked.push(source); return source; }});
+  assert.deepEqual(asked, ['{from} transferred {what} to {to}', '{amount} of token {token}']);
+});
+
+test('sentenceSources lists every wording a catalog can translate for a row', () => {
+  assert.deepEqual(sentenceSources(row('token_transfer', {...units(5), ...toC, type: 'Token transfer +1'})),
+    ['{from} transferred {what} to {to}', '{amount} of token {token}', ', one of 2 actions in this transaction']);
+  assert.deepEqual(sentenceSources(row('native_transfer', {to: C, toKind: 'address'})), ['{from} sent {what} to {to}', 'XRS']);
+  assert.deepEqual(sentenceSources(row('zk_private_transfer', toC)), ['{from} made a private transfer to {to}']);
+  assert.deepEqual(sentenceSources(row('native_transfer', {...xrs(1), from: C, to: A, toKind: 'address'}, A), {wallet: A}), ['{to} received {what} from {from}', 'This wallet']);
+  for (const odd of [null, undefined, 7, 'x', [], {kind: {}}]) assert.deepEqual(sentenceSources(odd), ['A transaction was made']);
+});
+
+test('every shipped language translates each sentence whole and keeps its places', () => {
+  const directory = new URL('../locales/', import.meta.url), place = text => [...text.matchAll(/\{([a-z]+)\}/g)].map(found => found[1]).sort().join(' ');
+  const source = JSON.parse(readFileSync(new URL('source.json', directory), 'utf8')).strings.filter(text => /\{[a-z]+\}/.test(text));
+  assert.ok(source.length >= 30, 'the sentence templates are in the source catalog');
+  const codes = readdirSync(directory).filter(name => name.endsWith('.json') && name !== 'source.json');
+  assert.ok(codes.length >= 13);
+  for (const name of codes) {
+    const strings = JSON.parse(readFileSync(new URL(name, directory), 'utf8')).strings;
+    for (const template of source) {
+      assert.equal(typeof strings[template], 'string', `${name}: ${template}`);
+      assert.equal(place(strings[template]), place(template), `${name}: ${template}`);
+    }
+    // With the catalog as the translator, a sentence comes out fully in that language.
+    const t = text => strings[text] ?? text;
+    const said = describeActivity(row('native_transfer', {...xrs(200), ...toC}), {t});
+    assert.deepEqual(said.parts.filter(part => part.type !== 'text').map(part => part.type).sort(), ['address', 'address', 'amount'], name);
+    assert.ok(said.parts.filter(part => part.type === 'text').every(part => part.translated === true), name);
+  }
+});
