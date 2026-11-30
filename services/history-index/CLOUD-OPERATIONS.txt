@@ -8,8 +8,9 @@ and gap certificates are not independently revalidated here.
 
 INSTALLATION INPUTS (operator-reviewed, not automated by this document)
 
-1. Stage cloud_archive.py, history_index.py, wire.py and receipt_effects.py in
-   root-owned /opt/xeris/history-index. No dependencies beyond Python stdlib.
+1. Stage cloud_archive.py, history_index.py, wire.py, receipt_effects.py,
+   token_tables.py and token_fold.json in root-owned /opt/xeris/history-index.
+   No dependencies beyond Python stdlib.
 2. Install a consistent SQLite BACKUP of the already verified public full-index
    as /var/lib/xeris-explorer-history/index.sqlite3, owned by xeris-archive. Do not copy a live
    SQLite database without its WAL; use SQLite backup. This directory must be
@@ -80,6 +81,15 @@ LOOPBACK HTTP (127.0.0.1:56003; GET only)
   /history/accounts[?cursor=...]
   /history/daily              Kept daily summary; no identifier, no query.
   /history/search?q={slot-or-hash-or-signature-or-address}
+  /history/tokens/receivers[?cursor=...]       Tokens by lifetime receiving wallets.
+  /history/tokens/newest[?cursor=...]          Tokens by the block they were made in.
+  /history/tokens/maker/{address}[?cursor=...] Tokens a wallet launched or may issue.
+  /history/tokens/search?q={text}              Up to 25 tokens by ID, symbol or name.
+  /history/tokens/meta?ids={id,id,...}         Symbol, name and decimals of <= 25 IDs.
+  /history/token/{id}                          One token's record.
+  /history/token/{id}/moves[?cursor=...]       Its issues, sends and burns.
+  /history/pool/{id}/prices[?cursor=...]       A pool's replayed reserves.
+  /history/address/{address}/tokens[?cursor=...] The tokens a wallet has touched.
 
 Malformed pagination cursors return HTTP400. Cursors whose indexed snapshot
 changed or disappeared return HTTP410; restart pagination from its first page.
@@ -132,9 +142,11 @@ The checkpoint response includes public transaction membership/instructions;
 membership alone is not an execution-success receipt. Previously verified
 receipt outcomes are retained for unchanged records; newly indexed outcomes
 remain unknown until verified execution evidence is available. The background
-refresh now checks up to 4 unknown transactions (including older rows) within a
-4-second batch. A persisted descending cursor rotates past missing/invalid
-receipts rather than retrying only the newest entries. Each fixed local child
+refresh now checks up to 16 unknown transactions (including older rows) within a
+4-second batch: first those holding a token or pool instruction (up to 12),
+then up to 4 others. Each group has its own persisted descending cursor, which
+rotates past missing/invalid receipts rather than retrying only the newest
+entries, so token activity never stops the others being checked. Each fixed local child
 has a maximum 1-second wall deadline and bounded response bytes; it calls only
 getTransaction and that transaction's exact block-detail route on the SAME
 127.0.0.1:50008 node. No public input chooses an RPC host/method/source path.
@@ -201,11 +213,80 @@ summary unavailable (the route answers 503) and never fails the refresh or
 any other route; the next refresh rebuilds the summary from nothing in the
 same bounded steps. A failed refresh rolls the summary back with it.
 
+TOKEN TABLES (/history/tokens/..., /history/token/..., /history/pool/...)
+
+The refresh keeps two separate sets of token tables, each with its own
+metadata key, so a fault in one never clears the other.
+
+The WIRE tables (key tokens_wire_state) are counted from the archived
+transactions, decoded again from their stored bytes: every token issue, send
+and burn (token_move), running totals per token (token_activity), each
+wallet's tokens (address_token), every instruction to a pool whose creation
+is on the chain (pool_call), and each such pool's reserves replayed from its
+creation (pool_event, pool_replay). They are built behind a watermark like the
+daily summary, at most 20,000 blocks, 50,000 transactions and 2 seconds per
+refresh, and rebuilt from nothing after a fault, a version change or an
+unexpected revision. Only instructions whose outcome is confirmed change a
+wallet's tokens, the receiving-wallet counts or a pool's prices. A failed pool
+instruction is skipped. A pool waits at an instruction whose outcome is not yet
+known and goes on when the outcome arrives; it stops for good at a method whose
+effect is not documented (remove_liquidity among them) or that the rules
+cannot follow exactly. Token IDs outside A-Z, a-z, 0-9, "_" and "-" are counted
+(odd_ids) and left out. A reorganisation takes back each removed row from the
+running totals one by one; nothing is counted again from the start.
+
+The MIRROR tables (key tokens_mirror_state) hold what the node's own lists
+say: tokens (token_registry), pools (pool_registry, token_pool) and launches
+(launch). Before each refresh's writer transaction the service makes at most
+30 GET requests to the same host's 127.0.0.1:50008 node, within 2 seconds,
+3 seconds and 256 KiB each, with no proxy and no redirects: up to 12 reads of
+single tokens or contracts the chain has just named (token_queue), 15 pages of
+the token, pool and contract lists (10, 3 and 2), and 3 launches still open.
+Reads one share does not use pass to the next. One token is read by asking
+for the token after the ID just below it; a token the node does not have is
+remembered (token_absent) and not asked for again until the chain names it
+again later. A list page too big to read is asked again 10 rows at a time,
+then 1; a single row too big is recorded in token_unreadable and passed over.
+A whole pass over the three lists takes one refresh at today's size and about
+one to two hours at 64,000 tokens. The mirror is served once one pass has
+finished. A revision change never clears it; rows read above a reorganisation
+are read again. A change of TOKENS_MIRROR_VERSION builds a new generation
+beside the one being served, which stays served until the new one has
+finished a pass; the old rows are then removed, at most 10,000 a refresh.
+Names, symbols, the issuing rule and launch descriptions are stored cut to 64,
+20, 32 and 280 characters; rwa_metadata is kept only as a SHA-256 hash.
+
+Name search uses an SQLite FTS5 table with the trigram tokenizer
+(token_search), created only when a probe shows the host's SQLite has it.
+Without it the service opens all the same, coverage says search_mode
+"prefix", and search finds whole and starting words only. SQLite keeps five
+tables of its own beside token_search; they come and go with it.
+
+Each refresh adds at most about 4 seconds for all of this (2 for the node reads,
+2 for the wire tables), well inside the 120-second freshness bound.
+/history/coverage gains "tokens": {wire, mirror, search_mode}, status words and
+slots only. A token route whose tables are not ready answers HTTP503 with
+error.code "not_ready" and a "progress" object (status, complete_through_slot,
+tip_slot, swept_tokens, registry_count), without reading the tables. Each
+answer has the usual generation and coverage plus data, next, truncated and
+snapshot_tip, and says how far it was counted: counted_through_slot (wire)
+and swept_through_slot and cycle_started_slot (mirror). Requests have the
+same bounds as /history/accounts: 2 seconds, 5 million VM instructions, one
+row more than a page, a 4 MiB answer and 8 requests at once. Cursors carry
+their tip like every other route; a reorganisation makes them answer 410.
+
+Coverage and the kept tables' checks no longer count every block and
+transaction each refresh. SQLite triggers named running_* keep the counts in
+metadata rows named running:*, updated by every writer, the offline tools
+included. They may stay when going back: the earlier code checks tables, not
+triggers, and the counts stay true.
+
 COMPATIBILITY. The service opens an index written by either earlier version
 (the five original tables, or those plus the four daily-summary tables written
-by the not-yet-deployed daily-summary code) and adds what is missing: the four
-summary tables, account_first, and an index on addresses(signature). A summary
-already built is kept, not rebuilt. The offline history_index.py commands
+by the not-yet-deployed daily-summary code, or those plus account_first) and adds
+what is missing: the four summary tables, account_first, an index on
+addresses(signature), the fourteen token tables, the search table where SQLite
+allows it, and the counting triggers. Tables already built are kept, not rebuilt. The offline history_index.py commands
 (query, export and the rest) add none of these, so reading the step-1 backup
 with the new files leaves it usable by the earlier code. The EARLIER code cannot
 open an index the new service has touched: its table check refuses it
@@ -276,11 +357,67 @@ kept in step 2, and start it again:
 The index on addresses(signature) may stay: the earlier code checks tables, not
 indexes. Going forward again is steps 2 to 4; both kept tables rebuild from nothing.
 
+DEPLOYING THE TOKEN TABLES (owner step O2)
+
+1. Check the host's SQLite. The first line prints its version, the second
+   "trigram yes" when name search can find words inside names:
+     python3 -c "import sqlite3; print(sqlite3.sqlite_version)"
+     python3 -c "import sqlite3; d = sqlite3.connect(':memory:'); d.execute(\"CREATE VIRTUAL TABLE t USING fts5(a, tokenize='trigram')\"); print('trigram yes')"
+   If the second fails, deploy anyway: search then finds whole and starting
+   words only, and starts finding the rest after a later SQLite upgrade.
+2. Take a consistent backup as in step 1 above (a new file name, for example
+   index-before-tokens.sqlite3).
+3. Copy cloud_archive.py, history_index.py, wire.py, receipt_effects.py,
+   token_tables.py and token_fold.json into /opt/xeris/history-index, keeping
+   a copy of the files they replace. token_tables.py and token_fold.json are
+   new; the unit file is unchanged.
+4. Restart the unit and watch the token part of coverage:
+     sudo systemctl restart xeris-cloud-archive
+     curl -s http://127.0.0.1:56003/history/coverage | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["tokens"])'
+   "wire" says "ready" once its through_slot reaches tip_slot (about ten
+   refreshes on today's archive); "mirror" says "ready" after its first pass
+   (a refresh or two on Mainnet today). Then:
+     curl -s http://127.0.0.1:56003/history/tokens/newest | head -c 400
+     curl -s http://127.0.0.1:56003/history/token/xeris_usdc | head -c 600
+     curl -s http://127.0.0.1:56003/history/pool/xrs-xusdc-mainnet-v1/prices | head -c 400
+   The first lists both tokens; the second shows 4 confirmed issues and 1 burn
+   in "activity"; the third ends on the reserves the node reports now.
+5. On the reverse proxy, publish the new paths beside the other history routes,
+   GET only, with the same rate limit (skip this if it already forwards the
+   whole /history/ prefix):
+     /history/tokens/...  /history/token/...  /history/pool/...
+     /history/address/{address}/tokens
+   For nginx: location /history/tokens/ { limit_except GET { deny all; } proxy_pass http://127.0.0.1:56003; }
+   and the same for /history/token/ and /history/pool/; the address route is
+   already covered by /history/address/. Pass the query string on.
+6. The site needs nothing else: it asks for no token route until coverage
+   has "tokens", and leaves token sections out while a route is not ready.
+
+GOING BACK FROM THE TOKEN TABLES. Stop the service, remove the token tables on
+the SAME host (its SQLite made the search table), put back the files kept in
+step 3, and start it again. The search table goes first; SQLite removes its
+five tables with it:
+
+  sudo systemctl stop xeris-cloud-archive
+  sudo -u xeris-archive python3 - <<'EOF'
+import sqlite3
+d = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3")
+d.executescript("""DROP TABLE IF EXISTS token_search; DROP TABLE IF EXISTS token_move; DROP TABLE IF EXISTS token_activity; DROP TABLE IF EXISTS address_token; DROP TABLE IF EXISTS pool_call; DROP TABLE IF EXISTS pool_event; DROP TABLE IF EXISTS pool_replay; DROP TABLE IF EXISTS tokens_dirty; DROP TABLE IF EXISTS token_registry; DROP TABLE IF EXISTS pool_registry; DROP TABLE IF EXISTS token_pool; DROP TABLE IF EXISTS launch; DROP TABLE IF EXISTS token_absent; DROP TABLE IF EXISTS token_unreadable; DROP TABLE IF EXISTS token_queue; DELETE FROM metadata WHERE key IN ('tokens_wire_state','tokens_mirror_state','cloud_receipt_priority_cursor');""")
+print(sorted(r[0] for r in d.execute("SELECT name FROM sqlite_master WHERE type='table'")))
+d.close()
+EOF
+
+The list printed must be the ten tables the earlier code knows: addresses,
+account_first, blocks, daily, daily_blocks, daily_dirty, daily_signers,
+metadata, reorgs, transactions (and nothing named token_ or pool_). Going
+forward again is steps 3 and 4; both sets of token tables are built again.
+
 NETLIFY BLOBS
 
 The existing history-index export and integrity-checked Blob publisher remain
 the separate public immutable-copy path. Export from a consistent SQLite backup
 of the activated archive generation, preserving declared coverage/generation.
 No Blob credentials are loaded by this service. Exports do not include the
-daily summary; the stored-copy reader answers 503 for /daily. Do not replace the live network
+daily summary or the token tables; the stored-copy reader answers 503 for
+/daily and for every token route, before reading any stored file. Do not replace the live network
 identity check with an old static archive checkpoint by itself.

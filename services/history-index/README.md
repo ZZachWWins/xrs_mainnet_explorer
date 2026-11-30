@@ -128,6 +128,60 @@ Until the watermark reaches the tip, the route answers 503 with `error.code: "no
 without reading the table. A failure in this code never fails a refresh: it is rolled back,
 marked unavailable and rebuilt by the next refresh.
 
+## Token tables
+
+`token_tables.py` keeps the tokens' history for the site, in two parts with their own
+metadata keys, so neither can clear the other.
+
+- **Wire tables** (`tokens_wire_state`), counted from the archived transactions, whose
+  instructions are decoded again from their stored bytes: `token_move` (every issue, send
+  and burn, with its outcome), `token_activity` (running totals per token, including
+  lifetime receiving wallets), `address_token` (each wallet's tokens), `pool_call`,
+  `pool_event` and `pool_replay` (each pool created on the chain, replayed from its
+  confirmed instructions with the constant-product rule; it waits at an instruction whose
+  outcome is unknown and stops at a method whose effect is not documented), and
+  `tokens_dirty` (slots whose outcome arrived later). They are built like the daily summary,
+  behind a watermark, at most 20,000 blocks, 50,000 transactions and 2 seconds per refresh,
+  and rebuilt from nothing after a fault, a version change or an unexpected revision. Only
+  confirmed instructions change a wallet's tokens, receiving-wallet counts or prices. A
+  reorganisation takes back each removed row from the running totals.
+- **Mirror tables** (`tokens_mirror_state`), a copy of the node's own lists:
+  `token_registry`, `pool_registry`, `token_pool`, `launch`, with `token_absent`,
+  `token_unreadable` and `token_queue` beside them. Before each refresh's writer transaction
+  the service reads at most 30 answers from the same host's node within 2 seconds: single
+  tokens or contracts the chain has just named, the next pages of the token, pool and
+  contract lists, and launches still open. A revision change never clears the mirror; a
+  version change builds a new generation that is served only once it has finished a whole
+  pass.
+- `token_search`, an FTS5 trigram table over the folded ID, symbol and name, exists only
+  where SQLite has the trigram tokenizer; elsewhere coverage says `search_mode: "prefix"`.
+  `fold()` follows `token_fold.json`, the rule file the site's `src/token-fold.mjs` shares.
+
+Routes, each with the usual `generation` and `coverage` plus `data`, `next`, `truncated`
+and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` and
+`cycle_started_slot` (mirror):
+
+| Route | `data` |
+| --- | --- |
+| `/history/tokens/receivers[?cursor]` | 25 tokens by lifetime receiving wallets, then by ID |
+| `/history/tokens/newest[?cursor]` | 25 tokens by `created_slot`, newest first |
+| `/history/tokens/maker/<address>[?cursor]` | tokens whose launch creator or mint authority is the address |
+| `/history/tokens/search?q=` | up to 25: exact ID, exact folded symbol, prefixes, then trigram substrings; `more` when cut |
+| `/history/tokens/meta?ids=a,b` | `{token_id, symbol, name, decimals, read_at_slot}` for up to 25 IDs |
+| `/history/token/<id>` | the registry row with `activity`, `launch`, up to 20 `pools`, `pool_count`, `pools_complete`, `same_symbol_count`, `maker_count`, `created_time_ms` |
+| `/history/token/<id>/moves[?cursor]` | 25 moves, newest first |
+| `/history/pool/<id>/prices[?cursor]` | 500 replayed reserves, newest first, and `replay` |
+| `/history/address/<address>/tokens[?cursor]` | 10 tokens by first touch, newest first, and `total` (up to 1,001) |
+
+Counts that could grow without end stop at 1,001 (meaning "more than 1,000"). A route
+whose tables are not ready answers 503 `not_ready` with `progress` and reads nothing; the
+stored Blobs copy answers 503 for every token route. `/history/coverage` carries
+`tokens: {wire, mirror, search_mode}`. The daily summary keeps the 1,000 busiest tokens
+of each day in `token_transfers`; every transfer is still counted in `kinds`. The refresh
+checks up to 16 outcomes, token and pool instructions first. Coverage and the kept tables'
+checks read running counts that SQLite triggers (`running_*`) keep in metadata, instead
+of counting the whole history each refresh.
+
 ## Serving
 
 The loopback server answers each request on its own thread with its own read-only SQLite
@@ -141,10 +195,12 @@ either the connection is closed and its slot given back. Every route keeps its o
 ## Table check
 
 `Index` accepts an index with exactly the original five tables, those plus the four
-summary tables (as written by the service before `account_first` existed), or those plus
-`account_first`; anything else is still refused. Only `Index(path, daily=True)`, which the
-cloud refresh uses, creates the summary and first-recorded tables (and an index on
-`addresses(signature)`), so the offline commands here leave a file without them as it is.
+summary tables (as written by the service before `account_first` existed), those plus
+`account_first`, those plus the fourteen token tables, or those plus `token_search` and
+its five SQLite tables; anything else is still refused. Only `Index(path, daily=True)`,
+which the cloud refresh uses, creates the summary, first-recorded and token tables (and an
+index on `addresses(signature)` and the counting triggers), so the offline commands here
+leave a file without them as it is.
 The earlier code refuses an index the cloud service has opened. CLOUD-OPERATIONS.txt has
 the redeploy steps, the reverse-proxy line, and the command that removes the kept tables
 before going back to the earlier code.
@@ -306,6 +362,8 @@ From the repository root the same suites are
 `python3 -B -m unittest discover -s services/history-index -p 'test_*.py'` and
 `node --test services/history-index/*.test.mjs`; `npm test` covers the Function, the
 stored-copy reader and the browser client, including the daily route.
+`test_cloud_tokens.py` covers the token tables and routes, including a 50,000-transaction
+burst and a search over 1,000,000 tokens (about 30 seconds and 400 MB of temporary disk).
 
 Tests use temporary synthetic public data/in-memory storage, without connecting to
 nodes or Netlify. They cover wire/Merkle/header integrity, receipt identity,
