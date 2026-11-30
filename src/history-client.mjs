@@ -35,6 +35,8 @@ function base58Size(id,expected){
 const holdable={block:id=>/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))||HASH.test(id),
   transaction:id=>base58Size(id,64),address:id=>base58Size(id,32)};
 const RECORD_PATH=/^\/(block|transaction|address)\/([^/?]+)/;
+// Token routes as this client asks for them (q is written the way URLSearchParams writes it).
+const TOKEN_PATH=/^\/(?:tokens\/(?:receivers|newest|maker\/[^/?]+)(?:\?cursor=[A-Za-z0-9_-]+)?|tokens\/search\?q=[A-Za-z0-9%+._*-]{1,1024}|tokens\/meta\?ids=[A-Za-z0-9_,-]{1,1024}|token\/[^/?]+|(?:token\/[^/?]+\/moves|pool\/[^/?]+\/prices|address\/[^/?]+\/tokens)(?:\?cursor=[A-Za-z0-9_-]+)?)$/;
 const retryAfterMilliseconds=(value,clock)=>{if(typeof value!=='string'||value.length>128)return 0;
   const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-clock;
   // A reader would not wait longer than a minute; a larger value from upstream is not obeyed.
@@ -324,11 +326,14 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     return{...stored.value,coverage:{...stored.value.coverage,stale:true,snapshot_age_ms:age}}};
   async function read(path,{persist=true,check=null}={}) {
     if(network!=='mainnet') throw new HistoryError('DISABLED','Historical archive is available on Mainnet. Testnet remains selected.');
-    if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily') throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
+    if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily'
+      &&!TOKEN_PATH.test(path)) throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
     const target=RECORD_PATH.exec(path);
     if(target&&!holdable[target[1]](target[2]))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.');
     const notBefore=retryNotBefore.get(path)||0;
     if(notBefore>now()){
+      // Still being counted: said again until the wait the archive asked for has passed.
+      if(retryFailures.get(path)?.code==='NOT_READY')throw retryFailures.get(path);
       const fallback=retained(path);if(fallback)return fallback;
       throw retryFailures.get(path)||new HistoryError('UNAVAILABLE','Historical archive is temporarily unavailable.',{retryAfterMs:notBefore-now()});
     }
@@ -353,6 +358,10 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       if(!response.ok){
         if(response.status===404&&body.coverage){validateCoverage(body);throw new HistoryError('NOT_INDEXED','No matching record in this archive generation.',body);}
         const retryAfterMs=response.status===429||response.status===503?retryAfterMilliseconds(response.headers.get('retry-after'),now()):0;
+        // An archive older than its token routes, and a token table still being counted.
+        if(response.status===404&&body?.error?.code==='not_deployed')throw new HistoryError('NOT_DEPLOYED','The archive does not serve this route yet.',{status:404});
+        if(response.status===503&&body?.error?.code==='not_ready'&&validTokenProgress(body.progress))
+          throw Object.assign(new HistoryError('NOT_READY','This part of the archive is still being counted.',{retryAfterMs,status:503}),{progress:body.progress});
         // Should the archive's rules ever be stricter than the check above, a refused record or
         // address identifier is still "not found". A refused list cursor stays an error.
         if(response.status===400&&target&&!path.includes('?'))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.',{status:400});
@@ -361,13 +370,74 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       // A checked answer only is kept, so a retained copy is never a malformed one.
       validateCoverage(body);if(check)check(body);retryNotBefore.delete(path);retryFailures.delete(path);if(persist)remember(path,body);return body;
     }catch(error){if(reader)void reader.cancel().catch(()=>{});const failure=error instanceof HistoryError?error:new HistoryError('UNAVAILABLE','Historical archive is not published or is temporarily unavailable.');
-      if(failure.code==='UNAVAILABLE'&&failure.retryAfterMs>0){retryNotBefore.set(path,now()+failure.retryAfterMs);retryFailures.set(path,failure)}
+      if(['UNAVAILABLE','NOT_READY'].includes(failure.code)&&failure.retryAfterMs>0){retryNotBefore.set(path,now()+failure.retryAfterMs);retryFailures.set(path,failure)}
       const fallback=failure.code==='UNAVAILABLE'?retained(path):null;if(fallback)return fallback;throw failure;}
     finally{clearTimeout(timer);}
   }
   const id=value=>{if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(value))throw new HistoryError('INVALID_REQUEST','Invalid history identifier.');return value;};
+  // Token routes are asked for only once /coverage has shown the archive serves them
+  // (`coverage.tokens`). A fresh answer from the archive itself settles it for the visit;
+  // a kept or stored copy is trusted for a minute only. An archive that answers a token
+  // route with not_deployed is not asked again during the visit.
+  let tokenGate=null,tokenGateRead=null,notDeployed=false,metaCoverage=null;const metaKept=new Map();
+  const learnTokens=body=>{const c=body?.coverage;if(!c)return;
+    tokenGate={available:validTokenCoverage(c.tokens),settled:c.source!=='blobs'&&c.stale!==true,until:now()+60_000};};
+  async function tokenRoutesAvailable(){
+    if(network!=='mainnet'||notDeployed)return false;
+    if(tokenGate&&(tokenGate.settled||tokenGate.until>now()))return tokenGate.available;
+    tokenGateRead??=read('/coverage').then(learnTokens,()=>{tokenGate={available:false,settled:false,until:now()+60_000};}).finally(()=>{tokenGateRead=null;});
+    await tokenGateRead;return !notDeployed&&tokenGate.available;
+  }
+  const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
+  const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
+  const tokenIdArgument=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+  // One read of a token route: {data,next,coverage,…}, {notReady:{through,tip}}, or null
+  // whenever the archive cannot answer it (never an error a page has to catch).
+  async function tokenRead(kind,path,request={},{persist=false}={}){
+    if(path===null||!await tokenRoutesAvailable())return null;
+    try{
+      const value=validateTokenAnswer(kind,await read(path,{persist,check:body=>validateTokenAnswer(kind,body,request)}),request);
+      const answer={data:value.data,next:value.cursor??null,coverage:value.coverage};
+      for(const key of ['counted_through_slot','swept_through_slot','cycle_started_slot','snapshot_tip','more','search_mode','total','replay'])
+        if(value[key]!==undefined)answer[key]=value[key];
+      return answer;
+    }catch(error){
+      if(error?.code==='NOT_READY')return{notReady:{through:error.progress.complete_through_slot??null,tip:error.progress.tip_slot??null}};
+      if(error?.code==='NOT_DEPLOYED')notDeployed=true;
+      return null;
+    }
+  }
+  const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
-    readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await read('/coverage');return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
+    readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await read('/coverage');learnTokens(value);return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
+    tokenRoutesAvailable,
+    tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
+    tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
+    tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),
+    // Spelled once, the way the Function shares it: one leading "$" and outer spaces dropped, NFKC.
+    tokenSearch:query=>{const text=tokenSearchText(query,{loose:true});
+      return text===null?Promise.resolve(null):tokenRead('tokens/search','/tokens/search?'+new URLSearchParams({q:text}));},
+    // Names, symbols and decimals of up to 25 tokens a read; answers are kept for the visit.
+    tokenMeta:async ids=>{
+      if(!Array.isArray(ids))return null;
+      const wanted=[...new Set(ids.filter(tokenIdArgument))],missing=wanted.filter(key=>!metaKept.has(key)).sort();
+      // At most 25 IDs and 1,024 characters a read.
+      const parts=[];for(const key of missing){const last=parts.at(-1);
+        if(last&&last.length<25&&last.join(',').length+1+key.length<=1024)last.push(key);else parts.push([key]);}
+      let coverage=metaCoverage;
+      for(const part of parts){
+        const answer=await tokenRead('tokens/meta','/tokens/meta?ids='+part.join(','),{ids:part});
+        if(!answer||answer.notReady)return answer;
+        coverage=metaCoverage=answer.coverage;
+        for(const row of answer.data){if(metaKept.size>=5000)metaKept.delete(metaKept.keys().next().value);metaKept.set(row.token_id,row);}
+      }
+      if(!parts.length&&!await tokenRoutesAvailable())return null;
+      return{data:wanted.filter(key=>metaKept.has(key)).map(key=>metaKept.get(key)),next:null,coverage};
+    },
+    tokenRecord:tokenId=>tokenIdArgument(tokenId)?tokenRead('token','/token/'+tokenId,{id:tokenId},{persist:true}):Promise.resolve(null),
+    tokenMoves:(tokenId,cursor=null)=>tokenIdArgument(tokenId)?listed('token/moves','/token/'+tokenId+'/moves',cursor,{id:tokenId}):Promise.resolve(null),
+    poolPrices:(poolId,cursor=null)=>tokenIdArgument(poolId)?listed('pool/prices','/pool/'+poolId+'/prices',cursor,{id:poolId}):Promise.resolve(null),
+    addressTokens:(address,cursor=null)=>tokenAddress(address)?listed('address/tokens','/address/'+address+'/tokens',cursor,{id:address}):Promise.resolve(null),
     page:async(kind,cursor=null,address=null)=>{
       if(!['blocks','transactions','address'].includes(kind)||cursor!==null&&(typeof cursor!=='string'||cursor.length>1024||!/^[A-Za-z0-9_-]+$/.test(cursor)))throw new HistoryError('INVALID_REQUEST','Invalid history page.');
       // A cursor embeds the archive tip, so a page under one is never asked for again: not stored.

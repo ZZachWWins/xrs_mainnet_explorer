@@ -334,3 +334,155 @@ test('the validator returns a clean copy and refuses rows that only look right',
   const lone = structuredClone(body); lone.data[0].name = 'bad \ud800 text';
   assert.throws(() => validateTokenAnswer('tokens/receivers', lone), error => error.code === 'INVALID_ARCHIVE');
 });
+
+// ---- The browser client ----
+// A client whose requests go through the real Function to a stand-in archive.
+function browser(serve, {network = 'mainnet', storage = null, clock = () => now} = {}) {
+  const asked = [], {handle, urls} = fn(serve);
+  const client = createHistoryClient(network, {cacheStorage: storage, now: clock, fetchImpl: async path => {
+    asked.push(path.replace('/.netlify/functions/history', '')); return handle(new Request('https://explorer.example' + path));
+  }});
+  return {client, asked, urls};
+}
+const tokenMethods = client => [client.tokensByReceivers(), client.tokensNewest(), client.tokensByMaker(ADDRESS), client.tokenSearch('MVMNT'),
+  client.tokenMeta(['xeris_usdc', 'lp_mvmnt_764612']), client.tokenRecord('lp_mvmnt_764612'), client.tokenMoves('lp_mvmnt_764612'),
+  client.poolPrices('xrs-xusdc-mainnet-v1'), client.addressTokens(ADDRESS)];
+const withoutTokens = path => path === '/coverage' ? reply({generation, coverage: coverage(null), data: null}) : archive()(path);
+
+test('while coverage has no tokens part, every token method is null after one coverage read and nothing else', async () => {
+  const {client, asked} = browser(withoutTokens);
+  assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));
+  assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));
+  assert.equal(await client.tokenRoutesAvailable(), false);
+  assert.deepEqual(asked, ['/coverage']);
+  // A coverage read the page already made settles it too: no second coverage read.
+  const other = browser(withoutTokens);
+  assert.equal((await other.client.readiness()).ready, true);
+  assert.deepEqual(await Promise.all(tokenMethods(other.client)), Array(9).fill(null));
+  assert.deepEqual(other.asked, ['/coverage']);
+});
+
+test('Testnet never asks: every token method is null at once', async () => {
+  const {client, asked} = browser(archive(), {network: 'testnet'});
+  assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));
+  assert.equal(await client.tokenRoutesAvailable(), false);
+  assert.deepEqual(asked, []);
+});
+
+test('with token routes served, each method resolves to data, next and coverage', async () => {
+  const {client, asked} = browser(archive());
+  const [receivers, newest, maker, search, meta, held, moves, prices, wallet] = await Promise.all(tokenMethods(client));
+  assert.deepEqual(receivers.data.map(row => row.token_id), ['lp_mvmnt_764612', 'xeris_usdc']);
+  assert.equal(typeof receivers.next, 'string');
+  assert.equal(receivers.coverage.chain_id, chain);
+  assert.equal(receivers.swept_through_slot, 4990);
+  assert.equal(newest.next, null);
+  assert.equal(maker.data.length, 1);
+  assert.equal(search.more, false);
+  assert.deepEqual(meta.data.map(row => row.symbol), ['xUSDC']);
+  assert.equal(held.data.token.token_id, 'lp_mvmnt_764612');
+  assert.equal(held.data.pools_complete, true);
+  assert.equal(moves.counted_through_slot, 5000);
+  assert.equal(prices.replay.status, 'running');
+  assert.equal(wallet.total, 2);
+  assert.equal(await client.tokenRoutesAvailable(), true);
+  assert.equal(asked.filter(path => path === '/coverage').length, 1);
+  // The next page goes with the cursor the first page gave.
+  await client.tokensByReceivers(receivers.next);
+  assert.equal(asked.at(-1), '/tokens/receivers?cursor=' + receivers.next);
+});
+
+test('an archive older than its token routes makes every method null, and it is not asked again in the visit', async () => {
+  let reads = 0;
+  const {client, asked} = browser(path => { reads++; return path === '/coverage' ? reply({generation, coverage: coverage(), data: null}) : reply({error: 'Unknown history endpoint'}, 404); });
+  assert.equal(await client.tokensNewest(), null);
+  const after = reads;
+  assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));
+  assert.equal(await client.tokenRoutesAvailable(), false);
+  assert.equal(reads, after);
+  assert.deepEqual(asked, ['/coverage', '/tokens/newest']);
+});
+
+test('a table still being counted gives notReady with how far it has come, and is not asked again before the wait', async () => {
+  let clock = now, reads = 0;
+  const progress = {status: 'building', complete_through_slot: 4000, tip_slot: 5000, swept_tokens: 3, registry_count: 2};
+  const {client} = browser(path => { if (path === '/coverage') return reply({generation, coverage: coverage(), data: null}); reads++;
+    return reply({generation, coverage: coverage(), data: null, progress, error: {code: 'not_ready'}}, 503, {'retry-after': '10'}); }, {clock: () => clock});
+  assert.deepEqual(await client.tokenRecord('lp_mvmnt_764612'), {notReady: {through: 4000, tip: 5000}});
+  assert.deepEqual(await client.tokenRecord('lp_mvmnt_764612'), {notReady: {through: 4000, tip: 5000}});
+  assert.equal(reads, 1);
+  clock += 11_000;
+  await client.tokenRecord('lp_mvmnt_764612');
+  assert.equal(reads, 2);
+});
+
+test('an outage, a wrong shape or a missing token is null, never an error the page has to catch', async () => {
+  const withCoverage = answer => path => path === '/coverage' ? reply({generation, coverage: coverage(), data: null}) : answer();
+  for (const serve of [withCoverage(() => reply({error: 'Archive busy'}, 503)), withCoverage(() => reply(envelope([{token_id: 1}]))),
+    withCoverage(() => reply({generation, coverage: coverage(), data: null}, 404)), path => path === '/coverage' ? reply({error: 'down'}, 503) : archive()(path)]) {
+    const {client} = browser(serve);
+    assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));
+  }
+});
+
+test('arguments the archive could never hold are null without a request', async () => {
+  const {client, asked} = browser(archive());
+  for (const answer of [client.tokenRecord('xeris usdc'), client.tokenRecord('a'.repeat(129)), client.tokenMoves('lp_mvmnt_764612', 'bad cursor'),
+    client.tokensByMaker(ADDRESS.slice(0, -1)), client.addressTokens('xeris_usdc'), client.tokenSearch('a/b'), client.tokenSearch(''),
+    client.tokenMeta('xeris_usdc'), client.poolPrices(null)]) assert.equal(await answer, null);
+  assert.deepEqual(asked, []);
+});
+
+test('a search is sent spelled the one way the CDN shares it: no leading $, outer spaces dropped, NFKC', async () => {
+  const {client, asked, urls} = browser(path => path.startsWith('/tokens/search') ? reply(envelope([], {more: false})) : archive()(path));
+  for (const q of ['$MVMNT', ' ＸＲＳ ', 'Wrapped XRS', 'ペペ']) assert.deepEqual((await client.tokenSearch(q)).data, [], q);
+  assert.deepEqual(asked.slice(1), ['/tokens/search?q=MVMNT', '/tokens/search?q=XRS', '/tokens/search?q=Wrapped+XRS', '/tokens/search?q=%E3%83%9A%E3%83%9A']);
+  assert.equal(urls.length, 5);
+});
+
+test('names of tokens are read 25 at a time and kept for the visit', async () => {
+  const ids = Array.from({length: 30}, (_, n) => 'tok_' + String(n).padStart(2, '0'));
+  const meta = token_id => ({token_id, symbol: 'T' + token_id.slice(4), name: 'Token ' + token_id.slice(4), decimals: 6, read_at_slot: 4990});
+  const {client, asked} = browser(path => {
+    if (path === '/coverage') return reply({generation, coverage: coverage(), data: null});
+    const wanted = new URL('https://x.invalid' + path).searchParams.get('ids').split(',');
+    return reply(envelope(wanted.filter(id => id !== 'tok_29').map(meta)));
+  });
+  const first = await client.tokenMeta([...ids, ids[0], 'bad id']);
+  assert.equal(first.data.length, 29);
+  assert.deepEqual(asked.slice(1).map(path => path.split('=')[1].split(',').length), [25, 5]);
+  const second = await client.tokenMeta(ids.slice(0, 10));
+  assert.equal(second.data.length, 10);
+  assert.equal(second.coverage.chain_id, chain);
+  assert.equal(asked.length, 3);
+  // A token the archive did not know is asked for again (it may be new), alone.
+  await client.tokenMeta(['tok_29', 'tok_01']);
+  assert.deepEqual(asked.slice(3), ['/tokens/meta?ids=tok_29']);
+  // Long IDs: a read stays within 1,024 characters.
+  const long = Array.from({length: 10}, (_, n) => String(n).repeat(128));
+  const other = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(), data: null}) : reply(envelope([])));
+  assert.deepEqual((await other.client.tokenMeta(long)).data, []);
+  assert.ok(other.asked.slice(1).every(path => path.length - '/tokens/meta?ids='.length <= 1024));
+  assert.equal(other.asked.length, 1 + 2);
+});
+
+test('first pages and records are kept for a later outage; later pages, searches and names are not', async () => {
+  const storage = memoryStorage();
+  let up = true;
+  const {client} = browser(path => up ? archive()(path) : Promise.reject(Error('offline fixture')), {storage});
+  const first = await client.tokensByReceivers();
+  await client.tokensByReceivers(first.next).catch(() => {});
+  await client.tokenRecord('lp_mvmnt_764612');
+  await client.tokenSearch('MVMNT');
+  await client.tokenMeta(['xeris_usdc']);
+  const kept = [...storage.values.keys()].filter(key => key.startsWith('xeris:explorer:history:v1:')).map(key => decodeURIComponent(key.slice(26))).sort();
+  assert.deepEqual(kept, ['/coverage', '/token/lp_mvmnt_764612', '/tokens/receivers']);
+  up = false;
+  const retained = await client.tokenRecord('lp_mvmnt_764612');
+  assert.equal(retained.coverage.stale, true);
+  assert.equal(retained.data.token.token_id, 'lp_mvmnt_764612');
+  assert.equal(await client.tokenSearch('XRS'), null);
+});
+const memoryStorage = () => { const values = new Map(); return {values, getItem: key => values.has(key) ? values.get(key) : null,
+  setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key), get length() { return values.size; },
+  key: i => [...values.keys()][i] ?? null}; };
