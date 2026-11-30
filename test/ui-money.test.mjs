@@ -16,6 +16,9 @@ import {rawUnits, compactUSD} from '../src/network.mjs';
 import * as loaders from '../src/view-loaders.mjs';
 
 // Read as these patches left it: the number writer's patches (ui_numbers.py, tested in ui-numbers.test.mjs) come after them.
+// These tests read the bundle as it is before the number patches, where a bare count still goes through the
+// machine's own toLocaleString(). The expected figure is written the same way, whatever language the machine is set to.
+const DEVICE_ZERO = (0).toLocaleString();
 const bundle = beforeNumberPatches(readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8'));
 const start = bundle.indexOf('function XerisNativeAmount('), end = bundle.indexOf('function hv(){', start);
 assert.ok(start >= 0 && end > start, 'build the explorer before running these tests');
@@ -396,7 +399,7 @@ test('network figures put price and market cap in the reader\'s currency and val
     const card = nodes(tree, node => node.type === 'section' && /Supply and value/.test(text(node))); assert.equal(card.length, 1);
     const rows = nodes(card[0], node => node.props.className === 'flex justify-between items-center').map(row => inside(row).map(tidy));
     assert.deepEqual(rows, [['XRS price', '$0.01423'], ['Market cap', 'micros-2873436208402'], ['Circulating supply', '201,873,234 XRS'], ['Total supply', '—'],
-      ['Total staked', '3,000 XRS value-of-3000000000000'], ['Registered validators', '0']]);
+      ['Total staked', '3,000 XRS value-of-3000000000000'], ['Registered validators', DEVICE_ZERO]]);
     // "Market cap" is the one label on the page with a help mark.
     assert.deepEqual(terms(tree), ['market-cap']); assert.deepEqual(marked(tree, 'term-marker').map(text), ['Market cap']); assert.equal(marked(tree, 'hint-marker').length, 0);
     assert.doesNotMatch(text(tree), NOTES);
@@ -526,7 +529,8 @@ test('with the real money module a value reads like the amount beside it: the cu
   try {
     network.render(); const tree = await network.settled();
     assert.deepEqual(shown(tree), ['$0.01423', '$2.87M', '$1.42M']);
-    assert.match(tidy(tree), /XRS price \$0\.01423 Market cap \? \$2\.87M Circulating supply 201,873,234 XRS Total supply — Total staked 100,000,000 XRS \$1\.42M Registered validators 0/);
+    assert.match(tidy(tree), /XRS price \$0\.01423 Market cap \? \$2\.87M Circulating supply 201,873,234 XRS Total supply — Total staked 100,000,000 XRS \$1\.42M Registered validators /);
+    assert.ok(tidy(tree).includes('Registered validators ' + DEVICE_ZERO));
     assert.deepEqual(withClass(tree, 'glossary-term').map(node => tidy(node).replace(/ \?$/, '')), ['Market cap']); assert.equal(withClass(tree, 'glossary-button').length, 1);
     assert.doesNotMatch(text(tree), NOTES);
   } finally { network.dispose(); }

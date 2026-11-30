@@ -124,7 +124,8 @@ export function createTheme({core = globalThis.XerisThemeCore, storage = null, n
     const at = Math.round(ms / 60_000) * 60_000;
     if (!Number.isFinite(at)) return '';
     const format = (tag, zone, value) => new Intl.DateTimeFormat(tag, {hour: 'numeric', minute: '2-digit', timeZone: zone}).format(new Date(value));
-    for (const tag of [attempt(() => typeof locale === 'function' ? locale() : locale, undefined), 'en-US']) {
+    // Only a real locale name is tried: anything else would make Intl fall back to the device's own locale without saying so.
+    for (const tag of [attempt(() => typeof locale === 'function' ? locale() : locale, undefined), 'en-US'].filter(tag => typeof tag === 'string' && tag)) {
       // A zone name Intl does not know still has a UTC offset to tell the time by; failing both, the device's own zone.
       const text = attempt(() => typeof env.timeZone === 'string' ? format(tag, env.timeZone, at) : '', '')
         || attempt(() => Number.isFinite(env.offsetMinutes) ? format(tag, 'UTC', at + env.offsetMinutes * 60_000) : '', '')

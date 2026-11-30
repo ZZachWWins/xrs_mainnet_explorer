@@ -409,6 +409,31 @@ test('a wallet whose sources are both unreachable shows an error with retry, nev
   } finally { ui.dispose(); }
 });
 
+test('a page of transactions that fails to load hands the keyboard to the page content when its pager goes', async () => {
+  // 60 transactions, 25 to a page; the archive answers the first hundred and then stops answering.
+  const records = Array.from({length: 130}, (_, index) => archived(index + 1, 990 - index));
+  let failing = false;
+  const base = archiveClient(records);
+  const client = {...base, page: async (kind, cursor, address) => { if (failing && cursor) throw Object.assign(new Error('down'), {code: 'UNAVAILABLE'}); return base.page(kind, cursor, address); },
+    record: async (kind, slot) => ({data: {slot, poh_timestamp: Date.UTC(2026, 10, 28, 12, 0, 0) + slot * 1000}})};
+  const blockTimes = createBlockTimes({...fast, readers: [async slot => (await client.record('block', slot)).data.poh_timestamp]});
+  const original = globalThis.document, focused = [], body = {}, pressed = {isConnected: true}; let active = body;
+  globalThis.document = {body, hidden: false, get activeElement() { return active; }, getElementById: id => { assert.equal(id, 'explorer-content'); return {focus: options => focused.push(options)}; }};
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api: liveApi([]), blockTimes}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    let tree = await ui.ready();
+    const next = () => find(tree, n => n.type === 'button' && text(n) === 'Next' && !n.props['aria-disabled'])[0];
+    // A page that loads keeps its pager, so focus stays on the pressed button and nothing is moved.
+    active = pressed; next().props.onClick(); tree = await ui.ready();
+    assert.match(text(tree), /Showing 26–50 /); assert.deepEqual(focused, []);
+    // Walk to the end of the first hundred; the next page needs the archive again, and it fails.
+    for (let step = 0; step < 2; step++) { next().props.onClick(); tree = await ui.ready(); }
+    failing = true; next().props.onClick(); pressed.isConnected = false; active = body; tree = await ui.ready();
+    assert.match(text(tree), /Transactions could not be loaded/); assert.equal(find(tree, n => n.type === 'nav').length, 0);
+    assert.deepEqual(focused, [{preventScroll: true}], 'focus goes to the page content, once');
+  } finally { ui.dispose(); if (original === undefined) delete globalThis.document; else globalThis.document = original; }
+});
+
 test('built explorer times every list and embeds the complete activity panel in the wallet page', async () => {
   const bundle = await readFile(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
   assert.doesNotMatch(bundle, /poh_timestamp\)\.toLocaleTimeString|timestamp\)\.toLocaleTimeString/);

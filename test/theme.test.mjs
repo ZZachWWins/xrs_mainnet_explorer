@@ -642,7 +642,8 @@ test('the status line is short and plain, and only calls a time sunrise or sunse
   assert.match(at(Date.UTC(2026, 11, 21, 3, 0), {timeZone: 'Asia/Tokyo', offsetMinutes: 540}).describe(), /^Auto · light until sunset, about 4:31\sPM$/);
   assert.equal(at(AFTERNOON, {locale: () => 'de-DE'}).describe(), 'Auto · light until sunset, about 16:32');
   assert.equal(at(AFTERNOON, {locale: 'en-GB'}).describe(), 'Auto · light until sunset, about 16:32');
-  for (const locale of [() => { throw new Error('no locale'); }, () => 'not a locale!', () => 42, null]) assert.match(at(AFTERNOON, {locale}).describe(), /^Auto · light until sunset, about (4:32\sPM|16:32)$/);
+  // A locale that cannot be used gives the English time, never the test machine's own way of writing it.
+  for (const locale of [() => { throw new Error('no locale'); }, () => 'not a locale!', () => 42, null]) assert.match(at(AFTERNOON, {locale}).describe(), /^Auto · light until sunset, about 4:32\sPM$/);
   // Zone unknown: the switch is by the clock (here India's offset), and no sunrise or sunset is claimed.
   const unknown = at(Date.UTC(2026, 5, 21, 6, 30), {timeZone: 'Mars/Olympus', offsetMinutes: 330});
   assert.match(unknown.describe(), /^Auto · light until 6:\d\d\sPM$/); assert.equal(unknown.schedule().source, 'offset');

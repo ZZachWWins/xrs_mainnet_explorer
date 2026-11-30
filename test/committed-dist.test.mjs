@@ -1,6 +1,7 @@
-// The committed dist/ must be exactly what build.py writes. Most tests read the committed
-// dist/, and Netlify publishes what build.py writes; if the two differ, the site would
-// publish files no test has run against. Netlify runs this suite before it builds.
+// Locally, most tests read the committed dist/, so it must be exactly what build.py writes:
+// run python3 build.py and commit dist/ whenever this fails. On Netlify the command builds
+// first and then runs this suite against that build, so there this check only confirms that
+// the build gives the same files every time; it does not guard the committed dist/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
