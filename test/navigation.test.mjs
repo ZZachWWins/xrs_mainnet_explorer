@@ -31,6 +31,19 @@ function navigationHarness(pathname='/',network='testnet') {
 function nodes(tree,predicate){return tree&&typeof tree==='object'?[...(predicate(tree)?[tree]:[]),...(tree.children||[]).flatMap(child=>nodes(child,predicate))]:[];}
 const one=(tree,predicate)=>{const result=nodes(tree,predicate);assert.equal(result.length,1);return result[0];};
 const click=(detail=0,extra={})=>({button:0,detail,...extra});
+test('a pool page lights Pools when it was opened from Pools or is the price pool; any other contract lights Contracts',()=>{
+  const pool='/contract/xrs-xusdc-mainnet-v1',other='/contract/some-other-contract';
+  assert.equal(activeSection(pool),'/pools');assert.equal(activeSection(pool,{from:'pools'}),'/pools');
+  // Opened from the Contracts list, the same page belongs to Contracts, as its own back link says.
+  assert.equal(activeSection(pool,{from:'contracts'}),'/contracts');
+  assert.equal(activeSection(other),'/contracts');assert.equal(activeSection(other,{from:'contracts'}),'/contracts');
+  assert.equal(activeSection(other,{from:'pools'}),'/pools');
+  for(const odd of [undefined,null,7,'elsewhere',{}])assert.equal(activeSection(other,{from:odd}),'/contracts');
+  // The header reads where the page was opened from off the link that led there.
+  const harness=navigationHarness(other,'mainnet');harness.location.state={from:'pools'};
+  const lit=nodes(harness.render(),node=>node.type==='Link'&&node.props['aria-current']);
+  assert.deepEqual(lit.map(node=>[node.props.to,node.props['aria-current']]),[['/pools','location']]);
+});
 test('detail routes retain section context without claiming a parent link is the current page',()=>{
   for(const [path,section] of [['/block/27201','/'],['/tx/signature','/transactions'],['/account/owner','/balances'],['/token/xeris_usdc','/tokens'],['/contract/pool','/contracts'],['/pools','/pools'],['/stats','/stats'],['/unknown',null]]) {
     assert.equal(activeSection(path),section);

@@ -18,6 +18,9 @@ const RANGES = Object.freeze([['7d', '7 days'], ['30d', '30 days'], ['90d', '90 
 const EVENTS = Object.freeze({pool_created: 'Pool created', liquidity_added: 'Liquidity added', swap: 'Swap'});
 const MAX_HOLDERS_SHOWN = 100;
 
+/** True when the node answered that it does not hold a record, as opposed to not answering (as the history pages tell them apart). */
+const notHeld = error => error?.retryable !== true && (['RECORD_UNAVAILABLE', 'RECORD_MISMATCH', 'INVALID_IDENTIFIER', 'NOT_FOUND'].includes(error?.code) || error?.status === 404);
+
 /**
  * What each kind of contract is, in plain words. The node names a kind in code ("Swap",
  * "PqKeyRegistry"); a kind not listed here is written out from that name in sentence case.
@@ -41,7 +44,7 @@ export const MARKET_TEXT = Object.freeze([
   'Every change to what this pool holds, newest first.', 'Reserves changed', 'Pool created', 'Liquidity added', 'Swap',
   'Contract state as the node reports it', 'This range could not be loaded.', 'Copy token ID', 'Copy contract ID',
   'Loading…', 'Try again', 'The network could not be reached.', 'Tokens could not be loaded', 'This token could not be loaded',
-  'Pools could not be loaded', 'Contracts could not be loaded', 'This contract could not be loaded', 'Token not found',
+  'Pools could not be loaded', 'Contracts could not be loaded', 'This contract could not be loaded', 'Token not found', 'Contract not found',
   'No tokens yet', 'No pools yet', 'No contracts yet', 'Liquidity pool', 'Post-quantum key registry', 'Time lock', 'Escrow',
   'Vesting', 'Shared wallet', 'Contract', 'Range', '7 days', '30 days', '90 days', 'All',
   'Use the left and right arrow keys to move between points. Press Escape to clear.',
@@ -178,13 +181,52 @@ export function heldIndex(xs, x) {
   return found;
 }
 
-/** The level-then-jump path of a price that holds until it changes, ending level at `right`. */
-export function stepPath(xs, ys, right) {
+/**
+ * True when nobody watched the pool between two samples and the price differs on either side,
+ * so the change could have come at any moment in that stretch (the price history's gapBefore).
+ */
+export function unwatched(previous, next) {
+  if (next?.gapBefore !== true) return false;
+  const a = [rawAmount(previous?.numerator), rawAmount(previous?.denominator)], b = [rawAmount(next?.numerator), rawAmount(next?.denominator)];
+  if ([...a, ...b].some(value => value === null) || a[1] === 0n || b[1] === 0n) return true;
+  return a[0] * b[1] !== b[0] * a[1];
+}
+
+/** The runs of points the line is drawn through: a new run starts after each stretch nobody watched. */
+function stepRuns(count, gaps) {
+  const runs = [];
+  for (let index = 0; index < count; index++) {
+    if (!runs.length || Array.isArray(gaps) && gaps[index] === true) runs.push([index]); else runs.at(-1).push(index);
+  }
+  return runs;
+}
+
+/**
+ * The level-then-jump path of a price that holds until it changes, ending level at `right`.
+ * Where `gaps[i]` is true nobody saw the price between point i-1 and point i: the earlier level
+ * ends at its own point and the line starts again at point i, so no price is drawn in between.
+ */
+export function stepPath(xs, ys, right, gaps = null) {
   if (!Array.isArray(xs) || !xs.length) return '';
   const px = value => Math.round(value * 10) / 10;
-  let path = `M${px(xs[0])},${px(ys[0])}`;
-  for (let index = 1; index < xs.length; index++) path += `H${px(xs[index])}V${px(ys[index])}`;
-  return path + `H${px(Math.max(right, xs.at(-1)))}`;
+  const runs = stepRuns(xs.length, gaps);
+  return runs.map((run, at) => {
+    let path = `M${px(xs[run[0]])},${px(ys[run[0]])}`;
+    for (const index of run.slice(1)) path += `H${px(xs[index])}V${px(ys[index])}`;
+    return at === runs.length - 1 ? path + `H${px(Math.max(right, xs.at(-1)))}` : path;
+  }).join('');
+}
+
+/** The shaded area under each run of the step line, down to `bottom`. */
+export function stepArea(xs, ys, right, bottom, gaps = null) {
+  if (!Array.isArray(xs) || !xs.length) return '';
+  const px = value => Math.round(value * 10) / 10;
+  const runs = stepRuns(xs.length, gaps);
+  return runs.map((run, at) => {
+    const last = at === runs.length - 1;
+    if (!last && run.length < 2) return '';
+    return stepPath(run.map(index => xs[index]), run.map(index => ys[index]), last ? right : xs[run.at(-1)]) + `V${px(bottom)}H${px(xs[run[0]])}Z`;
+  }).join('');
 }
 
 // ---- The page ---------------------------------------------------------------------
@@ -474,7 +516,9 @@ export function createMarketViews(React, tools = {}) {
     const id = String(useParams()?.id ?? '');
     const from = attempt(() => useLocation()?.state?.from);
     const [state, retry] = useRead(async () => {
-      const contract = await api.contract(id);
+      // A contract the node says it does not hold is not found; only a failure to answer is retried.
+      const answer = await Promise.resolve().then(() => api.contract(id)).catch(error => { if (notHeld(error)) return null; throw error; });
+      const contract = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : null;
       const swap = contract?.contract_type === 'swap' ? poolShape(contract, id) : null;
       const tokens = swap ? await settled(api.tokens()) : {value: null};
       return {contract, swap: swap ? {...swap, active: typeof contract.is_active === 'boolean' ? contract.is_active : null} : null, tokens: tokenMap(tokens.value)};
@@ -487,6 +531,7 @@ export function createMarketViews(React, tools = {}) {
     const back = fromPools ? {to: '/pools', label: 'Back to Pools'} : {to: '/contracts', label: 'Back to Contracts'};
     if (!ready) return page('contract', h(RecordHeader, {back, icon: 'contract', title: 'Contract', id, copyLabel: 'Copy contract ID'}),
       state.status === 'loading' ? loading() : failed('This contract could not be loaded', retry));
+    if (!ready.contract) return page('contract', h(RecordHeader, {back, icon: 'contract', title: 'Contract', id, copyLabel: 'Copy contract ID'}), empty('Contract not found'));
     const {contract, tokens} = ready, kind = contractKind(typeOf(contract));
     const title = swap ? `${pairName(swap, tokens)} pool` : kind.name;
     const created = Number.isSafeInteger(contract.created_slot) && contract.created_slot >= 0 ? contract.created_slot : null;
@@ -546,7 +591,7 @@ export function createMarketViews(React, tools = {}) {
     .then(([history, charts]) => {
       if (typeof history?.createPriceHistory !== 'function' || typeof charts?.createCharts !== 'function' || typeof charts?.lineLayout !== 'function') throw new Error('Price history unavailable');
       const store = history.createPriceHistory({...(typeof fetchImpl === 'function' ? {fetchImpl} : {}), now, storage});
-      return {store, charts, kit: charts.createCharts(React, {t: say, locale: numberLocale, now})};
+      return {store, charts, priceAt: typeof history.priceAt === 'function' ? history.priceAt : null, kit: charts.createCharts(React, {t: say, locale: numberLocale, now})};
     }).catch(error => { historyTools = null; throw error; });
 
   /**
@@ -597,7 +642,7 @@ export function createMarketViews(React, tools = {}) {
       history.status === 'loading' ? loading()
         : history.status === 'failed' ? h('div', {className: 'history-state', role: 'alert'}, h('p', null, 'This range could not be loaded.'),
           h('button', {type: 'button', onClick: history.retry}, 'Try again'))
-        : h(PriceSteps, {value, charts: history.tools.charts, priceText, tickText: tick => axisText(tick, sample => priceIn(sample, 2))}));
+        : h(PriceSteps, {value, charts: history.tools.charts, priceAt: history.tools.priceAt, priceText, tickText: tick => axisText(tick, sample => priceIn(sample, 2))}));
     return h('div', {className: 'market-history'}, frame,
       history.status === 'ready' && changes.length ? h('section', {className: 'market-section'},
         h('h2', {className: 'market-section-title'}, 'Pool history'),
@@ -645,8 +690,8 @@ export function createMarketViews(React, tools = {}) {
    * The price as a step line: it holds level until the pool changes, then moves straight to the
    * new level. One tab stop; the pointer or the arrow keys pick the price that held at a moment.
    */
-  function PriceSteps({value, charts, priceText, tickText}) {
-    const [holder, width] = useWidth(), [active, setActive] = React.useState(-1);
+  function PriceSteps({value, charts, priceAt = null, priceText, tickText}) {
+    const [holder, width] = useWidth(), [active, setActive] = React.useState(-1), [moment, setMoment] = React.useState(null);
     const hintRef = React.useRef(null);
     if (hintRef.current === null) hintRef.current = 'market-hint-' + (++plots);
     const fromMs = value.fromMs, toMs = Math.max(value.toMs, fromMs + 1);
@@ -654,20 +699,31 @@ export function createMarketViews(React, tools = {}) {
     const layout = charts.lineLayout(points, {width, height: width < 480 ? 200 : 260, yAxis: 'number', xDomain: [fromMs, toMs],
       formatY: tickText, locale: numberLocale()});
     const at = active < layout.data.length ? active : -1, point = layout.data[at];
-    const path = stepPath(layout.xs, layout.ys, layout.plot.right);
-    const area = path ? `${path}V${layout.plot.bottom}H${Math.round(layout.xs[0] * 10) / 10}Z` : '';
-    const title = point ? formatDateTime(point.sample.timeMs) : '';
-    const rows = point ? [`1 XRS = ${priceText(point.sample)}`] : [];
+    // Point i follows a stretch nobody watched: no price is drawn or said inside it.
+    const gaps = layout.data.map((entry, index) => index > 0 && unwatched(layout.data[index - 1].sample, entry.sample));
+    const path = stepPath(layout.xs, layout.ys, layout.plot.right, gaps);
+    const area = stepArea(layout.xs, layout.ys, layout.plot.right, layout.plot.bottom, gaps);
+    // A moment the pointer is on inside such a stretch: the history module says whether any price held then.
+    const inGap = point && gaps[at + 1] === true && typeof moment === 'number' && moment > point.sample.timeMs;
+    const span = Math.max(1, layout.plot.right - layout.plot.left);
+    const cursorX = inGap ? layout.plot.left + (moment - fromMs) / (toMs - fromMs) * span : layout.xs[at];
+    const gapPrice = inGap ? attempt(() => typeof priceAt === 'function' ? priceAt(value.samples, moment) : null) : null;
+    const gapText = gapPrice ? priceText({numerator: gapPrice.numerator, denominator: gapPrice.denominator, reserveA: gapPrice.denominator, reserveB: gapPrice.numerator}) : '—';
+    const title = point ? formatDateTime(inGap ? moment : point.sample.timeMs) : '';
+    const rows = point ? [`1 XRS = ${inGap ? gapText : priceText(point.sample)}`] : [];
     const pick = event => {
-      const index = attempt(() => { const box = event.currentTarget.getBoundingClientRect(), scale = box.width > 0 ? layout.width / box.width : 1;
-        return heldIndex(layout.xs, (event.clientX - box.left) * scale); }, -1);
-      if (index >= 0 && index !== at) setActive(index);
+      const found = attempt(() => { const box = event.currentTarget.getBoundingClientRect(), scale = box.width > 0 ? layout.width / box.width : 1;
+        const x = (event.clientX - box.left) * scale;
+        return {index: heldIndex(layout.xs, x), timeMs: fromMs + Math.min(1, Math.max(0, (x - layout.plot.left) / span)) * (toMs - fromMs)}; }, null);
+      if (!found || found.index < 0) return;
+      if (found.index !== at) setActive(found.index);
+      setMoment(gaps[found.index + 1] === true ? found.timeMs : null);
     };
     const events = layout.data.length ? {tabIndex: 0, role: 'group', 'aria-label': say('Price over time'), 'aria-describedby': hintRef.current,
-      onPointerMove: pick, onPointerDown: pick, onPointerLeave: event => { if (event?.pointerType !== 'touch') setActive(-1); }, onBlur: () => setActive(-1),
-      onKeyDown: event => { const next = charts.keyStep(event.key, at, layout.data.length); if (next === null) return; event.preventDefault?.(); setActive(next); }} : {};
+      onPointerMove: pick, onPointerDown: pick, onPointerLeave: event => { if (event?.pointerType !== 'touch') { setActive(-1); setMoment(null); } }, onBlur: () => { setActive(-1); setMoment(null); },
+      onKeyDown: event => { const next = charts.keyStep(event.key, at, layout.data.length); if (next === null) return; event.preventDefault?.(); setActive(next); setMoment(null); }} : {};
     const px = number => Math.round(number * 10) / 10;
-    const toLeft = point && layout.xs[at] > layout.width / 2;
+    const toLeft = point && cursorX > layout.width / 2;
     return h('div', {ref: holder, className: 'chart chart-line market-steps'},
       h('div', {className: 'chart-plot' + (at >= 0 ? ' has-active' : ''), ...events},
         h('svg', {className: 'chart-svg', width: '100%', height: layout.height, viewBox: `0 0 ${layout.width} ${layout.height}`, 'aria-hidden': 'true', focusable: 'false', translate: 'no'},
@@ -679,13 +735,13 @@ export function createMarketViews(React, tools = {}) {
           area ? h('path', {className: 'chart-area chart-s1', d: area}) : null,
           path ? h('path', {className: 'chart-line-path chart-s1 market-step', d: path}) : null,
           at >= 0 ? h('g', {className: 'chart-cursor'},
-            h('line', {className: 'chart-crosshair', x1: px(layout.xs[at]), x2: px(layout.xs[at]), y1: layout.plot.top, y2: layout.plot.bottom}),
-            charts.pointMark(h, layout.xs[at], layout.ys[at], {className: 'chart-marker is-active chart-s1'})) : null),
+            h('line', {className: 'chart-crosshair', x1: px(cursorX), x2: px(cursorX), y1: layout.plot.top, y2: layout.plot.bottom}),
+            inGap ? null : charts.pointMark(h, layout.xs[at], layout.ys[at], {className: 'chart-marker is-active chart-s1'})) : null),
         at >= 0 ? h('div', {className: 'chart-tip' + (toLeft ? ' is-left' : ''), 'aria-hidden': 'true',
-          style: toLeft ? {right: Math.round(layout.width - layout.xs[at] + 12) + 'px'} : {left: Math.round(layout.xs[at] + 12) + 'px'}},
+          style: toLeft ? {right: Math.round(layout.width - cursorX + 12) + 'px'} : {left: Math.round(cursorX + 12) + 'px'}},
           h('div', {className: 'chart-tip-title'}, title),
           ...rows.map((row, index) => h('div', {key: index, className: 'chart-tip-row'}, h('strong', {className: 'chart-tip-value', translate: 'no'}, row))),
-          point.sample.kind === 'change' ? h('div', {className: 'chart-tip-row'}, h('span', {className: 'chart-tip-label'}, say(point.sample.event && Object.hasOwn(EVENTS, point.sample.event) ? EVENTS[point.sample.event] : 'Reserves changed'))) : null) : null,
+          point.sample.kind === 'change' && !inGap ? h('div', {className: 'chart-tip-row'}, h('span', {className: 'chart-tip-label'}, say(point.sample.event && Object.hasOwn(EVENTS, point.sample.event) ? EVENTS[point.sample.event] : 'Reserves changed'))) : null) : null,
         h('span', {className: 'chart-sr', 'aria-live': 'polite', translate: 'no'}, at >= 0 ? [title, ...rows].join(', ') : '')),
       h('span', {id: hintRef.current, className: 'chart-sr'}, say('Use the left and right arrow keys to move between points. Press Escape to clear.')));
   }

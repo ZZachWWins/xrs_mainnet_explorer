@@ -173,9 +173,18 @@ export function searchLink(value, options = {}) {
   return Object.freeze({id: result.id, scope: alone.ok && alone.path === result.path ? 'auto' : result.scope, path: result.path});
 }
 
-/** The header link that stays lit for a page. `blocks` is true where the Blocks link exists (Mainnet). */
-export function activeSection(pathname, {blocks = false} = {}) {
+// The pool the XRS price is read from: the one pool every reader meets, known without asking the node.
+const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
+/**
+ * The header link that stays lit for a page. `blocks` is true where the Blocks link exists (Mainnet).
+ * `from` is where a contract page was opened from ('pools' or 'contracts'), when the link said so.
+ */
+export function activeSection(pathname, {blocks = false, from = null} = {}) {
   if (typeof pathname !== 'string') return null;
+  // A pool is a contract with its own list: its page lights Pools when it was opened from there, or is the
+  // price pool opened by its address. This is the same rule the page uses for its "Back to Pools" link.
+  const contract = /^\/contract\/([^/]+)$/.exec(pathname);
+  if (contract && (from === 'pools' || from !== 'contracts' && contract[1] === PRICE_POOL)) return '/pools';
   if (pathname === '/history' || pathname.startsWith('/history/')) {
     if (/^\/history\/transactions?(?:\/|$)/.test(pathname)) return '/transactions';
     if (pathname.startsWith('/history/address/')) return '/balances';
@@ -275,7 +284,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       try { if (hintCopies.current?.nodeType === 1 && typeof globalThis.MutationObserver === 'function') { const reworded = new globalThis.MutationObserver(follow); reworded.observe(hintCopies.current, {subtree: true, childList: true, characterData: true}); observers.push(reworded); } } catch { /* optional */ }
       return () => { for (const query of watched) query.removeEventListener('change', follow); for (const observer of observers) observer.disconnect(); };
     }, []);
-    const section = activeSection(location.pathname, {blocks: mainnet});
+    const section = activeSection(location.pathname, {blocks: mainnet, from: location.state?.from});
     const firstPage = React.useRef(true);
     React.useEffect(() => {
       setOpen(false);setError(null);
