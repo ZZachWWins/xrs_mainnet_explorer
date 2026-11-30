@@ -285,6 +285,19 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
  .history-view .history-block-table td .history-identifier-row{display:inline-flex;vertical-align:middle}
  .history-view .history-block-table .history-identifier-row .history-copy{display:none}
  .history-view .history-block-table .activity-date{display:none}
+ /* The two headings with a "?" (Hash and Produced by) stay above the cards as a small key, as Type and Outcome do above transactions. */
+ #root .history-view .history-block-table thead{display:block}
+ #root .history-view .history-block-table thead tr{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:6px 24px;margin:0;padding:8px 16px;border:0;border-bottom:1px solid var(--x-border);border-radius:0;background:transparent}
+ #root .history-view .history-block-table thead th{display:none;padding:0;border:0;font-size:12px}
+ #root .history-view .history-block-table thead th.has-hint{display:block}
+}
+/* The Blocks pager on a phone is laid out as the Transactions one: the page number above, two buttons a side under it. */
+@media screen and (max-width:660px){
+ .history-view>.history-pagination.activity-pagination{grid-template-columns:1fr 1fr;gap:10px}
+ .history-view>.history-pagination.activity-pagination>span{grid-column:1/-1;grid-row:1}
+ .history-view>.history-pagination.activity-pagination .history-pagination-controls{grid-row:2;display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ .history-view>.activity-pagination .is-end{justify-self:stretch}
+ .history-view>.activity-pagination button{width:100%;padding-left:6px;padding-right:6px}
 }
 @media screen and (max-width:767px){.history-view.activity-embedded{padding:14px}}
 @media(prefers-reduced-motion:reduce){.activity-refreshing{transition:none}}

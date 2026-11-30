@@ -114,6 +114,8 @@
 
 /* The built-in program is named in words, with its bubble and its copy button beside it. */
 .history-program .glossary-term{display:inline-flex;align-items:center;gap:6px}
+/* The built-in program is named in words, so its name is set as words, not as an identifier. */
+.history-identifier-row.history-program>a,.history-program .glossary-term>a{font-family:inherit;word-break:normal}
 .tx-when-divider{margin:0 8px;color:var(--x-text-faint)}
 
 /* The raw record's actions are named in words, side by side, inside the closed box. */
