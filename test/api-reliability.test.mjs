@@ -335,3 +335,24 @@ test('a Retry-After of a day still leaves Refresh usable within a minute', async
   await page.clock.advance(1);
   assert.ok(!page.button().disabled || page.calls() > 1, 'never disabled for longer than the capped wait');
 });
+
+test('the proxy names a too-large answer and a timeout, and the browser keeps them apart from other failures', async () => {
+  const big = 'x'.repeat(4_194_305);
+  const tooLarge = await proxyResponse(new Request('https://explorer.example/networks/mainnet/v2/pools?limit=25'), {
+    fetchImpl: async () => new Response(big, {headers: {'Content-Type': 'application/json'}})});
+  assert.equal(tooLarge.status, 502);
+  assert.equal(tooLarge.headers.get('x-xeris-error'), 'too_large');
+  assert.equal((await tooLarge.json()).error_code, 'TOO_LARGE');
+  const broken = await proxyResponse(new Request('https://explorer.example/networks/mainnet/v2/pools?limit=25'), {
+    fetchImpl: async () => new Response('not json', {headers: {'Content-Type': 'application/json'}})});
+  assert.equal(broken.headers.get('x-xeris-error'), 'upstream_unavailable');
+  for (const [header, code, retryable] of [['too_large', 'TOO_MANY', false], ['timeout', 'TIMEOUT', true], ['upstream_unavailable', 'HTTP_ERROR', true], [null, 'HTTP_ERROR', true]]) {
+    const api = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => url.endsWith('/identity/checkpoint') ? identity('mainnet')
+      : reply({}, 'mainnet', {status: 502, headers: header ? {'x-xeris-error': header} : {}})});
+    await assert.rejects(api.validators(), e => e.code === code && e.retryable === retryable && e.status === 502, String(header));
+  }
+  // Only a 502 from the proxy carries a name; the same header on another status is ignored.
+  const api = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => url.endsWith('/identity/checkpoint') ? identity('mainnet')
+    : reply({}, 'mainnet', {status: 503, headers: {'x-xeris-error': 'too_large'}})});
+  await assert.rejects(api.validators(), e => e.code === 'HTTP_ERROR' && e.status === 503);
+});

@@ -1,0 +1,393 @@
+// Synthetic data only: fake registries stand in for the node, and no network is used.
+// Covers the token reads that cost the same with 2 tokens or a million: one token by its exact
+// ID, one page of a list, one page of holders, a launch, a pool, symbols for amounts, and the
+// Testnet name search.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {NETWORKS} from '../src/network.mjs';
+import {createExplorerAPI} from '../src/explorer-api.mjs';
+import {proxyResponse} from '../src/proxy.mjs';
+import {ID_ORDER, isCursorText, isTokenId, justBelow, searchText} from '../src/token-ids.mjs';
+
+const answer = (value, network, headers = {}) => new Response(JSON.stringify(value), {headers: {'x-xeris-network': network,
+  ...(network === 'mainnet' ? {'x-xeris-chain-id': NETWORKS.mainnet.chainId} : {}), ...headers}});
+const identity = network => answer({success: true, data: {slot: 27201, hash: NETWORKS[network].checkpointHash}}, network);
+const isIdentity = (network, path) => path === (network === 'mainnet' ? '/identity/checkpoint' : '/v2/block/slot/27201');
+
+// A node that keeps its tokens in byte order of ID and honours limit and after, as Mainnet's does.
+// The rows are made only when read, so a registry of a million costs nothing until a page is asked for.
+function fakeRegistry(size, {idOf = i => 'tok_' + String(i).padStart(7, '0'), honourLimit = true} = {}) {
+  const ids = Array.from({length: size}, (_, i) => idOf(i)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const row = id => ({token_id: id, name: 'Name ' + id, symbol: 'S' + id.slice(-4), decimals: 9, current_supply: '1000', max_supply: '1000',
+    mint_authority: '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', mint_policy: 'Standard', created_slot: 5});
+  return {ids, list(query) {
+    const limit = Math.max(1, Math.min(100, Number(query.get('limit') || 100)));
+    const after = query.get('after');
+    // The first ID sorting after the cursor, by binary search.
+    let low = 0, high = ids.length;
+    if (after !== null) while (low < high) { const mid = (low + high) >> 1; if (ids[mid] <= after) low = mid + 1; else high = mid; }
+    const taken = ids.slice(low, honourLimit ? low + limit : ids.length);
+    const more = low + taken.length < ids.length;
+    return {success: true, count: ids.length, data: taken.map(row), next_after: more ? taken.at(-1) : null};
+  }};
+}
+function nodeAPI(network, routes, options = {}) {
+  const calls = [];
+  const api = createExplorerAPI(network, {cacheStorage: null, ...options, fetchImpl: async url => {
+    const path = url.slice(`/networks/${network}`.length);
+    if (isIdentity(network, path)) return identity(network);
+    calls.push(path);
+    const target = new URL(path, 'https://node.invalid');
+    const reply = routes(target.pathname, target.searchParams, path);
+    return reply instanceof Response ? reply : answer(reply ?? {success: false, error: 'Not found'}, network);
+  }});
+  return {api, calls};
+}
+
+test('the ID just below each ID, at the "-" and first-character edges', () => {
+  assert.equal(ID_ORDER, [...ID_ORDER].sort().join(''), 'the alphabet is in byte order');
+  assert.equal(justBelow('-'), null);
+  assert.equal(justBelow('a-'), 'a');
+  assert.equal(justBelow('a--'), 'a-');
+  assert.equal(justBelow('0'), '-' + 'z'.repeat(127));
+  assert.equal(justBelow('A'), '9' + 'z'.repeat(127));
+  assert.equal(justBelow('a'), '_' + 'z'.repeat(127));
+  assert.equal(justBelow('_'), 'Z' + 'z'.repeat(127));
+  assert.equal(justBelow('xeris_usdc'), 'xeris_usdb'.padEnd(128, 'z'));
+  assert.equal(justBelow('z'.repeat(128)), 'z'.repeat(127) + 'y');
+  for (const bad of ['', 'a b', 'a'.repeat(129), 'é', null]) assert.throws(() => justBelow(bad));
+  // Nothing in the alphabet sorts between an ID and the one just below it.
+  const sample = ['-', '0', '9', 'A', 'Z', '_', 'a', 'z', 'a-', 'a0', 'ab', 'lp_mvmnt_764612', 'z'.repeat(128)];
+  const all = [...new Set([...sample, ...sample.map(id => justBelow(id)).filter(Boolean)])].sort();
+  for (const id of sample) {
+    const below = justBelow(id);
+    if (below === null) assert.equal(all[0], id);
+    else { assert.ok(below < id); assert.equal(all[all.indexOf(id) - 1], below, id); }
+  }
+});
+test('IDs, cursors and searched text each have their own rule', () => {
+  assert.equal(isTokenId('lp_mvmnt_764612'), true);
+  for (const bad of ['', 'a b', 'a/b', 'a'.repeat(129), 7]) assert.equal(isTokenId(bad), false);
+  for (const good of ['with space', '~!@#$%^&*()', 'a'.repeat(128), ' ']) assert.equal(isCursorText(good), true, good);
+  for (const bad of ['', 'a'.repeat(129), 'tab\there', 'café', 'new\nline', null]) assert.equal(isCursorText(bad), false);
+  assert.equal(searchText('  $PEPE '), 'PEPE');
+  assert.equal(searchText('ＰＥＰＥ'), 'PEPE');
+  assert.equal(searchText('Wrapped XRS'), 'Wrapped XRS');
+  assert.equal(searchText('ペペ'), 'ペペ');
+  assert.equal(searchText('$'.repeat(2) + 'A'), null, 'only one $ is removed');
+  for (const bad of ['', '   ', 'pe.pe', '<b>', 'a'.repeat(65), null]) assert.equal(searchText(bad), null);
+  assert.equal(searchText('ペ'.repeat(64)), 'ペ'.repeat(64));
+});
+
+test('one Mainnet token is one read, found and not found, in registries of 5,000 and 1,000,000', async () => {
+  for (const size of [5_000, 1_000_000]) {
+    const registry = fakeRegistry(size);
+    const {api, calls} = nodeAPI('mainnet', (path, query) => path === '/v2/tokens' ? registry.list(query) : null);
+    for (const id of [registry.ids[0], registry.ids[size >> 1], registry.ids.at(-1)]) {
+      const before = calls.length;
+      assert.equal((await api.token(id)).token_id, id);
+      assert.equal(calls.length - before, 1, 'one read per token');
+      assert.match(calls.at(-1), /^\/v2\/tokens\?limit=1&after=/);
+    }
+    // An ID between two others, past the last, and before the first: not found, never another token.
+    for (const id of ['tok_0000000a', 'zzz', '-']) {
+      const before = calls.length;
+      assert.equal(await api.token(id), null, id);
+      assert.equal(calls.length - before, 1);
+    }
+  }
+});
+test('the "-" ID is read from the start of the list, and an ID with "-" at its end from the shorter ID', async () => {
+  const registry = fakeRegistry(4, {idOf: i => ['-', 'a', 'a-', 'a--'][i]});
+  const {api, calls} = nodeAPI('mainnet', (path, query) => path === '/v2/tokens' ? registry.list(query) : null);
+  assert.equal((await api.token('-')).token_id, '-');
+  assert.equal(calls.at(-1), '/v2/tokens?limit=1');
+  assert.equal((await api.token('a-')).token_id, 'a-');
+  assert.equal(calls.at(-1), '/v2/tokens?limit=1&after=a');
+  assert.equal((await api.token('a--')).token_id, 'a--');
+  assert.equal((await api.token('a')).token_id, 'a');
+});
+test('an exact read that answers another order or a longer page still names only the token asked for', async () => {
+  // The node ignores limit: the first row is still the one wanted.
+  const loose = fakeRegistry(500, {honourLimit: false});
+  const {api} = nodeAPI('mainnet', (path, query) => loose.list(query));
+  assert.equal((await api.token(loose.ids[10])).token_id, loose.ids[10]);
+  // A node in another order answers some other row first: that is "not found", not the other token.
+  const other = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'xrs_native'}], next_after: null}));
+  assert.equal(await other.api.token('xeris_usdc'), null);
+  // An ID the routes cannot carry is never read.
+  assert.equal(await other.api.token('with space'), null);
+  assert.equal(other.calls.length, 1);
+});
+test('one Testnet token is one exact token_id read', async () => {
+  const {api, calls} = nodeAPI('testnet', (path, query) => ({success: true, data: [{token_id: query.get('token_id'), decimals: 9, mint_policy: 'Standard'}]}));
+  assert.equal((await api.token('lp_mvmnt_764612')).mint_policy, 'Standard');
+  assert.deepEqual(calls, ['/v2/tokens?token_id=lp_mvmnt_764612']);
+});
+
+test('a page of tokens is one read at any size, and its cursor leads to the next page', async () => {
+  for (const size of [5_000, 1_000_000]) {
+    const registry = fakeRegistry(size);
+    const {api, calls} = nodeAPI('mainnet', (path, query) => registry.list(query));
+    const first = await api.page('tokens');
+    assert.equal(first.rows.length, 25); assert.equal(first.total, size); assert.equal(first.cut, false);
+    assert.equal(first.next, registry.ids[24]);
+    const second = await api.page('tokens', {after: first.next});
+    assert.equal(second.rows[0].token_id, registry.ids[25]);
+    assert.deepEqual(calls, ['/v2/tokens?limit=25', `/v2/tokens?limit=25&after=${registry.ids[24]}`]);
+  }
+});
+test('a page cuts an answer longer than asked and goes on from the last row it kept', async () => {
+  // Pools and contracts may ignore limit (Mainnet's pool route is not known to honour it).
+  const pools = Array.from({length: 66}, (_, i) => ({pool_id: 'pool_' + String(i).padStart(2, '0')}));
+  const {api, calls} = nodeAPI('mainnet', (path, query) => {
+    const after = query.get('after'), at = after === null ? 0 : pools.findIndex(pool => pool.pool_id > after);
+    return {success: true, count: 66, pools: at < 0 ? [] : pools.slice(at), next_after: null};
+  });
+  const first = await api.page('pools');
+  assert.equal(first.rows.length, 25); assert.equal(first.cut, true); assert.equal(first.next, 'pool_24'); assert.equal(first.total, 66);
+  const second = await api.page('pools', {after: first.next});
+  assert.equal(second.rows[0].pool_id, 'pool_25'); assert.equal(second.next, 'pool_49');
+  const third = await api.page('pools', {after: second.next});
+  assert.equal(third.rows.length, 16); assert.equal(third.next, null); assert.equal(third.cut, false); assert.equal(third.stopped, false);
+  assert.equal(calls.length, 3);
+});
+test('a page of a node that ignores after (Testnet) is read from the row after the cursor', async () => {
+  const contracts = Array.from({length: 195}, (_, i) => ({contract_id: 'c' + (1000 - i)}));
+  const {api} = nodeAPI('testnet', () => ({success: true, count: 195, contracts}));
+  const first = await api.page('contracts');
+  assert.equal(first.next, 'c976');
+  const second = await api.page('contracts', {after: first.next});
+  assert.equal(second.rows[0].contract_id, 'c975'); assert.equal(second.rows.length, 25);
+  const last = await api.page('contracts', {after: 'c809'});
+  assert.deepEqual(last.rows.map(row => row.contract_id), ['c808', 'c807', 'c806']); assert.equal(last.next, null);
+  // Testnet's token list has no pages: it is the network's own tokens and the newest ones.
+  await assert.rejects(api.page('tokens', {after: 'a'}), {code: 'INVALID_REQUEST'});
+});
+test('an ID with a space as the next cursor pages on', async () => {
+  const {api, calls} = nodeAPI('mainnet', (path, query) => query.get('after') === null
+    ? {success: true, data: [{token_id: 'a'}, {token_id: 'odd id'}], next_after: 'odd id'}
+    : {success: true, data: [{token_id: 'p'}], next_after: null});
+  const first = await api.page('tokens', {limit: 2});
+  assert.equal(first.next, 'odd id'); assert.equal(first.stopped, false);
+  const second = await api.page('tokens', {limit: 2, after: first.next});
+  assert.equal(second.rows[0].token_id, 'p');
+  assert.equal(calls.at(-1), '/v2/tokens?limit=2&after=odd%20id');
+  // The proxy sends it on to the node in the same spelling.
+  let target;
+  await proxyResponse(new Request('https://explorer.example/networks/mainnet' + calls.at(-1)), {
+    fetchImpl: async url => { target = url; return new Response('{"success":true,"data":[]}', {headers: {'content-type': 'application/json'}}); }});
+  assert.equal(target, 'https://mainnetrpc.xerisweb.com/v2/tokens?limit=2&after=odd%20id');
+});
+test('a repeated, empty or unprintable cursor stops the pager', async () => {
+  for (const next of ['same', '', 'tab\there', 'é', 5]) {
+    const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'x'}], next_after: next}));
+    const result = await api.page('tokens', {after: 'same'});
+    assert.equal(result.next, null, String(next)); assert.equal(result.stopped, true);
+  }
+  // A cut whose last row is the cursor itself cannot advance.
+  const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'b'}, {token_id: 'c'}], next_after: null}));
+  assert.deepEqual(await api.page('tokens', {limit: 1, after: 'a'}).then(page => [page.next, page.stopped]), ['b', false]);
+  const blank = nodeAPI('mainnet', () => ({success: true, data: [{token_id: ''}, {token_id: 'c'}], next_after: null}));
+  assert.deepEqual(await blank.api.page('tokens', {limit: 1}).then(page => [page.next, page.stopped]), [null, true]);
+});
+test('a page refuses a bad request and a bad answer', async () => {
+  const {api, calls} = nodeAPI('mainnet', () => ({success: true, data: [1, 2]}));
+  for (const [kind, options] of [['blocks', {}], ['tokens', {limit: 0}], ['tokens', {limit: 101}], ['tokens', {after: ''}], ['tokens', {after: 'a'.repeat(129)}]])
+    await assert.rejects(api.page(kind, options), {code: 'INVALID_REQUEST'});
+  assert.equal(calls.length, 0);
+  await assert.rejects(api.page('tokens'), {code: 'INVALID_RESPONSE'});
+});
+test('only a first page is kept for an outage', async () => {
+  const values = new Map();
+  const cacheStorage = {getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key)};
+  const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'a'}], next_after: null}), {cacheStorage});
+  await api.page('tokens');
+  await api.page('tokens', {after: 'a'});
+  const kept = [...values.keys()].filter(key => key.includes(':verified:')).map(key => decodeURIComponent(key.split(':mainnet:')[1]));
+  assert.deepEqual(kept.filter(path => path.startsWith('/v2/tokens')), ['/v2/tokens?limit=25']);
+});
+test('a Testnet list past the size limits is "too many", not a failed read', async () => {
+  const {api} = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet', 'x-xeris-error': 'too_large'}}));
+  await assert.rejects(api.page('pools'), {code: 'TOO_MANY'});
+  await assert.rejects(api.holdersPage('lp_mvmnt_764612'), {code: 'TOO_MANY'});
+  const big = nodeAPI('testnet', () => new Response(new Uint8Array(4_194_305), {headers: {'x-xeris-network': 'testnet'}}));
+  await assert.rejects(big.api.page('contracts'), {code: 'TOO_MANY'});
+});
+
+const holders = n => Array.from({length: n}, (_, i) => ({address: 'Holder' + String(i).padStart(3, '0') + 'x'.repeat(30), balance: 10}));
+test('a holders page is complete only when its length equals the count and nothing follows', async () => {
+  const cases = [
+    [{holder_count: 3, holders: holders(3), next_after: null}, true],
+    [{holder_count: 3, holders: holders(3)}, true], // Testnet sends no cursor at all.
+    [{holder_count: 4, holders: holders(3), next_after: null}, false],
+    [{holder_count: 3, holders: holders(3), next_after: holders(3)[2].address}, false],
+    [{holder_count: 0, holders: [], next_after: null}, true],
+    [{holders: holders(3), next_after: null}, false],
+    [{holder_count: 30, holders: holders(30), next_after: null}, false], // cut to 25
+  ];
+  for (const [reply, complete] of cases) {
+    const {api, calls} = nodeAPI('mainnet', () => ({token_id: 'tok', ...reply}));
+    const page = await api.holdersPage('tok');
+    assert.equal(page.complete, complete, JSON.stringify(reply).slice(0, 80));
+    assert.equal(page.total, reply.holder_count ?? null);
+    assert.ok(page.rows.length <= 25);
+    assert.deepEqual(calls, ['/v2/token/tok/holders?limit=25']);
+  }
+  // A later page is never the whole list, and a wallet's balance asks for up to 100.
+  const {api, calls} = nodeAPI('mainnet', () => ({token_id: 'tok', holder_count: 40, holders: holders(40), next_after: null}));
+  const first = await api.holdersPage('tok');
+  const second = await api.holdersPage('tok', {after: first.next});
+  assert.equal(second.rows[0].address, holders(40)[25].address); assert.equal(second.complete, false); assert.equal(second.next, null);
+  assert.equal((await api.holdersPage('tok', {limit: 100})).complete, true);
+  assert.equal(calls.at(-1), '/v2/token/tok/holders?limit=100');
+});
+test('a holders page refuses another token and bad cursors', async () => {
+  const {api} = nodeAPI('mainnet', () => ({token_id: 'other', holder_count: 0, holders: []}));
+  await assert.rejects(api.holdersPage('tok'), {code: 'RECORD_MISMATCH'});
+  await assert.rejects(api.holdersPage('with space'), {code: 'INVALID_IDENTIFIER'});
+  await assert.rejects(api.holdersPage('tok', {after: 'a b'}), {code: 'INVALID_REQUEST'});
+  const odd = nodeAPI('mainnet', () => ({token_id: 'tok', holder_count: 9, holders: holders(2), next_after: 'not an address'}));
+  assert.deepEqual(await odd.api.holdersPage('tok').then(page => [page.next, page.stopped, page.complete]), [null, true, false]);
+});
+
+const launchState = {created_slot: 1615803, creator: 'CHxEFDgpLeAcvPHgLpY4MHSNjbVdMQ5obyCpyPTj6RZQ', creator_reward_bps: 100,
+  description: 'A plain description', dex_pool_id: 'lp_mvmnt_764612_xrs_pool', finalized: true, image_url: 'https://image.invalid/x.png',
+  name: 'Xeris MoVeMeNT', symbol: 'MVMNT', target_liquidity_xrs: 10000000000000, token_id: 'lp_mvmnt_764612', tokens_remaining: 0,
+  total_supply: 1000000000000000000, trade_count: 1, xeris_fees_accrued: 2517900000000, xrs_collected: 321212100000000};
+test('a launch is one contract read, with raw amounts and nothing guessed', async () => {
+  const {api, calls} = nodeAPI('testnet', path => path === '/v2/contract/mvmnt_764612'
+    ? {success: true, contract: {contract_id: 'mvmnt_764612', contract_type: 'Launchpad', is_active: true, owner: launchState.creator, state: {Launchpad: launchState}}}
+    : path === '/v2/contract/open_launch'
+      ? {success: true, contract: {contract_id: 'open_launch', contract_type: 'Launchpad', owner: 'x', state: {Launchpad: {...launchState,
+        finalized: false, dex_pool_id: null, tokens_remaining: '1000000000000000000', xrs_collected: -1, trade_count: 'many', creator: 'not base58 0OIl'}}}}
+      : path === '/v2/contract/pool' ? {success: true, contract: {contract_id: 'pool', contract_type: 'Swap', owner: 'x', state: {Swap: {}}}} : null);
+  assert.deepEqual(await api.launch('mvmnt_764612'), {contractId: 'mvmnt_764612', tokenId: 'lp_mvmnt_764612', creator: launchState.creator,
+    raised: '321212100000000', goal: '10000000000000', left: '0', trades: 1, finished: true, poolId: 'lp_mvmnt_764612_xrs_pool',
+    description: 'A plain description'});
+  assert.deepEqual(calls, ['/v2/contract/mvmnt_764612']);
+  const open = await api.launch('open_launch');
+  assert.deepEqual([open.finished, open.poolId, open.left, open.raised, open.trades, open.creator], [false, null, '1000000000000000000', null, null, null]);
+  // Not a launch, not held by the node, or an ID the routes cannot carry.
+  assert.equal(await api.launch('pool'), null);
+  assert.equal(await api.launch('missing'), null);
+  assert.equal(await api.launch('with space'), null);
+});
+test('a pool state is one contract read of live reserves', async () => {
+  const swap = {fee_bps: 30, lp_shares: {}, reserve_a: 2466055293455, reserve_b: 35101886, token_a: 'xrs_native', token_b: 'xeris_usdc', total_shares: 9302619198};
+  const {api, calls} = nodeAPI('mainnet', path => ({
+    '/v2/contract/xrs-xusdc-mainnet-v1': {success: true, contract: {contract_id: 'xrs-xusdc-mainnet-v1', contract_type: 'Swap', is_active: true, owner: 'o', state: {Swap: swap}}},
+    '/v2/contract/big': {success: true, contract: {contract_id: 'big', contract_type: 'Swap', owner: 'o', state: {Swap: {...swap, reserve_a: '1000000000000000000'}}}},
+    '/v2/contract/launch': {success: true, contract: {contract_id: 'launch', contract_type: 'Launchpad', owner: 'o', state: {Launchpad: launchState}}},
+    '/v2/contract/broken': {success: true, contract: {contract_id: 'broken', contract_type: 'Swap', owner: 'o', state: {Swap: {...swap, reserve_a: -5}}}},
+    '/v2/contract/elsewhere': {success: true, contract: {contract_id: 'other', contract_type: 'Swap', owner: 'o', state: {Swap: swap}}},
+  })[path]);
+  assert.deepEqual(await api.poolState('xrs-xusdc-mainnet-v1'), {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055293455',
+    reserve_b: '35101886', fee_bps: 30, is_active: true});
+  assert.deepEqual(calls, ['/v2/contract/xrs-xusdc-mainnet-v1']);
+  const big = await api.poolState('big');
+  assert.equal(big.reserve_a, '1000000000000000000'); assert.equal(big.is_active, null);
+  assert.equal(await api.poolState('launch'), null);
+  assert.equal(await api.poolState('missing'), null);
+  await assert.rejects(api.poolState('broken'), {code: 'INVALID_RESPONSE'});
+  await assert.rejects(api.poolState('elsewhere'), {code: 'RECORD_MISMATCH'});
+});
+
+test('symbols for amounts: the archive first, then exact reads at most 3 at a time, each token once per visit', async () => {
+  const registry = fakeRegistry(1_000_000);
+  let open = 0, most = 0;
+  const {api, calls} = nodeAPI('mainnet', (path, query) => registry.list(query));
+  const slow = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => {
+    const path = url.slice('/networks/mainnet'.length);
+    if (isIdentity('mainnet', path)) return identity('mainnet');
+    open++; most = Math.max(most, open);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    open--;
+    return answer(registry.list(new URL(path, 'https://node.invalid').searchParams), 'mainnet');
+  }});
+  const ids = registry.ids.slice(0, 10);
+  const meta = await slow.tokenMeta([...ids, ids[0], 'with space']);
+  assert.equal(meta.size, 10); assert.ok(most <= 3, `at most 3 at a time, saw ${most}`);
+  assert.deepEqual(meta.get(ids[0]), {token_id: ids[0], symbol: 'S' + ids[0].slice(-4), name: 'Name ' + ids[0], decimals: 9});
+  // The archive answers some; the rest are read from the node; a second call reads nothing.
+  const archive = async wanted => ({data: wanted.slice(0, 2).map(id => ({token_id: id, symbol: 'A', name: 'Archived', decimals: 6, read_at_slot: 200}))});
+  const found = await api.tokenMeta(ids.slice(0, 4), {archive});
+  assert.equal(found.get(ids[0]).read_at_slot, 200); assert.equal(found.get(ids[0]).decimals, 6);
+  assert.equal(found.get(ids[3]).decimals, 9);
+  assert.equal(calls.length, 2);
+  await api.tokenMeta(ids.slice(0, 4));
+  assert.equal(calls.length, 2);
+  // An archive that fails or is not ready leaves the node to answer; a token that cannot be read is
+  // left out (here the third, whose read starts after "tok_0000001zzz…").
+  const quiet = nodeAPI('mainnet', (path, query) => query.get('after')?.startsWith('tok_0000001') ? new Response('', {status: 503, headers: {'x-xeris-network': 'mainnet'}}) : registry.list(query));
+  const partial = await quiet.api.tokenMeta(registry.ids.slice(0, 3), {archive: async () => { throw new Error('down'); }});
+  assert.deepEqual([...partial.keys()].sort(), [registry.ids[0], registry.ids[1]]);
+  assert.equal((await quiet.api.tokenMeta([registry.ids[3]], {archive: async () => ({notReady: {through: 1, tip: 2}})})).size, 1);
+});
+test('symbols for amounts on Testnet: 2 at a time and at most 5 tokens a call', async () => {
+  let open = 0, most = 0;
+  const reads = [];
+  const api = createExplorerAPI('testnet', {cacheStorage: null, fetchImpl: async url => {
+    const path = url.slice('/networks/testnet'.length);
+    if (isIdentity('testnet', path)) return identity('testnet');
+    reads.push(path); open++; most = Math.max(most, open);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    open--;
+    const id = new URL(path, 'https://node.invalid').searchParams.get('token_id');
+    return answer({success: true, data: [{token_id: id, symbol: 'T', decimals: 9}]}, 'testnet');
+  }});
+  const meta = await api.tokenMeta(Array.from({length: 8}, (_, i) => 'tok_' + i));
+  assert.equal(meta.size, 5); assert.equal(reads.length, 5); assert.ok(most <= 2);
+});
+
+test('a Testnet name search is one read of the proxy filter; Mainnet has none', async () => {
+  const rows = Array.from({length: 3}, (_, i) => ({token_id: 'pepe_' + i, symbol: 'PEPE', decimals: 9}));
+  const {api, calls} = nodeAPI('testnet', () => ({success: true, data: rows, total: 64084, more: false, coverage: 'name_search', next_after: null}));
+  assert.deepEqual(await api.searchTokens(' $PEPE '), {rows, more: false, total: 64084});
+  assert.deepEqual(calls, ['/v2/tokens?q=PEPE']);
+  await api.searchTokens('ペペ');
+  assert.equal(calls.at(-1), '/v2/tokens?q=%E3%83%9A%E3%83%9A');
+  await assert.rejects(api.searchTokens('<b>'), {code: 'INVALID_REQUEST'});
+  const mainnet = nodeAPI('mainnet', () => ({}));
+  assert.equal(await mainnet.api.searchTokens('PEPE'), null);
+  assert.equal(mainnet.calls.length, 0);
+  // More than 25 rows or rows without an ID are refused.
+  const loud = nodeAPI('testnet', () => ({success: true, data: Array.from({length: 26}, (_, i) => ({token_id: 't' + i}))}));
+  await assert.rejects(loud.api.searchTokens('t'), {code: 'INVALID_RESPONSE'});
+});
+test('a Testnet name search that takes too long says so', async () => {
+  // The proxy's deadline passed: it names the timeout in a header the browser can read.
+  const slow = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet', 'x-xeris-error': 'timeout'}}));
+  assert.deepEqual(await slow.api.searchTokens('PEPE'), {timeout: true});
+  // The browser's own deadline passed.
+  const stuck = createExplorerAPI('testnet', {cacheStorage: null, readTimeoutMs: 5, fetchImpl: async (url, {signal}) => {
+    if (url.endsWith('/v2/block/slot/27201')) return identity('testnet');
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  }});
+  assert.deepEqual(await stuck.searchTokens('PEPE'), {timeout: true});
+  // Any other failure is not called slow.
+  const down = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet'}}));
+  await assert.rejects(down.api.searchTokens('PEPE'), {code: 'HTTP_ERROR'});
+});
+test('the proxy filters the Testnet registry by name and names a timeout', async () => {
+  const data = [{token_id: 'xeris_usdc', symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6, created_slot: 0},
+    {token_id: 'copy', symbol: 'хUSDC', name: 'Copy', decimals: 6, created_slot: 9}, {token_id: 'other', symbol: 'ABC', name: 'Other', decimals: 6, created_slot: 9}];
+  const response = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?q=xUSDC'), {
+    fetchImpl: async () => new Response(JSON.stringify({success: true, data}), {headers: {'content-type': 'application/json'}})});
+  const body = await response.json();
+  assert.deepEqual(body.data.map(row => row.token_id), ['copy', 'xeris_usdc']);
+  const late = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?q=xUSDC'), {timeoutMs: 5,
+    fetchImpl: (url, {signal}) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))});
+  assert.equal(late.status, 502); assert.equal(late.headers.get('x-xeris-error'), 'timeout');
+  assert.equal((await late.json()).error_code, 'TIMEOUT');
+});
+
+test('the earlier list methods never walk a list', async () => {
+  const registry = fakeRegistry(5_000);
+  const {api, calls} = nodeAPI('mainnet', (path, query) => path === '/v2/tokens' ? registry.list(query)
+    : path === '/v2/pools' ? {success: true, count: 300, pools: Array.from({length: 100}, (_, i) => ({pool_id: 'p' + i})), next_after: 'p99'} : null);
+  await assert.rejects(api.tokens(), {code: 'TOO_MANY'});
+  // Pools for name tags: the first page only.
+  assert.equal((await api.pools({optional: true})).length, 100);
+  assert.deepEqual(calls, ['/v2/tokens?limit=100', '/v2/pools?limit=100']);
+});

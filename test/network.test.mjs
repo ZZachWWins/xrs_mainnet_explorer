@@ -265,12 +265,13 @@ test('wrapped token holders come from token registry, not native balance map', a
   await api.holders('xrs_native');
   assert.equal(fixture.calls.some(url => url.endsWith('/balances')), false);
 });
-test('cyclic token pagination fails instead of reporting an incomplete registry', async () => {
+test('the earlier whole-list read makes one read and refuses a list that goes on past it', async () => {
   const fixture = apiFixture('mainnet', {
     '/v2/tokens?limit=100': {data: [{token_id: 'one'}], next_after: 'one'},
     '/v2/tokens?limit=100&after=one': {data: [{token_id: 'two'}], next_after: 'one'},
   });
-  await assert.rejects(createExplorerAPI('mainnet', fixture).tokens(), /Incomplete/);
+  await assert.rejects(createExplorerAPI('mainnet', fixture).tokens(), {code: 'TOO_MANY'});
+  assert.equal(fixture.calls.filter(path => path.includes('/v2/tokens')).length, 1);
 });
 test('a component retains its last verified circulation while background refresh catches up', async () => {
   let now = 10000;

@@ -1,5 +1,6 @@
 import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice} from './accounts.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
+import {isCursorText, isTokenId, justBelow, searchText} from './token-ids.mjs';
 
 export class ExplorerError extends Error {
   constructor(message, {code = 'UNAVAILABLE', network, retryable = false, retryAfterMs = 0, status = null} = {}) {
@@ -43,7 +44,7 @@ export function answerObservedAt(observed, age, now) {
   return now - ageMs;
 }
 
-export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage} = {}) {
+export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage, archiveMeta = null} = {}) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Unknown network');
   const prefix = `/networks/${network}`;
   let identity, bindingFailure, lastSupply;
@@ -204,6 +205,11 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             const response = await Promise.race([fetchImpl(prefix + path, {cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal}), deadline]);
             if (!response.ok) {
               if (response.body) void response.body.cancel().catch(() => {});
+              // The proxy names two failures a page words in its own way: the node took too long,
+              // or the answer was past the limits the proxy can carry.
+              const named = response.status === 502 ? response.headers.get('x-xeris-error') : null;
+              if (named === 'timeout') throw error(`${NETWORKS[network].name}: the data request timed out`, {code: 'TIMEOUT', status: 502, retryable: true});
+              if (named === 'too_large') throw error('Too many to list here. Open a token or pool by its ID.', {code: 'TOO_MANY', status: 502});
               throw error(`${NETWORKS[network].name}: this data is currently unavailable`, {
               code: response.status === 429 ? 'RATE_LIMITED' : response.status === 501 ? 'UNSUPPORTED_ENDPOINT' : 'HTTP_ERROR',
               status: response.status, retryable: response.status === 429 || response.status >= 500 && response.status !== 501,
@@ -214,14 +220,15 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             if (path === '/identity/checkpoint' && response.headers.get('x-xeris-chain-id') !== NETWORKS[network].chainId)
               throw error('Network chain binding failed', {code: 'NETWORK_MISMATCH'});
             const maximumBytes = 4_194_304;
-            if (Number(response.headers.get('content-length') || 0) > maximumBytes) throw error('Public response exceeds size limit', {code: 'INVALID_RESPONSE'});
+            const oversized = () => Object.assign(error('Public response exceeds size limit', {code: 'INVALID_RESPONSE'}), {tooLarge: true});
+            if (Number(response.headers.get('content-length') || 0) > maximumBytes) throw oversized();
             if (!response.body) throw error('Missing public response', {code: 'INVALID_RESPONSE'});
             reader = response.body.getReader(); const chunks = []; let size = 0;
             while (true) {
               const {done, value} = await Promise.race([reader.read(), deadline]);
               if (done) break;
               size += value.byteLength;
-              if (size > maximumBytes) throw error('Public response exceeds size limit', {code: 'INVALID_RESPONSE'});
+              if (size > maximumBytes) throw oversized();
               chunks.push(value);
             }
             const bytes = new Uint8Array(size); let offset = 0;
@@ -289,24 +296,208 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     }
     return identity;
   }
-  // optional: a background read whose failure must not raise a page notice.
-  async function list(path, key = 'data', {optional = false} = {}) {
-    const context = getContext();
-    const rows = []; let after = null; const seen = new Set();
-    for (let page = 0; page < 20; page++) {
-      const response = await read(path + '?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), optional ? {reportError: false} : {});
-      if (!Array.isArray(response[key]) || response[key].length > 100) throw new Error('Invalid or oversized list response');
-      rows.push(...response[key]);
-      // The count is written in the explorer's own English form, never the device's: the page
-      // rewrites its numbers into the reader's chosen language, which may not be the device's.
-      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
-        (response.omitted_count ? ` ${response.omitted_count} historical records are unavailable in this view.` : ''), context);
-      if (!response.next_after) return rows;
-      if (typeof response.next_after !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(response.next_after) || seen.has(response.next_after)) throw new Error('Incomplete list response');
-      after = response.next_after; seen.add(after);
+  // Token, pool and contract lists are read one page at a time and never walked to the end: a page
+  // costs one read whether the network has 2 tokens or a million.
+  const LISTS = {tokens: {key: 'data', id: 'token_id'}, pools: {key: 'pools', id: 'pool_id'}, contracts: {key: 'contracts', id: 'contract_id'}};
+  const tooMany = () => error('Too many to list here. Open a token or pool by its ID.', {code: 'TOO_MANY'});
+  const invalid = message => error(message, {code: 'INVALID_RESPONSE'});
+  const plainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  // A list read whose answer is past the size this browser accepts is "too many to list here".
+  const listRead = async (path, options) => {
+    try { return await read(path, options); }
+    catch (cause) { throw cause?.tooLarge ? tooMany() : cause; }
+  };
+  // One page out of a list answer. The node is trusted with nothing about paging: an answer longer
+  // than asked is cut, and the last row kept gives the next cursor; an answer that still starts at
+  // the cursor (Testnet ignores `after`) is read from the row after it. `stopped` says the list
+  // cannot be read further although it may go on: an empty, unprintable or repeated cursor.
+  function onePage(answer, rows, idKey, limit, after, usable = isCursorText) {
+    let found = rows;
+    const at = after == null ? -1 : rows.findIndex(row => row[idKey] === after);
+    if (at >= 0) found = rows.slice(at + 1);
+    const cut = found.length > limit;
+    if (cut) found = found.slice(0, limit);
+    let next = null, stopped = false;
+    if (cut) {
+      const last = found.at(-1)?.[idKey];
+      if (usable(last) && last !== after) next = last; else stopped = true;
+    } else if (answer.next_after != null) {
+      if (usable(answer.next_after) && answer.next_after !== after) next = answer.next_after; else stopped = true;
     }
-    throw new Error('List exceeds the explorer display limit');
+    return {rows: found, next, cut, stopped, sliced: at >= 0};
   }
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  /**
+   * One page of tokens, pools or contracts: {rows, next, total, cut, stopped, partial}. `next` is the
+   * cursor of the following page or null; `total` is the node's count of the whole list; `stopped`
+   * says the list goes on but cannot be read past this page.
+   */
+  async function page(kind, {limit = 25, after = null, optional = false} = {}) {
+    const list = Object.hasOwn(LISTS, kind) ? LISTS[kind] : null;
+    if (!list || !Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isCursorText(after) ||
+        after != null && network === 'testnet' && kind === 'tokens') throw error('Invalid list page', {code: 'INVALID_REQUEST'});
+    const context = getContext();
+    const path = `/v2/${kind}?limit=${limit}` + (after == null ? '' : `&after=${encodeURIComponent(after)}`);
+    // Only a first page is kept for an outage: a later page is soon out of step with the list.
+    const answer = await listRead(path, {reportError: !optional, retain: after == null});
+    const rows = answer[list.key];
+    if (!Array.isArray(rows) || !rows.every(plainObject)) throw invalid('Invalid list response');
+    const result = onePage(answer, rows, list.id, limit, after);
+    // Testnet's token list is the network's own tokens and the newest ones, out of all it has.
+    // The count is written in the explorer's own English form, never the device's: the page
+    // rewrites its numbers into the reader's chosen language, which may not be the device's.
+    const partial = answer.truncated === true;
+    if (partial && !optional) onNotice(`Showing ${rows.length} core and recent tokens from ${Number(answer.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
+      (answer.omitted_count ? ` ${answer.omitted_count} historical records are unavailable in this view.` : ''), context);
+    return {rows: result.rows, next: result.next, total: count(answer.count ?? answer.total), cut: result.cut,
+      stopped: result.stopped, partial};
+  }
+  /**
+   * One page of a token's holders: {rows, next, total (the node's holder_count), complete, stopped}.
+   * `complete` says these rows are every holder: a first page, nothing cut, no next page, and as
+   * many rows as the count.
+   */
+  async function holdersPage(id, {limit = 25, after = null, optional = false} = {}) {
+    if (!isTokenId(id)) throw error('Invalid token ID', {code: 'INVALID_IDENTIFIER'});
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isTokenId(after))
+      throw error('Invalid holders page', {code: 'INVALID_REQUEST'});
+    const answer = await listRead(`/v2/token/${encodeURIComponent(id)}/holders?limit=${limit}` +
+      (after == null ? '' : `&after=${encodeURIComponent(after)}`), {reportError: !optional, retain: after == null});
+    if (answer.token_id !== undefined && answer.token_id !== id) throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
+    const rows = answer.holders;
+    if (!Array.isArray(rows) || !rows.every(row => plainObject(row) && typeof row.address === 'string')) throw invalid('Invalid holders response');
+    // A holder cursor is a wallet address, which the proxy carries only in the ID's characters.
+    const result = onePage(answer, rows, 'address', limit, after, isTokenId);
+    const total = count(answer.holder_count);
+    const complete = after == null && !result.sliced && !result.cut && !result.stopped && result.next === null &&
+      answer.next_after == null && total !== null && result.rows.length === total;
+    return {rows: result.rows, next: result.next, total, complete, stopped: result.stopped};
+  }
+  /** One token by its exact ID, in one read, or null when the network has no such token. */
+  async function token(id, {optional = false} = {}) {
+    // An ID the node's routes cannot carry (Testnet has some with spaces) is never looked up.
+    if (!isTokenId(id)) return null;
+    const below = network === 'testnet' ? undefined : justBelow(id);
+    const path = network === 'testnet' ? `/v2/tokens?token_id=${encodeURIComponent(id)}`
+      : below === null ? '/v2/tokens?limit=1' : `/v2/tokens?limit=1&after=${encodeURIComponent(below)}`;
+    const answer = await read(path, optional ? {reportError: false} : {});
+    if (!Array.isArray(answer.data)) throw invalid('Invalid token lookup');
+    // Mainnet: the first row after the ID just below is the token, or the token does not exist.
+    const row = network === 'testnet' ? answer.data.find(row => row?.token_id === id) : answer.data[0];
+    return plainObject(row) && row.token_id === id ? row : null;
+  }
+  // Symbols and decimals seen in this visit. A token's symbol and decimals do not change.
+  const metaSeen = new Map();
+  const shortText = value => value == null || typeof value === 'string' && value.length <= 256;
+  const metaOf = row => plainObject(row) && isTokenId(row.token_id) && Number.isInteger(row.decimals) && row.decimals >= 0 &&
+    row.decimals <= 18 && shortText(row.symbol) && shortText(row.name)
+    ? {token_id: row.token_id, symbol: row.symbol ?? null, name: row.name ?? null, decimals: row.decimals,
+      ...(Number.isSafeInteger(row.read_at_slot) && row.read_at_slot >= 0 ? {read_at_slot: row.read_at_slot} : {})} : null;
+  async function eachAtMost(items, size, work) {
+    let next = 0;
+    await Promise.all(Array.from({length: Math.min(size, items.length)}, async () => { while (next < items.length) await work(items[next++]); }));
+  }
+  /**
+   * Symbol, name and decimals of each token: Map<id, {token_id, symbol, name, decimals, read_at_slot?}>.
+   * The archive's one read first, when given; then exact reads, at most 3 at a time (Testnet: 2 at a
+   * time and at most 5 tokens, as each of its reads downloads the whole registry). A token that
+   * could not be read is left out, and its amounts stay in raw units.
+   */
+  async function tokenMeta(ids, {archive = archiveMeta} = {}) {
+    const wanted = [...new Set(Array.isArray(ids) ? ids.filter(isTokenId) : [])].slice(0, 100);
+    const found = new Map();
+    let missing = wanted.filter(id => {
+      if (!metaSeen.has(id)) return true;
+      found.set(id, metaSeen.get(id)); return false;
+    });
+    const keep = meta => {
+      if (!meta || !missing.includes(meta.token_id) || found.has(meta.token_id)) return;
+      found.set(meta.token_id, meta); metaSeen.set(meta.token_id, meta);
+    };
+    if (missing.length && typeof archive === 'function') {
+      try {
+        const answer = await archive(missing);
+        if (Array.isArray(answer?.data)) answer.data.forEach(row => keep(metaOf(row)));
+      } catch { /* The archive is optional; the node answers instead. */ }
+      missing = missing.filter(id => !found.has(id));
+    }
+    if (network === 'testnet') missing = missing.slice(0, 5);
+    await eachAtMost(missing, network === 'testnet' ? 2 : 3, async id => {
+      try { keep(metaOf(await token(id, {optional: true}))); } catch { /* Left in raw units. */ }
+    });
+    return found;
+  }
+  // One contract's record, or null when the node holds no such contract.
+  const contractRecord = async (id, optional) => {
+    try {
+      const answer = await read(`/v2/contract/${encodeURIComponent(id)}`, optional ? {reportError: false} : {});
+      const contract = answer?.contract || answer?.data;
+      if (!plainObject(contract)) throw invalid('Invalid contract response');
+      if ((contract.contract_id || contract.id) !== id) throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
+      return {answer, contract};
+    } catch (cause) {
+      if (cause?.code === 'RECORD_UNAVAILABLE') return null;
+      throw cause;
+    }
+  };
+  const rawAmount = value => (typeof value === 'number' ? Number.isSafeInteger(value) : typeof value === 'string') &&
+    /^(0|[1-9]\d{0,19})$/.test(String(value)) && BigInt(value) <= 18446744073709551615n ? String(value) : null;
+  /**
+   * A launch contract's progress, or null when the ID is not a launch contract. Amounts are raw
+   * digit strings (raised and goal in XRS units, left in the token's units). A value the node did
+   * not give in a readable form is null, never 0. `tokenId` is the token the launch made.
+   */
+  async function launch(contractId, {optional = false} = {}) {
+    if (!isTokenId(contractId)) return null;
+    const record = await contractRecord(contractId, optional);
+    const state = record?.contract.contract_type === 'Launchpad' ? record.contract.state?.Launchpad : null;
+    if (!plainObject(state)) return null;
+    return {contractId, tokenId: isTokenId(state.token_id) ? state.token_id : null,
+      creator: typeof state.creator === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(state.creator) ? state.creator : null,
+      raised: rawAmount(state.xrs_collected), goal: rawAmount(state.target_liquidity_xrs), left: rawAmount(state.tokens_remaining),
+      trades: Number.isSafeInteger(state.trade_count) && state.trade_count >= 0 ? state.trade_count : null,
+      finished: typeof state.finalized === 'boolean' ? state.finalized : null,
+      poolId: isTokenId(state.dex_pool_id) ? state.dex_pool_id : null,
+      description: typeof state.description === 'string' && state.description.length <= 4096 ? state.description : ''};
+  }
+  /** A pool's live reserves, or null when the ID is not a pool. Reserves are raw digit strings. */
+  async function poolState(poolId, {optional = false} = {}) {
+    if (!isTokenId(poolId)) return null;
+    const record = await contractRecord(poolId, optional);
+    if (!record) return null;
+    let pool;
+    try { pool = normalizeContract(record.answer, poolId); } catch { throw invalid('Invalid pool record'); }
+    const state = pool.contract_type === 'swap' ? pool.params || pool.state : null;
+    if (!plainObject(state)) return null;
+    const reserveA = rawAmount(state.reserve_a), reserveB = rawAmount(state.reserve_b);
+    if (!isTokenId(state.token_a) || !isTokenId(state.token_b) || reserveA === null || reserveB === null ||
+        !Number.isInteger(state.fee_bps) || state.fee_bps < 0 || state.fee_bps >= 10000) throw invalid('Invalid pool record');
+    const active = typeof record.contract.is_active === 'boolean' ? record.contract.is_active
+      : typeof state.is_active === 'boolean' ? state.is_active : null;
+    return {token_a: state.token_a, token_b: state.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: state.fee_bps, is_active: active};
+  }
+  /**
+   * Tokens found by name on Testnet, through the proxy's filter of the registry: {rows, more, total},
+   * or {timeout: true} when the network took too long. null on Mainnet, where the archive searches.
+   */
+  async function searchTokens(q) {
+    if (network !== 'testnet') return null;
+    const text = searchText(q);
+    if (text === null) throw error('Invalid name search', {code: 'INVALID_REQUEST'});
+    let answer;
+    try { answer = await listRead(`/v2/tokens?q=${encodeURIComponent(text)}`, {reportError: false, retain: false}); }
+    catch (cause) { if (cause?.code === 'TIMEOUT') return {timeout: true}; throw cause; }
+    if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row => plainObject(row) && isTokenId(row.token_id)))
+      throw invalid('Invalid name search response');
+    return {rows: answer.data, more: answer.more === true, total: count(answer.total)};
+  }
+  // The earlier whole-list methods, kept for views that have not moved to page() yet. None walks a
+  // list: each makes one read of up to 100 rows and refuses a list that goes on past it.
+  const firstHundred = async (readPage, options) => {
+    const result = await readPage({limit: 100, ...options});
+    if (result.next !== null || result.stopped) throw tooMany();
+    return result.rows;
+  };
   // The top-bar price and the page each read the supply feed, often a moment apart. The feed is
   // good for 20 seconds from the node's read, and a shared CDN answer can already be some
   // seconds into that, so a live answer is reused only while it is younger than a few seconds
@@ -428,17 +619,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
           !/^(0|[1-9]\d{0,19})$/.test(String(value)) || BigInt(value) > 18446744073709551615n)) throw new Error('Invalid balance map');
       return result;
     },
-    tokens: () => list('/v2/tokens'),
-    token: async id => {
-      const tokens = network === 'testnet' ? (await read(`/v2/tokens?token_id=${encodeURIComponent(id)}`)).data : await list('/v2/tokens');
-      if (!Array.isArray(tokens)) throw new Error('Invalid token lookup');
-      return tokens.find(token => token.token_id === id) || null;
-    },
-    holders: id => list(`/v2/token/${encodeURIComponent(id)}/holders`, 'holders'),
-    contracts: () => list('/v2/contracts', 'contracts'),
+    token, tokenMeta, page, holdersPage, launch, poolState, searchTokens,
+    tokens: () => firstHundred(options => page('tokens', options)),
+    holders: id => firstHundred(options => holdersPage(id, options)),
+    contracts: () => firstHundred(options => page('contracts', options)),
     contract: async id => normalizeContract((await read(`/v2/contract/${encodeURIComponent(id)}`)), id),
     quote: async (id, token, amount) => (await read(`/v2/contract/${encodeURIComponent(id)}/quote?input_token=${encodeURIComponent(token)}&amount=${encodeURIComponent(amount)}`)).quote,
-    pools: ({optional = false} = {}) => list('/v2/pools', 'pools', {optional}),
+    // The first page of pools only, for name tags: lists of pools read page().
+    pools: async ({optional = false} = {}) => (await page('pools', {limit: 100, optional})).rows,
   });
 }
 
