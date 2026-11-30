@@ -58,6 +58,8 @@
     {"match": "^Page (\\d[\\d.,’' ]*) · (\\d[\\d.,’' ]*) records$", "example": "Page 1,204 · 100 records", "replace": "Page $1 · $2 records"},
     {"match": "^Page (\\d[\\d.,’' ]*)$", "example": "Page 1,204", "replace": "Page $1"},
     {"match": "^(\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) matching wallets$", "example": "1–50 of 1,204 matching wallets", "replace": "$1–$2 of $3 matching wallets"},
+    {"match": "^Showing (\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) wallets$", "example": "Showing 1–25 of 1,204 wallets", "replace": "Showing $1–$2 of $3 wallets", "note": "the Wallets list and the watchlist, above the table"},
+    {"match": "^Stop watching (.+)$", "example": "Stop watching 8TfDYQ…gAr8Tj", "replace": "Stop watching $1", "note": "the watchlist: the name of the button that takes one wallet off the list"},
     {"match": "^(\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$", "example": "1,201–1,225 of 5,157", "replace": "$1–$2 of $3"},
     {"match": "^(\\d[\\d.,’' ]*) wallets$", "example": "1,204 wallets", "replace": "$1 wallets"},
     {"match": "^(\\d[\\d.,’' ]*) transactions$", "example": "1,204 transactions", "replace": "$1 transactions"},

@@ -1,0 +1,314 @@
+// The wallets list, the watchlist and the Watch button, from a balance map shaped like the chain
+// today. A small React stand-in renders the whole tree; the node, the archive, the storage and the
+// kit are fakes. Nothing here reaches a network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createWalletsViews, createWatchButton, balanceParts, walletRows, sortRows, rawDigits, WALLETS_TEXT, PAGE_SIZE} from '../src/wallets-views.mjs';
+import {createWatchlist, watchKey} from '../src/watchlist.mjs';
+import {setNumberLocale} from '../src/numbers.mjs';
+import {fallbackKit} from '../src/experience.mjs';
+
+const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
+const A = '8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj', V = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', C = '86TZWQYSiRkccYEAWfU2zbTvwcDouRFFWJ4TLkuYmkB1';
+const SYSTEM = '11111111111111111111111111111111';
+const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const made = index => { let n = (1n << 255n) + BigInt(index), text = ''; while (n > 0n) { text = ALPHABET[Number(n % 58n)] + text; n /= 58n; } return text; };
+
+// ---- A small React: function components with hooks per instance, effects run after each render.
+function createReact() {
+  const stores = new Map(), effects = [], cleanups = [];
+  let current = null;
+  const React = {
+    Fragment: 'fragment',
+    createElement(type, props, ...children) {
+      const flat = children.flat(Infinity).filter(child => child !== false && child != null && child !== true);
+      return {type, props: {...(props || {}), children: flat.length === 1 ? flat[0] : flat}};
+    },
+    useState(initial) {
+      const store = current, index = store.at++;
+      if (!(index in store.slots)) store.slots[index] = typeof initial === 'function' ? initial() : initial;
+      return [store.slots[index], value => { store.slots[index] = typeof value === 'function' ? value(store.slots[index]) : value; }];
+    },
+    useRef(initial) { const store = current, index = store.at++; return store.slots[index] ??= {current: initial}; },
+    useEffect(fn, deps) {
+      const store = current, index = store.at++, old = store.slots[index];
+      if (!old || !deps || deps.some((value, at) => value !== old[at])) { store.slots[index] = deps || []; effects.push(fn); }
+    },
+  };
+  const kids = value => value === undefined ? [] : Array.isArray(value) ? value : [value];
+  function render(node, path = 'r') {
+    if (node == null || node === false || node === true) return null;
+    if (Array.isArray(node)) return node.map((child, index) => render(child, path + '.' + (child?.props?.key ?? index)));
+    if (typeof node !== 'object') return String(node);
+    const {type, props} = node;
+    if (typeof type === 'function') {
+      const key = path + ':' + (type.name || 'anonymous') + (props?.key != null ? '#' + props.key : '');
+      if (!stores.has(key)) stores.set(key, {slots: [], at: 0});
+      const store = stores.get(key), previous = current;
+      store.at = 0; current = store;
+      let out;
+      try { out = type(props); } finally { current = previous; }
+      return render(out, key);
+    }
+    return {type, props, children: kids(props.children).map((child, index) => render(child, path + '/' + index)).flat().filter(child => child !== null)};
+  }
+  return {React, render(element) {
+    const tree = render(element);
+    while (effects.length) { const cleanup = effects.shift()(); if (typeof cleanup === 'function') cleanups.push(cleanup); }
+    return tree;
+  }, unmount() { while (cleanups.length) cleanups.pop()(); }};
+}
+const all = (tree, test) => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(child => all(child, test))
+  : [...(test(tree) ? [tree] : []), ...(tree.children || []).flatMap(child => all(child, test))];
+const cls = name => node => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name);
+const text = tree => tree == null ? '' : typeof tree === 'string' ? tree : Array.isArray(tree) ? tree.map(text).join('') : (tree.children || []).map(text).join('');
+const words = tree => text(tree).replace(/\s+/g, ' ').trim();
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+// A kit that leaves markers: a Term names its glossary id, a value names its raw amount.
+function stubKit({priced = true} = {}) {
+  const el = (type, props, ...children) => ({type, props: {...props, children: children.length === 1 ? children[0] : children}});
+  return {...fallbackKit(), money: priced ? {} : null, useMoney: () => priced ? {} : null,
+    Term: ({id, children}) => el('span', {className: 'term-marker', 'data-term': id}, children),
+    Fiat: ({raw, className}) => el('span', {className: 'fiat ' + className, 'data-raw': raw}, 'value-of-' + raw),
+    NameTag: ({address}) => address === V ? el('span', {className: 'name-tag'}, 'Validator') : null};
+}
+function memory(initial = {}) {
+  const data = new Map(Object.entries(initial));
+  return {data, getItem: key => data.has(key) ? data.get(key) : null, setItem: (key, value) => data.set(key, String(value)), removeItem: key => data.delete(key)};
+}
+// A balance map shaped like the chain today: big balances arrive as digit strings, the system program has an entry of its own.
+function balances(extra = 0) {
+  const map = {[A]: '28853866036905200', [V]: '164524476557855331', [C]: 643391743054672, [SYSTEM]: 5, 'pool_like-id': 7, [made(0)]: 5000000, [made(1)]: 100000000000};
+  for (let index = 0; index < extra; index++) map[made(10 + index)] = 1000000000 * (index + 1);
+  return map;
+}
+function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet', storage = memory(), watchlist} = {}) {
+  const {React, render, unmount} = createReact();
+  let reads = 0;
+  const live = {balances: async () => { reads++; return balances(); }, accountAges: async () => { throw new Error('archive unavailable'); }, ...api};
+  const store = watchlist || createWatchlist({storage, now: () => T0, network});
+  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now: () => T0, events: null, watchlist: store});
+  return {React, store, reads: () => reads, draw: () => render(React.createElement(Route, {view, Fallback: () => 'compiled list'})),
+    async settled() { this.draw(); await tick(); await tick(); this.draw(); await tick(); return this.draw(); }, unmount};
+}
+const rowsOf = tree => all(tree, node => node.type === 'tr').slice(1);
+const cell = (row, label) => row.children.find(node => node.props['data-label'] === label);
+
+test('balances are cut to four places without rounding up, and line up on the separator', () => {
+  setNumberLocale('en-US');
+  assert.deepEqual(balanceParts('164524476557855331'), {whole: '164,524,476', fraction: '.5578', full: '164,524,476.557855331 XRS'});
+  assert.deepEqual(balanceParts(100000000000), {whole: '100', fraction: '', full: '100 XRS'});
+  assert.deepEqual(balanceParts('756408800000000'), {whole: '756,408', fraction: '.8', full: '756,408.8 XRS'});
+  assert.deepEqual(balanceParts('5000000'), {whole: '0', fraction: '.005', full: '0.005 XRS'});
+  assert.deepEqual(balanceParts('99999'), {whole: '<0', fraction: '.0001', full: '0.000099999 XRS'});
+  assert.deepEqual(balanceParts('100000'), {whole: '0', fraction: '.0001', full: '0.0001 XRS'});
+  assert.deepEqual(balanceParts('5'), {whole: '<0', fraction: '.0001', full: '0.000000005 XRS'});
+  assert.deepEqual(balanceParts('0'), {whole: '0', fraction: '', full: '0 XRS'});
+  assert.deepEqual(balanceParts('18446744073709551615'), {whole: '18,446,744,073', fraction: '.7095', full: '18,446,744,073.709551615 XRS'});
+  for (const bad of [null, '', '1.5', '-1', '18446744073709551616', 1.5, Number.MAX_SAFE_INTEGER + 2, 'abc']) assert.equal(balanceParts(bad), null, String(bad));
+  // In the reader's writing: German groups with dots and separates with a comma.
+  setNumberLocale('de-DE');
+  try { assert.deepEqual(balanceParts('164524476557855331'), {whole: '164.524.476', fraction: ',5578', full: '164.524.476,557855331 XRS'}); }
+  finally { setNumberLocale('en-US'); }
+  assert.equal(rawDigits(12n), '12'); assert.equal(rawDigits(-1), null);
+});
+
+test('the list holds real wallets only, and sorts by balance or by when each was first recorded', () => {
+  const rows = walletRows(balances());
+  assert.deepEqual(rows.map(row => row.address).sort(), [A, V, C, made(0), made(1)].sort(), 'no system program, no id that is not an address');
+  assert.deepEqual(walletRows(null), []); assert.deepEqual(walletRows([1]), []);
+  assert.deepEqual(sortRows(rows).map(row => row.address), [V, A, C, made(1), made(0)]);
+  assert.deepEqual(sortRows(rows, {key: 'balance', direction: 'asc'}).map(row => row.address), [made(0), made(1), C, A, V]);
+  const ages = new Map([[C, {first_seen_slot: 5}], [A, {first_seen_slot: 90}]]);
+  assert.deepEqual(sortRows(rows, {key: 'age', direction: 'asc', ages}).map(row => row.address).slice(0, 2), [C, A]);
+  assert.deepEqual(sortRows(rows, {key: 'age', direction: 'desc', ages}).map(row => row.address).slice(0, 2), [A, C]);
+  // A watched wallet whose balance is not in the map goes last when sorted by balance.
+  assert.deepEqual(sortRows([{address: A, raw: null}, {address: C, raw: '1'}]).map(row => row.address), [C, A]);
+});
+
+test('the Wallets list: its heading, the switch, largest first, sortable headings that say so, links, values and paging', async () => {
+  const ui = page({api: {balances: async () => balances(30)}});
+  const tree = await ui.settled();
+  assert.equal(tree.type, 'main'); assert.equal(tree.props.className, 'history-view wallets-view');
+  const title = all(tree, node => node.type === 'h1')[0];
+  assert.equal(words(title), 'Wallets'); assert.deepEqual(all(title, node => node.props?.['data-term']).map(node => node.props['data-term']), ['wallet']);
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
+  assert.equal(all(tree, cls('record-back')).length, 0, 'a list page has no back link');
+  // The switch: two links, the current one marked as the page.
+  const choices = all(tree, cls('wallets-switch-choice'));
+  assert.deepEqual(choices.map(node => [node.props.to, words(node), node.props['aria-current'] ?? null]), [['/balances', 'All wallets', 'page'], ['/watchlist', 'Watching', null]]);
+  // Headings: Wallet is plain; Balance is a sort button showing its order; Value carries the one bubble.
+  const headings = all(tree, node => node.type === 'th');
+  assert.deepEqual(headings.map(words), ['Wallet', 'Balance (XRS)↓', 'Value']);
+  assert.equal(headings[1].props['aria-sort'], 'descending'); assert.equal(all(headings[1], node => node.type === 'button').length, 1);
+  assert.equal(all(headings[1], cls('wallets-sort-mark'))[0].props['aria-hidden'], 'true');
+  assert.equal(headings[0].props['aria-sort'], undefined);
+  assert.deepEqual(all(tree, node => node.props?.['data-term']).map(node => node.props['data-term']), ['wallet', 'fiat-value']);
+  // 35 wallets (system program left out): 25 on the first page, largest first.
+  const rows = rowsOf(tree); assert.equal(rows.length, PAGE_SIZE);
+  assert.equal(words(all(tree, cls('activity-range'))[0]), 'Showing 1–25 of 35 wallets');
+  const first = rows[0], link = all(cell(first, 'Wallet'), node => node.type === 'Link')[0];
+  assert.deepEqual([link.props.to, words(link), link.props.title, link.props.translate], ['/account/' + V, '4p897n…4vnLoL', V, 'no']);
+  assert.match(words(cell(first, 'Wallet')), /Validator$/, 'the name tag follows');
+  assert.equal(all(cell(first, 'Wallet'), cls('history-copy')).length, 1, 'a small copy control right after the address');
+  const balance = all(cell(first, 'Balance (XRS)'), cls('wallets-amount'))[0];
+  assert.deepEqual([words(balance), balance.props.title, balance.props.translate], ['164,524,476.5578', '164,524,476.557855331 XRS', 'no']);
+  assert.doesNotMatch(words(cell(first, 'Balance (XRS)')), /XRS/, 'the unit is in the heading, not in every cell');
+  assert.equal(all(cell(first, 'Value'), node => node.props?.['data-raw'])[0].props['data-raw'], '164524476557855331');
+  assert.ok(cell(first, 'Balance (XRS)').props.className.includes('history-number'));
+  // Two pagers (above and below), each First / Previous / Page 1 of 2 / Next / Last.
+  const pagers = all(tree, cls('history-pagination')); assert.equal(pagers.length, 2);
+  assert.equal(words(pagers[0]), 'FirstPreviousPage 1 of 2NextLast');
+  all(pagers[0], node => node.type === 'button' && words(node) === 'Next')[0].props.onClick();
+  let next = ui.draw();
+  assert.equal(words(all(next, cls('activity-range'))[0]), 'Showing 26–35 of 35 wallets'); assert.equal(rowsOf(next).length, 10);
+  // Sorting by balance the other way starts again on the first page, smallest first.
+  all(all(next, node => node.type === 'th')[1], node => node.type === 'button')[0].props.onClick();
+  next = ui.draw();
+  assert.equal(all(next, node => node.type === 'th')[1].props['aria-sort'], 'ascending');
+  assert.match(words(all(next, node => node.type === 'th')[1]), /↑$/);
+  assert.equal(all(rowsOf(next)[0], node => node.type === 'Link')[0].props.to, '/account/' + made(0));
+  assert.equal(words(all(rowsOf(next)[0], cls('wallets-amount'))[0]), '0.005');
+  // The phone order control offers the useful orders only.
+  assert.deepEqual(all(next, node => node.type === 'option').map(words), ['Highest balance first', 'Lowest balance first']);
+  ui.unmount();
+});
+
+test('First recorded is shown only when the archive answers, and can be sorted', async () => {
+  const ages = {data: [{address: C, first_seen_slot: 5, first_seen_timestamp_ms: T0 - 86_400_000}, {address: A, first_seen_slot: 900, first_seen_timestamp_ms: null}],
+    basis: 'earliest_indexed_activity', truncated: false};
+  const ui = page({api: {accountAges: async () => ages}});
+  const tree = await ui.settled();
+  const headings = all(tree, node => node.type === 'th');
+  assert.deepEqual(headings.map(words), ['Wallet', 'First recorded↕', 'Balance (XRS)↓', 'Value']);
+  assert.equal(headings[1].props['aria-sort'], 'none');
+  const byAddress = new Map(rowsOf(tree).map(row => [all(row, node => node.type === 'Link')[0].props.to.slice(9), row]));
+  assert.equal(all(cell(byAddress.get(C), 'First recorded'), node => node.type === 'time').length, 1);
+  assert.equal(words(cell(byAddress.get(A), 'First recorded')), 'Block 900');
+  assert.match(words(cell(byAddress.get(V), 'First recorded')), /^—Not available right now$/);
+  all(headings[1], node => node.type === 'button')[0].props.onClick();
+  const sorted = ui.draw();
+  assert.equal(all(sorted, node => node.type === 'th')[1].props['aria-sort'], 'ascending', 'oldest first on the first click');
+  assert.deepEqual(rowsOf(sorted).slice(0, 2).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + C, '/account/' + A]);
+  assert.deepEqual(all(sorted, node => node.type === 'option').map(words), ['Highest balance first', 'Lowest balance first', 'Oldest recorded first', 'Newest recorded first']);
+  ui.unmount();
+});
+
+test('Testnet has no value column, and the kit without money shows a dash in it on Mainnet', async () => {
+  const testnet = page({network: 'testnet'});
+  let tree = await testnet.settled();
+  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Wallet', 'Balance (XRS)↓']); testnet.unmount();
+  const plain = page({kit: fallbackKit()});
+  tree = await plain.settled();
+  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Wallet', 'Balance (XRS)↓', 'Value']);
+  assert.match(words(cell(rowsOf(tree)[0], 'Value')), /^—Not available right now$/); plain.unmount();
+});
+
+test('loading, could-not-load with Try again, and nothing to list are each one calm state', async () => {
+  let fail = true, calls = 0;
+  const ui = page({api: {balances: async () => { calls++; if (fail) throw Object.assign(new Error('down'), {retryable: true}); return balances(); }}});
+  assert.equal(words(all(ui.draw(), cls('view-loading'))[0]), 'Loading…');
+  let tree = await ui.settled();
+  const state = all(tree, cls('history-state'))[0];
+  assert.equal(state.props.role, 'alert'); assert.equal(words(state), 'Wallets could not be loadedThe network could not be reached.Try again');
+  fail = false; all(state, node => node.type === 'button')[0].props.onClick();
+  tree = await ui.settled();
+  assert.equal(calls, 2); assert.equal(rowsOf(tree).length, 5); ui.unmount();
+  const empty = page({api: {balances: async () => ({})}});
+  tree = await empty.settled();
+  assert.equal(words(all(tree, cls('history-state'))[0]), 'No wallets yet'); empty.unmount();
+  // A view this module does not draw, or no node to read from, falls back to the compiled list.
+  const {React, render} = createReact();
+  const Route = createWalletsViews(React, {api: null});
+  assert.equal(render(React.createElement(Route, {view: 'wallets', Fallback: () => 'compiled list'})), 'compiled list');
+  const Other = createWalletsViews(React, {api: {balances: async () => ({})}});
+  assert.equal(render(React.createElement(Other, {view: 'something', Fallback: () => 'compiled list'})), 'compiled list');
+});
+
+test('the watchlist: an empty list says how to add one, rows come from the same one read, and Stop watching removes', async () => {
+  const storage = memory();
+  let ui = page({view: 'watchlist', storage});
+  let tree = await ui.settled();
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'The wallets you watch, kept in this browser only and never sent anywhere.');
+  assert.deepEqual(all(tree, cls('wallets-switch-choice')).map(node => node.props['aria-current'] ?? null), [null, 'page']);
+  assert.equal(words(all(tree, cls('history-state'))[0]), 'You are not watching any wallets yetOpen a wallet and choose Watch.');
+  ui.unmount();
+  // Three watched wallets, one of which the balance map does not list.
+  const store = createWatchlist({storage, now: () => T0});
+  let clock = T0; const timed = createWatchlist({storage, now: () => clock});
+  timed.add(C); clock += 10; timed.add(A); clock += 10; timed.add(made(500));
+  ui = page({view: 'watchlist', storage, watchlist: store});
+  tree = await ui.settled();
+  assert.equal(ui.reads(), 1, 'one read of the balance map, not one per wallet');
+  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Wallet', 'Balance (XRS)↕', 'Value', 'Stop watching']);
+  assert.deepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + made(500), '/account/' + A, '/account/' + C], 'newest watched first');
+  assert.match(words(cell(rowsOf(tree)[0], 'Balance (XRS)')), /^—Not available right now$/);
+  assert.equal(words(all(tree, cls('activity-range'))[0]), '3 wallets');
+  assert.deepEqual(all(tree, node => node.type === 'option').map(words), ['Newest watched first', 'Highest balance first', 'Lowest balance first']);
+  const stop = all(rowsOf(tree)[1], cls('wallets-stop'))[0];
+  assert.deepEqual([words(stop), stop.props['aria-label']], ['Stop watching', 'Stop watching 8TfDYQ…gAr8Tj']);
+  stop.props.onClick();
+  tree = ui.draw();
+  assert.deepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + made(500), '/account/' + C]);
+  assert.equal(store.has(A), false);
+  ui.unmount();
+  // One wallet is "1 wallet".
+  const single = memory(); createWatchlist({storage: single, now: () => T0}).add(A);
+  ui = page({view: 'watchlist', storage: single});
+  assert.equal(words(all(await ui.settled(), cls('activity-range'))[0]), '1 wallet'); ui.unmount();
+});
+
+test('the watchlist without storage says so in one plain sentence', async () => {
+  for (const storage of [null, {getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }}]) {
+    const ui = page({view: 'watchlist', storage});
+    const tree = await ui.settled();
+    const state = all(tree, cls('history-state'))[0];
+    assert.equal(words(state), 'This browser is not keeping a watchlist for this site, as happens in some private windows.');
+    assert.equal(all(tree, node => node.type === 'table').length, 0);
+    ui.unmount();
+  }
+});
+
+test('the Watch button: a real toggle with aria-pressed, an outline star, and nothing where it cannot work', () => {
+  const {React, render} = createReact(), storage = memory();
+  const Button = createWatchButton(React, {storage, network: 'mainnet', now: () => T0});
+  const draw = address => render(React.createElement(Button, {address}));
+  let tree = draw(A);
+  const button = all(tree, node => node.type === 'button')[0];
+  assert.deepEqual([button.props.type, button.props['aria-pressed'], words(button), button.props.className], ['button', false, 'Watch', 'watch-toggle']);
+  assert.equal(all(button, node => node.type === 'svg')[0].props['aria-hidden'], 'true');
+  assert.equal(all(button, node => node.type === 'circle').length, 0, 'no dot');
+  button.props.onClick();
+  tree = draw(A);
+  assert.deepEqual([all(tree, node => node.type === 'button')[0].props['aria-pressed'], words(all(tree, node => node.type === 'button')[0])], [true, 'Watching']);
+  assert.equal(JSON.parse(storage.data.get(watchKey('mainnet'))).items[0].address, A);
+  all(tree, node => node.type === 'button')[0].props.onClick();
+  assert.equal(all(draw(A), node => node.type === 'button')[0].props['aria-pressed'], false);
+  // Not an address, or no storage: no button at all.
+  assert.equal(draw('notarealaddress'), null);
+  const {React: R2, render: render2} = createReact();
+  const Nowhere = createWatchButton(R2, {storage: null});
+  assert.equal(render2(R2.createElement(Nowhere, {address: A})), null);
+  // A full list says so beside the button, and the wallet is not added.
+  const fullStorage = memory(), full = createWatchlist({storage: fullStorage, now: () => T0});
+  for (let index = 0; index < 100; index++) full.add(made(index));
+  const {React: R3, render: render3} = createReact();
+  const Full = createWatchButton(R3, {watchlist: full});
+  all(render3(R3.createElement(Full, {address: A})), node => node.type === 'button')[0].props.onClick();
+  tree = render3(R3.createElement(Full, {address: A}));
+  assert.equal(words(all(tree, cls('watch-toggle-note'))[0]), 'Your watchlist is full. Stop watching a wallet to add this one.');
+  assert.equal(full.has(A), false);
+});
+
+test('the page wording is listed, plain and calm, and the styles keep to the design rules', () => {
+  const source = readFileSync(new URL('../src/wallets-views.mjs', import.meta.url), 'utf8');
+  for (const phrase of WALLETS_TEXT) assert.ok(source.includes(`'${phrase}'`), phrase);
+  for (const banned of [/read-only/i, /disclaimer/i, /financial advice/i, /estimat/i, /≈/, /\bACCOUNTS?\b/, /\bWALLETS\b/]) assert.doesNotMatch(WALLETS_TEXT.join(' '), banned);
+  const css = readFileSync(new URL('../src/styles/86-wallets.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i, 'colors come from tokens');
+  for (const radius of css.matchAll(/border(?:-[a-z]+){0,2}-radius\s*:\s*([^;}]+)/g))
+    assert.match(radius[1].trim(), /^(?:var\(--x-radius(?:-small|-card)?(?:,\d+px)?\)|0)$/, radius[0]);
+  assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end)\s*:\s*[2-9]/);
+});
