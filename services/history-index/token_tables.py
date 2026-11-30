@@ -1335,16 +1335,46 @@ def valid_before(kind, before):
     return False
 
 
+# White space trimmed from the ends of search text: the space separators (Zs) and the
+# characters the site's String.prototype.trim also removes.
+SEARCH_SPACE = '\t\n\x0b\x0c\r  ﻿'
+
+
+def search_trim(value):
+    start, end = 0, len(value)
+    while start < end and (value[start] in SEARCH_SPACE or unicodedata.category(value[start]) == 'Zs'):
+        start += 1
+    while end > start and (value[end - 1] in SEARCH_SPACE or unicodedata.category(value[end - 1]) == 'Zs'):
+        end -= 1
+    return value[start:end]
+
+
 def search_text(value):
-    """The search text: NFKC, one leading '$' removed, 1-64 letters, digits, spaces, '_' or '-'."""
-    if type(value) is not str:
+    """The text that may be searched as a token name, by the steps of token_search.json, or None.
+
+    NFKC; white space trimmed, then one leading '$' and white space again; 1 to 64 code
+    points of letters (L), digits (N), spaces, '_' or '-', with combining marks (Mn, Mc)
+    only right after a letter, a digit or another such mark; at least one letter or digit.
+    """
+    if type(value) is not str or utf16_units(value) > 1024:
         return None
-    value = unicodedata.normalize('NFKC', value)
+    value = search_trim(unicodedata.normalize('NFKC', value))
     if value.startswith('$'):
-        value = value[1:]
-    if not 1 <= len(value) <= 64 or not value.strip():
+        value = search_trim(value[1:])
+    if not 1 <= len(value) <= 64:
         return None
-    if not all(c in ' _-' or unicodedata.category(c)[0] in 'LN' for c in value):
+    joins = False
+    for c in value:
+        kind = unicodedata.category(c)
+        if kind[0] in 'LN':
+            joins = True
+        elif kind in ('Mn', 'Mc') and joins:
+            pass
+        elif c in ' _-':
+            joins = False
+        else:
+            return None
+    if not any(unicodedata.category(c)[0] in 'LN' for c in value):
         return None
     return value
 

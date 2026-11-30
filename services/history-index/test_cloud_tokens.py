@@ -1058,6 +1058,24 @@ class RouteTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.answer('tokens_search', query={'q': bad})
 
+    def test_the_search_text_follows_the_one_shared_rule(self):
+        rule = json.loads((ROOT / 'token_search.json').read_text('utf-8'))
+        self.assertEqual(len(rule['vectors']), 35)
+        for case in rule['vectors']:
+            self.assertEqual(tokens.search_text(case['in']), case['out'], case['in'])
+        for value in (None, 5, ['PEPE'], 'a' * 1025, '\U0001f600' * 513, '\ud800a', '\x1cPEPE', 'PEPE\x85'):
+            self.assertIsNone(tokens.search_text(value), value)
+        self.assertEqual(tokens.search_text(' ' * 1000 + 'PEPE' + ' ' * 20), 'PEPE')
+        # The route searches with the text after the rule's second step.
+        self.put([('another', 'QQQ', 'Moonbeam', 7), ('pepe1', 'PEPE', 'Pepe', 8)])
+        with patch.object(tokens, 'search_text', wraps=tokens.search_text) as checked:
+            for q, found in (('  $moon ', ['another']), ('ＰＥＰＥ', ['pepe1']), ('$ PEPE', ['pepe1'])):
+                self.assertEqual([r['token_id'] for r in self.answer('tokens_search', query={'q': q})['data']], found, q)
+            self.assertEqual(checked.call_count, 3)
+        for q in ('́a', 'a_́', '$$PEPE', 'PEPE⃝', '---'):
+            with self.assertRaises(ValueError):
+                self.answer('tokens_search', query={'q': q})
+
     def test_search_without_the_trigram_table_finds_whole_and_starting_words(self):
         self.put([('another', 'QQQ', 'Moonbeam', 7), ('other2', 'ZZZ', 'Big moon', 8)])
         with patch.object(tokens, 'has_search', return_value=False):
@@ -1347,6 +1365,12 @@ class CoverageTests(TokenService):
                                                'WHERE t.slot<=9').fetchone()[0]))
         finally:
             index.close()
+
+    def test_the_search_route_trims_the_text_as_the_shared_rule_says(self):
+        self.assertEqual([r['token_id'] for r in self.get('/history/tokens/search?q=%20%20%24TKA%20')['data']], ['tok_a'])
+        self.assertEqual([r['token_id'] for r in self.get('/history/tokens/search?q=%24+TKA')['data']], ['tok_a'])
+        for q in ('%CC%81a', 'a_%CC%81', 'TKA%E2%83%9D', '%24%24TKA'):
+            self.assertNotEqual(self.service.dispatch('/history/tokens/search?q=' + q)[0], 200, q)
 
     def test_token_routes_answer_through_their_own_paths_only(self):
         self.assertEqual(self.get('/history/token/tok_a')['data']['symbol'], 'TKA')
