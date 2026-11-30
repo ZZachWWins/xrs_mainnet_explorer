@@ -372,6 +372,23 @@ test('while coverage has no tokens part, every token method is null after one co
   assert.deepEqual(other.asked, ['/coverage']);
 });
 
+test('a page that starts the history section and a token section together reads coverage once', async () => {
+  const {client, asked} = browser(archive());
+  const [ready, newest] = await Promise.all([client.readiness(), client.tokensNewest()]);
+  assert.equal(ready.ready, true);
+  assert.equal(newest.data.length, 2);
+  assert.deepEqual(asked, ['/coverage', '/tokens/newest']);
+  // Started the other way round, too; and a failed read is shared the same way.
+  const other = browser(archive());
+  await Promise.all([other.client.tokenRecord('lp_mvmnt_764612'), other.client.readiness(), other.client.tokenSearch('MVMNT')]);
+  assert.deepEqual(other.asked.filter(path => path === '/coverage'), ['/coverage']);
+  const down = browser(() => reply({error: 'down'}, 500));
+  const [notReady, none] = await Promise.all([down.client.readiness(), down.client.tokensNewest()]);
+  assert.equal(notReady.ready, false);
+  assert.equal(none, null);
+  assert.deepEqual(down.asked, ['/coverage']);
+});
+
 test('Testnet never asks: every token method is null at once', async () => {
   const {client, asked} = browser(archive(), {network: 'testnet'});
   assert.deepEqual(await Promise.all(tokenMethods(client)), Array(9).fill(null));

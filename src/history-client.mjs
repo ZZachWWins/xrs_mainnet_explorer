@@ -381,14 +381,17 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // (`coverage.tokens`). A fresh answer from the archive itself settles it for the visit;
   // a kept or stored copy is trusted for a minute only. An archive that answers a token
   // route with not_deployed is not asked again during the visit.
-  let tokenGate=null,tokenGateRead=null,notDeployed=false,metaCoverage=null;const metaKept=new Map();
+  let tokenGate=null,coverageRead=null,notDeployed=false,metaCoverage=null;const metaKept=new Map();
   const learnTokens=body=>{const c=body?.coverage;if(!c)return;
     tokenGate={available:validTokenCoverage(c.tokens),settled:c.source!=='blobs'&&c.stale!==true,until:now()+60_000};};
+  // One /coverage read in flight at a time, shared by readiness() and the token gate, so a
+  // page that starts both in the same moment asks once.
+  const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});
   async function tokenRoutesAvailable(){
     if(network!=='mainnet'||notDeployed)return false;
     if(tokenGate&&(tokenGate.settled||tokenGate.until>now()))return tokenGate.available;
-    tokenGateRead??=read('/coverage').then(learnTokens,()=>{tokenGate={available:false,settled:false,until:now()+60_000};}).finally(()=>{tokenGateRead=null;});
-    await tokenGateRead;return !notDeployed&&tokenGate.available;
+    await readCoverage().catch(()=>{tokenGate={available:false,settled:false,until:now()+60_000};});
+    return !notDeployed&&tokenGate.available;
   }
   const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
   const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
@@ -411,7 +414,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   }
   const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
-    readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await read('/coverage');learnTokens(value);return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
+    readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
     tokenRoutesAvailable,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
