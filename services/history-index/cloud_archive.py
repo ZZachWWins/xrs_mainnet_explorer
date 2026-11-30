@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 import urllib.request
 
 import history_index as h
+import token_tables
 from wire import b58, decode, encode, octets, work_hash
 
 ROSTER_HASH = 'a94a54b7e54ba8920674fb634f383e7cd4bf0315ffcd6d922f0b26b43c4d2da9'
@@ -58,7 +59,11 @@ REFUSE_SECONDS = 0.05
 RETRY_SECONDS = 2
 ACCOUNT = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$')
 SIGNATURE = re.compile(r'^[1-9A-HJ-NP-Za-km-z]{64,88}$')
-RECEIPT_BATCH = 4
+# Outcomes checked per refresh. Token and pool instructions come first, with their own
+# rotating cursor; the other unknown transactions keep their rotation of up to
+# RECEIPT_ROTATION a refresh, and so are never starved by token activity.
+RECEIPT_BATCH = 16
+RECEIPT_ROTATION = 4
 RECEIPT_SECONDS = 4
 RECEIPT_RESPONSE = 256 * 1024
 RECEIPT_ID = 'xeris-archive-receipt-v1'
@@ -88,6 +93,9 @@ DAILY_TOKEN = re.compile(r'^[\x21-\x7e]{1,128}$')
 DAILY_AMOUNT = re.compile(r'^(?:0|[1-9][0-9]{0,19})$')
 # Timestamps are milliseconds; a time in the year 10000 or later is not a day.
 DAILY_LAST_MS = 253_402_300_800_000
+# Token IDs kept in one day's token_transfers: the busiest, so the answer stays small
+# and within what readers accept. Every transfer is still counted in kinds.
+DAILY_TOKENS = 1000
 # 2026-11-23T00:00:00Z, the day of block 1. An earlier time (a producer whose
 # clock reset after a reboot, say) is no day of this chain.
 DAILY_FIRST_MS = 1_795_392_000_000
@@ -278,6 +286,9 @@ def daily_figures(index, day):
         # A transaction counts once under each kind it contains.
         for kind in seen:
             kinds[kind] = kinds.get(kind, 0) + 1
+    if len(tokens) > DAILY_TOKENS:
+        busiest = sorted(tokens.items(), key=lambda item: (-item[1]['total'], -item[1]['confirmed'], item[0]))
+        tokens = dict(busiest[:DAILY_TOKENS])
     new = index.db.execute('SELECT count(*) FROM daily_signers WHERE day=?', (day,)).fetchone()[0]
     return {'day': day, 'first_slot': first, 'last_slot': last, 'blocks': count, 'proposers': proposers,
             'transactions': {'total': sum(outcomes.values()), **outcomes}, 'kinds': kinds,
@@ -423,10 +434,19 @@ def daily_answer(index, coverage):
 
 
 def account_counts(db, through):
-    """Blocks, and address rows of transactions, at or below the watermark."""
-    return (db.execute('SELECT count(*) FROM blocks WHERE slot<=?', (through,)).fetchone()[0],
-            db.execute('SELECT count(*) FROM transactions t JOIN addresses a ON a.signature=t.signature '
-                       'WHERE t.slot<=?', (through,)).fetchone()[0])
+    """Blocks, and address rows of transactions, at or below the watermark.
+
+    With SQLite's running counts (history_index.RUNNING_TRIGGERS) only the rows above the
+    watermark are counted, so the cost follows the new blocks, not the whole history.
+    """
+    running = h.running_counts(db)
+    if running is None:
+        return (db.execute('SELECT count(*) FROM blocks WHERE slot<=?', (through,)).fetchone()[0],
+                db.execute('SELECT count(*) FROM transactions t JOIN addresses a ON a.signature=t.signature '
+                           'WHERE t.slot<=?', (through,)).fetchone()[0])
+    return (running['blocks'] - db.execute('SELECT count(*) FROM blocks WHERE slot>?', (through,)).fetchone()[0],
+            running['addresses'] - db.execute('SELECT count(*) FROM transactions t JOIN addresses a ON a.signature=t.signature '
+                                              'WHERE t.slot>?', (through,)).fetchone()[0])
 
 
 def update_accounts(index, reorg_slot=None, budget=None):
@@ -492,7 +512,7 @@ def update_accounts(index, reorg_slot=None, budget=None):
 
 class CloudArchive:
     def __init__(self, index_path, ledger_path, roster_path, ruleset_path,
-                 fetch_live=fetch_live, clock=time.time, fetch_receipt=None):
+                 fetch_live=fetch_live, clock=time.time, fetch_receipt=None, fetch_node=None):
         self.path, self.roster, self.ruleset = map(Path, (ledger_path, roster_path, ruleset_path))
         index_path = Path(index_path)
         require(index_path.exists() and not index_path.is_symlink()
@@ -500,6 +520,8 @@ class CloudArchive:
         self.index_path = index_path
         self.fetch_live, self.clock = fetch_live, clock
         self.fetch_receipt = fetch_receipt
+        # Reads of the same host's node for the token mirror; None reads nothing.
+        self.fetch_node = fetch_node
         self.lock = threading.RLock()
         self.state_lock = threading.Lock()
         self.failed = True
@@ -537,7 +559,9 @@ class CloudArchive:
                     and integer(value['revision']) and integer(value['tip_slot'], 1)
                     and type(value['tip_hash']) is str and HASH.fullmatch(value['tip_hash']), 'cursor shape')
             before = value['before']
-            if kind == 'accounts':
+            if kind in token_tables.CURSOR_ROUTES:
+                require(token_tables.valid_before(kind, before), 'token cursor position')
+            elif kind == 'accounts':
                 require(type(before) is list and len(before) == 2 and integer(before[0], 1)
                         and type(before[1]) is str and ACCOUNT.fullmatch(before[1])
                         and before[1] != '1' * 32, 'account cursor position')
@@ -695,15 +719,13 @@ class CloudArchive:
         if self.fetch_receipt is None:
             return [], None
         deadline = min(deadline, time.monotonic() + RECEIPT_SECONDS)
-        cursor = parse(index.meta('cloud_receipt_cursor') or 'null')
-        require(cursor is None or type(cursor) is list and len(cursor) == 3
-                and type(cursor[0]) is int and type(cursor[1]) is int and type(cursor[2]) is str,
-                'invalid stored receipt cursor')
-        conditions = "json_extract(data,'$.status')='unknown'"
-        params = []
-        if cursor:
-            conditions += ' AND (slot,position,signature)<(?,?,?)'
-            params.extend(cursor)
+        def stored(key):
+            value = parse(index.meta(key) or 'null')
+            require(value is None or type(value) is list and len(value) == 3
+                    and type(value[0]) is int and type(value[1]) is int and type(value[2]) is str,
+                    'invalid stored receipt cursor')
+            return value
+        cursor, first = stored('cloud_receipt_cursor'), stored('cloud_receipt_priority_cursor')
         # A query budget prevents scanning an arbitrarily large known-history
         # table from delaying canonical publication. No per-request scan occurs.
         steps = 0
@@ -713,22 +735,52 @@ class CloudArchive:
             return int(steps > 500_000 or time.monotonic() >= deadline)
         index.db.set_progress_handler(progress, 1000)
         try:
+            # Token and pool instructions still waiting on an outcome come first. The
+            # partial indexes hold only unknown rows, so this reads no known history.
+            conditions, params = '', []
+            if first:
+                conditions, params = ' AND (t.slot,t.position,t.signature)<(?,?,?)', list(first)
+            try:
+                priority = index.db.execute(
+                    'SELECT DISTINCT t.signature,t.slot,t.position FROM (SELECT signature FROM token_move INDEXED BY token_move_unknown '
+                    "WHERE outcome='unknown' UNION SELECT signature FROM pool_call INDEXED BY pool_call_unknown WHERE outcome='unknown') u "
+                    "JOIN transactions t ON t.signature=u.signature WHERE json_extract(t.data,'$.status')='unknown'" + conditions
+                    + ' ORDER BY t.slot DESC,t.position DESC,t.signature DESC LIMIT ?',
+                    (*params, RECEIPT_BATCH - RECEIPT_ROTATION)).fetchall()
+            except sqlite3.OperationalError as error:
+                if getattr(error, 'sqlite_errorcode', None) == sqlite3.SQLITE_INTERRUPT:
+                    raise
+                priority = []
+            conditions = "json_extract(data,'$.status')='unknown'"
+            params = []
+            if cursor:
+                conditions += ' AND (slot,position,signature)<(?,?,?)'
+                params.extend(cursor)
             rows = index.db.execute('SELECT signature,slot,position FROM transactions WHERE ' + conditions
-                + ' ORDER BY slot DESC,position DESC,signature DESC LIMIT ?', (*params, RECEIPT_BATCH)).fetchall()
+                + ' ORDER BY slot DESC,position DESC,signature DESC LIMIT ?', (*params, RECEIPT_ROTATION)).fetchall()
         except sqlite3.OperationalError as error:
             if getattr(error, 'sqlite_errorcode', None) != sqlite3.SQLITE_INTERRUPT:
                 raise
             return [], {'checked': 0, 'imported': 0, 'unavailable_or_invalid': 0, 'rejected': 0,
-                        'cursor': cursor, 'query_budget_exhausted': True,
+                        'cursor': cursor, 'priority_cursor': first, 'query_budget_exhausted': True,
                         'observed_at_ms': int(self.now() * 1000)}
         finally:
             index.db.set_progress_handler(None, 0)
-        updates, checked, rejected, last = [], 0, 0, None
-        for row in rows:
+        updates, rejected, last, first_last, seen = [], 0, None, None, set()
+        tagged = [(True, row) for row in priority] + [(False, row) for row in rows]
+        first_checked = rotated = 0
+        for in_priority, row in tagged:
             if time.monotonic() >= deadline:
                 break
-            last = [row['slot'], row['position'], row['signature']]
-            checked += 1
+            if in_priority:
+                first_checked += 1
+                first_last = [row['slot'], row['position'], row['signature']]
+            else:
+                rotated += 1
+                last = [row['slot'], row['position'], row['signature']]
+            if row['signature'] in seen:
+                continue
+            seen.add(row['signature'])
             try:
                 value = self.fetch_receipt(row['signature'], row['slot'], deadline=deadline)
                 require(time.monotonic() < deadline, 'receipt batch deadline exceeded')
@@ -769,9 +821,13 @@ class CloudArchive:
                     'canonical_block': {'slot': block['slot'], 'hash': block['hash']}}))
             except (ValueError, KeyError, IndexError, TypeError, OSError, subprocess.SubprocessError):
                 rejected += 1
-        next_cursor = last if last is not None and (len(rows) == RECEIPT_BATCH or checked < len(rows)) else None
+        next_cursor = last if last is not None and (len(rows) == RECEIPT_ROTATION or rotated < len(rows)) else None
+        next_first = (first_last if first_last is not None
+                      and (len(priority) == RECEIPT_BATCH - RECEIPT_ROTATION or first_checked < len(priority)) else None)
+        checked = len(seen)
         return updates, {'checked': checked, 'imported': len(updates), 'unavailable_or_invalid': checked - len(updates),
-                         'rejected': rejected, 'cursor': next_cursor, 'observed_at_ms': int(self.now() * 1000)}
+                         'rejected': rejected, 'cursor': next_cursor, 'priority_cursor': next_first,
+                         'observed_at_ms': int(self.now() * 1000)}
 
     def _refresh(self):
         """One bounded transactional derived-index refresh; no L1 writes."""
@@ -817,6 +873,14 @@ class CloudArchive:
                     require(self.hash_prefix(stream, end, deadline).hexdigest() == digest.hexdigest(),
                             'source prefix changed during verification')
                     self.source_matches(stream, identity(start), end)
+                    # The token mirror's node reads happen here, before the writer
+                    # transaction, so they never hold it; they are only staged.
+                    staged = []
+                    if self.fetch_node is not None:
+                        try:
+                            staged = token_tables.read_node(index, self.fetch_node)
+                        except Exception:
+                            staged = []
                     with h.atomic(index.db):
                         common, change = anchor, None
                         for position, (block, _txs) in enumerate(records):
@@ -850,11 +914,14 @@ class CloudArchive:
                             index._receipt(signature, receipt, 'same-node-rpc-canonical-block')
                         if receipt_refresh is not None:
                             index.setmeta('cloud_receipt_cursor', h.canonical(receipt_refresh['cursor']))
+                            index.setmeta('cloud_receipt_priority_cursor', h.canonical(receipt_refresh['priority_cursor']))
                             index.setmeta('cloud_receipt_refresh', h.canonical(receipt_refresh))
                         # Same transaction as the blocks and outcomes it counts, and
                         # before coverage, so one generation's summary and tip agree.
                         self.keep_daily(index, reorg_slot)
                         self.keep_accounts(index, reorg_slot)
+                        self.keep_token_wire(index, reorg_slot)
+                        self.keep_token_mirror(index, staged, reorg_slot)
                         verified = self.now()
                         next_anchor = boundaries[0] if len(boundaries) > STABLE_RECORDS else anchor
                         generation = {'tip': {'slot': last_slot, 'hash': last_hash},
@@ -870,6 +937,8 @@ class CloudArchive:
                         # Compute chain-wide coverage once per background refresh,
                         # not once per public HTTP request.
                         coverage = index.coverage()
+                        # Status words and slots only; the site asks no token route without it.
+                        coverage['tokens'] = token_tables.coverage_part(index)
                         if receipt_refresh is not None:
                             coverage['receipt_refresh'] = receipt_refresh
                         index.setmeta('cloud_coverage', h.canonical(coverage))
@@ -884,6 +953,23 @@ class CloudArchive:
     @staticmethod
     def keep_accounts(index, reorg_slot):
         return CloudArchive.kept(index, update_accounts, 'accounts_state', ACCOUNTS_VERSION, reorg_slot)
+
+    @staticmethod
+    def keep_token_wire(index, reorg_slot):
+        return CloudArchive.kept(index, token_tables.update_token_wire, 'tokens_wire_state',
+                                 token_tables.TOKENS_WIRE_VERSION, reorg_slot)
+
+    @staticmethod
+    def keep_token_mirror(index, staged, reorg_slot):
+        """Like kept(), but a failure leaves the mirror's state as it was: its rows are read
+        from the node over many refreshes and are never thrown away for one fault."""
+        try:
+            with h.atomic(index.db):
+                return token_tables.update_token_mirror(index, staged, reorg_slot)
+        except Exception:
+            if not index.db.in_transaction:
+                raise
+            return None
 
     @staticmethod
     def kept(index, update, key, version, reorg_slot):
@@ -968,12 +1054,8 @@ class CloudArchive:
                 (cursor is None or type(cursor) is str and len(cursor) <= 1024), 'invalid pagination')
         index = self.read_index()
         try:
-            generation = parse(index.meta('cloud_generation') or 'null')
-            coverage = parse(index.meta('cloud_coverage')) if index.meta('cloud_coverage') else index.coverage()
-            coverage.update(list_page_size=100, block_shard_size=1000)
-            coverage['verified_at_ms'] = generation['verified_at_ms'] if generation else None
-            coverage['stale'] = self.failed or not generation or not 0 <= self.now() * 1000 - generation['verified_at_ms'] <= MAX_ANCHOR_AGE * 1000
-            result = {'generation': generation['id'] if generation else None, 'coverage': coverage}
+            result = self.envelope(index)
+            coverage = result['coverage']
             def timed(rows):
                 # Read-time annotation only: stored signed records are never rewritten.
                 # A transaction's time is its block's time, so every list can show it
@@ -1031,6 +1113,25 @@ class CloudArchive:
                     result.update(type='not_found', data=None)
             else:
                 raise ValueError('unsupported history query')
+            return result
+        finally:
+            index.close()
+
+    def envelope(self, index):
+        generation = parse(index.meta('cloud_generation') or 'null')
+        coverage = parse(index.meta('cloud_coverage')) if index.meta('cloud_coverage') else index.coverage()
+        coverage.update(list_page_size=100, block_shard_size=1000)
+        coverage['verified_at_ms'] = generation['verified_at_ms'] if generation else None
+        coverage['stale'] = self.failed or not generation or not 0 <= self.now() * 1000 - generation['verified_at_ms'] <= MAX_ANCHOR_AGE * 1000
+        return {'generation': generation['id'] if generation else None, 'coverage': coverage}
+
+    def tokens(self, kind, identifier, query, cursor=None):
+        """One token route on its own read snapshot; see token_tables.route_answer."""
+        index = self.read_index()
+        try:
+            result = self.envelope(index)
+            self.validate_cursor(index, kind, identifier, cursor)
+            result.update(token_tables.route_answer(index, result['coverage'], kind, identifier, query, cursor))
             return result
         finally:
             index.close()
@@ -1107,6 +1208,15 @@ class CloudArchive:
             url = urlsplit(target)
             require(not url.scheme and not url.netloc and not url.fragment, 'absolute request target rejected')
             params = parse_qs(url.query, keep_blank_values=True)
+            route = token_tables.match(url.path, params)
+            if route is not None:
+                require(all(len(v) == 1 and len(v[0]) <= 1024 for v in params.values()), 'invalid query')
+                kind, identifier = route
+                result = self.tokens(kind, identifier, {k: v[0] for k, v in params.items() if k != 'cursor'},
+                                     params.get('cursor', [None])[0])
+                if (result.get('error') or {}).get('code') == 'not_ready':
+                    return 503, result
+                return (404 if result.get('data') is None else 200), result
             allowed = {'q'} if url.path == '/history/search' else {'cursor'}
             require(all(k in allowed and len(v) == 1 and len(v[0]) <= 1024 for k, v in params.items()), 'invalid query')
             if url.path == f'/v2/block/slot/{h.CHECKPOINT_SLOT}' and not params:
@@ -1289,4 +1399,5 @@ if __name__ == '__main__':
     parser.add_argument('--roster', default='/etc/xeris/genesis-roster.json')
     parser.add_argument('--ruleset', default='/var/lib/xeris/mainnet-v4/.xeris-mainnet-ruleset')
     options = parser.parse_args()
-    serve(CloudArchive(options.index, options.ledger, options.roster, options.ruleset, fetch_receipt=fetch_receipt))
+    serve(CloudArchive(options.index, options.ledger, options.roster, options.ruleset, fetch_receipt=fetch_receipt,
+                       fetch_node=token_tables.fetch_node))

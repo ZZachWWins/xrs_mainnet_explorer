@@ -9,6 +9,7 @@ from unittest.mock import patch
 import cloud_archive as cloud
 import history_index as history
 import test_cloud_archive_independent as fixtures
+import token_tables
 from wire import b58
 
 
@@ -365,6 +366,7 @@ class KeptFirstRecordedTests(unittest.TestCase):
         # The service as deployed with the daily summary: its tables, no first-recorded table.
         self.fixture.start()
         db = sqlite3.connect(self.fixture.index_path)
+        db.executescript(token_tables.GOING_BACK)
         db.execute('DROP TABLE account_first')
         db.execute('DROP INDEX addresses_signature')
         db.execute("DELETE FROM metadata WHERE key='accounts_state'")
@@ -376,7 +378,7 @@ class KeptFirstRecordedTests(unittest.TestCase):
         status, body = self.service.dispatch('/history/accounts')
         self.assertEqual((status, body['error']['code']), (503, 'not_ready'))
         self.service.refresh()
-        self.assertEqual(self.tables(), history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
+        self.assertEqual(self.tables(), history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES | history.TOKEN_TABLES | history.SEARCH_TABLES)
         self.assertEqual(self.every_page(), scanned(self.fixture.index_path))
         # The summary it already had is kept, not rebuilt.
         self.assertEqual(self.service.dispatch('/history/daily')[1]['data'], daily)
@@ -386,13 +388,16 @@ class KeptFirstRecordedTests(unittest.TestCase):
         self.assertEqual(self.tables(), history.TABLES)
         self.assertEqual(self.service.dispatch('/history/accounts')[0], 503)
         self.fixture.start()
-        self.assertEqual(self.tables(), history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
+        self.assertEqual(self.tables(), history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES | history.TOKEN_TABLES | history.SEARCH_TABLES)
         self.assertEqual(self.every_page(), scanned(self.fixture.index_path))
         self.assertEqual(self.service.dispatch('/history/daily')[0], 200)
 
     def test_going_back_leaves_a_file_the_earlier_code_opens(self):
-        # The command CLOUD-OPERATIONS.txt gives for going back, run on this index.
+        # The commands CLOUD-OPERATIONS.txt gives for going back, run on this index:
+        # first from the token tables, then from the summary and first-recorded rows.
         db = sqlite3.connect(self.fixture.index_path)
+        db.executescript(token_tables.GOING_BACK)
+        self.assertIn(self.tables(), history.KNOWN_TABLES[:3])
         db.execute('DELETE FROM metadata WHERE key IN (?,?)', ('daily_state', 'accounts_state'))
         db.commit()
         db.executescript('DROP TABLE IF EXISTS daily; DROP TABLE IF EXISTS daily_blocks; '

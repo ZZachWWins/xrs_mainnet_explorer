@@ -53,6 +53,17 @@ class ServerTests(unittest.TestCase):
         status, headers, _ = self.get(port, '/history/daily/1')
         self.assertEqual((status, headers['Retry-After']), (503, str(cloud.RETRY_SECONDS)))
 
+    def test_a_token_route_not_ready_yet_answers_503_with_retry_after_through_the_socket(self):
+        port = self.serve(self.service)
+        status, headers, body = self.get(port, '/history/tokens/newest')
+        self.assertEqual((status, headers['Retry-After'], body['error']['code']), (503, str(cloud.RETRY_SECONDS), 'not_ready'))
+        self.assertEqual(body['progress']['tip_slot'], 8)
+        status, headers, body = self.get(port, '/history/token/xeris_usdc/moves')
+        self.assertEqual((status, headers['X-Xeris-Chain-Id']), (200, 'xeris-mainnet-v4'))
+        self.assertEqual((body['data'], body['next'], body['truncated'], body['counted_through_slot']), ([], None, False, 8))
+        status, _headers, body = self.get(port, '/history/coverage')
+        self.assertEqual(body['data']['tokens']['wire']['status'], 'ready')
+
     def test_many_requests_are_answered_at_once_on_their_own_snapshots(self):
         # A slow request no longer holds up the others: with one thread they would
         # take 16 x 0.3 s; here eight run side by side, each on its own snapshot.
