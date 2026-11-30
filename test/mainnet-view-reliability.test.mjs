@@ -104,14 +104,6 @@ test('raw public contract state is collapsed and preserves both params and state
   }finally{ui.dispose();}
 });
 
-test('account history renders unknown and partial outcomes using the shared status labels and colors',async()=>{
-  const rows=['unrecognized','partial'].map((status,index)=>({signature:String(index+2).repeat(88),block_slot:index+1,from:owner,to:owner,amount:'0',tx_type:'contract_call',timestamp:1,status}));
-  const ui=harness('ov',{accountTransactions:async()=>({data:rows,pagination:{page:1,total_pages:1,total:2}})},{address:owner});
-  try{
-    ui.render();const tree=await ui.settled();for(const status of ['unrecognized','partial']){const expected=loaders.transactionStatus(status),matches=nodes(tree,n=>n.props.title===expected.label);assert.equal(matches.length,1);assert.ok(matches[0].props.className.includes(expected.color));assert.ok(!matches[0].props.className.includes('text-green-400')&&!matches[0].props.className.includes('bg-green-400'));}
-  }finally{ui.dispose();}
-});
-
 test('swap detail preserves exact raw u64 reserves and a legitimate zero fee',async()=>{
   const params={token_a:'xrs_native',token_b:'xeris_usdc',reserve_a:'18446744073709551615',reserve_b:'0',fee_bps:0};
   const ui=harness('dv',{contract:async()=>({contract_id:'zero-fee-pool',owner,contract_type:'swap',params,state:params})},{id:'zero-fee-pool'});

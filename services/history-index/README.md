@@ -48,6 +48,14 @@ block JSON, including producer certificate fields, remains in the source ledger;
 this compact searchable archive retains block metadata and complete transaction
 wires, not every producer certificate byte.
 
+## Transaction block time
+
+Public transaction responses (`/history/transactions`, `/history/address/<address>`,
+`/history/transaction/<signature>` and search results) carry `block_time_ms`: the
+`poh_timestamp` of the transaction's block, or `null` if the block has none. It is added
+when a response is built, so stored signed records and exports are byte-for-byte
+unchanged. Explorers can show a date for every row without one block lookup per row.
+
 ## Local commands
 
 Run from the workspace root. These commands write only to `work/explorer-history-index`.

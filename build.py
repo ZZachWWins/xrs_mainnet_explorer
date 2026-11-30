@@ -24,7 +24,7 @@ def build():
     shutil.copytree(VENDOR / 'logos', DIST / 'logos', dirs_exist_ok=True)
     shutil.copyfile(VENDOR / 'favicon.ico', DIST / 'favicon.ico')
     shutil.copyfile(VENDOR / 'assets/index-bamvo4ap.css', DIST / 'assets/explorer-ui.css')
-    for filename in ('accounts.mjs', 'network.mjs', 'explorer-api.mjs', 'bootstrap.mjs', 'explorer.css', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs', 'history-views.mjs', 'connection-recovery.mjs'):
+    for filename in ('accounts.mjs', 'network.mjs', 'explorer-api.mjs', 'bootstrap.mjs', 'explorer.css', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs', 'history-views.mjs', 'connection-recovery.mjs', 'activity.mjs', 'chain-time.mjs'):
         shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
     original = (VENDOR / 'assets/index-xu2oldtt.js').read_text()
     start, end = original.index(',vc=new Map;'), original.index('function hs(e)')
@@ -100,14 +100,43 @@ def build():
         token_ui = token_ui.replace(before, after)
     code = code[:token_start] + token_ui + code[token_end:]
     code, reliability_count = repair_views(code)
-    # Keep the live account balance view; Mainnet gets a separate archive link.
+    # The wallet page keeps its live balance; its transaction list is the maintained
+    # activity panel (complete archive history plus newer live rows, every row timed).
     account_start, account_end = code.index('function ov('), code.index('function iv(')
     account_ui = code[account_start:account_end]
-    history_heading = 'a.jsxs("h2",{className:"text-lg mb-6 flex items-center gap-2 text-white",children:[a.jsx(gc,{size:18,className:"text-brand-vibrant"}),"Transaction History"]})'
-    history_link = 'window.XerisExplorerAPI.network==="mainnet"&&a.jsx(A,{to:`/history/address/${e}`,className:"inline-block mb-6 text-brand-vibrant hover:underline",children:"Address history"})'
-    if account_ui.count(history_heading) != 1: raise RuntimeError('Account history link boundary changed')
-    account_ui = account_ui.replace(history_heading, history_heading + ',' + history_link)
+    section_start = 'a.jsx("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12",children:a.jsxs("div",{className:"glass-card flex items-center justify-between"'
+    section_end = 'a.jsx("div",{className:"mb-8"})]})}'
+    if account_ui.count(section_start) != 1 or account_ui.count(section_end) != 1: raise RuntimeError('Account activity boundary changed')
+    left, right = account_ui.index(section_start), account_ui.index(section_end)
+    if '"Transaction History"' not in account_ui[left:right]: raise RuntimeError('Account activity boundary changed')
+    account_ui = account_ui[:left] + 'a.jsx(XerisHistoryRoute.AccountActivity,{address:e}),' + account_ui[right:]
+    for before, after in [
+        ('children:"Indexed Transactions"', 'children:"Transactions on live node"'),
+        ('historyError:()=>{l([]);', 'enrich:false,historyError:()=>{l([]);'),
+    ]:
+        if account_ui.count(before) != 1: raise RuntimeError('Account summary boundary changed: ' + before)
+        account_ui = account_ui.replace(before, after)
     code = code[:account_start] + account_ui + code[account_end:]
+    # Dashboard activity reads the same complete, timed feed as the transaction pages.
+    recent_start = 'a.jsx("div",{className:"space-y-3",children:activityStatus==="loading"?'
+    recent_end = '"No recent activity in the retained window."})})'
+    if code.count(recent_start) != 1 or code.count(recent_end) != 1: raise RuntimeError('Recent activity boundary changed')
+    left = code.index(recent_start); right = code.index(recent_end, left) + len(recent_end)
+    code = code[:left] + 'a.jsx(XerisHistoryRoute.RecentActivity,{})' + code[right:]
+    recent_link = 'className:"text-brand-vibrant text-[10px] font-bold uppercase hover:underline",children:"Recent transactions"'
+    if code.count(recent_link) != 1: raise RuntimeError('Recent activity link changed')
+    code = code.replace(recent_link, recent_link.replace('Recent transactions', 'All transactions'))
+    # A block time is always shown with its date; a bare clock time hides the day.
+    for before, after in [
+        ('children:new Date(b.poh_timestamp).toLocaleTimeString()',
+         'title:window.XerisExplorerViews.formatUTC(b.poh_timestamp),children:[a.jsx("span",{className:"block text-white",children:window.XerisExplorerViews.relativeAge(b.poh_timestamp)}),window.XerisExplorerViews.formatDateTime(b.poh_timestamp)]'),
+        ('children:o.timestamp?new Date(o.timestamp).toLocaleTimeString():"—"',
+         'title:window.XerisExplorerViews.formatUTC(o.timestamp),children:o.timestamp?[a.jsx("span",{className:"block text-white",children:window.XerisExplorerViews.relativeAge(o.timestamp)}),window.XerisExplorerViews.formatDateTime(o.timestamp)]:"—"'),
+        ('children:["Processed at ",new Date(t.poh_timestamp).toLocaleString()]', 'children:["Processed at ",window.XerisExplorerViews.formatDateTime(t.poh_timestamp)," · ",window.XerisExplorerViews.relativeAge(t.poh_timestamp)]'),
+        ('value:t!=null&&t.poh_timestamp?new Date(t.poh_timestamp).toLocaleString():"N/A"', 'value:t!=null&&t.poh_timestamp?window.XerisExplorerViews.formatDateTime(t.poh_timestamp)+" · "+window.XerisExplorerViews.relativeAge(t.poh_timestamp):"—"'),
+    ]:
+        if code.count(before) != 1: raise RuntimeError('Block time presentation boundary changed: ' + before)
+        code = code.replace(before, after)
     # Readable archive views wrap only Mainnet history routes; Testnet keeps the
     # recovered components. Every transform asserts its original boundary.
     routes = {

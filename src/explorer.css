@@ -186,3 +186,39 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 .history-copy svg,.accounts-copy svg{
  width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none
 }
+/* Transaction activity: every row carries its age and full local date. */
+.activity-panel{container-type:inline-size;container-name:activity}
+.activity-time{display:flex;flex-direction:column;gap:2px;line-height:1.35}.activity-age{color:#F0F2F5;font-size:13px}.activity-date{color:#94A3B8;font-size:12px;font-variant-numeric:tabular-nums}.activity-time.is-missing{color:#7C8AA8}
+.activity-table th,.activity-table td{padding:12px 7px}.activity-table th:first-child,.activity-table td:first-child{padding-left:12px}.activity-table th:last-child,.activity-table td:last-child{padding-right:12px}
+.activity-table .history-identifier-row .history-copy{display:none}
+.history-view a.activity-party,.activity-party{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}.activity-party.is-self{color:#C5D0E6}.activity-party.is-empty{color:#7C8AA8}
+.activity-direction{display:inline-flex;align-items:center;justify-content:center;min-width:40px;padding:3px 6px;border:1px solid #4E5BA6;border-radius:4px;font:600 11px/1.4 Inter,system-ui,sans-serif;letter-spacing:.06em;color:#C5D0E6;background:#0A0F2A}
+.activity-direction.is-in{color:#8FE3B4;border-color:#2E6B52;background:#0B2A22}.activity-direction.is-out{color:#F0B7C0;border-color:#7A3F4C;background:#2A1119}.activity-direction.is-other{border-color:transparent;background:transparent;color:#7C8AA8}
+.activity-amount{text-align:right;font-weight:600}.activity-table th:nth-last-child(2){text-align:right}.activity-amount.is-in{color:#8FE3B4}.activity-amount.is-out{color:#F0B7C0}
+.activity-toolbar{display:flex;align-items:baseline;justify-content:space-between;gap:8px 24px;flex-wrap:wrap;margin:14px 0}.activity-toolbar p{margin:0}.activity-range{color:#F0F2F5;font-weight:600;font-size:14px}.activity-source{color:#94A3B8;font-size:13px;line-height:1.6}.activity-source.is-limited{color:#F2D28B}
+.activity-summary dd{font-size:16px}.history-metrics dd.activity-fact-note{margin-top:3px;color:#94A3B8;font:400 12px/1.4 Inter,system-ui,sans-serif}
+.history-pagination.activity-pagination{grid-template-columns:1fr auto 1fr}.history-pagination.activity-pagination>span{grid-column:auto;grid-row:auto;text-align:center}.history-pagination.activity-pagination .history-pagination-controls{grid-column:auto;grid-row:auto;display:flex}.activity-pagination .is-end{justify-self:end}.activity-pagination button{width:auto}.activity-refreshing{opacity:.55;transition:opacity .15s ease}
+.history-view.activity-embedded{max-width:none;padding:22px;margin:0 0 48px;border:1px solid #4E5BA6;border-radius:9px;background:#0C1333}
+.activity-inline-action{margin-left:10px;min-height:32px!important;padding:4px 10px!important}
+/* The table becomes cards by its own width, so it never clips a column in a narrow page. */
+@container activity (max-width:1060px){
+ .activity-panel .history-table-wrap{overflow:visible;border:0;background:transparent}
+ .activity-panel .activity-table,.activity-panel .activity-table tbody{display:block}.activity-panel .activity-table thead{display:none}
+ #root .activity-panel .activity-table tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px;padding:14px;border:1px solid #4E5BA6;border-radius:7px;background:#080E27;margin-bottom:10px}
+ #root .activity-panel .activity-table tr:last-child{margin-bottom:0}
+ #root .activity-panel .activity-table td{display:block;padding:0;border:0!important;min-width:0;white-space:normal;overflow-wrap:anywhere;grid-column:auto;text-align:left}
+ #root .activity-panel .activity-table td:first-child{grid-column:1/-1}
+ .activity-panel .activity-table td[data-label]::before{content:attr(data-label);display:block;margin-bottom:5px;color:#94A3B8;font-size:11px;line-height:1.4}
+ .activity-table .history-identifier-row .history-copy{display:inline-flex}.activity-table .history-identifier-row.is-compact{justify-content:space-between}
+}
+@container activity (max-width:620px){
+ #root .activity-panel .activity-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .activity-toolbar{flex-direction:column;gap:4px}.history-metrics.activity-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .history-pagination.activity-pagination{grid-template-columns:1fr 1fr;gap:10px}.history-pagination.activity-pagination>span{grid-column:1/-1;grid-row:1}.history-pagination.activity-pagination .history-pagination-controls{grid-row:2;display:grid;grid-template-columns:1fr 1fr;gap:6px}.activity-pagination .is-end{justify-self:stretch}.activity-pagination button{width:100%;padding-left:6px;padding-right:6px}
+}
+@media screen and (max-width:767px){.history-view.activity-embedded{padding:14px}}
+@media(prefers-reduced-motion:reduce){.activity-refreshing{transition:none}}
+.recent-activity{list-style:none;margin:0;padding:0;display:grid;gap:8px}.recent-activity li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px;border:1px solid rgba(78,91,166,.45);border-radius:5px;background:#0A0F2A}
+.recent-activity li>div{display:flex;flex-direction:column;gap:3px;min-width:0}.recent-activity .recent-value{align-items:flex-end;text-align:right}
+.recent-signature{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:#8FA3FF}.recent-signature:hover{text-decoration:underline}.recent-route,.recent-value time,.recent-value span{font-size:11px;color:#94A3B8;white-space:nowrap}.recent-route{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.recent-value strong{color:#F0F2F5;font-size:13px;white-space:nowrap}.recent-empty{color:#94A3B8;font-size:12px;text-align:center;padding:16px 0}

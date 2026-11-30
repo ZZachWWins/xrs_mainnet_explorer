@@ -18,7 +18,7 @@ npm run dev
 
 Preview: `http://127.0.0.1:8770`. Explicit deep links use `?network=mainnet` or `?network=testnet`. Netlify should import this repository using the committed `netlify.toml`: build `python3 build.py`, publish `dist`, functions `netlify/functions`. Deploy the **repository**, including its read-only function; dragging only `dist` into hosting omits the API proxy.
 
-To switch the launch default later, edit the single `DEFAULT_NETWORK` constant in `src/network.mjs`, rebuild, test, and redeploy. Explicit saved network links remain unchanged. No network selection or chain data is persisted in browser storage. Switching networks performs a document reload, clearing React state and all in-memory requests. Internal links, history navigation, and copied deep links retain the network query.
+To switch the launch default later, edit the single `DEFAULT_NETWORK` constant in `src/network.mjs`, rebuild, test, and redeploy. Explicit saved network links remain unchanged. No network selection is persisted in browser storage; the only chain data kept there is public, immutable reference data (verified archive pages for outage recovery and settled block times). Switching networks performs a document reload, clearing React state and all in-memory requests. Internal links, history navigation, and copied deep links retain the network query.
 
 ## Data boundaries
 
@@ -69,6 +69,35 @@ Unknown transaction outcomes are neutral; failed and partially executed transact
 
 Application security review is complete for this release. CertiK's independent coverage remains specific to the Xeris L1 protocol modules and code versions identified in its published reports and does not constitute proof of chain consensus. The known HTTP hop to the legacy Testnet node and the limited registry/history coverage remain infrastructure/indexing follow-ups. No node, consensus, signer or key material is included in these changes.
 
+
+## Complete, timed transaction history — November 30, 2026
+
+Every transaction list now comes from one maintained feed (`src/activity.mjs`) and one
+time module (`src/chain-time.mjs`), instead of separate per-view logic.
+
+- **Wallet pages show their whole history.** On Mainnet the list on `/account/<address>`
+  walks the verified archive (every transaction since block 1) and prepends live-node
+  rows newer than the archive tip, deduplicated by signature. If the archive lags, live
+  pages are walked until its tip is reached; a hole that cannot be bridged is stated, not
+  hidden. The first page refreshes itself, so new transactions appear without a reload.
+- **Every row has a date and time.** A transaction's time is its block's time. Rows show
+  the age and the full local date with a named zone (UTC in the tooltip); a bare clock
+  time is never shown. Times are resolved for all rows, not the first three.
+- **Honest fallbacks.** If the archive is unreachable the list says it shows only the
+  recent rows kept by the live node, keeps checking, and returns to full history by
+  itself. If nothing can be reached the page shows an error with retry, never an empty
+  history. Testnet uses the same views against its live node and never contacts the
+  Mainnet archive.
+- **Gentle on the node.** The public node rate-limits bursts (HTTP 429). Block-time reads
+  are paced, limited to two at a time, backed off and retried; settled block times are
+  remembered in the browser. The history Function relays the node's requested wait as
+  `Retry-After` instead of an opaque failure.
+
+**Deployment note.** `services/history-index/cloud_archive.py` now returns
+`block_time_ms` on every transaction it serves (a read-time annotation; stored signed
+records are unchanged). Until the cloud archive service is redeployed with that change,
+the browser resolves times with one paced block read per distinct block; after it, lists
+need no extra reads at all. The static site works with either version of the service.
 
 ## Mainnet archive integration (prepared; store activation required)
 

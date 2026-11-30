@@ -1,0 +1,143 @@
+// Block time is the only clock a transaction has. Every view formats it here so
+// a date is never shown as a bare clock time, and no row silently loses its time.
+const MAX_MS = 8_640_000_000_000_000;
+
+/** Accepts milliseconds, or seconds from older endpoints; anything else is null. */
+export function timestampMs(value) {
+  if (typeof value === 'string' && /^\d{1,16}$/.test(value)) value = Number(value);
+  if (typeof value === 'string' && value.length <= 40) { const parsed = Date.parse(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : null; }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > MAX_MS) return null;
+  return Math.floor(value < 100_000_000_000 ? value * 1000 : value);
+}
+
+/** "Nov 29, 2026, 6:57:43 PM EST" in the reader's zone; zone is always named. */
+export function formatDateTime(value, {timeZone, locale = 'en-US'} = {}) {
+  const ms = timestampMs(value);
+  if (ms === null) return '—';
+  try {
+    return new Intl.DateTimeFormat(locale, {year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+      second: '2-digit', timeZoneName: 'short', ...(timeZone ? {timeZone} : {})}).format(new Date(ms));
+  } catch { return formatUTC(ms); }
+}
+
+/** "2026-11-29 23:57:43 UTC": identical for every reader, used in tooltips and details. */
+export function formatUTC(value) {
+  const ms = timestampMs(value);
+  return ms === null ? '—' : new Date(ms).toISOString().replace('T', ' ').replace(/\.\d{3}Z$/, ' UTC');
+}
+
+export function isoTime(value) {
+  const ms = timestampMs(value);
+  return ms === null ? null : new Date(ms).toISOString();
+}
+
+const unit = (count, name) => `${count} ${name}${count === 1 ? '' : 's'} ago`;
+export function relativeAge(value, now = Date.now()) {
+  const ms = timestampMs(value);
+  if (ms === null) return '—';
+  // A node clock slightly ahead of the reader's is still "now"; far-future is not an age.
+  if (ms > now + 120_000) return '—';
+  const seconds = Math.max(0, Math.floor((now - ms) / 1000));
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return unit(seconds, 'sec');
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return unit(minutes, 'min');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) { const rest = minutes % 60; return rest && hours < 6 ? `${hours} hr${hours === 1 ? '' : 's'} ${rest} min ago` : unit(hours, 'hr'); }
+  const days = Math.floor(hours / 24);
+  if (days < 30) { const rest = hours % 24; return rest && days < 7 ? `${days} day${days === 1 ? '' : 's'} ${rest} hr${rest === 1 ? '' : 's'} ago` : unit(days, 'day'); }
+  if (days < 365) return unit(Math.floor(days / 30), 'month');
+  return unit(Math.floor(days / 365), 'year');
+}
+
+/**
+ * Slot -> block time. A block's time never changes, so successes are kept (and old
+ * blocks are remembered across visits); failures are retried instead of being
+ * remembered forever. Readers are tried in order (archive first, then the live node).
+ *
+ * The node rate-limits bursts, so reads are paced and few run at once. A reader
+ * that throws is a temporary failure: the pool pauses, backs off and tries again.
+ * A reader that returns null, or throws NOT_INDEXED, simply does not have the block.
+ */
+export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs = 120, backoffMs = 1500, maxBackoffMs = 12_000, attempts = 3,
+  maxEntries = 5000, retryMs = 20_000, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  storage = null, storageKey = 'xeris:explorer:block-times:v1', persistAfterMs = 3_600_000, maxStored = 3000} = {}) {
+  const known = new Map(), pending = new Map(), failed = new Map();
+  let nextStart = 0, pausedUntil = 0, penalty = 0, dirty = false;
+  const valid = slot => Number.isSafeInteger(slot) && slot > 0;
+  try {
+    const saved = JSON.parse(storage?.getItem?.(storageKey) || 'null');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved))
+      for (const [key, value] of Object.entries(saved).slice(-maxStored)) { const slot = Number(key), ms = timestampMs(value); if (valid(slot) && ms !== null) known.set(slot, ms); }
+  } catch { try { storage?.removeItem?.(storageKey); } catch { /* storage is optional */ } }
+  function persist() {
+    if (!dirty || !storage?.setItem) return;
+    dirty = false;
+    // Only settled history is kept between visits; a very recent block could still be replaced.
+    const settled = [...known].filter(([, ms]) => now() - ms >= persistAfterMs).slice(-maxStored);
+    try { storage.setItem(storageKey, JSON.stringify(Object.fromEntries(settled))); } catch { /* storage is optional */ }
+  }
+  function remember(slot, value) {
+    const ms = timestampMs(value);
+    if (!valid(slot) || ms === null) return false;
+    if (known.get(slot) !== ms) dirty = true;
+    known.delete(slot); known.set(slot, ms);
+    while (known.size > maxEntries) known.delete(known.keys().next().value);
+    failed.delete(slot);
+    return true;
+  }
+  async function read(slot) {
+    let transient = false;
+    for (const reader of readers) {
+      try { if (remember(slot, await reader(slot))) return {value: known.get(slot), transient: false}; }
+      catch (error) { if (error?.code !== 'NOT_INDEXED') transient = true; }
+    }
+    failed.set(slot, now());
+    if (failed.size > maxEntries) failed.delete(failed.keys().next().value);
+    return {value: null, transient};
+  }
+  function attempt(slot, force = false) {
+    if (!valid(slot)) return Promise.resolve({value: null, transient: false});
+    if (known.has(slot)) return Promise.resolve({value: known.get(slot), transient: false});
+    if (pending.has(slot)) return pending.get(slot);
+    if (!force && now() - (failed.get(slot) ?? -Infinity) < retryMs) return Promise.resolve({value: null, transient: false});
+    const task = read(slot).finally(() => pending.delete(slot));
+    pending.set(slot, task);
+    return task;
+  }
+  // One shared pace for every caller, so two views cannot add up to a burst.
+  async function turn() {
+    const start = Math.max(now(), nextStart, pausedUntil);
+    nextStart = start + minIntervalMs;
+    if (start > now()) await sleep(start - now());
+  }
+  return Object.freeze({
+    get: slot => known.get(slot) ?? null,
+    remember,
+    load: slot => attempt(slot).then(result => result.value),
+    /** Resolves every distinct slot; onProgress fires as times arrive. Never throws. */
+    async resolve(slots, {active = () => true, onProgress = () => {}} = {}) {
+      const queue = [...new Set([...slots].filter(valid))].filter(slot => !known.has(slot)), tries = new Map();
+      let changed = false, reported = 0;
+      const worker = async () => {
+        while (queue.length && active()) {
+          const slot = queue.shift();
+          if (known.has(slot)) continue;
+          await turn();
+          if (!active()) return;
+          const result = await attempt(slot, tries.has(slot));
+          if (result.value !== null) { penalty = 0; changed = true; if (active() && ++reported % 4 === 0) onProgress(); continue; }
+          if (!result.transient) continue;
+          penalty = Math.min(maxBackoffMs, penalty ? penalty * 2 : backoffMs);
+          pausedUntil = Math.max(pausedUntil, now() + penalty);
+          tries.set(slot, (tries.get(slot) || 0) + 1);
+          if (tries.get(slot) < attempts) queue.push(slot);
+        }
+      };
+      await Promise.all(Array.from({length: Math.min(concurrency, queue.length)}, worker));
+      persist();
+      if (changed && active()) onProgress();
+      return known;
+    },
+  });
+}

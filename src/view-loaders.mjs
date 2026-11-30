@@ -1,4 +1,6 @@
+import {createBlockTimes, timestampMs, formatDateTime, formatUTC, relativeAge} from './chain-time.mjs';
 export {sortAccounts, accountUSD, accountFirstSeen} from './accounts.mjs';
+export {formatDateTime, formatUTC, relativeAge};
 // View lifetimes are independent of RPC lifetimes. A response for a previous
 // route must never overwrite the next account, page or record.
 export function loadAccountView(api, address, page, emit) {
@@ -16,24 +18,29 @@ export function loadAccountView(api, address, page, emit) {
     });
     if (!active) return;
     emit.history(rows, response.pagination || {});
+    if (emit.enrich === false) return;
     const enriched = await enrichTransactionTimes(api, rows, () => active);
     if (active) emit.history(enriched, response.pagination || {});
   }).catch(error => { if (active) emit.historyError(error); });
   return () => { active = false; };
 }
 
-export async function enrichTransactionTimes(api, rows, active = () => true) {
-  const times = new Map();
-  const slots = [...new Set(rows.filter(row => !row.timestamp && Number.isSafeInteger(row.block_slot)).map(row => row.block_slot))].slice(0, 3);
-  // One optional read at a time, after the original rows are already visible.
-  for (const slot of slots) {
-    if (!active()) return rows;
-    try {
-      const block = await api.block(slot, {optional: true});
-      if (block?.slot === slot && Number.isSafeInteger(block.poh_timestamp)) times.set(slot, block.poh_timestamp);
-    } catch { /* Missing timestamps do not erase history or block balances. */ }
-  }
-  return rows.map(row => row.timestamp || !times.has(row.block_slot) ? row : {...row, timestamp: times.get(row.block_slot)});
+const fallbackTimes = new WeakMap();
+function timesFor(api) {
+  if (globalThis.XerisExplorerBlockTimes) return globalThis.XerisExplorerBlockTimes;
+  if (!fallbackTimes.has(api)) fallbackTimes.set(api, createBlockTimes({readers: [async slot => {
+    const block = await api.block(slot, {optional: true});
+    return block?.slot === slot ? block.poh_timestamp : null;
+  }]}));
+  return fallbackTimes.get(api);
+}
+
+// Every row gets its block time, not only the first few. Reads are optional,
+// cached per slot and bounded in parallel; a missing time never erases a row.
+export async function enrichTransactionTimes(api, rows, active = () => true, times = timesFor(api)) {
+  const slots = rows.filter(row => !timestampMs(row.timestamp) && Number.isSafeInteger(row.block_slot)).map(row => row.block_slot);
+  if (slots.length) await times.resolve(slots, {active});
+  return rows.map(row => timestampMs(row.timestamp) || times.get(row.block_slot) === null ? row : {...row, timestamp: times.get(row.block_slot)});
 }
 
 export function loadTransactionsView(api, page, emit) {
