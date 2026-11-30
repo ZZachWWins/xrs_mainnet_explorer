@@ -64,6 +64,8 @@ export async function startExperience({api, network, document = globalThis.docum
   // Tags refresh themselves when the reader comes back to the tab (the module honours its own time-to-live).
   attempt(() => document?.addEventListener?.('visibilitychange', () => { if (!document.hidden) void labels?.load(); }));
   attempt(() => { if (i18n && document?.body) i18n.observe(document.body); });
+  // The tab title sits outside the page body, so it is watched on its own.
+  attempt(() => { const title = document?.querySelector?.('title'); if (i18n && title) i18n.observe(title); });
   // The XRS price sits at the very top of every page and follows the chosen currency.
   attempt(() => {
     const slot = document?.getElementById?.('network-price');

@@ -1003,3 +1003,6 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .history-outcome.is-neutral{color:var(--x-text-dim)}
 /* No decorative dots: the network line is plain text. */
 #network-status::before{content:none}
+/* A name beside an address is plain quiet text, not a boxed label. */
+.name-tag{padding:0;border:0;background:none;font-weight:500;max-width:none}
+.name-tag.is-validator{color:var(--x-text-dim)}
