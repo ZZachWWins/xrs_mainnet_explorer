@@ -538,6 +538,8 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
 .explorer-search-shortcut{width:auto;margin:0 10px 0 2px;border:0;background:none;color:var(--x-text-dim)}
 .explorer-search:focus-within .explorer-search-shortcut{display:none}
+/* Unseen copies of the field's hints, kept only so their width can be measured in the reader's language. */
+.explorer-search-hints{display:none!important}
 .explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
 .explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}

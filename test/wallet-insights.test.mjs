@@ -268,3 +268,49 @@ test('plotting helpers', () => {
   assert.ok(niceXrsMax(1e300) >= 1e300);
   assert.deepEqual(INSIGHT_RANGES, [7, 30, 90, 'all']);
 });
+
+test('a transaction still waiting for a block moves no XRS, and the balance walk says why', () => {
+  const t = NOW - DAY, times = new Map([[1, t], [2, t]]);
+  const rows = [receive(1, xrs(5), {status: 'pending'}), receive(2, xrs(2))];
+  const result = run(rows, times, {balanceRaw: xrs(7)});
+  assert.deepEqual(result.totals, {inRaw: xrs(2), outRaw: '0', netRaw: xrs(2)});
+  assert.equal(result.counts.transactions, 2); assert.equal(result.counts.unsettled, 1); assert.equal(result.counts.xrsMoves, 1);
+  assert.equal(result.counterparties.received.totalRaw, xrs(2));
+  assert.equal(result.balance.status, 'unexplained'); assert.equal(result.balance.reason, 'unsettled');
+  // A row that is in a block counts whatever the node said about its outcome, short of a failure: the archive
+  // marks some rows 'unknown', and a wallet's balance only adds up with them counted.
+  for (const status of [undefined, 'confirmed', 'unknown', 'included']) {
+    const archived = run([receive(3, xrs(4), {status})], new Map([[3, t]]), {balanceRaw: xrs(4)});
+    assert.equal(archived.totals.inRaw, xrs(4), String(status)); assert.equal(archived.balance.status, 'ready', String(status)); assert.equal(archived.counts.unsettled, 0);
+  }
+});
+
+test('staking and wrapping change the balance but never rank as someone paid', () => {
+  const VALIDATOR = 'V'.repeat(44), t = NOW - DAY, times = new Map([[1, t], [2, t], [3, t], [4, t]]);
+  const rows = [receive(1, xrs(10)), send(2, xrs(5), {kind: 'stake', to: VALIDATOR}), send(3, xrs(1), {kind: 'wrap_xrs', to: CAROL}),
+    send(4, xrs(2))];
+  const result = run(rows, times, {balanceRaw: xrs(2)});
+  assert.deepEqual(result.totals, {inRaw: xrs(10), outRaw: xrs(8), netRaw: xrs(2)});
+  assert.equal(result.counterparties.sent.totalRaw, xrs(2)); assert.equal(result.counterparties.sent.transfers, 1);
+  assert.deepEqual(result.counterparties.sent.parties.map(party => [party.address, party.totalRaw, party.share]), [[BOB, xrs(2), 1]]);
+  assert.equal(result.balance.status, 'ready'); assert.equal(result.balance.openingRaw, '0');
+  assert.equal(result.balance.points.at(-1).balanceRaw, xrs(2));
+});
+
+test('a block time ahead of the reader\'s clock still ends the balance line on the current balance', () => {
+  const result = run([receive(1, '5')], new Map([[1, NOW + 5000]]), {balanceRaw: '5'});
+  assert.equal(result.balance.status, 'ready'); assert.equal(result.balance.openingRaw, '0');
+  assert.deepEqual(result.balance.points.at(-1), {time: NOW, balanceRaw: '5', changeRaw: '5', signature: result.balance.points.at(-1).signature});
+  assert.equal(result.totals.inRaw, '5'); assert.equal(result.daily.at(-1).inRaw, '5'); assert.equal(result.counts.transactions, 1);
+});
+
+test('inside one block, received comes before sent whatever rows without XRS sit between them', () => {
+  const t = NOW - HOUR, orders = [];
+  for (const names of [['a', 'b', 'c'], ['c', 'b', 'a'], ['b', 'a', 'c'], ['a', 'c', 'b']]) {
+    const make = {a: () => ({signature: 'a', slot: 1, kind: 'token_transfer', from: WALLET, to: BOB, native: false, amountRaw: null, status: 'confirmed', direction: 'out'}),
+      b: () => ({...receive(1, '3'), signature: 'b'}), c: () => ({...send(1, '2'), signature: 'c'})};
+    const result = run(names.map(name => make[name]()), new Map([[1, t]]), {balanceRaw: '1'});
+    orders.push(result.balance.points.slice(1).map(point => [point.signature, point.balanceRaw]));
+  }
+  for (const order of orders) assert.deepEqual(order, [['b', '3'], ['c', '1']]);
+});

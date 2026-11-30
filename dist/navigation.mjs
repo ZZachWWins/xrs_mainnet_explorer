@@ -112,6 +112,14 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
   field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network'});
+// The search field's hint, from the full sentence down to one word.
+const HINTS = Object.freeze([LABELS.field, LABELS.fieldShort, LABELS.search]);
+/** Index of the first (longest) hint whose drawn width fits the room; the last one when none does. */
+export function fittingHint(widths, room) {
+  if (!Array.isArray(widths) || !widths.length || !(room > 0)) return 0;
+  const index = widths.findIndex(width => Number.isFinite(width) && width <= room);
+  return index === -1 ? widths.length - 1 : index;
+}
 /** Every English phrase the header can show or speak, for language catalogs to cover. */
 export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), ...SECTIONS.map(([, label]) => label), ...TYPES.map(([, label]) => label),
   ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), SEARCH_FAILED])]);
@@ -207,11 +215,25 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
     const [fieldHint, setFieldHint] = React.useState(hintFor());
+    // The three hints are also kept, unseen, beside the field. The page translator rewrites them like any
+    // other text, so what is measured is the reader's own language, and the field shows the longest one that fits it.
+    const hintCopies = React.useRef(null);
     React.useEffect(() => {
-      const watched = [screenUpTo(380), screenUpTo(520)].filter(query => query?.addEventListener);
-      const follow = () => setFieldHint(hintFor());
+      const watched = [screenUpTo(380), screenUpTo(520)].filter(query => query?.addEventListener), observers = [];
+      const follow = () => {
+        try {
+          const input = searchInput.current, copies = [...(hintCopies.current?.children || [])].map(node => node.textContent || '');
+          const style = input && typeof input.clientWidth === 'number' && typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle(input) : null;
+          const pen = style && copies.length === HINTS.length ? globalThis.document?.createElement?.('canvas')?.getContext?.('2d') : null;
+          const room = pen ? input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) : 0;
+          if (pen && room > 0) { pen.font = style.font; setFieldHint(HINTS[fittingHint(copies.map(text => pen.measureText(text).width), room)]); return; }
+        } catch { /* measuring is a refinement: the screen width decides instead */ }
+        setFieldHint(hintFor());
+      };
       follow();for (const query of watched) query.addEventListener('change', follow);
-      return () => { for (const query of watched) query.removeEventListener('change', follow); };
+      try { if (searchInput.current?.nodeType === 1 && typeof globalThis.ResizeObserver === 'function') { const sized = new globalThis.ResizeObserver(follow); sized.observe(searchInput.current); observers.push(sized); } } catch { /* optional */ }
+      try { if (hintCopies.current?.nodeType === 1 && typeof globalThis.MutationObserver === 'function') { const reworded = new globalThis.MutationObserver(follow); reworded.observe(hintCopies.current, {subtree: true, childList: true, characterData: true}); observers.push(reworded); } } catch { /* optional */ }
+      return () => { for (const query of watched) query.removeEventListener('change', follow); for (const observer of observers) observer.disconnect(); };
     }, []);
     const section = activeSection(location.pathname, {blocks: mainnet});
     React.useEffect(() => {
@@ -284,6 +306,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
               onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),
+            h('span',{className:'explorer-search-hints',ref:hintCopies,hidden:true,'aria-hidden':'true'},...HINTS.map(text=>h('span',{key:text},text))),
             h('span',{className:'explorer-search-shortcut','aria-hidden':'true'},'/'),
             h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}`},
               h('select',{'aria-label':LABELS.searchType,value:scope,onChange:event=>{setScope(event.target.value);setError(null);}},

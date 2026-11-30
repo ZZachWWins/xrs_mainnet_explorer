@@ -17,6 +17,14 @@ const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 // Up to this much missing per sent transaction is still explained by fees.
 const FEE_ALLOWANCE_RAW = 10_000_000n;   // 0.01 XRS
 const FAILED = new Set(['failed', 'error', 'rejected', 'reverted', 'dropped', 'expired']);
+// A row counts as XRS moved once it is in a block and did not fail. The archive holds only
+// transactions that are in a block, and marks some 'unknown' when the node gave no outcome
+// for them: those did move their XRS (a wallet's balance only adds up with them counted).
+// What is kept out of every figure, and counted apart, is a transaction still waiting for a block.
+const WAITING = new Set(['pending', 'queued', 'processing', 'submitted']);
+// Staking and wrapping change the spendable balance, but nobody is paid: the other
+// side is a validator or a program, so these never rank as someone the wallet pays or is paid by.
+const NOT_A_PAYMENT = new Set(['stake', 'unstake', 'wrap_xrs', 'unwrap_xrs']);
 const DIRECTIONS = new Set(['in', 'out', 'self']);
 const CALENDAR_WEEKS = 26, TOP_PARTIES = 5, MAX_RANGE_DAYS = 3660;
 const MS_LIMIT = 8_640_000_000_000_000;
@@ -109,7 +117,10 @@ function timeLookup(times) {
   return () => null;
 }
 const failed = row => typeof row.status === 'string' && FAILED.has(row.status.toLowerCase());
+const unsettled = row => typeof row.status === 'string' && WAITING.has(row.status.toLowerCase());
 const text = value => typeof value === 'string' && value ? value : null;
+// One total key, so the order inside a block is the same in every engine: received, then sent, then the rest.
+const moveRank = row => row.change === null ? 2 : row.change > 0n ? 0 : 1;
 
 /** in / out / self / null for the wallet. Both sides equal to the wallet is always a transfer to itself. */
 function directionOf(row, wallet) {
@@ -123,7 +134,7 @@ function directionOf(row, wallet) {
  * it moved none: not native XRS, failed, to itself, or with no readable amount.
  */
 function xrsChange(row, way) {
-  if (row.native !== true || failed(row) || (way !== 'in' && way !== 'out')) return null;
+  if (row.native !== true || failed(row) || unsettled(row) || (way !== 'in' && way !== 'out')) return null;
   if (typeof row.amountRaw !== 'string' || !RAW.test(row.amountRaw)) return null;
   const amount = BigInt(row.amountRaw);
   return way === 'in' ? amount : -amount;
@@ -141,8 +152,11 @@ function readRows(rows, wallet, timeFor) {
     const way = directionOf(row, wallet), change = xrsChange(row, way);
     // Whoever signs pays the fee, so a transfer to itself costs a fee too.
     const signed = way === 'out' || way === 'self' || (Boolean(wallet) && row.signer === wallet);
-    out.push({signature: row.signature, slot, time, way, change, signed, failed: failed(row),
-      from: text(row.from), to: text(row.to), index: index++});
+    // An unsettled row that names a native XRS amount may yet have moved it.
+    const pending = unsettled(row) && row.native === true && (way === 'in' || way === 'out')
+      && typeof row.amountRaw === 'string' && RAW.test(row.amountRaw) && row.amountRaw !== '0';
+    out.push({signature: row.signature, slot, time, way, change, signed, failed: failed(row), unsettled: unsettled(row), pending,
+      payment: change !== null && !NOT_A_PAYMENT.has(row.kind), from: text(row.from), to: text(row.to), index: index++});
   }
   return out;
 }
@@ -274,18 +288,22 @@ function readRange(range) {
  * A day is 'YYYY-MM-DD' on the zone's calendar; `start` is the ms of its first instant
  * (local midnight, or the first instant that exists where clocks skip midnight), and
  * `end` the start of the next day, so a day across a clock change is 23 or 25 hours.
- * "Moved XRS" means: a native XRS amount, on a row that did not fail, in or out of the
- * wallet. A transfer to itself moves nothing; token amounts are not XRS.
+ * "Moved XRS" means: a native XRS amount, on a row that is in a block and did not fail (a row
+ * still waiting for a block, status pending or queued, has moved nothing yet), in or out of the wallet. A transfer to itself moves
+ * nothing; token amounts are not XRS. Staking, unstaking, wrapping and unwrapping move
+ * XRS in totals, daily and the balance, but are never ranked in counterparties.
  *
  * @returns {Readonly<{
  *   timeZone: string,                 the zone actually used
  *   now: number,
  *   range: {key: 7|30|90|'all'|number, first: string, last: string, days: number, start: number, end: number},
  *                                     first..last local days inclusive (last is today); start..end in ms ('end' is now)
- *   counts: {transactions: number, received: number, sent: number, self: number, other: number, failed: number,
+ *   counts: {transactions: number, received: number, sent: number, self: number, other: number, failed: number, unsettled: number,
  *            xrsMoves: number, undated: number, undatedXrsMoves: number, total: number},
  *                                     dated transactions in the range; received/sent/self/other split them by direction
  *                                     ('other' = the wallet only took part); failed ones are counted here too.
+ *                                     unsettled = rows still waiting for a block (status pending, queued, …);
+ *                                     they are counted as transactions but move no XRS in any figure.
  *                                     undated = rows of the whole history with no time yet, left out of every dated part.
  *                                     total = every distinct row given, dated or not.
  *   totals: {inRaw: string, outRaw: string, netRaw: string},   XRS moved in the range
@@ -300,7 +318,7 @@ function readRange(range) {
  *                                     (today is not over yet), else it is 0 days.
  *   daily: Array<{day: string, start: number, end: number, count: number, inRaw: string, outRaw: string, netRaw: string}>,
  *                                     one entry per day of the range, oldest first, empty days included
- *   balance: {status: 'ready'|'unexplained'|'unavailable', reason: null|'no-balance'|'rewards'|'undated'|'unexplained-opening',
+ *   balance: {status: 'ready'|'unexplained'|'unavailable', reason: null|'no-balance'|'rewards'|'undated'|'unsettled'|'unexplained-opening',
  *             currentRaw: string|null, openingRaw: string|null, heldAtZero: boolean, sentTransactions: number,
  *             allowanceRaw: string, points: Array<{time: number, balanceRaw: string, changeRaw: string, signature: string|null}>},
  *                                     The balance after each dated XRS movement, worked backwards from the current
@@ -311,12 +329,14 @@ function readRange(range) {
  *                                     'ready': openingRaw >= 0, or negative by no more than allowanceRaw; then
  *                                       heldAtZero is true and no point goes below zero.
  *                                     'unexplained': earnsRewards (reason 'rewards'), a row that moved XRS has no time yet
- *                                       ('undated'), or the opening is further below zero ('unexplained-opening'). Points
+ *                                       ('undated'), a row still waiting for a block names an XRS amount ('unsettled'),
+ *                                       or the opening is further below zero ('unexplained-opening'). Points
  *                                       are given unchanged; they are not a trustworthy balance history.
  *                                     'unavailable': no readable current balance; openingRaw null, no points.
  *                                     points: oldest first, within the range. The first point is at range.start with
  *                                     changeRaw '0' and signature null, holding the balance at that moment. Within one
- *                                     block, money received is placed before money sent.
+ *                                     block, money received is placed before money sent. A block time ahead of
+ *                                     `now` is placed at `now`, so the last point is always currentRaw.
  *   counterparties: {received: Parties, sent: Parties},
  *                                     Parties = {totalRaw: string, transfers: number, parties: Array<{address: string|null,
  *                                     totalRaw: string, transfers: number, share: number, others: boolean, parties?: number}>}.
@@ -336,12 +356,13 @@ export function walletInsights({rows = [], times = null, wallet = null, balanceR
   const zone = usableZone(timeZone), clock = clockValue(now), today = dayOf(clock, zone);
   const owner = typeof wallet === 'string' && wallet ? wallet : null;
   const all = readRows(rows, owner, timeLookup(times));
-  for (const row of all) if (row.time !== null) row.day = dayOf(row.time, zone);
+  // A block cannot be later than now, so a time ahead of the clock means the reader's clock
+  // runs behind the chain: such a row is placed at now, and the latest balance point stays the true balance.
+  for (const row of all) if (row.time !== null) { if (row.time > clock) row.time = clock; row.day = dayOf(row.time, zone); }
   const dated = all.filter(row => row.time !== null)
     // Oldest first; inside one block, money received before money sent, then a fixed order.
     .sort((a, b) => a.time - b.time || (a.slot ?? 0) - (b.slot ?? 0)
-      || (a.change !== null && b.change !== null ? (a.change > 0n ? 0 : 1) - (b.change > 0n ? 0 : 1) : 0)
-      || (a.signature < b.signature ? -1 : 1));
+      || moveRank(a) - moveRank(b) || (a.signature < b.signature ? -1 : a.signature > b.signature ? 1 : 0));
   const undated = all.filter(row => row.time === null);
 
   // The range: whole local days ending today.
@@ -351,7 +372,7 @@ export function walletInsights({rows = [], times = null, wallet = null, balanceR
   const oldest = addDays(today, -(MAX_RANGE_DAYS - 1));
   const first = key === 'all' ? (dated.length && dated[0].day < today ? (dated[0].day < oldest ? oldest : dated[0].day) : today) : addDays(today, -(key - 1));
   const rangeStart = dayStart(first, zone);
-  const inRange = row => row.time !== null && row.day >= first && row.day <= last && row.time <= clock;
+  const inRange = row => row.time !== null && row.day >= first && row.day <= last;
   const ranged = dated.filter(inRange);
 
   // Daily buckets.
@@ -365,13 +386,14 @@ export function walletInsights({rows = [], times = null, wallet = null, balanceR
     day = next; start = end;
   }
   let totalIn = 0n, totalOut = 0n;
-  const counts = {transactions: 0, received: 0, sent: 0, self: 0, other: 0, failed: 0, xrsMoves: 0,
+  const counts = {transactions: 0, received: 0, sent: 0, self: 0, other: 0, failed: 0, unsettled: 0, xrsMoves: 0,
     undated: undated.length, undatedXrsMoves: undated.filter(row => row.change !== null).length, total: all.length};
   for (const row of ranged) {
     const bucket = byDay.get(row.day);
     counts.transactions++; bucket.count++;
     if (row.way === 'in') counts.received++; else if (row.way === 'out') counts.sent++; else if (row.way === 'self') counts.self++; else counts.other++;
     if (row.failed) counts.failed++;
+    if (row.unsettled) counts.unsettled++;
     if (row.change === null) continue;
     counts.xrsMoves++;
     if (row.change > 0n) { bucket.inSum += row.change; totalIn += row.change; } else { bucket.outSum -= row.change; totalOut -= row.change; }
@@ -396,7 +418,8 @@ export function walletInsights({rows = [], times = null, wallet = null, balanceR
     counts, totals: {inRaw: rawText(totalIn), outRaw: rawText(totalOut), netRaw: rawText(totalIn - totalOut)},
     activity, daily: dailyOut,
     balance: balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock}),
-    counterparties: {received: partiesOf(ranged.filter(row => row.change > 0n), 'from'), sent: partiesOf(ranged.filter(row => row.change !== null && row.change < 0n), 'to')},
+    counterparties: {received: partiesOf(ranged.filter(row => row.payment && row.change > 0n), 'from'),
+      sent: partiesOf(ranged.filter(row => row.payment && row.change < 0n), 'to')},
     calendar: calendarOf({first, last, byDay, weekStart}),
   });
 }
@@ -407,14 +430,15 @@ function balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock}) 
     : Number.isSafeInteger(balanceRaw) && balanceRaw >= 0 ? BigInt(balanceRaw) : null;
   const base = {currentRaw: null, openingRaw: null, heldAtZero: false, sentTransactions, allowanceRaw: rawText(allowance), points: []};
   if (current === null) return {status: 'unavailable', reason: 'no-balance', ...base};
-  // Movements after now (a clock running behind the chain) still happened: they are part of the walk.
   const moves = dated.filter(row => row.change !== null);
   const after = new Array(moves.length);
   let running = current;
   for (let i = moves.length - 1; i >= 0; i--) { after[i] = running; running -= moves[i].change; }
   const opening = running;
   const undatedMoves = all.some(row => row.time === null && row.change !== null);
-  const reason = earnsRewards === true ? 'rewards' : undatedMoves ? 'undated' : opening < -allowance ? 'unexplained-opening' : null;
+  const pendingMoves = all.some(row => row.pending);
+  const reason = earnsRewards === true ? 'rewards' : undatedMoves ? 'undated' : pendingMoves ? 'unsettled'
+    : opening < -allowance ? 'unexplained-opening' : null;
   const status = reason ? 'unexplained' : 'ready', heldAtZero = status === 'ready' && opening < 0n;
   // Fees missing from the record make the oldest balances look a little below zero; a ready walk holds them at zero.
   const shown = value => heldAtZero && value < 0n ? 0n : value;
@@ -422,7 +446,6 @@ function balanceWalk({dated, all, balanceRaw, earnsRewards, rangeStart, clock}) 
   const points = [];
   for (let i = 0; i < moves.length; i++) {
     if (moves[i].time < rangeStart) { before = after[i]; continue; }
-    if (moves[i].time > clock) break;
     points.push({time: moves[i].time, balanceRaw: rawText(shown(after[i])), changeRaw: rawText(moves[i].change), signature: moves[i].signature});
   }
   points.unshift({time: rangeStart, balanceRaw: rawText(shown(before)), changeRaw: '0', signature: null});
