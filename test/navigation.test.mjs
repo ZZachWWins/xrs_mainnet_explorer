@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {fittingHint, searchDestination} from '../src/navigation.mjs';
 test('search routes exact identifiers without a remote discovery request',()=>{
   assert.equal(searchDestination(' 027201 '),'/block/27201');
@@ -519,16 +520,34 @@ test('on a narrow screen the field shows a hint short enough to fit, and still s
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
 });
 
-test('on the narrowest screens the type menu is named by one short word, so the text box keeps its room',()=>{
+test('on the narrowest screens the closed type menu shows one short word, while its open list keeps "Any type"',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
-  const labels=matchMedia=>{
+  const field=(matchMedia,scope)=>{
     Object.defineProperty(globalThis,'matchMedia',{value:matchMedia,configurable:true,writable:true});
-    return one(navigationHarness().render(),node=>node.type==='select').children.map(text);
+    const harness=navigationHarness();let tree=harness.render();
+    if(scope){one(tree,node=>node.type==='select').props.onChange({target:{value:scope}});tree=harness.render();}
+    const select=one(tree,node=>node.type==='select'),wrap=one(tree,node=>/(^| )explorer-search-type( |$)/.test(node.props?.className||''));
+    const short=nodes(tree,node=>node.props?.className==='explorer-search-type-short');
+    return {options:select.children.map(text),labels:select.children.map(option=>option.props.label),wrap:wrap.props.className,short:short.map(node=>[text(node),node.props['aria-hidden']])};
   };
+  const phone=query=>({matches:query==='(max-width: 480px)'});
   try {
-    assert.deepEqual(labels(query=>({matches:query==='(max-width: 480px)'})),['Type','Wallet','Transaction','Block','Token','Contract','Pool']);
-    assert.deepEqual(labels(()=>({matches:false})),['Any type','Wallet','Transaction','Block','Token','Contract','Pool']);
+    const narrow=field(phone);
+    // The open menu, and what a screen reader names as the chosen value, stay "Any type".
+    assert.deepEqual(narrow.options,['Any type','Wallet','Transaction','Block','Token','Contract','Pool']);
+    assert.deepEqual(narrow.labels,[undefined,undefined,undefined,undefined,undefined,undefined,undefined]);
+    // Only the closed field reads "Type", as a word laid over the menu that assistive technology skips.
+    assert.deepEqual(narrow.short,[['Type','true']]);assert.match(narrow.wrap,/ is-short/);
+    // Once a type is chosen, the field shows that type itself.
+    const chosen=field(phone,'block');
+    assert.deepEqual(chosen.short,[]);assert.doesNotMatch(chosen.wrap,/is-short/);assert.match(chosen.wrap,/is-chosen/);
+    const wide=field(()=>({matches:false}));
+    assert.deepEqual(wide.options,['Any type','Wallet','Transaction','Block','Token','Contract','Pool']);
+    assert.deepEqual(wide.short,[]);assert.doesNotMatch(wide.wrap,/is-short/);
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+  const css=readFileSync(new URL('../src/styles/45-header.css',import.meta.url),'utf8');
+  assert.match(css,/\.explorer-search-type\.is-short select\{position:absolute;inset:0;width:100%;max-width:none;color:transparent\}/);
+  assert.match(css,/\.explorer-search-type-short\{display:none\}/);
 });
 
 test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{

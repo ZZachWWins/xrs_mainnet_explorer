@@ -26,6 +26,11 @@
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
+/* The narrowest phones: the closed menu is named by one short word laid over it, which also gives the field its width.
+   The menu itself stays whole and on top, so a tap opens it and its choices read in full. */
+.explorer-search-type-short{display:none}
+.explorer-search-type.is-short .explorer-search-type-short{display:block;padding:0 26px 0 10px;font:500 16px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+.explorer-search-type.is-short select{position:absolute;inset:0;width:100%;max-width:none;color:transparent}
 .explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:46px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 18px;
   border:0;border-radius:0 calc(var(--x-radius,6px) - 1px) calc(var(--x-radius,6px) - 1px) 0;background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .explorer-search button:hover{background:var(--x-brand-hover);color:var(--x-on-brand)}
