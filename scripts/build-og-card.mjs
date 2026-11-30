@@ -1,12 +1,12 @@
 // Draws static/og.png, the picture a shared link to the explorer shows, from
-// scripts/og-card.html. Needs Playwright installed globally and the network for the
-// site's Google fonts:
+// scripts/og-card.html. Needs Playwright installed globally; the typefaces are the site's
+// own files in static/fonts:
 //
 //   NODE_PATH=$(npm root -g) node scripts/build-og-card.mjs
 //
 // Then run "python3 build.py", which publishes the picture as /og.png. The picture is
 // written only when both typefaces really loaded and the page is exactly 1200 by 630, so a
-// failed font download can never leave a card in a fallback font.
+// font that failed to load can never leave a card in a fallback font.
 import {createRequire} from 'node:module';
 import {readFileSync, renameSync, writeFileSync, mkdirSync} from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -35,7 +35,9 @@ try {
       return box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight;
     });
     // check() alone also says yes for a family that was never declared, so the loaded faces are looked at too.
-    const loaded = (family, weight) => [...document.fonts].some(face => face.family.replace(/["']/g, '') === family && String(face.weight) === weight && face.status === 'loaded');
+    // Each file is a variable font, so a face covers a range of weights ("100 900").
+    const covers = (face, weight) => { const [low, high = low] = String(face.weight).split(' ').map(Number); return low <= Number(weight) && Number(weight) <= high; };
+    const loaded = (family, weight) => [...document.fonts].some(face => face.family.replace(/["']/g, '') === family && covers(face, weight) && face.status === 'loaded');
     return {fonts: loaded('Plus Jakarta Sans', '800') && loaded('Plus Jakarta Sans', '600') && loaded('Inter', '600') && loaded('Inter', '500'),
       logo: !!image && image.complete && image.naturalWidth > 0, width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight, overflow};
   });

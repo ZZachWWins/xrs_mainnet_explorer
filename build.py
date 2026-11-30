@@ -148,6 +148,10 @@ def build(dist=DIST):
     # that lets every crawler read every page.
     out.copy(ROOT / 'static/og.png', 'og.png')
     out.write_text('robots.txt', 'User-agent: *\nAllow: /\n')
+    # The two typefaces are served from this site (static/fonts), so a visit asks no other company for them.
+    for font in sorted((ROOT / 'static/fonts').iterdir()):
+        if font.is_file():
+            out.copy(font, Path('fonts') / font.name)
     out.copy(VENDOR / 'assets/index-bamvo4ap.css', 'assets/explorer-ui.css')
     for filename in ('bootstrap.mjs', 'explorer.css') + CORE_MODULES:
         out.copy(ROOT / 'src' / filename, filename)
@@ -355,8 +359,8 @@ def build(dist=DIST):
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Xeris Explorer. Look up any wallet, transaction, block or token on the Xeris network.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin.woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
 @THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script src="/startup-guard.js"></script><script type="module" src="/bootstrap.mjs"></script>
 </head><body class="bg-brand-navy text-text-body antialiased">
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>

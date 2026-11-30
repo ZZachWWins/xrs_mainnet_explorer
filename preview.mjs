@@ -10,7 +10,7 @@ import {previewFor, rewriteHead} from './src/link-preview.mjs';
 // Blobs context and never probes credentials; unavailable cloud data stays explicit.
 const historyPreview=createHistoryFunction({adapter:{readCurrent:async()=>null,readGeneration:async()=>null,readJSON:async()=>null}});
 const directory = fileURLToPath(new URL('./dist/', import.meta.url));
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.svg': 'image/svg+xml', '.txt': 'text/plain'};
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.woff2': 'font/woff2'};
 // PORT lets a second preview run beside the usual one; anything that is not a valid port means the usual one.
 const port = /^[1-9][0-9]{0,4}$/.test(process.env.PORT || '') && Number(process.env.PORT) <= 65535 ? Number(process.env.PORT) : 8770;
 let active = 0;
