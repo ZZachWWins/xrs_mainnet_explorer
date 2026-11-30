@@ -58,3 +58,18 @@ test('dashboard refreshes do not overlap or erase other sections on a partial fa
   const one=loader.refresh();await loader.refresh();assert.equal(count,1);blocks.resolve([{slot:1}]);await one;
   assert.ok(seen.includes('offline'));assert.ok(seen.some(v=>Array.isArray(v)&&v[0]?.slot===1));loader.dispose();
 });
+test('a block-time lookup that has not answered never holds the next dashboard refresh', async t => {
+  const held = deferred(); let count = 0; const seen = [];
+  // The shared pool, without pacing, so nothing here waits in real time.
+  globalThis.XerisExplorerBlockTimes = createBlockTimes({minIntervalMs: 0, sleep: async () => {}, readers: [async slot => (await held.promise).slot === slot ? (await held.promise).poh_timestamp : null]});
+  t.after(() => { delete globalThis.XerisExplorerBlockTimes; });
+  const loader = dashboardLoader({blocks: async () => { count++; return []; }, stats: async () => ({}),
+    transactions: async () => ({data: [{signature: 'a', block_slot: 7}]})},
+    {blocks() {}, blocksError: assert.fail, stats() {}, statsError: assert.fail, transactions: rows => seen.push(rows[0].timestamp ?? null), transactionsError: assert.fail});
+  await loader.refresh(); await loader.refresh();
+  assert.equal(count, 2); assert.deepEqual(seen, [null, null]);
+  held.resolve({slot: 7, poh_timestamp: 1_799_000_000_000});
+  for (let i = 0; i < 6; i++) await tick();
+  // Only the newest lookup may complete the rows; the older one is superseded.
+  assert.deepEqual(seen, [null, null, 1_799_000_000_000]); loader.dispose();
+});

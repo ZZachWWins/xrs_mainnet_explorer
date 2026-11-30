@@ -33,13 +33,19 @@ export function instructionAmount(decoded) {
 }
 
 const address = value => typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value) ? value : '';
+// A contract is named by an id, not an address; only plain ids are kept.
+const contractId = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(value) ? value : '';
 const rawInteger = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,19})$/.test(value) ? value
   : Number.isSafeInteger(value) && value >= 0 ? String(value) : null;
+
+// Unwrapping and unstaking return native XRS to the wallet that acts.
+const RETURNS = ['unwrap_xrs', 'unstake'];
 
 /** in / out / self relative to the wallet being viewed; null when it only took part. */
 export function direction(row, wallet) {
   if (!wallet) return null;
   if (row.from === wallet && row.to === wallet) return 'self';
+  if (RETURNS.includes(row.kind) && (row.from === wallet || row.signer === wallet) && (!row.to || row.to === wallet)) return 'in';
   if (row.from === wallet) return 'out';
   if (row.to === wallet) return 'in';
   return row.signer === wallet ? 'out' : null;
@@ -79,17 +85,20 @@ export function activityFromArchive(tx, wallet = null) {
 export function activityFromLive(row, wallet = null) {
   const tagged = typeof row?.tx_type === 'string' ? row.tx_type : '';
   const hint = /^(sent|received):?/.exec(tagged)?.[1] || null, kind = tagged.replace(/^(sent|received):?/, '') || null;
-  const raw = rawInteger(row.amount), native = (kind === null || NATIVE.includes(kind)) && raw !== null;
+  // An amount is XRS only when the row says what kind of transaction it is.
+  const raw = rawInteger(row.amount), native = kind !== null && NATIVE.includes(kind) && raw !== null;
+  const contract = ['contract_call', 'contract_deploy'].includes(kind) && !address(row.to) ? contractId(row.to) : '';
   const value = {
     signature: row.signature, slot: Number.isSafeInteger(row.block_slot) ? row.block_slot : Number.isSafeInteger(row.slot) ? row.slot : null,
     source: 'live', signer: address(row.from), timestamp: timestampMs(row.timestamp ?? row.block_time_ms ?? row.poh_timestamp),
     type: LABELS[kind] || (kind ? kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Transfer'), kind,
-    from: address(row.from), to: address(row.to), toKind: address(row.to) ? 'address' : null, token: null,
+    from: address(row.from), to: address(row.to) || contract, toKind: address(row.to) ? 'address' : contract ? 'contract' : null, token: null,
     amount: native ? formatRawXrs(raw) || '—' : '—', native, amountRaw: native && formatRawXrs(raw) ? raw : null,
     status: row.status ?? (row.error ? 'failed' : undefined),
   };
+  // The node tags each row for the wallet it was asked about; that wins unless the row is to itself.
   const computed = direction(value, wallet);
-  return {...value, direction: computed || (wallet && hint ? (hint === 'sent' ? 'out' : 'in') : null)};
+  return {...value, direction: wallet && hint && computed !== 'self' ? (hint === 'sent' ? 'out' : 'in') : computed};
 }
 
 /** Newest first; an archive record always wins over the live summary of the same signature. */
@@ -108,48 +117,59 @@ export function mergeActivity(archiveRows, liveRows) {
  * Archive mode walks the complete archive and prepends live rows newer than its tip.
  * Live mode is the explicit fallback when the archive is unavailable or disabled.
  */
-export function createActivityFeed({api, history, address: wallet = null, pageSize = 25} = {}) {
+export function createActivityFeed({api, history, address: wallet = null, pageSize = 25, now = Date.now} = {}) {
   if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) throw new Error('Invalid activity page size');
   const kind = wallet ? 'address' : 'transactions';
   const liveRead = (page, size) => wallet ? api.accountTransactions(wallet, page, size) : api.transactions(page, size);
-  const HEAD_PAGES = 10, HEAD_PAGE_SIZE = 20;
+  const HEAD_PAGES = 10, HEAD_PAGE_SIZE = 20, ARCHIVE_CURRENT_MS = 15 * 60_000;
   let setup = null, state = null, extending = null;
 
   const liveRows = response => response.data.filter(row => row && typeof row.signature === 'string').map(row => activityFromLive(row, wallet));
-  // Live rows newer than the archive tip. Pages are walked until the tip is reached,
-  // so a lagging archive never leaves a silent hole; hitting the bound is reported.
-  async function liveNewer(tip, known, firstPage = null) {
-    const rows = [], seen = new Set(known);
-    let total = null, gap = false;
+  // Live rows newer than the archive tip. Pages are walked until a block at or below the
+  // tip is seen. Running off the end of the node's list proves the same only when that list
+  // reaches the tip (`whole`): the node keeps a wallet's list whole, but its whole-network
+  // list holds only its most recent blocks. With `stopAtKnown` (a refresh of a head that
+  // already reaches the tip) the walk ends at the first row already listed.
+  // `failed` means a page could not be read, so what lies below it is unknown.
+  async function liveNewer(tip, known, {firstPage = null, whole = true, stopAtKnown = false} = {}) {
+    const rows = [], listed = new Set(known), seen = new Set(known);
+    let total = null, gap = false, failed = false;
     for (let page = 1; page <= HEAD_PAGES; page++) {
       let response;
       try { response = await (page === 1 && firstPage ? firstPage : liveRead(page, HEAD_PAGE_SIZE)); }
-      catch { gap = page > 1; break; }
-      if (!Array.isArray(response?.data)) break;
+      catch { failed = true; break; }
+      if (!Array.isArray(response?.data)) { failed = true; break; }
       if (page === 1 && Number.isSafeInteger(response.pagination?.total)) total = response.pagination.total;
       const mapped = liveRows(response);
       for (const row of mapped) if (Number.isSafeInteger(row.slot) && row.slot > tip && !seen.has(row.signature)) { seen.add(row.signature); rows.push(row); }
-      if (response.data.length < HEAD_PAGE_SIZE || mapped.some(row => !Number.isSafeInteger(row.slot) || row.slot <= tip)) break;
+      // A row without a block number says nothing about where the walk stands, so it is skipped.
+      if (mapped.some(row => Number.isSafeInteger(row.slot) && row.slot <= tip)) break;
+      if (stopAtKnown && mapped.some(row => listed.has(row.signature))) break;
+      if (response.data.length < HEAD_PAGE_SIZE) { gap = !whole; break; }
       if (page === HEAD_PAGES) gap = true;
     }
-    return {rows, total, gap};
+    return {rows, total, gap, failed};
   }
   async function initialize() {
     const early = liveRead(1, HEAD_PAGE_SIZE); early.catch(() => {});
     let gate = {ready: false, reason: 'disabled'};
     if (history?.network === 'mainnet') { try { gate = await history.readiness(); } catch { gate = {ready: false, reason: 'UNAVAILABLE'}; } }
-    if (!gate.ready) return {mode: 'live', reason: gate.reason, coverage: null, pages: new Map(), liveTotal: null};
+    if (!gate.ready) return {mode: 'live', reason: gate.reason, archiveReady: false, coverage: null, pages: new Map(), latest: null};
     let first;
     try { first = await history.page(kind, null, wallet); }
     catch (error) {
       // A wallet with no archived activity is a real, empty answer; any other failure is not.
-      if (error?.code !== 'NOT_INDEXED') return {mode: 'live', reason: error?.code || 'UNAVAILABLE', coverage: gate.coverage, pages: new Map(), liveTotal: null};
+      if (error?.code !== 'NOT_INDEXED') return {mode: 'live', reason: error?.code || 'UNAVAILABLE', archiveReady: true, coverage: gate.coverage, pages: new Map(), latest: null};
       first = {data: [], cursor: null, coverage: error.coverage || gate.coverage, snapshot_tip: (error.coverage || gate.coverage)?.tip};
     }
     const tip = first.snapshot_tip?.slot ?? first.coverage?.tip?.slot ?? 0;
     const archive = first.data.map(tx => activityFromArchive(tx, wallet));
-    const live = await liveNewer(tip, archive.map(row => row.signature), early);
-    return {mode: 'archive', coverage: first.coverage, tip, cursor: first.cursor, archive, head: live.rows, liveTotal: live.total, gap: live.gap};
+    // A stored or retained copy of the archive can be far behind the node's recent blocks.
+    const verified = first.coverage?.verified_at_ms;
+    const current = first.coverage?.stale !== true || Number.isSafeInteger(verified) && Math.abs(now() - verified) <= ARCHIVE_CURRENT_MS;
+    const whole = Boolean(wallet) || current;
+    const live = await liveNewer(tip, archive.map(row => row.signature), {firstPage: early, whole});
+    return {mode: 'archive', coverage: first.coverage, tip, cursor: first.cursor, archive, head: live.rows, whole, gap: live.gap || live.failed};
   }
   const ensure = () => setup ||= initialize().then(value => { state = value; return value; }).catch(error => { setup = null; throw error; });
   async function extend() {
@@ -159,56 +179,80 @@ export function createActivityFeed({api, history, address: wallet = null, pageSi
     state.cursor = response.cursor;
   }
 
+  /** Zero-based page. Throws only when no source could answer. */
+  async function page(index, restarted = false) {
+    if (!Number.isInteger(index) || index < 0 || index > 100_000) throw new Error('Invalid activity page');
+    await ensure();
+    if (state.mode === 'live') {
+      let response = state.pages.get(index);
+      if (!response) {
+        response = await liveRead(index + 1, pageSize);
+        if (!Array.isArray(response?.data)) throw new Error('Transaction history is unavailable');
+        state.pages.set(index, response);
+        while (state.pages.size > 20) state.pages.delete(state.pages.keys().next().value);
+      }
+      const seen = new Set(), rows = response.data.filter(row => row && typeof row.signature === 'string' && !seen.has(row.signature) && seen.add(row.signature))
+        .map(row => activityFromLive(row, wallet));
+      if (index === 0) state.latest = rows[0] || null;
+      const pagination = response.pagination || {}, total = Number.isSafeInteger(pagination.total) ? pagination.total : null;
+      const pages = Number.isSafeInteger(pagination.total_pages) && pagination.total_pages > 0 ? pagination.total_pages : null;
+      // The node keeps recent rows only, so its oldest row is not the wallet's first activity.
+      return {mode: 'live', reason: state.reason, archiveReady: state.archiveReady, rows, page: index, pageCount: pages, total, complete: pages === 1,
+        hasNext: pages !== null ? index + 1 < pages : rows.length === pageSize, coverage: state.coverage, pendingArchive: 0,
+        first: null, latest: state.latest};
+    }
+    const wanted = (index + 1) * pageSize, walking = state;
+    try {
+      // A page whose rows are all loaded never waits for the next archive page.
+      while (state.cursor && state.head.length + state.archive.length < wanted) {
+        // Concurrent callers share one continuation so a page is never fetched or appended twice.
+        await (extending ||= extend().finally(() => { extending = null; }));
+      }
+    } catch (error) {
+      // A retired cursor cannot be resumed: start again from the newest snapshot, once.
+      if (error?.code !== 'EXPIRED' || restarted) throw error;
+      if (state === walking) { setup = null; state = null; }
+      return page(index, true);
+    }
+    const all = mergeActivity(state.archive, state.head), complete = !state.cursor;
+    // Only a fully read archive gives a wallet's count; the live node's count is recent rows only.
+    const total = complete ? all.length : !wallet && Number.isSafeInteger(state.coverage?.counts?.transactions)
+      ? state.coverage.counts.transactions + state.head.length : null;
+    const rows = all.slice(index * pageSize, wanted);
+    return {mode: 'archive', rows, page: index, total, complete, coverage: state.coverage, tip: state.tip,
+      pageCount: total !== null ? Math.max(1, Math.ceil(total / pageSize)) : null,
+      hasNext: all.length > wanted || Boolean(state.cursor), pendingArchive: state.head.length,
+      gap: Boolean(state.gap), stale: state.coverage?.stale === true,
+      first: complete ? all.at(-1) || null : null, latest: all[0] || null,
+      counts: complete && wallet ? {in: all.filter(row => row.direction === 'in').length, out: all.filter(row => row.direction === 'out').length,
+        self: all.filter(row => row.direction === 'self').length} : null};
+  }
+
   return Object.freeze({
     pageSize, address: wallet,
     /** Looks for transactions newer than what is loaded. True when a reload would show something new. */
     async refresh() {
       if (!state) return false;
-      if (state.mode === 'live') { state.pages.delete(0); return true; }
-      const found = await liveNewer(state.tip, [...state.archive, ...state.head].map(row => row.signature));
-      if (found.gap) state.gap = true;
-      if (Number.isSafeInteger(found.total)) state.liveTotal = found.total;
+      if (state.mode === 'live') {
+        // Page 1 is read again; only a change in what it lists counts as something new.
+        const mark = response => response ? JSON.stringify([response.pagination?.total ?? null, response.data]) : null;
+        const live = state, before = mark(live.pages.get(0)), fresh = await liveRead(1, pageSize);
+        if (!Array.isArray(fresh?.data) || mark(fresh) === before || state !== live) return false;
+        // The node pages by offset, so every later page may have shifted too.
+        live.pages.clear(); live.pages.set(0, fresh);
+        return true;
+      }
+      const walk = state, known = [...walk.archive, ...walk.head].map(row => row.signature);
+      // While the head is known to reach the tip, only rows above it are read; otherwise the walk tries to bridge again.
+      const found = await liveNewer(walk.tip, known, {whole: walk.whole, stopAtKnown: !walk.gap});
+      if (state !== walk) return false;
+      // A walk that read every page it needed decides the gap afresh. One that failed part way
+      // leaves it, unless rows were added above a part that could not be read.
+      if (!found.failed) walk.gap = found.gap; else if (found.rows.length) walk.gap = true;
       if (!found.rows.length) return false;
-      state.head = mergeActivity(found.rows, state.head);
+      walk.head = mergeActivity(found.rows, walk.head);
       return true;
     },
-    /** Zero-based page. Throws only when no source could answer. */
-    async page(index) {
-      if (!Number.isInteger(index) || index < 0 || index > 100_000) throw new Error('Invalid activity page');
-      await ensure();
-      if (state.mode === 'live') {
-        let response = state.pages.get(index);
-        if (!response) {
-          response = await liveRead(index + 1, pageSize);
-          if (!Array.isArray(response?.data)) throw new Error('Transaction history is unavailable');
-          state.pages.set(index, response);
-          while (state.pages.size > 20) state.pages.delete(state.pages.keys().next().value);
-        }
-        const seen = new Set(), rows = response.data.filter(row => row && typeof row.signature === 'string' && !seen.has(row.signature) && seen.add(row.signature))
-          .map(row => activityFromLive(row, wallet));
-        const pagination = response.pagination || {}, total = Number.isSafeInteger(pagination.total) ? pagination.total : null;
-        const pages = Number.isSafeInteger(pagination.total_pages) && pagination.total_pages > 0 ? pagination.total_pages : null;
-        return {mode: 'live', reason: state.reason, rows, page: index, pageCount: pages, total, complete: pages === 1,
-          hasNext: pages !== null ? index + 1 < pages : rows.length === pageSize, coverage: state.coverage, pendingArchive: 0,
-          first: pages === 1 ? rows.at(-1) || null : null, latest: index === 0 ? rows[0] || null : null};
-      }
-      const wanted = (index + 1) * pageSize;
-      while (state.cursor && state.head.length + state.archive.length <= wanted) {
-        // Concurrent callers share one continuation so a page is never fetched or appended twice.
-        await (extending ||= extend().finally(() => { extending = null; }));
-      }
-      const all = mergeActivity(state.archive, state.head), complete = !state.cursor;
-      const total = complete ? all.length : !wallet && Number.isSafeInteger(state.coverage?.counts?.transactions)
-        ? state.coverage.counts.transactions + state.head.length
-        : Number.isSafeInteger(state.liveTotal) && state.liveTotal >= all.length ? state.liveTotal : null;
-      const rows = all.slice(index * pageSize, wanted);
-      return {mode: 'archive', rows, page: index, total, complete, coverage: state.coverage, tip: state.tip,
-        pageCount: total !== null ? Math.max(1, Math.ceil(total / pageSize)) : null,
-        hasNext: all.length > wanted || Boolean(state.cursor), pendingArchive: state.head.length,
-        gap: Boolean(state.gap), stale: state.coverage?.stale === true,
-        first: complete ? all.at(-1) || null : null, latest: all[0] || null,
-        counts: complete && wallet ? {in: all.filter(row => row.direction === 'in').length, out: all.filter(row => row.direction === 'out').length,
-          self: all.filter(row => row.direction === 'self').length} : null};
-    },
+    page: index => page(index),
   });
 }

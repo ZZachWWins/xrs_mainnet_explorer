@@ -14,10 +14,12 @@ function relativeFormatter(locale, numeric) {
   return relativeFormatters.get(key);
 }
 
-/** Accepts milliseconds, or seconds from older endpoints; anything else is null. */
+// A date string counts only with its zone stated, so every reader gets the same instant.
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})$/;
+/** Accepts milliseconds, seconds from older endpoints, or a full ISO-8601 time; anything else is null. */
 export function timestampMs(value) {
   if (typeof value === 'string' && /^\d{1,16}$/.test(value)) value = Number(value);
-  if (typeof value === 'string' && value.length <= 40) { const parsed = Date.parse(value); return Number.isFinite(parsed) && parsed > 0 ? parsed : null; }
+  if (typeof value === 'string') { const parsed = value.length <= 40 && ISO.test(value) ? Date.parse(value) : NaN; return Number.isFinite(parsed) && parsed > 0 ? parsed : null; }
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > MAX_MS) return null;
   return Math.floor(value < 100_000_000_000 ? value * 1000 : value);
 }
@@ -79,7 +81,8 @@ export function relativeAge(value, now = Date.now(), locale = currentLocale()) {
  *
  * The node rate-limits bursts, so reads are paced and few run at once. A reader
  * that throws is a temporary failure: the pool pauses, backs off and tries again.
- * A reader that returns null, or throws NOT_INDEXED, simply does not have the block.
+ * A reader that returns null, or throws NOT_INDEXED, RECORD_UNAVAILABLE or
+ * RECORD_MISMATCH, simply does not have the block.
  */
 export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs = 120, backoffMs = 1500, maxBackoffMs = 12_000, attempts = 3,
   maxEntries = 5000, retryMs = 20_000, now = Date.now, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -87,10 +90,14 @@ export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs =
   const known = new Map(), pending = new Map(), failed = new Map();
   let nextStart = 0, pausedUntil = 0, penalty = 0, dirty = false;
   const valid = slot => Number.isSafeInteger(slot) && slot > 0;
+  // Definitive answers: this source does not hold the block. Asking again would not change it.
+  const ABSENT = new Set(['NOT_INDEXED', 'RECORD_UNAVAILABLE', 'RECORD_MISMATCH']);
+  // A saved time is trusted only as whole milliseconds from a plausible era, never from the future.
+  const plausible = value => Number.isSafeInteger(value) && value >= 1_000_000_000_000 && value <= now() + 86_400_000;
   try {
     const saved = JSON.parse(storage?.getItem?.(storageKey) || 'null');
     if (saved && typeof saved === 'object' && !Array.isArray(saved))
-      for (const [key, value] of Object.entries(saved).slice(-maxStored)) { const slot = Number(key), ms = timestampMs(value); if (valid(slot) && ms !== null) known.set(slot, ms); }
+      for (const [key, value] of Object.entries(saved).slice(-maxStored)) { const slot = Number(key); if (valid(slot) && plausible(value)) known.set(slot, value); }
   } catch { try { storage?.removeItem?.(storageKey); } catch { /* storage is optional */ } }
   function persist() {
     if (!dirty || !storage?.setItem) return;
@@ -112,7 +119,7 @@ export function createBlockTimes({readers = [], concurrency = 2, minIntervalMs =
     let transient = false;
     for (const reader of readers) {
       try { if (remember(slot, await reader(slot))) return {value: known.get(slot), transient: false}; }
-      catch (error) { if (error?.code !== 'NOT_INDEXED') transient = true; }
+      catch (error) { if (!ABSENT.has(error?.code)) transient = true; }
     }
     failed.set(slot, now());
     if (failed.size > maxEntries) failed.delete(failed.keys().next().value);
