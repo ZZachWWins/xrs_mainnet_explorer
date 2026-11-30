@@ -83,12 +83,19 @@ const SWAP = {contract_id: PRICE_POOL, contract_type: 'swap', created_slot: 2720
 const REGISTRY = {contract_id: 'xeris_pq_keys', contract_type: 'Recorded contract', raw_contract_type: 'PqKeyRegistry', created_slot: 0, is_active: true, owner: 'protocol',
   state: {PqKeys: {total_pq_transactions: 0, total_registered: 3, total_rotations: 0, keys: {[V1]: {active: true, pq_public_key_bytes: [103, 165, 7]}}}}};
 
+// The node reads as explorer-api.mjs gives them: one page, one exact token, symbols by ID, one pool's state.
+// The whole-list reads (tokens(), holders(), contracts()) fail the test if a page ever calls them.
+const pageOf = (rows, total = rows.length) => ({rows, next: null, total, cut: false, stopped: false});
 function fakeApi(overrides = {}) {
   const calls = [];
   const answer = (name, value) => (...args) => { calls.push(name); const result = overrides[name] ?? value; return typeof result === 'function' ? result(...args) : Promise.resolve(result); };
-  return {calls, tokens: answer('tokens', TOKENS), token: answer('token', id => Promise.resolve(TOKENS.find(row => row.token_id === id) || null)),
-    holders: answer('holders', []), pools: answer('pools', POOLS), contracts: answer('contracts', CONTRACTS),
-    contract: answer('contract', id => Promise.resolve(id === PRICE_POOL ? SWAP : REGISTRY))};
+  const never = name => () => { calls.push(name); throw new Error(name + '() reads a whole list'); };
+  return {calls, tokens: never('tokens'), holders: never('holders'), contracts: never('contracts'),
+    token: answer('token', id => Promise.resolve(TOKENS.find(row => row.token_id === id) || null)),
+    tokenMeta: answer('tokenMeta', ids => Promise.resolve(new Map(TOKENS.filter(row => ids.includes(row.token_id)).map(row => [row.token_id, row])))),
+    page: answer('page', kind => Promise.resolve(pageOf(kind === 'pools' ? POOLS : kind === 'contracts' ? CONTRACTS : TOKENS))),
+    poolState: answer('poolState', id => Promise.resolve(id === PRICE_POOL ? {...SWAP_STATE, is_active: true} : null)),
+    pools: answer('pools', POOLS), contract: answer('contract', id => Promise.resolve(id === PRICE_POOL ? SWAP : REGISTRY))};
 }
 
 // The kit: bubbles carry their glossary id; a value shows which amount it was asked for; the price is $0.01423.
@@ -215,67 +222,23 @@ test('a stretch nobody watched breaks the price line where the price differs on 
 
 // ---- Pages ---------------------------------------------------------------------------
 
-test('Tokens: the menu word with its bubble, one sentence, and each token\'s supply in whole units with its worth', async () => {
-  const {tree, unmount} = await settle('tokens');
+test('the Tokens and token addresses are drawn by the token pages, and never read a whole list', async () => {
+  const api = fakeApi();
+  const {tree, unmount} = await settle('tokens', {api});
   assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Tokens');
-  assert.deepEqual(terms(all(tree, node => node.type === 'header')[0]), ['token']);
-  assert.match(words(all(tree, cls('page-lede'))[0]), /^Every token on Xeris/);
-  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Token', 'Token ID', 'Total supply', 'Decimals']);
-  // At most two bubbles in a table, on the headings that hide a meaning.
-  assert.deepEqual(terms(all(tree, node => node.type === 'thead')[0]), ['token-id', 'total-supply']);
-  const rows = all(tree, node => node.type === 'tr').slice(1);
-  assert.match(words(rows[0]), /xUSDCXeris USD Coinxeris_usdc35\.101886 xUSDC\$35\.106/);
-  assert.match(words(rows[1]), /wXRSWrapped XRSxrs_native2,466\.055199338 wXRS\$35\.099/);
-  const worth = all(rows[0], node => node.type === 'fiat')[0];
-  assert.equal(worth.props['data-micros'], '35101886');
-  assert.equal(all(rows[1], node => node.type === 'fiat')[0].props['data-raw'], '2466055199338');
-  assert.deepEqual(links(rows[0]), [{to: '/token/xeris_usdc', text: 'xUSDC'}]);
-  for (const cell of all(tree, node => node.type === 'td')) assert.ok(cell.props['data-label'], 'each cell is labelled for the phone card');
-  assert.doesNotMatch(words(tree), /Max supply|MAX|TOKEN ID/);
+  assert.match(words(all(tree, cls('page-lede'))[0]), /^Every token on Xeris\. Look one up by name, symbol or ID\.$/);
+  assert.ok(!api.calls.includes('tokens') && !api.calls.includes('holders') && !api.calls.includes('contracts'));
   unmount();
+  const one = await settle('token', {params: {id: 'xeris_usdc'}, api: fakeApi()});
+  assert.equal(words(all(one.tree, node => node.type === 'h1')[0]), 'Token xUSDC');
+  assert.ok(!one.api.calls.includes('tokens'));
+  one.unmount();
 });
 
-test('one token: a record heading, the supply with its worth, the bubbles, and where the supply is when no holder is listed', async () => {
-  const {tree, api, unmount} = await settle('token', {params: {id: 'xeris_usdc'}});
-  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Token xUSDC');
-  assert.deepEqual(links(all(tree, cls('record-head'))[0])[0], {to: '/tokens', text: 'Back to Tokens'});
-  assert.equal(words(all(tree, cls('record-id'))[0]), 'xeris_usdc');
-  assert.equal(all(tree, cls('record-tile')).length, 1);
-  const lead = all(tree, cls('market-lead'))[0];
-  assert.match(words(lead), /Total supply35\.101886 xUSDC\$35\.101 xUSDC = \$1\.00/);
-  assert.deepEqual(terms(tree), ['total-supply', 'decimals', 'holders']);
-  const facts = words(all(tree, cls('market-facts'))[0]);
-  assert.match(facts, /NameXeris USD CoinDecimals6HoldersAll of it is held in the wXRS \/ xUSDC pool\.Supply limit1,000,000,000 xUSDCTraded inwXRS \/ xUSDC pool/);
-  assert.ok(links(tree).some(item => item.to === '/contract/' + PRICE_POOL && item.text === 'All of it is held in the wXRS / xUSDC pool.'));
-  assert.doesNotMatch(words(tree), /No holders found|Created by/);
-  assert.deepEqual(new Set(api.calls), new Set(['token', 'tokens', 'holders', 'pools']));
-  unmount();
-});
-
-test('one token with listed holders counts them and lists each with its share of the supply', async () => {
-  const api = fakeApi({holders: [{address: V1, balance: 35101886}]});
-  const {tree, unmount} = await settle('token', {params: {id: 'xeris_usdc'}, api});
-  assert.match(words(all(tree, cls('market-facts'))[0]), /Holders1Supply limit/);
-  const table = all(tree, cls('market-holders'))[0];
-  assert.equal(words(table).replace(/^.*Share of supply/, ''), shortIdentifier(V1) + 'Validator35.101886 xUSDC$35.10100%');
-  unmount();
-});
-
-test('a token that is not there says so, and one that cannot be read offers another try', async () => {
-  let made = await settle('token', {params: {id: 'nope'}});
-  assert.match(words(made.tree), /Token not found/);
-  made.unmount();
-  made = await settle('token', {params: {id: 'xeris_usdc'}, api: fakeApi({token: () => Promise.reject(new Error('down'))})});
-  assert.match(words(made.tree), /This token could not be loaded\s*The network could not be reached\.\s*Try again/);
-  made.unmount();
-  const loading = page('tokens');
-  assert.match(words(loading.render()), /Loading…/);
-  loading.unmount();
-});
-
-test('Pools: the pair as the chain writes it, the price people say, what it holds with its worth, the fee; no unmeasured figures', async () => {
-  const {tree, unmount} = await settle('pools');
+test('Pools: the price pool keeps its box, then every pool in a table of 25 with the pair, its price, what it holds and the fee', async () => {
+  const {tree, api, unmount} = await settle('pools');
   assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Pools');
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Pools hold two tokens so people can swap one for the other. The price comes from what is in them.');
   const card = all(tree, cls('market-pool'))[0];
   assert.equal(words(all(card, cls('market-pool-title'))[0]), 'wXRS / xUSDC');
   const shown = words(card);
@@ -286,7 +249,32 @@ test('Pools: the pair as the chain writes it, the price people say, what it hold
   assert.ok(links(card).some(item => item.to === '/contract/' + PRICE_POOL && item.text === 'View pool'));
   // The node's apr, volume and value fields are not measured figures, and the raw ratio is never shown.
   assert.doesNotMatch(shown, /0\.05\b|0\.0332|70\.2037|0\.00001423|WXRS|XUSDC|VIEW/);
+  assert.match(words(tree), /All poolsPage: 1Pools: 1/);
+  const table = all(tree, cls('market-pool-table'))[0];
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Pair', 'Price in the pool', 'In the pool', 'Fee']);
+  assert.match(words(all(table, node => node.type === 'tr')[1]), /^wXRS \/ xUSDCxrs-xusdc-mainnet-v11 wXRS = 0\.01423 xUSDC2,466\.0551 wXRS35\.1018 xUSDC0\.3%$/);
+  for (const cell of all(table, node => node.type === 'td')) assert.ok(cell.props['data-label']);
+  assert.deepEqual(api.calls.filter(call => call === 'page'), ['page']);
+  assert.ok(!api.calls.includes('tokens'));
   unmount();
+});
+
+test('Pools: one page per read, the pager carries the cursor, and a later page has no price box', async () => {
+  const asked = [];
+  const api = fakeApi({page: (kind, options) => { asked.push([kind, options]); return Promise.resolve({...pageOf(POOLS, 66), next: PRICE_POOL}); }});
+  let made = await settle('pools', {api});
+  assert.deepEqual(asked[0], ['pools', {limit: 25, after: null}]);
+  assert.match(words(made.tree), /Pools: 66/);
+  const pager = all(made.tree, node => node.type === 'nav')[0];
+  assert.equal(pager.props['aria-label'], 'Pool pages');
+  assert.deepEqual(links(pager), [{to: '/pools?after=' + PRICE_POOL + '&page=2', text: 'Next'}]);
+  made.unmount();
+  made = await settle('pools', {api, location: {search: '?after=' + PRICE_POOL + '&page=2'}});
+  assert.deepEqual(asked.at(-1), ['pools', {limit: 25, after: PRICE_POOL}]);
+  assert.equal(all(made.tree, cls('market-pool')).length, 0);
+  assert.match(words(made.tree), /Page: 2/);
+  assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]).map(item => item.text), ['First', 'Previous', 'Next']);
+  made.unmount();
 });
 
 test('without a price the pool still reads in its own terms', async () => {
@@ -295,17 +283,28 @@ test('without a price the pool still reads in its own terms', async () => {
   unmount();
 });
 
-test('Contracts: plain kinds as words, the network as owner, an owner address as a link, and active as a word', async () => {
-  const {tree, unmount} = await settle('contracts');
+test('a list past the size the browser takes says there are too many to list, not that the network failed', async () => {
+  const tooMany = () => Promise.reject(Object.assign(new Error('Too many to list here. Open a token or pool by its ID.'), {code: 'TOO_MANY'}));
+  for (const view of ['pools', 'contracts']) {
+    const {tree, unmount} = await settle(view, {api: fakeApi({page: tooMany})});
+    assert.match(words(tree), /Too many to list here\. Open a token or pool by its ID\./);
+    assert.doesNotMatch(words(tree), /could not be loaded|Try again/);
+    unmount();
+  }
+});
+
+test('Contracts: 25 per page, plain kinds as words, the network as owner, an owner address as a link, and active as a word', async () => {
+  const {tree, api, unmount} = await settle('contracts');
   assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Contracts');
   assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Contract', 'Kind', 'Owner', 'Status']);
   assert.deepEqual(terms(all(tree, node => node.type === 'thead')[0]), ['contract-owner']);
   const rows = all(tree, node => node.type === 'tr').slice(1);
   assert.match(words(rows[0]), /^xeris_pq_keysPost-quantum key registryNetworkActive$/);
-  assert.match(words(rows[1]), /^xrs-xusdc-mainnet-v1wXRS \/ xUSDC poolLiquidity poolHJBaUV…R315iXActive$/);
+  assert.match(words(rows[1]), /^xrs-xusdc-mainnet-v1wXRS \/ xUSDCLiquidity poolHJBaUV…R315iXActive$/);
   assert.ok(links(rows[1]).some(item => item.to === '/account/' + OWNER));
   // A kind is never a boxed chip.
   for (const cell of all(tree, node => node.props?.['data-label'] === 'Kind')) assert.deepEqual(all(cell, node => /chip|badge|rounded|uppercase/.test(node.props?.className || '')), []);
+  assert.ok(!api.calls.includes('contracts') && !api.calls.includes('tokens'));
   unmount();
 });
 
