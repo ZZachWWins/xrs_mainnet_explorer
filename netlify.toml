@@ -82,17 +82,10 @@
   path = "/watchlist"
   function = "link-preview"
 
-[[redirects]]
-  from = "/api/history/*"
-  to = "/.netlify/functions/history/:splat"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/rates"
-  to = "/.netlify/functions/rates"
-  status = 200
-  force = true
+# The rates and history Functions are reached at their own addresses
+# (/.netlify/functions/rates, /.netlify/functions/history/...), which the host always
+# serves. Shorter /api/... rewrites to them were never applied by the host, so there are
+# none: /api/... answers 404 like any other unknown address.
 
 [[redirects]]
   from = "/networks/*"
@@ -100,10 +93,104 @@
   status = 200
   force = true
 
+# Page addresses. The page is one index.html that draws every route in the browser, so
+# each real route answers it with 200. None of these rules is forced: a file the build
+# publishes (robots.txt, og.png, the scripts, catalogs, logos, fonts) is always served as
+# itself. The list is every route the explorer draws (test/host-routes.test.mjs checks it
+# against the compiled routes and the link-preview addresses).
+
+[[redirects]]
+  from = "/"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/transactions"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/balances"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/tokens"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/pools"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/contracts"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/validators"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/stats"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/watchlist"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/account/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/tx/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/block/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/token/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/contract/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/validator/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/history"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/history/*"
+  to = "/index.html"
+  status = 200
+
+# Anything else is not a page: the explorer still loads and shows its own "not found"
+# view, but with status 404, so a mistyped address, a missing file or an old script is
+# never mistaken for a real page by a crawler, a browser or a monitor.
 [[redirects]]
   from = "/*"
   to = "/index.html"
-  status = 200
+  status = 404
 
 [[headers]]
   for = "/*"
@@ -121,10 +208,5 @@
 # It must never set the CDN's own headers; the function alone decides what may be shared.
 [[headers]]
   for = "/networks/*"
-  [headers.values]
-    Cache-Control = "no-store, max-age=0"
-
-[[headers]]
-  for = "/api/history/*"
   [headers.values]
     Cache-Control = "no-store, max-age=0"

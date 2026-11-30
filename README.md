@@ -102,7 +102,7 @@ Preview:
 npm run dev
 ```
 
-This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history and price history routes. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
+This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history and price history routes at their `/.netlify/functions/…` addresses. It answers page addresses by the `[[redirects]]` page rules in `netlify.toml`, as the host does: a published file is served as itself, a real page address gets the page with 200 and anything else gets it with 404. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
 
 ```bash
 PREVIEW_CACHE_SECONDS=120 npm run dev
@@ -168,14 +168,22 @@ Netlify imports this repository with the committed `netlify.toml`: build `npm te
 | Route | Function | Purpose |
 | --- | --- | --- |
 | `/networks/<network>/…` | `explorer.mjs` | Read-only proxy to the selected network's node |
-| `/.netlify/functions/rates` (also `/api/rates`) | `rates.mjs` | Exchange rates from one fixed public source |
-| `/.netlify/functions/history/…` (also `/api/history/…`) | `history.mjs` | Mainnet history archive |
+| `/.netlify/functions/rates` | `rates.mjs` | Exchange rates from one fixed public source |
+| `/.netlify/functions/history/…` | `history.mjs` | Mainnet history archive |
 | `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 | (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
 | `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
 
 One Edge Function, `netlify/edge-functions/link-preview.js`, is declared in `netlify.toml` for the page addresses only (see [Link previews](#link-previews)).
+
+Page addresses: `netlify.toml` lists every route the explorer draws (`/`, the list pages, `/account/*`, `/tx/*`, `/block/*`, `/token/*`, `/contract/*`, `/validator/*`, `/watchlist`, `/history` and `/history/*`) as rewrites to `index.html` with status 200. Every other address that is not a published file gets the same page with status **404**, so the explorer shows its own "not found" view while crawlers, browsers and monitors see a missing page as missing: `/robots.txt` is the real file, and a mistyped address, a missing script or catalog and `/api/…` answer 404. None of these rules is forced, so anything the build publishes is always served as itself. A new route in the explorer needs its own line there; `test/host-routes.test.mjs` fails until it has one. To check after a deploy:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://explorer.xerisweb.com/tokens        # 200
+curl -s -o /dev/null -w '%{http_code}\n' https://explorer.xerisweb.com/no-such-page  # 404
+curl -s https://explorer.xerisweb.com/robots.txt                                    # User-agent: *
+```
 
 ## Link previews
 
@@ -202,7 +210,7 @@ Then paste a page address into the **Sharing Debugger** that Facebook offers (it
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; the shorter `/api/…` addresses are rewrite rules in `netlify.toml` and are not relied on. The site's Content Security Policy allows connections to its own origin only.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections to its own origin only.
 
 The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Every response tells the browser `Cache-Control: no-store` and carries an explicit network header; a few hot first-page reads may be shared by Netlify's CDN for a few seconds (see Operations). Failed reads never fall back to another chain or fabricate an empty successful response.
 
