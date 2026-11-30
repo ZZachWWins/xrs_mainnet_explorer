@@ -6,7 +6,8 @@ import {searchDestination} from '../src/navigation.mjs';
 import {transactionStatus} from '../src/view-loaders.mjs';
 
 test('history presentation preserves exact identifiers, timestamps and native u64 amounts',()=>{
-  assert.equal(shortIdentifier('a'.repeat(40)),'aaaaaaaaaaaa…aaaaaaaaaa');
+  // One way of shortening everywhere: six characters, an ellipsis, six characters.
+  assert.equal(shortIdentifier('a'.repeat(40)),'aaaaaa…aaaaaa');assert.equal(shortIdentifier('a'.repeat(13)),'a'.repeat(13));
   assert.equal(formatRawXrs('18446744073709551615'),'18,446,744,073.709551615 XRS');
   assert.equal(formatRawXrs('1'),'0.000000001 XRS');
   assert.equal(formatRawXrs('not-an-integer'),null);
@@ -34,7 +35,7 @@ test('history instruction summaries never denominate unknown token precision as 
 
 test('pool search opens the existing read-only contract detail and included transactions remain outcome-neutral',()=>{
   assert.equal(searchDestination('xrs-xusdc-mainnet-v1','pool'),'/contract/xrs-xusdc-mainnet-v1');
-  assert.deepEqual(transactionStatus('included'),{label:'Included',color:'text-text-dim'});
+  assert.deepEqual(transactionStatus('included'),{label:'Included',color:'text-text-dim',term:'outcome-included'});
 });
 
 test('built explorer carries compact mobile network, navigation and history table protections',async()=>{

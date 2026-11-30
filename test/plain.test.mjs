@@ -9,7 +9,7 @@ import {activityFromArchive, activityFromLive, direction} from '../src/activity.
 import {transactionStatus} from '../src/view-loaders.mjs';
 
 const A = 'A1b2' + 'c'.repeat(36) + '9xYz', C = 'C3d4' + 'e'.repeat(36) + '7wVu', T = 'T5f6' + 'g'.repeat(36) + '8hJk';
-const sA = 'A1b2…9xYz', sC = 'C3d4…7wVu', TOKEN = 'usd_a1b2c3';
+const sA = 'A1b2cc…cc9xYz', sC = 'C3d4ee…ee7wVu', TOKEN = 'usd_a1b2c3';
 const base = {signature: 'S'.repeat(88), slot: 10, source: 'archive', signer: A, timestamp: null, type: 'Recorded transaction', kind: null,
   from: A, to: '', toKind: null, token: null, amount: '—', native: false, amountRaw: null, status: 'confirmed', direction: null};
 const xrs = (whole, text = `${whole.toLocaleString('en-US')} XRS`) => ({amount: text, native: true, amountRaw: String(BigInt(whole) * 1_000_000_000n)});
@@ -45,28 +45,30 @@ test('addresses are shortened to their ends, short values are left alone and not
   assert.equal(shortAddress(A), sA); assert.equal(shortAddress(C), sC);
   assert.equal(shortAddress(A, 6, 4), 'A1b2cc…9xYz'); assert.equal(shortAddress(A, 2, 2), 'A1…Yz');
   for (const short of ['pool-1', 'abc', 'ABCDEFGHI', 'x']) assert.equal(shortAddress(short), short);
-  assert.equal(shortAddress('ABCDEFGHIJ'), 'ABCD…GHIJ'); assert.equal(shortAddress(`  ${A}\n`), sA); assert.equal(shortAddress(1234567890123), '1234…0123');
+  assert.equal(shortAddress('ABCDEFGHIJKLMN'), 'ABCDEF…IJKLMN'); assert.equal(shortAddress(`  ${A}\n`), sA); assert.equal(shortAddress(12345678901234), '123456…901234');
+  // Six and six, the one way the whole site shortens an identifier.
+  assert.equal(shortAddress('ABCDEFGHIJKLM'), 'ABCDEFGHIJKLM');
   for (const empty of ['', '   ', null, undefined, NaN, Infinity, {}, [], [A], true, Symbol('x'), () => A, 10n]) assert.equal(shortAddress(empty), '—');
-  // Odd lengths asked for fall back to 4 + 4 instead of producing an empty or overlapping label.
+  // Odd lengths asked for fall back to 6 + 6 instead of producing an empty or overlapping label.
   for (const bad of [0, -1, 1.5, NaN, '4', null, 1e9]) { assert.equal(shortAddress(A, bad, bad), sA); assert.equal(shortAddress(A, bad), sA); }
   // A value with emoji is cut between characters, never through one, and never repeated.
-  assert.equal(shortAddress('😀'.repeat(5)), '😀'.repeat(5)); assert.equal(shortAddress('😀'.repeat(12)), '😀😀😀😀…😀😀😀😀');
-  assert.equal(shortAddress('é'.repeat(4000) + 'z'), 'éééé…éééz'); assert.equal(shortAddress('x'.repeat(4_000_000)).length, 9);
+  assert.equal(shortAddress('😀'.repeat(5)), '😀'.repeat(5)); assert.equal(shortAddress('😀'.repeat(20)), '😀'.repeat(6) + '…' + '😀'.repeat(6));
+  assert.equal(shortAddress('é'.repeat(4000) + 'z'), 'éééééé…éééééz'); assert.equal(shortAddress('x'.repeat(4_000_000)).length, 13);
 });
 
 test('the wording a reader sees for the common cases', () => {
-  assert.equal(say('native_transfer', {...toC, ...xrs(200)}).headline, 'A1b2…9xYz sent 200 XRS to C3d4…7wVu');
-  assert.equal(say('native_transfer', {from: C, signer: C, to: A, toKind: 'address', ...xrs(5)}, A).headline, 'This wallet received 5 XRS from C3d4…7wVu');
-  assert.equal(say('native_transfer', {...toC, ...xrs(200)}, A).headline, 'This wallet sent 200 XRS to C3d4…7wVu');
+  assert.equal(say('native_transfer', {...toC, ...xrs(200)}).headline, 'A1b2cc…cc9xYz sent 200 XRS to C3d4ee…ee7wVu');
+  assert.equal(say('native_transfer', {from: C, signer: C, to: A, toKind: 'address', ...xrs(5)}, A).headline, 'This wallet received 5 XRS from C3d4ee…ee7wVu');
+  assert.equal(say('native_transfer', {...toC, ...xrs(200)}, A).headline, 'This wallet sent 200 XRS to C3d4ee…ee7wVu');
   assert.equal(say('native_transfer', {to: A, toKind: 'address', ...xrs(3)}, A).headline, 'This wallet moved 3 XRS to itself');
-  assert.equal(say('stake', xrs(1000)).headline, 'A1b2…9xYz staked 1,000 XRS');
-  assert.equal(say('unstake', xrs(1000)).headline, 'A1b2…9xYz unstaked 1,000 XRS');
-  assert.equal(say('contract_call', pool).headline, 'A1b2…9xYz used the contract pool-1');
-  assert.equal(say('contract_deploy').headline, 'A1b2…9xYz created a contract');
-  assert.equal(say('token_transfer', {...toC, ...units(500)}).headline, `A1b2…9xYz transferred 500 units of token ${TOKEN} to C3d4…7wVu`);
-  assert.equal(say('wrap_xrs', xrs(10)).headline, 'A1b2…9xYz wrapped 10 XRS');
-  assert.equal(say('governance_vote', toC).headline, 'A1b2…9xYz made a transaction');
-  assert.equal(say(null).headline, 'A1b2…9xYz made a transaction');
+  assert.equal(say('stake', xrs(1000)).headline, 'A1b2cc…cc9xYz staked 1,000 XRS');
+  assert.equal(say('unstake', xrs(1000)).headline, 'A1b2cc…cc9xYz unstaked 1,000 XRS');
+  assert.equal(say('contract_call', pool).headline, 'A1b2cc…cc9xYz used the contract pool-1');
+  assert.equal(say('contract_deploy').headline, 'A1b2cc…cc9xYz created a contract');
+  assert.equal(say('token_transfer', {...toC, ...units(500)}).headline, `A1b2cc…cc9xYz transferred 500 units of token ${TOKEN} to C3d4ee…ee7wVu`);
+  assert.equal(say('wrap_xrs', xrs(10)).headline, 'A1b2cc…cc9xYz wrapped 10 XRS');
+  assert.equal(say('governance_vote', toC).headline, 'A1b2cc…cc9xYz made a transaction');
+  assert.equal(say(null).headline, 'A1b2cc…cc9xYz made a transaction');
 });
 
 // Every kind the feed produces, seen with no wallet, by its sender, by its recipient, as a
@@ -244,10 +246,10 @@ test('missing, odd or hostile fields fall back to a safe sentence and never thro
   assert.equal(say('stake', {from: '', signer: '', ...xrs(5)}).headline, 'A transaction was made');
   assert.equal(say('stake', {from: '', ...xrs(5)}).headline, `${sA} staked 5 XRS`);
   // An unknown kind names whoever signed it, and says when the wallet being viewed was the other party.
-  assert.equal(say('governance_vote', {signer: T, ...toC}, A).headline, 'T5f6…8hJk made a transaction involving this wallet');
-  assert.equal(say('governance_vote', {signer: T, ...toC}, C).headline, 'T5f6…8hJk made a transaction involving this wallet');
+  assert.equal(say('governance_vote', {signer: T, ...toC}, A).headline, 'T5f6gg…gg8hJk made a transaction involving this wallet');
+  assert.equal(say('governance_vote', {signer: T, ...toC}, C).headline, 'T5f6gg…gg8hJk made a transaction involving this wallet');
   assert.equal(say('governance_vote', {signer: T, ...toC}, T).headline, 'This wallet made a transaction');
-  assert.equal(say('governance_vote', {signer: T, ...toC}).headline, 'T5f6…8hJk made a transaction');
+  assert.equal(say('governance_vote', {signer: T, ...toC}).headline, 'T5f6gg…gg8hJk made a transaction');
   // Anything that is not a plain identifier is not named, linked or repeated.
   for (const bad of ['', ' ', 'two words', 'x'.repeat(129), '<img src=x>', 'a/b', 'a?b=c', 'javascript:alert(1)', 'é'.repeat(40), 7, null, undefined, {}, [A]]) {
     assert.equal(wellFormed(say('native_transfer', {to: bad, toKind: 'address', ...xrs(200)})).headline, `${sA} sent 200 XRS`);
@@ -617,7 +619,7 @@ test('a token\'s own name is given only when a token is asked about, so it never
   assert.equal(labels.label('real-pool-v1', 'token').name, 'Fake');
   // A sentence about the contract, tagged part by part or with no kind at all, never shows the token's name.
   const used = describeActivity(activityFromArchive({signature: 'S'.repeat(88), slot: 12, signer: V1, status: 'confirmed', instructions: [{index: 0, decoded: {type: 'contract_call', contract_id: 'vault-7', method: 'deposit'}}]}));
-  assert.equal(used.headline, 'V1aa…hhhh used the contract vault-7');
+  assert.equal(used.headline, 'V1aahh…hhhhhh used the contract vault-7');
   assert.deepEqual(used.parts.map(part => labels.label(part.value, part.type)?.name ?? null), ['Validator', null, null]);
   assert.deepEqual(used.parts.map(part => labels.label(part.value)?.name ?? null), ['Validator', null, null]);
 });

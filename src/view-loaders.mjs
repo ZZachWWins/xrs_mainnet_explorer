@@ -101,15 +101,16 @@ export function loadPoolsView(api, emit) {
   return () => { active = false; };
 }
 
+/** A transaction's outcome: its word, the colour of the compiled views, and the glossary id that explains it. */
 export function transactionStatus(status) {
   const states = {
-    confirmed: {label: 'Confirmed', color: 'text-green-400'},
-    included: {label: 'Included', color: 'text-text-dim'},
-    success: {label: 'Success', color: 'text-green-400'},
-    failed: {label: 'Failed', color: 'text-red-400'},
-    partial: {label: 'Partial', color: 'text-yellow-400'},
-    pending: {label: 'Pending', color: 'text-yellow-400'},
-    queued: {label: 'Queued', color: 'text-yellow-400'},
+    confirmed: {label: 'Confirmed', color: 'text-green-400', term: 'outcome-confirmed'},
+    included: {label: 'Included', color: 'text-text-dim', term: 'outcome-included'},
+    success: {label: 'Success', color: 'text-green-400', term: 'outcome-success'},
+    failed: {label: 'Failed', color: 'text-red-400', term: 'outcome-failed'},
+    partial: {label: 'Partial', color: 'text-yellow-400', term: 'outcome-partial'},
+    pending: {label: 'Pending', color: 'text-yellow-400', term: 'outcome-pending'},
+    queued: {label: 'Queued', color: 'text-yellow-400', term: 'outcome-pending'},
   };
-  return Object.hasOwn(states, status) ? states[status] : {label: 'Recorded', color: 'text-text-dim'};
+  return Object.hasOwn(states, status) ? states[status] : {label: 'Recorded', color: 'text-text-dim', term: 'outcome-recorded'};
 }

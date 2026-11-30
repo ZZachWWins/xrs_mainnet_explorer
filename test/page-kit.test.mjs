@@ -48,7 +48,7 @@ test('a record heading: the way back, an icon, what the record is, and its full 
   const shown = find(head, cls('record-id'))[0];
   assert.equal(text(shown), id); assert.equal(shown.props.translate, 'no');
   const button = find(head, node => node.type === 'button')[0];
-  assert.equal(button.props['aria-label'], 'Copy address 8TfDYQe6ceub…BUzxgAr8Tj');
+  assert.equal(button.props['aria-label'], 'Copy address 8TfDYQ…gAr8Tj');
   // An icon the kit does not have is left out rather than drawn wrong; no back link is drawn without an address.
   const bare = draw(kit.RecordHeader, {icon: 'rocket', title: 'Block 5', back: {label: 'Back'}});
   assert.equal(find(bare, cls('record-tile')).length, 0); assert.equal(find(bare, cls('record-back')).length, 0);
