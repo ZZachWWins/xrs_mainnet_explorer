@@ -321,6 +321,16 @@ test('the search text rule: one leading $ and outer spaces go only in the browse
   for (const refused of ['', ' ', '--', 'a'.repeat(65), 'a/b', 'a.b', '🚀', '\ud800', 'x\u0000', null, 42]) assert.equal(tokenSearchText(refused, {loose: true}), null, String(refused));
 });
 
+test('names written with marks on their letters (Hindi, Thai, Hebrew) can be searched; a mark on its own cannot', async () => {
+  for (const name of ['नमस्ते', 'สวัสดี', 'שָׁלוֹם', 'ไทย', 'Café', 'e\u0301x']) assert.equal(tokenSearchText(name, {loose: true}), name.normalize('NFKC'), name);
+  // A mark must follow a letter, a digit or another mark; enclosing marks are not letters.
+  for (const refused of ['\u0301a', 'a \u0301', 'a-\u093f', 'a\u20dd', '\u0e31']) assert.equal(tokenSearchText(refused, {loose: true}), null, JSON.stringify(refused));
+  // The Hindi visitor's search reaches the archive, and the Function passes it on.
+  const {client, asked} = browser(path => path.startsWith('/tokens/search') ? reply(envelope([], {more: false})) : archive()(path));
+  assert.deepEqual((await client.tokenSearch('नमस्ते')).data, []);
+  assert.deepEqual(asked, ['/coverage', '/tokens/search?' + new URLSearchParams({q: 'नमस्ते'})]);
+});
+
 test('the validator returns a clean copy and refuses rows that only look right', () => {
   const body = answers()['/tokens/receivers'];
   const clean = validateTokenAnswer('tokens/receivers', {...body, extra_field: 'dropped'});

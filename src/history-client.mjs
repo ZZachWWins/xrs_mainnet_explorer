@@ -162,7 +162,9 @@ export const TOKEN_KINDS=Object.freeze({
 /**
  * Name-search text as the archive takes it: one leading "$" and outer spaces dropped, then
  * Unicode NFKC; 1 to 64 characters, each a letter or digit of any script, a space, "_" or "-".
- * Returns the normalised text, or null when the archive would refuse it.
+ * A letter may carry its marks (vowel signs and points of Devanagari, Thai, Hebrew and other
+ * scripts, kinds Mn and Mc, which NFKC leaves separate): a mark counts only right after a
+ * letter, a digit or another mark. Returns the normalised text, or null when the archive would refuse it.
  */
 export function tokenSearchText(value,{loose=false}={}){
   if(typeof value!=='string'||value.length>1024)return null;
@@ -171,7 +173,7 @@ export function tokenSearchText(value,{loose=false}={}){
   if(/\p{Cs}/u.test(text))return null;
   text=text.normalize('NFKC');
   const size=[...text].length;
-  return size>=1&&size<=64&&/^[\p{L}\p{N} _-]+$/u.test(text)&&/[\p{L}\p{N}]/u.test(text)?text:null;
+  return size>=1&&size<=64&&/^[\p{L}\p{N} _-][\p{L}\p{Mn}\p{Mc}\p{N} _-]*$/u.test(text)&&!/[ _-][\p{Mn}\p{Mc}]/u.test(text)&&/[\p{L}\p{N}]/u.test(text)?text:null;
 }
 /** The `ids` list of a meta read: 1 to 25 distinct token IDs, at most 1,024 characters joined. */
 export function tokenMetaIds(value){
