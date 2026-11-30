@@ -22,16 +22,35 @@ import re
 from pathlib import Path
 
 # The only sites the home page links out to, read from src/site-links.mjs: the one place they live, so
-# the "New to Xeris?" boxes and the footer describe each site in the same words.
+# the "New to Xeris?" boxes and the footer describe each site in the same words. Each entry is read as a
+# set of quoted fields, in any order and with either quote, so a change of wording or layout there keeps
+# building; only an entry without its label, description or https address stops the build.
 SITE_LINKS = Path(__file__).resolve().parent / 'src' / 'site-links.mjs'
-_SITE_LINK = re.compile(r"\{id: '[a-z]+', label: '([^'\\]+)', description: '([^'\\]+)', href: '(https://[a-z.]+\.com)'\}")
+_SITE_LIST = re.compile(r"SITE_LINKS\s*=\s*Object\.freeze\(\[(.*?)\]\)\s*;", re.S)
+_SITE_ENTRY = re.compile(r"\{([^{}]*)\}")
+_SITE_FIELD = re.compile(r"""(\w+)\s*:\s*(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)")""")
 
 
-def _site_links():
-    links = tuple(_SITE_LINK.findall(SITE_LINKS.read_text(encoding='utf-8')))
-    if len(links) != 3:
-        raise RuntimeError(f'home links: expected the three Xeris sites in {SITE_LINKS.name}, found {len(links)}')
-    return links
+def _unquote(value):
+    return re.sub(r"\\(.)", r"\1", value)
+
+
+def _site_links(source=None):
+    source = SITE_LINKS.read_text(encoding='utf-8') if source is None else source
+    found = _SITE_LIST.search(source)
+    if not found:
+        raise RuntimeError(f'home links: no SITE_LINKS list in {SITE_LINKS.name}')
+    links = []
+    for entry in _SITE_ENTRY.findall(found.group(1)):
+        fields = {m.group(1): _unquote(m.group(2) if m.group(2) is not None else m.group(3))
+                  for m in _SITE_FIELD.finditer(entry)}
+        label, description, href = fields.get('label'), fields.get('description'), fields.get('href')
+        if not label or not description or not href or not href.startswith('https://'):
+            raise RuntimeError(f'home links: each site in {SITE_LINKS.name} needs a label, a description and an https address')
+        links.append((label, description, href))
+    if not links:
+        raise RuntimeError(f'home links: no Xeris sites in {SITE_LINKS.name}')
+    return tuple(links)
 
 
 EXTERNAL_LINKS = _site_links()

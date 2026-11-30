@@ -194,6 +194,21 @@ test('the home transform refuses a changed or already reworked view with a label
   assert.match(run(bundle).stdout, /^refused: home: the view was already reworked/);
 });
 
+test('the build reads the Xeris sites whatever their order, quotes or wording, and names a broken entry', t => {
+  const script = 'import sys, json, ui_home\ntry:\n    print(json.dumps(ui_home._site_links(sys.stdin.read())))\nexcept RuntimeError as error:\n    print("refused:", error)\n';
+  const run = source => spawnSync('python3', ['-B', '-c', script], {cwd: fileURLToPath(new URL('..', import.meta.url)), input: source, encoding: 'utf8'});
+  const current = run(readFileSync(new URL('../src/site-links.mjs', import.meta.url), 'utf8'));
+  if (current.error) { t.skip('python3 is not available'); return; }
+  assert.deepEqual(JSON.parse(current.stdout), SITE_LINKS.map(link => [link.label, link.description, link.href]));
+  const reworded = run(`export const SITE_LINKS = Object.freeze([
+  Object.freeze({href: "https://dex.xerisweb.com", id: 'dex', description: 'Swap the network\\'s tokens', label: "DEX"}),
+  {id: 'docs', label: 'Docs', description: "It's all written down", href: 'https://docs.xerisweb.org'},
+]);`);
+  assert.deepEqual(JSON.parse(reworded.stdout), [['DEX', "Swap the network's tokens", 'https://dex.xerisweb.com'], ['Docs', "It's all written down", 'https://docs.xerisweb.org']]);
+  assert.match(run("export const SITE_LINKS = Object.freeze([{id: 'dex', label: 'DEX', href: 'https://dex.xerisweb.com'}]);").stdout, /^refused: home links: each site/);
+  assert.match(run('export const OTHER = 1;').stdout, /^refused: home links: no SITE_LINKS list/);
+});
+
 test('Mainnet home shows the coin and the chain as plain figures, priced through the kit', async () => {
   const kit = stubKit(), ui = harness({kit: kit.create, api: {blocks: async () => blockRows(10, {proposer}), stats: async () => liveStats}});
   try {
