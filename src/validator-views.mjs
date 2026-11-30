@@ -17,6 +17,7 @@ import {createPageKit} from './page-kit.mjs';
 import {relativeAge, formatDateTime, formatUTC, isoTime} from './chain-time.mjs';
 import {fallbackKit} from './experience.mjs';
 import {numberLocale, localCount} from './numbers.mjs';
+import {shortIdentifier} from './activity.mjs';
 
 /** How many of the newest blocks the pages look at: the most the telemetry store keeps. */
 export const WINDOW = 1000;
@@ -35,11 +36,10 @@ const attempt = (run, fallback = null) => { try { return run() ?? fallback; } ca
 /** Whether a text has the shape of a Xeris address. */
 export function isAddress(value) { return typeof value === 'string' && ADDRESS.test(value); }
 
-/** "4p89…nLoL": enough of an address to tell validators apart; the full one stays in the title. */
+/** "4p897n…4vnLoL": an address shortened the one way the whole site shortens identifiers; the full one stays in the title. */
 export function shortAddress(value) {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) return '—';
-  return text.length > 12 ? text.slice(0, 4) + '…' + text.slice(-4) : text;
+  return text ? shortIdentifier(text) : '—';
 }
 
 /** Whole XRS from exact raw units (digits), written the reader's way: "1,000". Null when unreadable. */

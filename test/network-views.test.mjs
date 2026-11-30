@@ -218,7 +218,7 @@ test('a producer the names directory names is shown by that name alone, never as
   all(section(tree, 'Block time'), cls('chart-plot'))[0].props.onKeyDown({key: 'End', preventDefault() {}});
   const tip = all(section(draw(), 'Block time'), cls('chart-tip'))[0];
   const producer = all(tip, cls('chart-tip-row')).map(row => words(all(row, cls('chart-tip-value'))[0])).find(value => value.startsWith('86TZ'));
-  assert.equal(producer, '86TZ…mkB1 · Example Labs');
+  assert.equal(producer, '86TZWQ…uYmkB1 · Example Labs');
   unmount();
 });
 

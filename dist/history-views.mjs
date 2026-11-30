@@ -765,7 +765,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // in "Decoded fields".
   function Instruction({instruction,told=false}) {
     const decoded=instruction?.decoded||{},facts=[];
-    if(decoded.token_id)facts.push(['Token',h('span',{className:'history-identifier-stack'},link('/token/'+decoded.token_id,decoded.token_id,{translate:'no'}),h(K.NameTag,{address:decoded.token_id}))]);
+    if(decoded.token_id)facts.push(['Token',h('span',{className:'history-identifier-stack'},link('/token/'+decoded.token_id,decoded.token_id,{translate:'no'}),h(K.NameTag,{address:decoded.token_id,type:'token'}))]);
     if(decoded.contract_id)facts.push(['Contract',h('span',{className:'history-identifier-stack'},link('/contract/'+decoded.contract_id,decoded.contract_id,{translate:'no'}),h(K.NameTag,{address:decoded.contract_id}))]);
     if(decoded.method)facts.push(['Method',h('code',{translate:'no'},decoded.method)]);
     if(!told){
@@ -811,7 +811,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // contract or token becomes a link to its own page, shortened the one way the site uses.
   function storyPart(part,index) {
     const value=typeof part?.value==='string'?part.value:'',id=SAFE_ID.test(value)?value:null;
-    const linked=(to,text)=>h('span',{key:index,className:'tx-party'},link(to+id,text,{title:id,translate:'no'}),h(K.NameTag,{address:id}));
+    const linked=(to,text)=>h('span',{key:index,className:'tx-party'},link(to+id,text,{title:id,translate:'no'}),h(K.NameTag,{address:id,type:part.type==='token'?'token':null}));
     if(part.type==='address'&&id)return linked('/account/',shortIdentifier(id));
     if(part.type==='contract'&&id)return linked('/contract/',id.length>28?shortIdentifier(id):id);
     if(part.type==='token'&&id)return linked('/token/',id.length>28?shortIdentifier(id):id);

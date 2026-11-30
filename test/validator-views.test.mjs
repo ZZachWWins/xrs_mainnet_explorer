@@ -152,7 +152,7 @@ test('helpers: blocks by one validator, shares, whole XRS, addresses, UTC days',
   assert.equal(wholeXrs('1000000000000', 'en-US'), '1,000');
   assert.equal(wholeXrs('12.5'), null);
   assert.ok(isAddress(A) && !isAddress('notreal') && !isAddress('0OIl' + A.slice(4)));
-  assert.equal(shortAddress(A), '4p89…nLoL');
+  assert.equal(shortAddress(A), '4p897n…4vnLoL');
   assert.equal(dayLabel('2026-11-29', 'en-US'), 'Nov 29');
 });
 
@@ -195,7 +195,7 @@ test('the list: the shared heading, three figure boxes, and a table with no stat
   assert.deepEqual(all(rows[0], node => node.type === 'a').map(node => node.props.href), ['/validator/' + C, '/block/191998']);
   assert.match(words(rows[0]), /Validator · Alpha/, 'a real name is shown beside the address');
   assert.equal(all(rows[1], cls('name-tag')).length, 0, 'the plain Validator tag would only repeat the page');
-  assert.match(words(rows[2]), /^4p897n.*4p89…nLoL/);
+  assert.match(words(rows[2]), /^4p897n.*4p897n…4vnLoL/);
   assert.match(words(rows[2]), /1,000 XRS\$1000000000000/);
   assert.match(words(rows[2]), /63,51433\.0% of all blocks/);
   assert.match(words(rows[2]), /None in the last 1,000 blocks$/);
