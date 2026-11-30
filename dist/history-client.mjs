@@ -35,6 +35,8 @@ function base58Size(id,expected){
 const holdable={block:id=>/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))||HASH.test(id),
   transaction:id=>base58Size(id,64),address:id=>base58Size(id,32)};
 const RECORD_PATH=/^\/(block|transaction|address)\/([^/?]+)/;
+// Token routes as this client asks for them (q is written the way URLSearchParams writes it).
+const TOKEN_PATH=/^\/(?:tokens\/(?:receivers|newest|maker\/[^/?]+)(?:\?cursor=[A-Za-z0-9_-]+)?|tokens\/search\?q=[A-Za-z0-9%+._*-]{1,1024}|tokens\/meta\?ids=[A-Za-z0-9_,-]{1,1024}|token\/[^/?]+|(?:token\/[^/?]+\/moves|pool\/[^/?]+\/prices|address\/[^/?]+\/tokens)(?:\?cursor=[A-Za-z0-9_-]+)?)$/;
 const retryAfterMilliseconds=(value,clock)=>{if(typeof value!=='string'||value.length>128)return 0;
   const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-clock;
   // A reader would not wait longer than a minute; a larger value from upstream is not obeyed.
@@ -102,6 +104,186 @@ export function validateDaily(body) {
   if(blocks!==c.counts.blocks||transactions!==c.counts.transactions)bad();
   return body;
 }
+// ---- Token routes (archive token tables) ----
+// One check per answer, run by the Function before it passes an answer on and again by the
+// browser. Every row has known keys only, each of a fixed type and bound; a wrong shape is
+// refused whole (the section is then left out), never trimmed into something that looks right.
+const U64=18446744073709551615n,U128=(1n<<128n)-1n,TOKEN_ID=/^[A-Za-z0-9_-]{1,128}$/,WIRE_CURSOR=/^[A-Za-z0-9_-]{1,1024}$/;
+const digitsWithin=max=>value=>typeof value==='string'&&/^(?:0|[1-9][0-9]{0,38})$/.test(value)&&BigInt(value)<=max;
+const u64=digitsWithin(U64),u128=digitsWithin(U128);
+const anyOf=(...checks)=>value=>checks.some(check=>check(value));
+const nil=value=>value===null,maybe=check=>anyOf(nil,check);
+const tokenId=value=>typeof value==='string'&&TOKEN_ID.test(value);
+// Chain text: a string of at most `limit` characters (as the archive cuts it), well formed.
+const chainText=limit=>value=>typeof value==='string'&&value.length<=limit*2&&[...value].length<=limit&&!/\p{Cs}/u.test(value)&&!value.includes('\u0000');
+const upTo=limit=>value=>integer(value)&&value<=limit;
+const flag=value=>typeof value==='boolean'||value===0||value===1;
+const statusWord=value=>typeof value==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(value);
+const timeMs=value=>integer(value)&&value>0;
+const signatureText=value=>typeof value==='string'&&base58Size(value,64);
+const rankText=value=>typeof value==='string'&&/^[0-9]{20}$/.test(value);
+const schema=(required,optional={})=>({required,optional});
+const REGISTRY=schema({token_id:tokenId,symbol:maybe(chainText(20)),name:maybe(chainText(64)),decimals:upTo(255)},
+  {current_supply:maybe(u64),max_supply:maybe(u64),mint_authority:maybe(tokenId),mint_policy:maybe(chainText(32)),created_slot:maybe(integer),
+    created_time_ms:maybe(timeMs),fold_symbol:maybe(chainText(1024)),fold_name:maybe(chainText(4096)),odd_id:flag,rwa_hash:maybe(value=>typeof value==='string'&&HASH.test(value)),
+    generation:integer,read_at_slot:integer,receivers_confirmed:integer});
+const ACTIVITY=schema({},{token_id:tokenId,first_seen_slot:maybe(integer),last_slot:maybe(integer),sends_confirmed:integer,sends_all:integer,mints_confirmed:integer,
+  mint_sum_raw:u128,burns_confirmed:integer,burn_sum_raw:u128,receivers_confirmed:integer});
+const LAUNCH=schema({contract_id:tokenId},{token_id:maybe(tokenId),creator:maybe(tokenId),xrs_collected:maybe(u64),target:maybe(u64),tokens_remaining:maybe(u64),
+  trade_count:maybe(integer),finalized:maybe(flag),dex_pool_id:maybe(tokenId),description:maybe(chainText(280)),read_at_slot:integer});
+const POOL=schema({pool_id:tokenId},{token_id:tokenId,quote_token:maybe(tokenId),quote_side_xrs:maybe(rankText),read_at_slot:integer,token_a:tokenId,token_b:tokenId,
+  reserve_a:maybe(u64),reserve_b:maybe(u64),fee_bps:maybe(upTo(10_000)),is_active:flag,generation:integer});
+const MOVE=schema({slot:integer,position:integer,ix:integer,signature:signatureText,kind:value=>['mint','send','burn'].includes(value),
+  amount_raw:u64,outcome:value=>['confirmed','failed','unknown'].includes(value)},
+  {token_id:tokenId,from_addr:maybe(tokenId),to_addr:maybe(tokenId),block_time_ms:maybe(timeMs)});
+const EVENT=schema({slot:integer,position:integer,ix:integer,kind:value=>['pool_created','liquidity_added','swap'].includes(value)},
+  {pool_id:tokenId,signature:maybe(signatureText),amount_in:maybe(u64),side:maybe(anyOf(tokenId,value=>value===0||value===1)),reserve_a:maybe(u64),reserve_b:maybe(u64),
+    total_lp_shares:maybe(u128),block_time_ms:maybe(timeMs)});
+const REPLAY=schema({status:value=>['running','waiting','stopped'].includes(value)},
+  {pool_id:tokenId,through_slot:maybe(integer),waiting_signature:maybe(signatureText),stopped_reason:maybe(chainText(128))});
+const HOLDING=schema({token_id:tokenId,first_slot:integer,last_slot:integer},{address:tokenId,received_moves:integer,moves:integer});
+const META=schema({token_id:tokenId,symbol:maybe(chainText(20)),name:maybe(chainText(64)),decimals:upTo(255)},{read_at_slot:integer});
+const PROGRESS=schema({status:statusWord},{complete_through_slot:maybe(integer),tip_slot:maybe(integer),swept_tokens:maybe(integer),registry_count:maybe(integer)});
+const shaped=(value,{required,optional})=>plainObject(value)&&Object.keys(value).every(key=>Object.hasOwn(required,key)||Object.hasOwn(optional,key))
+  &&Object.entries(required).every(([key,check])=>Object.hasOwn(value,key)&&check(value[key]))
+  &&Object.entries(optional).every(([key,check])=>!Object.hasOwn(value,key)||check(value[key]));
+/** The token routes, by the kind name the Function and this client use for them. */
+export const TOKEN_KINDS=Object.freeze({
+  'tokens/receivers':{page:25,paged:true,before:'number-id'},
+  'tokens/newest':{page:25,paged:true,before:'slot-id'},
+  'tokens/maker':{page:25,paged:true,before:'slot-id'},
+  'tokens/search':{page:25,paged:false},
+  'tokens/meta':{page:25,paged:false},
+  'token':{page:null,paged:false},
+  'token/moves':{page:25,paged:true,before:'position'},
+  'pool/prices':{page:500,paged:true,before:'position'},
+  'address/tokens':{page:10,paged:true,before:'number-id'},
+});
+/**
+ * Name-search text as the archive takes it: one leading "$" and outer spaces dropped, then
+ * Unicode NFKC; 1 to 64 characters, each a letter or digit of any script, a space, "_" or "-".
+ * A letter may carry its marks (vowel signs and points of Devanagari, Thai, Hebrew and other
+ * scripts, kinds Mn and Mc, which NFKC leaves separate): a mark counts only right after a
+ * letter, a digit or another mark. Returns the normalised text, or null when the archive would refuse it.
+ */
+export function tokenSearchText(value,{loose=false}={}){
+  if(typeof value!=='string'||value.length>1024)return null;
+  let text=value;
+  if(loose){text=text.trim();if(text.startsWith('$'))text=text.slice(1).trim();}
+  if(/\p{Cs}/u.test(text))return null;
+  text=text.normalize('NFKC');
+  const size=[...text].length;
+  return size>=1&&size<=64&&/^[\p{L}\p{N} _-][\p{L}\p{Mn}\p{Mc}\p{N} _-]*$/u.test(text)&&!/[ _-][\p{Mn}\p{Mc}]/u.test(text)&&/[\p{L}\p{N}]/u.test(text)?text:null;
+}
+/** The `ids` list of a meta read: 1 to 25 distinct token IDs, at most 1,024 characters joined. */
+export function tokenMetaIds(value){
+  if(typeof value!=='string'||value.length<1||value.length>1024)return null;
+  const ids=value.split(',');
+  return ids.length<=25&&ids.every(tokenId)&&new Set(ids).size===ids.length?ids:null;
+}
+/** The `tokens` part of /coverage: status words and slots only. Anything else counts as absent. */
+export function validTokenCoverage(value){
+  const part=value=>statusWord(value)||plainObject(value)&&Object.keys(value).length<=8
+    &&Object.entries(value).every(([key,item])=>/^[a-z][a-z0-9_]{0,63}$/.test(key)&&(item===null||statusWord(item)||integer(item)));
+  return plainObject(value)&&Object.keys(value).every(key=>['wire','mirror','search_mode'].includes(key))
+    &&part(value.wire)&&part(value.mirror)&&(value.search_mode===undefined||statusWord(value.search_mode));
+}
+/** The progress object of a 503 not_ready answer from a token route. */
+export const validTokenProgress=value=>shaped(value,PROGRESS);
+// A registry record may come nested ({token, activity, …}) or with the registry fields at the
+// top of `data`; it is always passed on nested.
+const RECORD_KEYS=['token','activity','launch','pools','pool_count','pools_complete','same_symbol_count','maker_count','created_time_ms'];
+function tokenRecordData(data,id,bad){
+  if(!plainObject(data))bad();
+  let record=data;
+  if(!Object.hasOwn(data,'token')){
+    record={token:{}};
+    for(const [key,value] of Object.entries(data))(RECORD_KEYS.includes(key)?record:record.token)[key]=value;
+  }
+  if(Object.keys(record).some(key=>!RECORD_KEYS.includes(key))||!shaped(record.token,REGISTRY)||record.token.token_id!==id)bad();
+  for(const [key,valid] of [['activity',maybe(value=>shaped(value,ACTIVITY))],['launch',maybe(value=>shaped(value,LAUNCH))],
+    ['pool_count',integer],['pools_complete',value=>typeof value==='boolean'],['same_symbol_count',upTo(1001)],['maker_count',upTo(1001)],['created_time_ms',maybe(timeMs)]])
+    if(Object.hasOwn(record,key)&&!valid(record[key]))bad();
+  if(record.activity?.token_id!==undefined&&record.activity.token_id!==id)bad();
+  if(Object.hasOwn(record,'pools')){
+    const pools=record.pools;
+    if(!Array.isArray(pools)||pools.length>20||pools.some(pool=>!shaped(pool,POOL)||pool.token_id!==undefined&&pool.token_id!==id)
+      ||new Set(pools.map(pool=>pool.pool_id)).size!==pools.length||Object.hasOwn(record,'pool_count')&&record.pool_count<pools.length)bad();
+    // Largest first by the ranking value; rows without one come last.
+    for(let n=1;n<pools.length;n++){const a=pools[n-1].quote_side_xrs??'',b=pools[n].quote_side_xrs??'';if(b!==''&&(a===''||a<b))bad();}
+  }
+  return record;
+}
+const descending=(rows,key)=>rows.every((row,n)=>{if(n===0)return true;const a=key(rows[n-1]),b=key(row);
+  for(let i=0;i<a.length;i++){if(a[i]>b[i])return true;if(a[i]<b[i])return false;}return false;});
+/**
+ * Checks one answer of a token route (after its coverage) and returns a clean copy that holds
+ * the known envelope fields only. `request` names what was asked: `id` (token, pool or
+ * address) and, for a meta read, `ids`. Throws INVALID_ARCHIVE on any wrong shape.
+ */
+export function validateTokenAnswer(kind,body,request={}){
+  const rule=TOKEN_KINDS[kind],bad=()=>{throw new HistoryError('INVALID_ARCHIVE','Historical token answer is invalid.');};
+  if(!rule)bad();
+  const coverage=validateCoverage(body),out={generation:body.generation,coverage,data:body.data};
+  // The archive's envelope names its continuation `cursor`; `next` is taken as the same field.
+  if(Object.hasOwn(body,'cursor')&&Object.hasOwn(body,'next'))bad();
+  const cursor=Object.hasOwn(body,'cursor')?body.cursor:body.next;
+  if(rule.paged){
+    if(!(cursor===null||cursor===undefined||typeof cursor==='string'&&WIRE_CURSOR.test(cursor)))bad();
+    out.cursor=cursor??null;
+    if(body.truncated!==undefined&&(typeof body.truncated!=='boolean'||body.truncated!==(out.cursor!==null)))bad();
+    out.truncated=out.cursor!==null;
+  }else if(cursor!==undefined&&cursor!==null)bad();
+  for(const key of ['counted_through_slot','swept_through_slot','cycle_started_slot'])
+    if(body[key]!==undefined){if(!integer(body[key]))bad();out[key]=body[key];}
+  if(body.snapshot_tip!==undefined){const tip=body.snapshot_tip;
+    if(!exactKeys(tip,['slot','hash'])||!integer(tip.slot)||tip.slot>coverage.tip.slot||!HASH.test(tip.hash))bad();out.snapshot_tip=tip;}
+  const rows=body.data,tipSlot=out.snapshot_tip?.slot??coverage.tip.slot;
+  const list=check=>{if(!Array.isArray(rows)||rows.length>rule.page||rows.some(row=>!check(row)))bad();};
+  const unique=key=>{if(new Set(rows.map(key)).size!==rows.length)bad();};
+  switch(kind){
+    case 'tokens/receivers':
+      list(row=>shaped(row,REGISTRY)&&integer(row.receivers_confirmed));unique(row=>row.token_id);
+      if(rows.some((row,n)=>n>0&&rows[n-1].receivers_confirmed<row.receivers_confirmed))bad();
+      break;
+    case 'tokens/newest':case 'tokens/maker':
+      list(row=>shaped(row,REGISTRY)&&Object.hasOwn(row,'created_slot'));unique(row=>row.token_id);
+      if(rows.some((row,n)=>n>0&&(rows[n-1].created_slot??-1)<(row.created_slot??-1)))bad();
+      break;
+    case 'tokens/search':
+      list(row=>shaped(row,REGISTRY));unique(row=>row.token_id);
+      if(body.more!==undefined){if(typeof body.more!=='boolean')bad();out.more=body.more;}
+      if(body.search_mode!==undefined){if(!statusWord(body.search_mode))bad();out.search_mode=body.search_mode;}
+      break;
+    case 'tokens/meta':{
+      const asked=new Set(request.ids||[]);
+      list(row=>shaped(row,META)&&asked.has(row.token_id));unique(row=>row.token_id);
+      break;}
+    case 'token':
+      out.data=tokenRecordData(rows,request.id,bad);
+      break;
+    case 'token/moves':
+      list(row=>shaped(row,MOVE)&&(row.token_id===undefined||row.token_id===request.id)&&row.slot<=tipSlot);
+      if(!descending(rows,row=>[row.slot,row.position,row.ix]))bad();
+      break;
+    case 'pool/prices':
+      list(row=>shaped(row,EVENT)&&(row.pool_id===undefined||row.pool_id===request.id)&&row.slot<=tipSlot);
+      if(!descending(rows,row=>[row.slot,row.position,row.ix]))bad();
+      {const replay=body.replay??body.pool_replay;
+        if(Object.hasOwn(body,'replay')&&Object.hasOwn(body,'pool_replay')||replay!==undefined&&replay!==null&&(!shaped(replay,REPLAY)||replay.pool_id!==undefined&&replay.pool_id!==request.id))bad();
+        out.replay=replay??null;}
+      break;
+    case 'address/tokens':
+      list(row=>shaped(row,HOLDING)&&(row.address===undefined||row.address===request.id)&&row.first_slot<=row.last_slot&&row.first_slot<=tipSlot
+        &&(row.received_moves===undefined||row.moves===undefined||row.received_moves<=row.moves));
+      unique(row=>row.token_id);
+      if(rows.some((row,n)=>n>0&&rows[n-1].first_slot<row.first_slot))bad();
+      if(!upTo(1001)(body.total)||body.total<rows.length)bad();
+      out.total=body.total;
+      break;
+  }
+  return out;
+}
 function validateRecord(kind,row,coverage) {
   if(!row||typeof row!=='object'||!integer(row.slot)||row.slot<coverage.indexed_from||row.slot>coverage.tip.slot)throw new HistoryError('INVALID_ARCHIVE','Historical record is outside its declared coverage.');
   if(kind==='block'){
@@ -146,11 +328,14 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     return{...stored.value,coverage:{...stored.value.coverage,stale:true,snapshot_age_ms:age}}};
   async function read(path,{persist=true,check=null}={}) {
     if(network!=='mainnet') throw new HistoryError('DISABLED','Historical archive is available on Mainnet. Testnet remains selected.');
-    if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily') throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
+    if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily'
+      &&!TOKEN_PATH.test(path)) throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
     const target=RECORD_PATH.exec(path);
     if(target&&!holdable[target[1]](target[2]))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.');
     const notBefore=retryNotBefore.get(path)||0;
     if(notBefore>now()){
+      // Still being counted: said again until the wait the archive asked for has passed.
+      if(retryFailures.get(path)?.code==='NOT_READY')throw retryFailures.get(path);
       const fallback=retained(path);if(fallback)return fallback;
       throw retryFailures.get(path)||new HistoryError('UNAVAILABLE','Historical archive is temporarily unavailable.',{retryAfterMs:notBefore-now()});
     }
@@ -175,6 +360,10 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       if(!response.ok){
         if(response.status===404&&body.coverage){validateCoverage(body);throw new HistoryError('NOT_INDEXED','No matching record in this archive generation.',body);}
         const retryAfterMs=response.status===429||response.status===503?retryAfterMilliseconds(response.headers.get('retry-after'),now()):0;
+        // An archive older than its token routes, and a token table still being counted.
+        if(response.status===404&&body?.error?.code==='not_deployed')throw new HistoryError('NOT_DEPLOYED','The archive does not serve this route yet.',{status:404});
+        if(response.status===503&&body?.error?.code==='not_ready'&&validTokenProgress(body.progress))
+          throw Object.assign(new HistoryError('NOT_READY','This part of the archive is still being counted.',{retryAfterMs,status:503}),{progress:body.progress});
         // Should the archive's rules ever be stricter than the check above, a refused record or
         // address identifier is still "not found". A refused list cursor stays an error.
         if(response.status===400&&target&&!path.includes('?'))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.',{status:400});
@@ -183,13 +372,82 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       // A checked answer only is kept, so a retained copy is never a malformed one.
       validateCoverage(body);if(check)check(body);retryNotBefore.delete(path);retryFailures.delete(path);if(persist)remember(path,body);return body;
     }catch(error){if(reader)void reader.cancel().catch(()=>{});const failure=error instanceof HistoryError?error:new HistoryError('UNAVAILABLE','Historical archive is not published or is temporarily unavailable.');
-      if(failure.code==='UNAVAILABLE'&&failure.retryAfterMs>0){retryNotBefore.set(path,now()+failure.retryAfterMs);retryFailures.set(path,failure)}
+      if(['UNAVAILABLE','NOT_READY'].includes(failure.code)&&failure.retryAfterMs>0){retryNotBefore.set(path,now()+failure.retryAfterMs);retryFailures.set(path,failure)}
       const fallback=failure.code==='UNAVAILABLE'?retained(path):null;if(fallback)return fallback;throw failure;}
     finally{clearTimeout(timer);}
   }
   const id=value=>{if(typeof value!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(value))throw new HistoryError('INVALID_REQUEST','Invalid history identifier.');return value;};
+  // Token routes are asked for only once /coverage has shown the archive serves them
+  // (`coverage.tokens`). A fresh answer from the archive itself settles it for the visit;
+  // a kept or stored copy is trusted for a minute only. An archive that answers a token
+  // route with not_deployed is not asked again during the visit. Only a route without query
+  // keys other than `cursor` can teach that: an archive older than the token routes refuses
+  // `q` and `ids` before it looks at the path, as a plain 503, so a search or a names read
+  // there is unavailable (null, asked again only after the wait it gives), not not_deployed.
+  let tokenGate=null,coverageRead=null,notDeployed=false,metaCoverage=null;const metaKept=new Map();
+  // A copy from the stored snapshot is always marked stale (validateCoverage refuses one that is
+  // not), as is a kept copy, so `stale` alone tells a fresh answer from the archive.
+  const learnTokens=body=>{const c=body?.coverage;if(!c)return;
+    tokenGate={available:validTokenCoverage(c.tokens),settled:c.stale!==true,until:now()+60_000};};
+  // One /coverage read in flight at a time, shared by readiness() and the token gate, so a
+  // page that starts both in the same moment asks once.
+  const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});
+  async function tokenRoutesAvailable(){
+    if(network!=='mainnet'||notDeployed)return false;
+    if(tokenGate&&(tokenGate.settled||tokenGate.until>now()))return tokenGate.available;
+    await readCoverage().catch(()=>{tokenGate={available:false,settled:false,until:now()+60_000};});
+    return !notDeployed&&tokenGate.available;
+  }
+  const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
+  const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
+  const tokenIdArgument=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
+  // One read of a token route: {data,next,coverage,…}, {notReady:{through,tip}}, or null
+  // whenever the archive cannot answer it (never an error a page has to catch).
+  async function tokenRead(kind,path,request={},{persist=false}={}){
+    if(path===null||!await tokenRoutesAvailable())return null;
+    try{
+      const value=validateTokenAnswer(kind,await read(path,{persist,check:body=>validateTokenAnswer(kind,body,request)}),request);
+      const answer={data:value.data,next:value.cursor??null,coverage:value.coverage};
+      for(const key of ['counted_through_slot','swept_through_slot','cycle_started_slot','snapshot_tip','more','search_mode','total','replay'])
+        if(value[key]!==undefined)answer[key]=value[key];
+      return answer;
+    }catch(error){
+      if(error?.code==='NOT_READY')return{notReady:{through:error.progress.complete_through_slot??null,tip:error.progress.tip_slot??null}};
+      if(error?.code==='NOT_DEPLOYED')notDeployed=true;
+      return null;
+    }
+  }
+  const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
-    readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await read('/coverage');return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
+    readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
+    tokenRoutesAvailable,
+    tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
+    tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
+    tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),
+    // Spelled once, the way the Function shares it: one leading "$" and outer spaces dropped, NFKC.
+    tokenSearch:query=>{const text=tokenSearchText(query,{loose:true});
+      return text===null?Promise.resolve(null):tokenRead('tokens/search','/tokens/search?'+new URLSearchParams({q:text}));},
+    // Names, symbols and decimals of up to 25 tokens a read; answers are kept for the visit.
+    tokenMeta:async ids=>{
+      if(!Array.isArray(ids))return null;
+      const wanted=[...new Set(ids.filter(tokenIdArgument))],missing=wanted.filter(key=>!metaKept.has(key)).sort();
+      // At most 25 IDs and 1,024 characters a read.
+      const parts=[];for(const key of missing){const last=parts.at(-1);
+        if(last&&last.length<25&&last.join(',').length+1+key.length<=1024)last.push(key);else parts.push([key]);}
+      let coverage=metaCoverage;
+      for(const part of parts){
+        const answer=await tokenRead('tokens/meta','/tokens/meta?ids='+part.join(','),{ids:part});
+        if(!answer||answer.notReady)return answer;
+        coverage=metaCoverage=answer.coverage;
+        for(const row of answer.data){if(metaKept.size>=5000)metaKept.delete(metaKept.keys().next().value);metaKept.set(row.token_id,row);}
+      }
+      if(!parts.length&&!await tokenRoutesAvailable())return null;
+      return{data:wanted.filter(key=>metaKept.has(key)).map(key=>metaKept.get(key)),next:null,coverage};
+    },
+    tokenRecord:tokenId=>tokenIdArgument(tokenId)?tokenRead('token','/token/'+tokenId,{id:tokenId},{persist:true}):Promise.resolve(null),
+    tokenMoves:(tokenId,cursor=null)=>tokenIdArgument(tokenId)?listed('token/moves','/token/'+tokenId+'/moves',cursor,{id:tokenId}):Promise.resolve(null),
+    poolPrices:(poolId,cursor=null)=>tokenIdArgument(poolId)?listed('pool/prices','/pool/'+poolId+'/prices',cursor,{id:poolId}):Promise.resolve(null),
+    addressTokens:(address,cursor=null)=>tokenAddress(address)?listed('address/tokens','/address/'+address+'/tokens',cursor,{id:address}):Promise.resolve(null),
     page:async(kind,cursor=null,address=null)=>{
       if(!['blocks','transactions','address'].includes(kind)||cursor!==null&&(typeof cursor!=='string'||cursor.length>1024||!/^[A-Za-z0-9_-]+$/.test(cursor)))throw new HistoryError('INVALID_REQUEST','Invalid history page.');
       // A cursor embeds the archive tip, so a page under one is never asked for again: not stored.
