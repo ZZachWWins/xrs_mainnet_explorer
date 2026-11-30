@@ -901,13 +901,18 @@ def exact_token(get, ident):
         return row
     if not sorts_before(row['token_id'], ident):
         return None
-    wide = list_rows(get(list_path('tokens', EXACT_SCAN, after)))
+    answer = get(list_path('tokens', EXACT_SCAN, after))
+    wide = list_rows(answer)
     if type(wide) is not list or not all(type(r) is dict and type(r.get('token_id')) is str for r in wide):
         raise ValueError('invalid token list')
     for entry in wide:
         if entry['token_id'] == ident:
             return entry
-    if len(wide) < EXACT_SCAN or any(not sorts_before(r['token_id'], ident) for r in wide):
+    if any(not sorts_before(r['token_id'], ident) for r in wide):
+        return None
+    # A short page is the end of the list only when the node says so too: a node that
+    # gives fewer rows than asked for while more follow sets next_after.
+    if len(wide) < EXACT_SCAN and answer.get('next_after') is None:
         return None
     raise ValueError('token not reached')
 

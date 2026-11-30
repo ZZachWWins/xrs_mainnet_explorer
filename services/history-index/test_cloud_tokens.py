@@ -924,6 +924,22 @@ class MirrorTests(unittest.TestCase):
             self.assertFalse(self.rows('SELECT 1 FROM token_absent'))
             self.assertEqual(self.rows("SELECT kind,id FROM token_queue WHERE id='xeris_usdc'"), [('token', 'xeris_usdc')])
 
+    def test_a_short_page_the_node_does_not_call_the_end_does_not_prove_a_token_absent(self):
+        # A node that gives at most 50 rows a request, with more after them.
+        def capped(path, timeout=None):
+            return self.node(path.replace('limit=100', 'limit=50'), timeout)
+        for n in range(60):
+            self.node.token('xeris_usdb' + '\U0010ffff' * 32 + '%03d' % n, 'P', 'Padding')
+        with self.assertRaises(ValueError):
+            tokens.exact_token(capped, 'xeris_usdc')
+        with history.atomic(self.index.db):
+            tokens.queue(self.index.db, 'token', 'xeris_usdc', 1)
+        self.refresh(capped)
+        self.assertFalse(self.rows('SELECT 1 FROM token_absent'))
+        self.assertEqual(self.rows("SELECT kind,id FROM token_queue WHERE id='xeris_usdc'"), [('token', 'xeris_usdc')])
+        # The node's own end of the list still proves it.
+        self.assertIsNone(tokens.exact_token(capped, 'xeris_usdd'))
+
     def test_exact_reads_never_take_the_other_shares_reads(self):
         for n in range(1000):
             self.node.token('r%04d' % n, 'R', 'Plain')
