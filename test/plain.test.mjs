@@ -295,18 +295,23 @@ test('whatever the row holds, the parts are the headline and the sentence stays 
   assert.ok(checked > 100_000);
 });
 
-test('each outcome has a short plain explanation, and anything unrecognised stays neutral', () => {
-  const neutral = 'Recorded on the network. Its outcome is not available yet.';
+test('each outcome has a short plain explanation that never repeats the status word, and anything unrecognised stays neutral', () => {
+  const neutral = 'Its outcome is not available yet.';
   const known = ['confirmed', 'included', 'success', 'failed', 'partial', 'pending', 'queued'];
   const sentences = known.map(outcomeSentence);
-  assert.equal(new Set([...sentences, neutral]).size, 8);
+  // Confirmed (archive) and Success (live node) are one outcome from two sources, so they share a sentence.
+  assert.equal(outcomeSentence('confirmed'), 'This transaction went through.'); assert.equal(outcomeSentence('success'), outcomeSentence('confirmed'));
+  assert.equal(new Set([...sentences, neutral]).size, 7);
   for (const [index, status] of known.entries()) {
-    assert.match(sentences[index], /^[A-Z][^.]*\. [A-Z][^.]*\.$/, status); assert.ok(sentences[index].length <= 90, status);
-    // Every status that has its own badge has its own sentence, so the two never disagree.
-    assert.notEqual(transactionStatus(status).label, 'Recorded', status);
+    assert.match(sentences[index], /^[A-Z][^.]*\.(?: [A-Z][^.]*\.)?$/, status); assert.ok(sentences[index].length <= 80, status);
+    // Every status that has its own label has its own sentence, so the two never disagree.
+    const label = transactionStatus(status).label;
+    assert.notEqual(label, 'Recorded', status);
+    // The status word is shown beside the sentence (top right of the box), so the sentence does not say it again.
+    assert.doesNotMatch(sentences[index], new RegExp(`\\b${label}\\b`, 'i'), status);
   }
-  assert.match(outcomeSentence('confirmed'), /^Confirmed/); assert.match(outcomeSentence('success'), /went through/);
-  assert.match(outcomeSentence('failed'), /^Failed\. .*did not go through/); assert.match(outcomeSentence('partial'), /^Partly .*others failed/);
+  assert.doesNotMatch(neutral, /Recorded/i);
+  assert.equal(outcomeSentence('failed'), 'This transaction did not go through.'); assert.match(outcomeSentence('partial'), /^Some of its actions went through and others failed\.$/);
   // Outcomes that are not final, or not reported, never read as a success.
   for (const status of ['included', 'pending', 'queued', 'unrecognized']) assert.doesNotMatch(outcomeSentence(status), /^(Confirmed|Successful)|This transaction went through|succeeded/, status);
   assert.match(outcomeSentence('included'), /not reported/); assert.match(outcomeSentence('pending'), /not confirmed this transaction yet/); assert.match(outcomeSentence('queued'), /waiting/);

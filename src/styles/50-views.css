@@ -1,21 +1,35 @@
 /* Maintained transaction, wallet and block views (src/history-views.mjs).
    Every colour is a design token, so the light and dark themes stay in step.
    The base rules for these views live in explorer.css; this file adds the
-   plain-language summary, estimated values, name tags, filters and the download. */
+   plain-language summary, values, name tags, the filter and the download.
+   Corners are var(--x-radius) or var(--x-radius-small): nothing here is a pill,
+   and a status is plain coloured words (see 90-shape.css). */
 
-/* Outcome: a small coloured dot carries the status, so a column of results stays calm. */
-.history-outcome{gap:7px;white-space:nowrap}
-.history-outcome::before{content:"";flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--x-text-faint)}
-.history-outcome.is-positive::before{background:var(--x-positive)}
-.history-outcome.is-negative::before{background:var(--x-negative)}
-.history-outcome.is-pending::before{background:var(--x-warning)}
-.history-outcome.is-negative{border-color:var(--x-negative-border);background:var(--x-negative-bg)}
+/* Page top: where you are, then the title. The content starts right after. */
+.history-view .history-breadcrumb{margin-bottom:18px}
+.history-breadcrumb>span[aria-hidden="true"]{color:var(--x-text-dim)}
+.history-view .history-hero{margin-bottom:4px}
+#root .history-view .history-hero h1,.history-view .history-hero h1{margin:0}
+.history-view .history-hero>div>p{margin:8px 0 0;font-size:14px}
 
-/* Amount: the on-chain figure first, its estimated value as a quieter line under it.
-   The second line keeps its height while a price is on its way, so a row never grows. */
+/* Previous and next block share one line, at any width. */
+.history-view .history-adjacent{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 16px}
+.history-view .history-adjacent>:last-child{align-self:auto;margin-inline-start:auto}
+
+/* Sections: one sentence-case heading each, with any actions on its right (under it when there is no room). */
+.history-view .history-section-heading{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 24px}
+.history-view .history-record-actions{width:auto;gap:12px}
+.history-view .history-record-actions>*{flex:0 0 auto}
+#root .history-view .history-section-heading h2,.history-view .history-section-heading h2{margin:0}
+#root .history-view h3,.history-view h3{letter-spacing:0;text-transform:none}
+.history-section-heading+.history-instruction,.history-section-heading+.history-record-list,.history-section-heading+.history-table-wrap,.history-section-heading+.history-empty-inline{margin-top:14px}
+.history-record-section>.history-instruction:last-child{padding-bottom:0}
+.history-view .history-quiet-link{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+
+/* Amount: the on-chain figure first, its value as a quieter line under it. */
 .activity-amount-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.35;vertical-align:middle}
 .activity-amount-xrs{white-space:nowrap}
-.activity-fiat{display:block;min-height:1.35em;color:var(--x-text-dim);font:400 12px/1.35 Inter,system-ui,sans-serif;letter-spacing:0}
+.activity-fiat{display:block;color:var(--x-text-dim);font:400 12px/1.35 Inter,system-ui,sans-serif;letter-spacing:0}
 
 /* From / To: the address, with the name tag of a known address under it. */
 .activity-party-stack{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;max-width:100%;vertical-align:middle}
@@ -25,62 +39,100 @@
 .history-identifier-stack>.history-identifier-row{max-width:100%}
 .history-identifier-stack.is-inline{flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .history-identifier-stack>a{min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.activity-direction{border-radius:var(--x-radius-small)}
 
-/* Labels with a help button keep one baseline. */
+/* Copy buttons are a quiet icon beside the value they copy; the box appears on hover and after a copy. */
+.history-view .history-copy:not(.is-copied){border-color:transparent;background:transparent!important;color:var(--x-text-dim)}
+.history-view .history-copy:not(.is-copied):hover,html[data-theme="light"] .history-view .history-copy:not(.is-copied):hover{background:var(--x-bg-hover)!important;color:var(--x-accent)}
+
+/* A label and the help button beside it share one baseline. */
 .history-detail dt,.history-metrics dt,.history-table th{line-height:1.5}
-.history-view h2 .glossary-hint{margin-inline-start:8px}
 
-/* Wallet tools: direction filters on the left, the download on the right. */
+/* Wallet tools: what to show on the left, the download on the right.
+   Both are 44px high with the same small corners. The chosen filter is bold
+   and carries a check mark, so it does not rely on colour alone. */
 .activity-actions{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin:16px 0 0}
-.activity-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.history-view .activity-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--x-border);border-radius:var(--x-radius,6px);
-  background:transparent;color:var(--x-text-body);font:600 13px/1.4 Inter,system-ui,sans-serif;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
-.history-view .activity-chip:hover{background:var(--x-bg-hover);color:var(--x-text)}
-.history-view .activity-chip[aria-pressed="true"]{border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand)}
-.activity-chip-count{font-weight:500;font-variant-numeric:tabular-nums;opacity:.82}
-.history-view .activity-download{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--x-bg-hover);color:var(--x-text);
-  transition:background-color .15s ease,color .15s ease}
-.history-view .activity-download:hover:not(:disabled){background:var(--x-brand);color:var(--x-on-brand)}
+.activity-filter-group{display:flex;align-items:center;gap:12px;min-width:0}
+.activity-filter-label{color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif}
+.activity-filters{display:flex;min-width:0}
+.history-view .activity-filter{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;padding:8px 16px;
+  border:1px solid var(--x-border);border-radius:0;background:var(--x-bg-inset);color:var(--x-text-body);font:500 14px/1.3 Inter,system-ui,sans-serif;
+  white-space:nowrap;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.history-view .activity-filter+.activity-filter{margin-inline-start:-1px}
+.history-view .activity-filter:first-child{border-start-start-radius:var(--x-radius);border-end-start-radius:var(--x-radius)}
+.history-view .activity-filter:last-child{border-start-end-radius:var(--x-radius);border-end-end-radius:var(--x-radius)}
+.history-view .activity-filter:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.history-view .activity-filter:active{transform:none}
+.history-view .activity-filter:focus-visible{z-index:2}
+.history-view .activity-filter[aria-pressed="true"]{z-index:1;border-color:var(--x-accent);background:var(--x-brand);color:var(--x-on-brand);font-weight:700;cursor:default}
+.history-view .activity-filter[aria-pressed="true"]::before{content:"";flex:none;width:5px;height:10px;margin-block-start:-3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.activity-filter-count{font-weight:500;font-variant-numeric:tabular-nums;opacity:.85}
+.history-view .activity-download{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;border:1px solid var(--x-border);
+  border-radius:var(--x-radius);background:var(--x-bg-inset);color:var(--x-text);font:600 14px/1.3 Inter,system-ui,sans-serif;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.history-view .activity-download:hover:not(:disabled){border-color:var(--x-accent);background:var(--x-bg-hover);color:var(--x-text)}
 .activity-download svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .activity-export-status{display:flex;align-items:flex-start;gap:10px;margin:12px 0 0;color:var(--x-text-body);font-size:13px;line-height:1.6}
 .activity-export-status .loading-circle{width:16px;height:16px;margin-top:2px;border-width:2px}
 .activity-export-status.is-failed{color:var(--x-negative)}
 .activity-scope{margin:0 0 12px;color:var(--x-warning);font-size:13px;line-height:1.6}
-.fiat-note{margin:14px 0 0;color:var(--x-text-dim);font-size:13px;line-height:1.6}
 .history-state-actions{display:flex;gap:8px;flex-wrap:wrap}
 .history-view .history-quiet-action{background:transparent;color:var(--x-accent)}
 .history-view .history-quiet-action:hover{background:var(--x-bg-hover)}
 .history-state>.history-quiet-action{margin-top:4px}
+.history-view .history-state>h2:only-child{margin:0}
 
-/* Transaction page: what happened, in one sentence, before any technical detail. */
-#root .history-view .tx-headline,.history-view .tx-headline{margin:10px 0 16px;color:var(--x-text);font:700 clamp(20px,2.1vw,27px)/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.015em;overflow-wrap:anywhere}
+/* Transaction page: one sentence says what happened, and it is the heading of its box.
+   The status sits alone in the top right corner, level with the first line. */
+.tx-story-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px 24px}
+#root .history-view .tx-headline,.history-view .tx-headline{min-width:0;margin:0;color:var(--x-text);font:700 clamp(20px,2.1vw,27px)/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.015em;overflow-wrap:anywhere}
+.tx-story-status{flex:none;margin:0;line-height:1.4}
+.tx-story-status .history-outcome{font-size:15px}
 .tx-party{white-space:nowrap}
 .history-view .tx-party a{font:600 .86em/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0}
 .tx-party .name-tag{margin-left:8px}
 .tx-amount{white-space:nowrap}
 .tx-amount strong{font-weight:800}
 .tx-amount .fiat-secondary{font-size:max(.62em,13px);font-weight:500}
-.tx-outcome{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0;color:var(--x-text-body);font-size:15px;line-height:1.5}
-.tx-outcome-text{min-width:0}
-.tx-when{margin:10px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
+.tx-outcome{margin:12px 0 0;color:var(--x-text-body);font-size:15px;line-height:1.5}
+.tx-when{margin:4px 0 0;color:var(--x-text-dim);font-size:14px;line-height:1.6}
 .tx-when-divider{margin:0 8px;color:var(--x-text-faint)}
-.tx-story .fiat-note{margin-top:12px}
 
-/* Dashboard card: the estimated value sits on the line that already holds the time. */
+/* The two closed rows that end a page (raw record, archive coverage) are quiet and alike. */
+.history-view details.history-raw,.history-view details.history-coverage{padding-top:6px;padding-bottom:6px;box-shadow:none}
+.history-view details.history-raw[open],.history-view details.history-coverage[open]{padding-bottom:20px}
+/* A long summary wraps under its own words, not under the arrow. */
+.history-coverage>summary{padding-inline-start:1.1em;text-indent:-1.1em}
+.history-coverage-title{margin-inline-end:12px;white-space:nowrap}
+.history-coverage-range{margin-inline-end:12px;color:var(--x-text-dim);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.history-coverage .history-metrics{margin:6px 0 14px}
+.history-coverage .history-provenance{margin:0}
+
+/* Dashboard card: the value sits on the line that already holds the time. */
 .recent-value .recent-meta{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:0 8px}
 .recent-value .recent-fiat{color:var(--x-text-body)}
 
+/* Table layout: a column heading starts where its cells start, and the right-aligned amount keeps clear of the outcome. */
+@container activity (min-width:1061px){
+ #root .history-view .activity-table th{padding-inline:12px}
+ #root .history-view .activity-table :is(th,td):last-child{padding-inline-start:22px}
+}
 /* Card layout (the table turns into cards by its own width): everything reads from the left. */
 @container activity (max-width:1060px){
  .activity-amount-stack{align-items:flex-start}
 }
 @container activity (max-width:620px){
  .activity-actions{align-items:stretch;flex-direction:column}
- .activity-filters{gap:6px}
- .history-view .activity-chip{padding:8px 13px}
+ .activity-filter-group{align-items:stretch;flex-direction:column;gap:6px}
+ .activity-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .history-view .activity-filter{flex-wrap:wrap;gap:0 6px;padding:6px 8px;white-space:normal}
+}
+@media(max-width:600px){
+ /* The status keeps the top right corner; the sentence takes the full width under it. */
+ .tx-story-top{align-items:stretch;flex-direction:column-reverse}
+ .tx-story-status{align-self:flex-end}
 }
 @media(max-width:480px){.tx-party,.tx-amount{white-space:normal}.tx-party a{white-space:nowrap}}
-@media(prefers-reduced-motion:reduce){.history-view .activity-chip,.history-view .activity-download{transition:none}}
+@media(prefers-reduced-motion:reduce){.history-view .activity-filter,.history-view .activity-download{transition:none}}
 /* The card label of the amount stays as quiet as its neighbours. */
 .activity-panel .activity-table td.activity-amount[data-label]::before{font-weight:400}
 
@@ -96,6 +148,3 @@
  .tx-headline{isolation:isolate}
  .tx-headline a::after{z-index:-1}
 }
-
-/* The breadcrumb dividers stay readable on the light page background. */
-.history-breadcrumb>span[aria-hidden="true"]{color:var(--x-text-dim)}

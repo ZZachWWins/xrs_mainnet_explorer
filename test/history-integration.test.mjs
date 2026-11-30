@@ -113,9 +113,9 @@ function findNodes(node,predicate){return node&&typeof node==='object'?[...(pred
 test('ready view renders honest coverage, records, paging, and never stale records across routes',async()=>{
   const block={slot:47625,hash:'b'.repeat(64),transaction_count:0,transactions:[],proposer:'1'.repeat(32),poh_timestamp:1795545129854};
   const client={network:'mainnet',readiness:async()=>({ready:true}),page:async()=>({...body([block]),cursor:'next_cursor'}),record:async()=>body({...block,slot:1})};
-  const ui=viewHarness(client);ui.render();await tick();await tick();let tree=ui.render();assert.match(textOf(tree),/Indexed blocks 1–47,625/);assert.match(textOf(tree),/16 transactions/);assert.match(textOf(tree),/47,625/);
+  const ui=viewHarness(client);ui.render();await tick();await tick();let tree=ui.render();assert.match(textOf(tree),/Archive coverage\s+Blocks 1–47,625/);assert.match(textOf(tree),/Transactions\s+16/);assert.match(textOf(tree),/47,625/);
   const next=findNodes(tree,n=>n.type==='button'&&textOf(n)==='Next')[0];assert.equal(next.props.disabled,false);next.props.onClick();ui.render();await tick();await tick();assert.match(textOf(ui.render()),/Page 2/);
-  ui.location.pathname='/history/block/1';tree=ui.render({kind:'block'});assert.match(textOf(tree),/Checking archive coverage/);assert.doesNotMatch(textOf(tree),/47,625/);
+  ui.location.pathname='/history/block/1';tree=ui.render({kind:'block'});assert.match(textOf(tree),/Loading block details…/);assert.doesNotMatch(textOf(tree),/47,625/);
   await tick();await tick();tree=ui.render({kind:'block'});assert.match(textOf(tree),/No transactions in this block/);
 });
 test('view fallback is explicit; Testnet returns its existing component without archive reads',async()=>{
@@ -166,5 +166,5 @@ test('history page cache retains recent pages but evicts older data beyond 20 en
 test('history view labels source, stale snapshot age and pagination snapshot separately',async()=>{
   const client={network:'mainnet',readiness:async()=>({ready:true}),page:async()=>({...body([]),coverage:{...coverage,source:'blobs',stale:true,snapshot_age_ms:7_200_000},snapshot_tip:{slot:47600,hash:'c'.repeat(64)},cursor:null})};
   const ui=viewHarness(client);ui.render();await tick();await tick();const text=textOf(ui.render());
-  assert.match(text,/Source: verified stored snapshot\. 2 hours old/);assert.match(text,/records below remain visible while newer activity is added/i);assert.match(text,/snapshot through block 47,600/);assert.match(text,/Indexed blocks 1–47,625/);
+  assert.match(text,/Source: verified stored snapshot\. 2 hours old/);assert.match(text,/Blocks 1–47,625\s+Updating/);assert.match(text,/List snapshot through block 47,600\./);assert.match(text,/Archive coverage\s+Blocks 1–47,625/);
 });
