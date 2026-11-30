@@ -1,0 +1,107 @@
+/* Header: wordmark, guided search and the section links. Loaded after explorer.css
+   and refines its header rules; every colour is a palette token so day and night match. */
+.explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border)}
+.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px 40px 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+
+.explorer-wordmark{flex:0 0 auto;min-height:44px;color:var(--x-text);border-radius:var(--x-radius,6px)}
+.explorer-wordmark span span{color:var(--x-accent)}
+
+/* Search: the text box leads, the type choice is a quiet second step. */
+.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:720px}
+.explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:48px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.explorer-search:focus-within{border-color:var(--x-focus);box-shadow:0 0 0 3px var(--x-focus-halo)}
+.explorer-search:has(input[aria-invalid=true]){border-color:var(--x-negative)}
+.explorer-search:has(input[aria-invalid=true]):focus-within{box-shadow:0 0 0 1px var(--x-negative);box-shadow:0 0 0 3px color-mix(in srgb,var(--x-negative) 24%,transparent)}
+.explorer-search-icon{flex:0 0 auto;margin-left:14px;color:var(--x-text-dim)}
+.explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
+  font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
+.explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
+.explorer-search-shortcut{margin:0 10px 0 2px;border-color:var(--x-border-soft);background:var(--x-bg-elevated);color:var(--x-text-dim)}
+.explorer-search:focus-within .explorer-search-shortcut{display:none}
+.explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
+  background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
+.explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}
+.explorer-search select{-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
+  background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
+.explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
+.explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
+.explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:46px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 18px;
+  border:0;border-radius:0 calc(var(--x-radius,6px) - 1px) calc(var(--x-radius,6px) - 1px) 0;background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
+.explorer-search button:hover{background:var(--x-brand-hover);color:var(--x-on-brand)}
+.explorer-search button::after{content:none}
+.explorer-search-submit-icon{display:none}
+/* The field is one outlined box, so focus inside it is drawn inside it. */
+.explorer-search select:focus-visible{outline:2px solid var(--x-focus);outline-offset:-4px;border-radius:var(--x-radius,6px)}
+.explorer-search button:focus-visible{outline:2px solid var(--x-on-brand);outline-offset:-4px}
+
+/* What the typed text looks like so far. It floats under the field so nothing on the page moves. */
+.explorer-search-assist{position:absolute;z-index:5;top:calc(100% + 6px);left:0;right:0;box-sizing:border-box;display:none;align-items:flex-start;gap:10px;padding:10px 12px;
+  border:1px solid var(--x-border);border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);
+  font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:left;pointer-events:none;animation:explorer-assist-arrive .14s ease-out both}
+.explorer-search-field:focus-within .explorer-search-assist,.explorer-search-assist.is-error{display:flex}
+.explorer-search-assist.is-idle{padding:0;border:0;background:none;box-shadow:none;animation:none}
+.explorer-search-assist p{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}
+.explorer-search-assist p>span{display:block}
+/* While an error shows, the empty polite region stays available to screen readers but takes no room. */
+.explorer-search-assist.is-error .explorer-search-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.explorer-search-assist .explorer-search-tip{color:var(--x-text-dim)}
+.explorer-search-assist-icon{flex:0 0 auto;margin-top:1px;color:var(--x-text-dim)}
+.explorer-search-assist.is-ready{color:var(--x-text)}
+.explorer-search-assist.is-ready .explorer-search-assist-icon{color:var(--x-positive)}
+.explorer-search-assist.is-error{border-color:var(--x-negative-border);background:var(--x-negative-bg)}
+.explorer-search-assist.is-error .explorer-search-assist-icon{color:var(--x-negative)}
+.explorer-search-assist .explorer-search-error{max-width:none;margin:0;padding:0;color:var(--x-negative);font-size:13px;line-height:1.5}
+.explorer-search-assist.is-error .explorer-search-tip{color:var(--x-text-body)}
+.explorer-search-count,.explorer-search-enter{flex:0 0 auto;color:var(--x-text-dim);font:500 12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.explorer-search-enter{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:24px;height:22px;padding:0 5px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-small,4px);background:var(--x-bg-inset)}
+@keyframes explorer-assist-arrive{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+
+/* Section links. Longer words in other languages wrap onto a second row instead of scrolling out of sight. */
+.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 30px;flex-wrap:wrap;gap:0 6px;overflow:visible}
+.explorer-navigation a{position:relative;min-height:48px;padding:0 10px;border-bottom:0;border-radius:var(--x-radius,6px);color:var(--x-text-dim);font:500 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.005em}
+.explorer-navigation a:hover{color:var(--x-text)}
+.explorer-navigation a[aria-current]{color:var(--x-text);font-weight:500}
+.explorer-navigation a[aria-current]::after{content:'';position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--x-accent)}
+.explorer-navigation a:focus-visible{outline-offset:-3px}
+
+.explorer-menu{align-items:center;gap:8px;box-sizing:border-box;min-height:44px;padding:0 14px;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:transparent;color:var(--x-text);font:600 14px/1 Inter,system-ui,sans-serif}
+.explorer-menu:hover,.explorer-menu[aria-expanded=true]{background:var(--x-bg-hover);color:var(--x-text)}
+.explorer-menu[aria-expanded=true]{border-color:var(--x-accent)}
+.explorer-menu-icon{flex:0 0 auto}
+
+/* Desktop: the hint covers the row of links beneath the field cleanly instead of cutting through it. */
+@media(min-width:901px){.explorer-search-assist:not(.is-idle){min-height:58px;align-items:center}}
+/* Tablet and phone: the links fold into a menu and the search takes its own full row, always in view. */
+@media(max-width:900px){
+ .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px 40px 18px}
+ .explorer-menu{display:inline-flex;margin-left:auto}
+ .explorer-search-field{flex-basis:100%;max-width:none}
+ .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px 40px 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
+ .explorer-navigation.is-open{display:grid}
+ .explorer-navigation a{min-height:48px;padding:4px 12px;border-bottom:0;border-radius:var(--x-radius,6px);font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+ .explorer-navigation a:hover{background:var(--x-bg-hover)}
+ .explorer-navigation a[aria-current]{padding-left:12px;border-radius:var(--x-radius,6px);background:var(--x-bg-hover);box-shadow:inset 2px 0 0 var(--x-accent)}
+ .explorer-navigation a[aria-current]::after{content:none}
+}
+@media(max-width:767px){
+ .explorer-header-main{padding:12px 16px 16px}
+ /* 16px text keeps phones from zooming the page when the field is tapped. */
+ .explorer-search input,.explorer-search select{font-size:16px}
+ .explorer-search input{padding:0 8px}
+ .explorer-search select{max-width:106px;padding:0 26px 0 10px}
+ .explorer-search-type-icon{right:7px}
+ .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px 16px 14px}
+}
+@media(max-width:480px){
+ .explorer-header-main{padding:10px 12px 14px}
+ .explorer-navigation{padding:8px 12px 12px}
+ .explorer-search-icon{display:none}
+ .explorer-search input{padding-left:12px}
+ .explorer-search button{width:46px;min-width:46px;margin-left:0;padding:0}
+ .explorer-search button>span{display:none}
+ .explorer-search-submit-icon{display:block}
+}
+@media(hover:none){.explorer-search-enter,.explorer-search-shortcut{display:none}}
+/* Where the system replaces colours, the open section is marked by an underline instead of a tint. */
+@media(forced-colors:active){.explorer-navigation a[aria-current]{text-decoration:underline;text-underline-offset:6px}.explorer-navigation a[aria-current]::after{content:none}}
+@media(prefers-reduced-motion:reduce){.explorer-search-assist{animation:none}}

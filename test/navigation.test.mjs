@@ -12,9 +12,9 @@ test('ambiguous, oversized, unsafe and malformed search terms remain in the form
   for(const [value,scope] of [['plain','auto'],['<script>','token'],['../../path','contract'],['https://other.example','token'],['9007199254740992','block'],['0invalid','account'],['x'.repeat(129),'token']])assert.throws(()=>searchDestination(value,scope));
 });
 
-import {createNavigation,activeSection} from '../src/navigation.mjs';
+import {createNavigation,activeSection,searchHint,searchLink,HEADER_TEXT} from '../src/navigation.mjs';
 import {readFile} from 'node:fs/promises';
-function navigationHarness(pathname='/') {
+function navigationHarness(pathname='/',network) {
   const state=[],refs=[],effects=[],pending=[];let stateAt=0,refAt=0,effectAt=0;
   const location={pathname},navigations=[];
   const React={
@@ -23,7 +23,7 @@ function navigationHarness(pathname='/') {
     useRef(initial){const index=refAt++;return refs[index]??=({current:initial});},
     useEffect(fn,deps){const index=effectAt++,old=effects[index];if(!old||deps.some((value,i)=>value!==old[i])){effects[index]=deps;pending.push(fn);}},
   };
-  const View=createNavigation(React,'Link',()=>location,()=>value=>navigations.push(value));
+  const View=createNavigation(React,'Link',()=>location,()=>value=>navigations.push(value),...(network?[{network}]:[]));
   return {location,navigations,render(){stateAt=refAt=effectAt=0;const tree=View();while(pending.length)pending.shift()();return tree;}};
 }
 function nodes(tree,predicate){return tree&&typeof tree==='object'?[...(predicate(tree)?[tree]:[]),...(tree.children||[]).flatMap(child=>nodes(child,predicate))]:[];}
@@ -93,4 +93,422 @@ test('startup completion hands skip focus to content only while the loader still
   const finish=Function('startup','skipLink','root','document',source.slice(start,end)+';return finishStartup;')(startup,skipLink,root,document);
   finish();assert.equal(focused,1);assert.equal(skipLink.href,'#explorer-content');assert.equal(startup.hidden,true);
   active={};finish();assert.equal(focused,1);
+});
+
+// ---- Plain-language sections, guided search and pasted links. All identifiers below are synthetic. ----
+const ADDRESS='4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL',SIGNATURE='Sig'.repeat(29),HASH='ab12'.repeat(16),ORIGIN='https://explorer.example';
+const SAME_EXPLORER_PATH=/^\/(?:block|account|tx|token|contract|history\/block)\/[A-Za-z0-9_-]{1,128}$/;
+const text=node=>typeof node==='string'?node:(node.children||[]).map(text).join(' ');
+const type=(harness,value)=>{one(harness.render(),node=>node.type==='input').props.onChange({target:{value}});return harness.render();};
+function withLocation(value,run){
+  const original=Object.getOwnPropertyDescriptor(globalThis,'location');
+  Object.defineProperty(globalThis,'location',{value,configurable:true,writable:true});
+  try{return run();}finally{if(original)Object.defineProperty(globalThis,'location',original);else delete globalThis.location;}
+}
+
+test('sections use plain words in reading order, and Mainnet names its block archive Blocks',()=>{
+  const sections=network=>nodes(navigationHarness('/',network).render(),node=>node.type==='Link'&&node.props.className!=='explorer-wordmark').map(node=>[node.props.to,text(node)]);
+  const shared=[['/balances','Wallets'],['/tokens','Tokens'],['/pools','Pools'],['/validators','Validators'],['/contracts','Contracts'],['/stats','Network']];
+  assert.deepEqual(sections('testnet'),[['/','Overview'],['/transactions','Transactions'],...shared]);
+  assert.deepEqual(sections(),sections('testnet'));
+  assert.deepEqual(sections('mainnet'),[['/','Overview'],['/transactions','Transactions'],['/history/blocks','Blocks'],...shared]);
+});
+
+test('history and block pages light the section a reader would look under',()=>{
+  for(const [path,section] of [['/history','/history/blocks'],['/history/blocks','/history/blocks'],['/history/block/'+HASH,'/history/blocks'],['/block/27201','/history/blocks'],
+    ['/history/transactions','/transactions'],['/history/transaction/'+SIGNATURE,'/transactions'],['/tx/'+SIGNATURE,'/transactions'],
+    ['/history/address/'+ADDRESS,'/balances'],['/account/'+ADDRESS,'/balances'],['/balances','/balances'],['/','/'],['/validators','/validators'],['/blocks',null],['/block/1/extra',null]]) {
+    assert.equal(activeSection(path,{blocks:true}),section,path);
+    const current=nodes(navigationHarness(path,'mainnet').render(),node=>node.type==='Link'&&node.props['aria-current']);
+    assert.equal(current.length,section?1:0,path);
+    if(section){assert.equal(current[0].props.to,section);assert.equal(current[0].props['aria-current'],path===section?'page':'location');}
+  }
+  // Where there is no Blocks link (Testnet) a block page still belongs to the overview, and nothing claims the archive.
+  assert.equal(activeSection('/block/27201'),'/');
+  assert.equal(nodes(navigationHarness('/history/blocks').render(),node=>node.type==='Link'&&node.props['aria-current']).length,0);
+  for(const value of [undefined,null,42,{}])assert.equal(activeSection(value),null);
+});
+
+test('the menu closes when a section is chosen, including the one already open',()=>{
+  const harness=navigationHarness('/tokens');let tree=harness.render();
+  one(tree,node=>node.props.className==='explorer-menu').props.onClick();tree=harness.render();
+  assert.match(one(tree,node=>node.type==='nav').props.className,/\bis-open\b/);
+  one(tree,node=>node.type==='Link'&&node.props.to==='/tokens').props.onClick(click(1));tree=harness.render();
+  assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-expanded'],false);
+  assert.doesNotMatch(one(tree,node=>node.type==='nav').props.className,/\bis-open\b/);
+  // Starting to type a search also folds the menu away, so the guidance under the field is never hidden behind it.
+  one(tree,node=>node.props.className==='explorer-menu').props.onClick();tree=harness.render();
+  assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-expanded'],true);
+  tree=type(harness,'2');
+  assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-expanded'],false);
+});
+
+test('the hint names what the text looks like so far',()=>{
+  for(const [value,scope,options,kind,message] of [
+    ['27201','auto',{},'block','Block number — press Enter'],
+    [ADDRESS,'auto',{},'account','Looks like a wallet address — press Enter'],
+    [` ${ADDRESS}\n`,'auto',{},'account','Looks like a wallet address — press Enter'],
+    [SIGNATURE,'auto',{},'tx','Looks like a transaction signature — press Enter'],
+    [HASH.toUpperCase(),'auto',{history:true},'hash','Looks like a block hash — press Enter'],
+    ['xeris_usdc','auto',{},'token','Looks like a token ID — press Enter'],
+    ['xrs-xusdc-mainnet-v1','auto',{},'contract','Looks like a contract or pool ID — press Enter'],
+    [ADDRESS,'account',{},'account','Wallet address — press Enter'],
+    [SIGNATURE,'tx',{},'tx','Transaction signature — press Enter'],
+    ['27201','block',{},'block','Block number — press Enter'],
+    [HASH,'block',{history:true},'hash','Block hash — press Enter'],
+    ['plain','token',{},'token','Token ID — press Enter'],
+    ['plain','contract',{},'contract','Contract ID — press Enter'],
+    ['plain','pool',{},'pool','Pool ID — press Enter'],
+  ]) {
+    const hint=searchHint(value,scope,options);
+    assert.deepEqual({...hint},{ready:true,kind,message,tip:null,progress:null},value);
+    assert.match(searchDestination(value,scope,options),SAME_EXPLORER_PATH);
+  }
+  for(const value of ['','   ','\n',undefined,null,42])assert.equal(searchHint(value),null);
+});
+
+test('the hint says what is missing, and submitting gives the same sentence as a polite error',()=>{
+  const TIP='Looking for a token, contract or pool? Choose its type first.';
+  for(const [value,scope,options,kind,message,tip,progress] of [
+    [ADDRESS.slice(0,20),'auto',{},'partial','Wallet addresses are 32–44 characters.',TIP,{length:20,needed:32}],
+    ['usdc','auto',{},'partial','Wallet addresses are 32–44 characters.',TIP,{length:4,needed:32}],
+    ['plain','auto',{},'unclear','This is not a wallet address, transaction signature or block number.',TIP,null],
+    [ADDRESS.slice(0,43)+'0','auto',{},'lookalike','Wallet addresses and transaction signatures never contain zero, capital O, capital I or lowercase L.','Please check for a typing mistake.',null],
+    [SIGNATURE.slice(0,60),'auto',{},'between','Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).',null,null],
+    [SIGNATURE+'Sig','auto',{},'tx-long','Too long for a transaction signature. They are 85–88 characters.',null,null],
+    ['4p89…nLoL','auto',{},'shortened','This looks shortened. Paste the full wallet address or transaction signature.',null,null],
+    ['4p89...nLoL','account',{},'shortened','This looks shortened. Paste the full wallet address or transaction signature.',null,null],
+    ['two words','auto',{},'characters','Wallet addresses and transaction signatures contain only letters and numbers.',null,null],
+    [HASH,'auto',{},'hash-unavailable','Blocks cannot be found by their hash on this network.','Enter the block number instead.',null],
+    ['ab'.repeat(32),'auto',{},'hash-unavailable','Blocks cannot be found by their hash on this network.','Enter the block number instead.',null],
+    [ADDRESS.slice(0,31),'account',{},'account-short','Wallet addresses are 32–44 characters.',null,{length:31,needed:32}],
+    [ADDRESS+'x','account',{},'account-long','Too long for a wallet address. They are 32–44 characters.',null,null],
+    ['0invalid','account',{},'account-characters','Wallet addresses never contain zero, capital O, capital I, lowercase L or symbols.',null,null],
+    [ADDRESS,'tx',{},'tx-short','Transaction signatures are 85–88 characters.',null,{length:44,needed:85}],
+    [SIGNATURE+'Sig','tx',{},'tx-long','Too long for a transaction signature. They are 85–88 characters.',null,null],
+    [SIGNATURE.slice(0,86)+'l','tx',{},'tx-characters','Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.',null,null],
+    ['12a','block',{},'block-digits','Block numbers contain digits only.',null,null],
+    [HASH,'block',{},'hash-unavailable','Blocks cannot be found by their hash on this network.','Enter the block number instead.',null],
+    [HASH,'account',{history:true},'account-long','Too long for a wallet address. They are 32–44 characters.',null,null],
+    ['9007199254740992','block',{},'block-range','That number is too large to be a block number.',null,null],
+    ['9007199254740992','auto',{},'block-range','That number is too large to be a block number.',null,null],
+    ['<script>','token',{},'id-characters','Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.',null,null],
+    ['../../path','contract',{},'id-characters','Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.',null,null],
+    ['x'.repeat(129),'token',{},'too-long','That is too long to be a wallet address, transaction signature or block number.',null,null],
+    ['plain','nonsense',{},'unsupported','This type of search is not supported.',null,null],
+    ['https://other.example','token',{},'link-foreign','Only links from this explorer can be opened here.','Paste the wallet address, transaction signature or block number instead.',null],
+    [ORIGIN+'/balances','auto',{origin:ORIGIN},'link-unknown','This link does not lead to a wallet, transaction, block, token or contract.',null,null],
+  ]) {
+    const hint=searchHint(value,scope,options);
+    assert.deepEqual({...hint,progress:hint.progress&&{...hint.progress}},{ready:false,kind,message,tip,progress},value);
+    assert.throws(()=>searchDestination(value,scope,options),error=>error instanceof Error&&error.message===message&&error.code===kind&&error.tip===tip,value);
+  }
+  assert.throws(()=>searchDestination('   '),{message:'Enter a wallet address, transaction signature or block number.',code:'empty'});
+  assert.throws(()=>searchDestination(undefined),{code:'empty'});
+});
+
+test('the hint is ready exactly when the search would open a page, and every page is inside this explorer',()=>{
+  const corpus=['','0','1','27201','027201','9007199254740991','9007199254740992','1'.repeat(17),'plain','PLAIN','xeris_usdc','xrs-xusdc-mainnet-v1','_','-','a_b-c',
+    ADDRESS,ADDRESS.slice(0,31),ADDRESS.slice(0,32),ADDRESS+'x',ADDRESS.slice(0,43)+'0',ADDRESS.slice(0,43)+'O',SIGNATURE,SIGNATURE.slice(0,84),SIGNATURE.slice(0,85),SIGNATURE+'S',SIGNATURE+'Si',
+    HASH,HASH.toUpperCase(),HASH.slice(1),'4p89…nLoL','4p89...nLoL','two words','a/b','a\\b','..','../../path','%2e%2e%2f','<script>','"onload="x','x'.repeat(128),'x'.repeat(129),'é','١٢٣','١٢٣_x',
+    'javascript:alert(1)','data:text/html,x','//other.example/account/'+ADDRESS,'/\\other.example','https://other.example','https://other.example/account/'+ADDRESS,
+    ORIGIN,ORIGIN+'/',ORIGIN+'/balances',ORIGIN+'/account/'+ADDRESS,ORIGIN+'/account/short',ORIGIN+'/tx/'+SIGNATURE,ORIGIN+'/block/27201',ORIGIN+'/history/block/'+HASH,
+    ORIGIN+'/token/plain',ORIGIN+'/token/%2e%2e%2fpath',ORIGIN+'/contract/xrs-xusdc-mainnet-v1',ORIGIN+'/redirect?to=https://other.example'];
+  let opened=0,declined=0;
+  for(const value of corpus)for(const scope of ['auto','block','account','tx','token','contract','pool','nonsense','__proto__'])
+    for(const options of [{},{history:true},{origin:ORIGIN},{history:true,origin:ORIGIN},{origin:'https://other.example'}]) {
+      const hint=searchHint(value,scope,options);let path=null,failure=null;
+      try{path=searchDestination(value,scope,options);}catch(error){failure=error;}
+      if(path!==null){
+        opened++;assert.equal(hint.ready,true);assert.match(path,SAME_EXPLORER_PATH);
+        assert.equal(new URL(path,ORIGIN).origin,ORIGIN);assert.equal(new URL(path,ORIGIN).pathname,path);
+      } else {
+        declined++;assert.ok(failure instanceof Error&&typeof failure.code==='string'&&failure.message.length>10);
+        if(value.trim())assert.deepEqual([hint.ready,hint.kind,hint.message],[false,failure.code,failure.message]);else assert.equal(hint,null);
+      }
+    }
+  assert.ok(opened>100&&declined>1000);
+});
+
+// The identifier rules as first written, kept here as the yardstick: guidance and link pasting must never accept more than these do.
+function referenceDestination(value,scope='auto',{history=false}={}) {
+  const PUBLIC_ID=/^[A-Za-z0-9_-]{1,128}$/,BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/;
+  let text=value.trim();
+  const blockHash=history&&/^[0-9a-fA-F]{64}$/.test(text);
+  if(blockHash)text=text.toLowerCase();
+  if(!text||text.length>128)throw new Error('empty or oversized');
+  if(scope==='auto'){
+    if(blockHash||/^\d+$/.test(text))scope='block';
+    else if(BASE58.test(text)&&text.length>=85&&text.length<=88)scope='tx';
+    else if(BASE58.test(text)&&text.length>=32&&text.length<=44)scope='account';
+    else if(text.includes('_'))scope='token';
+    else if(text.includes('-'))scope='contract';
+    else throw new Error('ambiguous');
+  }
+  if(scope==='block'&&!blockHash&&(!/^\d{1,16}$/.test(text)||BigInt(text)>BigInt(Number.MAX_SAFE_INTEGER)))throw new Error('block');
+  if(scope==='account'&&(!BASE58.test(text)||text.length<32||text.length>44))throw new Error('account');
+  if(scope==='tx'&&(!BASE58.test(text)||text.length<85||text.length>88))throw new Error('tx');
+  if(!['block','account','tx','token','contract','pool'].includes(scope)||!PUBLIC_ID.test(text))throw new Error('unsupported');
+  if(scope==='block'&&blockHash)return `/history/block/${text}`;
+  if(scope==='pool')return `/contract/${encodeURIComponent(text)}`;
+  return `/${scope}/${encodeURIComponent(scope==='block'?String(BigInt(text)):text)}`;
+}
+test('typed identifiers are accepted or declined exactly as the original rules decide',()=>{
+  const alphabet=['1','9','0','A','O','I','l','z','a','f','F','_','-',' ','.','…','/','%','é'];
+  let seed=20261130;const next=bound=>{seed=(Math.imul(seed,1103515245)+12345)>>>0;return seed%bound;};
+  const corpus=['','0','27201','027201','9007199254740991','9007199254740992','1'.repeat(16),'1'.repeat(17),'plain','usdc','xeris_usdc','xrs-xusdc-mainnet-v1',
+    ADDRESS,` ${ADDRESS} `,ADDRESS.slice(0,31),ADDRESS.slice(0,32),ADDRESS+'x',SIGNATURE,SIGNATURE.slice(0,84),SIGNATURE.slice(0,85),SIGNATURE+'S',SIGNATURE+'Si',
+    HASH,HASH.toUpperCase(),HASH+'a','<script>','../../path','https://other.example','javascript:alert(1)','x'.repeat(128),'x'.repeat(129),'١٢٣','__proto__','constructor'];
+  for(const length of [1,2,5,31,32,33,44,45,63,64,65,84,85,88,89,128,129])for(let round=0;round<12;round++) {
+    // Mostly identifier characters with the occasional look-alike or symbol.
+    corpus.push(Array.from({length},()=>alphabet[next(8)===0?next(alphabet.length):[0,1,3,7,8,9][next(6)]]).join(''));
+  }
+  let accepted=0,declined=0;
+  for(const value of corpus)for(const scope of ['auto','block','account','tx','token','contract','pool','nonsense','__proto__','constructor'])for(const history of [false,true])
+    for(const origin of [undefined,ORIGIN]) {
+      let expected=null,actual=null;
+      try{expected=referenceDestination(value,scope,{history});}catch{expected=null;}
+      try{actual=searchDestination(value,scope,{history,origin});}catch{actual=null;}
+      if(/^https?:\/\//i.test(value.trim())){assert.equal(expected,null);assert.equal(actual,null);}
+      assert.equal(actual,expected,JSON.stringify([value,scope,history]));
+      if(actual===null)declined++;else accepted++;
+    }
+  assert.ok(accepted>300&&declined>3000,`${accepted} accepted, ${declined} declined`);
+});
+
+test('a pasted link to a page of this explorer is reduced to the identifier it names',()=>{
+  const here={origin:ORIGIN},mainnet={origin:ORIGIN,history:true};
+  for(const [link,options,path,id,scope] of [
+    [`${ORIGIN}/account/${ADDRESS}`,here,`/account/${ADDRESS}`,ADDRESS,'auto'],
+    [`  ${ORIGIN}/account/${ADDRESS}?network=mainnet#activity \n`,here,`/account/${ADDRESS}`,ADDRESS,'auto'],
+    [`HTTPS://EXPLORER.EXAMPLE/account/${ADDRESS}/`,here,`/account/${ADDRESS}`,ADDRESS,'auto'],
+    [`${ORIGIN}/history/address/${ADDRESS}`,mainnet,`/account/${ADDRESS}`,ADDRESS,'auto'],
+    [`${ORIGIN}/tx/${SIGNATURE}`,here,`/tx/${SIGNATURE}`,SIGNATURE,'auto'],
+    [`${ORIGIN}/history/transaction/${SIGNATURE}?network=mainnet`,mainnet,`/tx/${SIGNATURE}`,SIGNATURE,'auto'],
+    [`${ORIGIN}/block/00186363`,here,'/block/186363','00186363','auto'],
+    [`${ORIGIN}/history/block/${HASH}`,mainnet,`/history/block/${HASH}`,HASH,'auto'],
+    [`${ORIGIN}/history/block/186363`,mainnet,'/block/186363','186363','auto'],
+    [`${ORIGIN}/token/xeris_usdc`,here,'/token/xeris_usdc','xeris_usdc','auto'],
+    [`${ORIGIN}/token/plain`,here,'/token/plain','plain','token'],
+    [`${ORIGIN}/token/27201`,here,'/token/27201','27201','token'],
+    [`${ORIGIN}/contract/xrs-xusdc-mainnet-v1`,here,'/contract/xrs-xusdc-mainnet-v1','xrs-xusdc-mainnet-v1','auto'],
+    [`${ORIGIN}/contract/a_b`,here,'/contract/a_b','a_b','contract'],
+  ]) {
+    assert.equal(searchDestination(link,'auto',options),path,link);
+    // The page a link names decides its type, whatever the type selector says.
+    assert.equal(searchDestination(link,'block',options),path,link);
+    assert.deepEqual({...searchLink(link,options)},{id,scope,path},link);
+    assert.equal(searchDestination(id,scope,{history:options.history}),path,link);
+    assert.equal(searchHint(link,'auto',options).ready,true);
+  }
+  // Ordinary identifiers are not links.
+  for(const value of [ADDRESS,SIGNATURE,'27201','xeris_usdc','',undefined])assert.equal(searchLink(value,here),null);
+  for(const options of [undefined,null])assert.equal(searchLink(`${ORIGIN}/account/${ADDRESS}`,options),null);
+});
+
+test('links never loosen validation and never lead outside this explorer',()=>{
+  const options={origin:ORIGIN,history:true};
+  for(const link of [
+    `https://other.example/account/${ADDRESS}`,
+    `https://explorer.example.other.example/account/${ADDRESS}`,
+    `https://explorer.example@other.example/account/${ADDRESS}`,
+    `https://reader:secret@explorer.example/account/${ADDRESS}`,
+    `http://explorer.example/account/${ADDRESS}`,
+    `https://explorer.example:8443/account/${ADDRESS}`,
+    `https://explorer.example\\@other.example/account/${ADDRESS}`,
+    `https://[not-a-host/account/${ADDRESS}`,
+    `${ORIGIN}//other.example/account/${ADDRESS}`,
+    `${ORIGIN}/redirect?to=https://other.example/account/${ADDRESS}`,
+    `${ORIGIN}/?next=/account/${ADDRESS}`,
+    `${ORIGIN}/#/account/${ADDRESS}`,
+    `${ORIGIN}/account/${ADDRESS}/extra`,
+    `${ORIGIN}/account/`,
+    `${ORIGIN}/account/short`,
+    `${ORIGIN}/account/${ADDRESS.slice(0,43)}0`,
+    `${ORIGIN}/tx/${ADDRESS}`,
+    `${ORIGIN}/block/9007199254740992`,
+    `${ORIGIN}/block/12a`,
+    `${ORIGIN}/token/%2e%2e%2f%2e%2e%2fpath`,
+    `${ORIGIN}/token/%3Cscript%3E`,
+    `${ORIGIN}/token/%E0%A4%A`,
+    `${ORIGIN}/token/${'x'.repeat(129)}`,
+    `${ORIGIN}/contract/a%20b`,
+    `${ORIGIN}/pool/plain`,
+    `${ORIGIN}/balances`,
+    `${ORIGIN}/`,
+    ORIGIN,
+    `ftp://explorer.example/account/${ADDRESS}`,
+    `javascript:location='https://other.example'`,
+    `//explorer.example/account/${ADDRESS}`,
+    `explorer.example/account/${ADDRESS}`,
+  ]) {
+    for(const scope of ['auto','account','token','contract'])assert.throws(()=>searchDestination(link,scope,options),Error,link);
+    assert.equal(searchLink(link,options),null,link);
+    assert.equal(searchHint(link,'auto',options).ready,false,link);
+  }
+  // An explorer that does not know its own origin accepts no link at all.
+  for(const origin of [undefined,null,'','null',42,{},'https://other.example']) {
+    assert.throws(()=>searchDestination(`${ORIGIN}/account/${ADDRESS}`,'auto',{origin}),{code:'link-foreign'});
+    assert.equal(searchLink(`${ORIGIN}/account/${ADDRESS}`,{origin}),null);
+  }
+  assert.throws(()=>searchDestination(`${ORIGIN}/account/${ADDRESS}`),{code:'link-foreign'});
+  // A block hash is only a destination where the archive exists.
+  assert.throws(()=>searchDestination(`${ORIGIN}/history/block/${HASH}`,'auto',{origin:ORIGIN}),{code:'hash-unavailable'});
+});
+
+test('the search field explains itself and an error takes the place of the hint',()=>{
+  const harness=navigationHarness();let tree=harness.render(),prevented=0;
+  const input=()=>one(tree,node=>node.type==='input'),assist=()=>one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||''));
+  assert.equal(input().props.placeholder,'Search by wallet address, transaction or block number');
+  assert.equal(input().props['aria-label'],input().props.placeholder);
+  assert.equal(input().props.type,'search');assert.equal(input().props['aria-describedby'],undefined);
+  assert.deepEqual(one(tree,node=>node.type==='select').children.map(option=>[option.props.value,text(option)]),
+    [['auto','Any type'],['account','Wallet'],['tx','Transaction'],['block','Block'],['token','Token'],['contract','Contract'],['pool','Pool']]);
+  // The polite live region exists before anything is typed, so its first words are announced.
+  let status=one(tree,node=>node.props.role==='status');
+  assert.equal(status.props.id,'explorer-search-hint');assert.equal(status.props['aria-live'],'polite');assert.equal(text(status),'');assert.equal(assist().props.className,'explorer-search-assist is-idle');
+
+  tree=type(harness,ADDRESS.slice(0,20));
+  assert.equal(text(one(tree,node=>node.props.role==='status')),'Wallet addresses are 32–44 characters. Looking for a token, contract or pool? Choose its type first.');
+  assert.equal(assist().props.className,'explorer-search-assist is-help');assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props['aria-invalid'],false);
+  const count=one(tree,node=>node.props.className==='explorer-search-count');
+  assert.equal(text(count),'20 / 32');assert.equal(count.props.translate,'no');assert.equal(count.props['aria-hidden'],'true');
+
+  tree=type(harness,ADDRESS);
+  assert.equal(text(one(tree,node=>node.props.role==='status')),'Looks like a wallet address — press Enter');
+  assert.equal(assist().props.className,'explorer-search-assist is-ready');assert.equal(nodes(tree,node=>node.props.className==='explorer-search-count').length,0);
+
+  // The type selector is a second step: it changes what the same text means.
+  one(tree,node=>node.type==='select').props.onChange({target:{value:'block'}});tree=harness.render();
+  assert.equal(text(one(tree,node=>node.props.role==='status')),'Block numbers contain digits only.');
+  one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){prevented++;}});tree=harness.render();
+  assert.equal(prevented,1);assert.deepEqual(harness.navigations,[]);
+  const alert=one(tree,node=>node.props.role==='alert');
+  assert.equal(alert.props.id,'explorer-search-error');assert.equal(alert.props.className,'explorer-search-error');assert.equal(text(alert),'Block numbers contain digits only.');
+  assert.equal(text(one(tree,node=>node.props.role==='status')),'');assert.equal(assist().props.className,'explorer-search-assist is-error');
+  assert.equal(input().props['aria-describedby'],'explorer-search-error');assert.equal(input().props['aria-invalid'],true);assert.equal(input().props.value,ADDRESS);
+
+  // Escape dismisses the message without being captured while the menu is closed.
+  tree.props.onKeyDown({key:'Escape',preventDefault(){prevented++;}});tree=harness.render();
+  assert.equal(prevented,1);assert.equal(nodes(tree,node=>node.props.role==='alert').length,0);assert.equal(input().props.value,ADDRESS);
+
+  one(tree,node=>node.type==='select').props.onChange({target:{value:'auto'}});tree=harness.render();
+  one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+  assert.deepEqual(harness.navigations,[`/account/${ADDRESS}`]);assert.equal(input().props.value,'');assert.equal(text(one(tree,node=>node.props.role==='status')),'');
+
+  // An empty submission asks for an identifier instead of failing silently.
+  one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+  assert.equal(text(one(tree,node=>node.props.role==='alert')),'Enter a wallet address, transaction signature or block number.');assert.equal(harness.navigations.length,1);
+});
+
+test('pasting an explorer link into the field leaves only its identifier and never navigates by itself',()=>{
+  withLocation({origin:ORIGIN},()=>{
+    const harness=navigationHarness('/','mainnet');let tree=harness.render(),prevented=0;
+    const input=()=>one(tree,node=>node.type==='input'),select=()=>one(tree,node=>node.type==='select');
+    const paste=(value,field={value:'',selectionStart:0,selectionEnd:0})=>{
+      input().props.onPaste({target:field,clipboardData:{getData(kind){assert.equal(kind,'text');return value;}},preventDefault(){prevented++;}});tree=harness.render();
+    };
+    paste(`${ORIGIN}/account/${ADDRESS}?network=mainnet`);
+    assert.equal(prevented,1);assert.equal(input().props.value,ADDRESS);assert.equal(select().props.value,'auto');
+    assert.equal(text(one(tree,node=>node.props.role==='status')),'Looks like a wallet address — press Enter');assert.deepEqual(harness.navigations,[]);
+    // Replacing the whole field with a link to a token whose ID is not recognisable alone also selects its type.
+    paste(`${ORIGIN}/token/plain`,{value:ADDRESS,selectionStart:0,selectionEnd:ADDRESS.length});
+    assert.equal(prevented,2);assert.equal(input().props.value,'plain');assert.equal(select().props.value,'token');
+    assert.equal(text(one(tree,node=>node.props.role==='status')),'Token ID — press Enter');
+    paste(`${ORIGIN}/history/block/${HASH.toUpperCase()}`,{value:'plain',selectionStart:0,selectionEnd:5});
+    assert.equal(prevented,3);assert.equal(input().props.value,HASH);assert.equal(select().props.value,"auto");
+    // Anything else is pasted by the browser as usual: other sites, invalid identifiers, plain text, and text added to what is already typed.
+    for(const [value,field] of [[`https://other.example/account/${ADDRESS}`],[`${ORIGIN}/account/short`],[`${ORIGIN}/balances`],[ADDRESS],[''],[42],
+      [`${ORIGIN}/tx/${SIGNATURE}`,{value:'abc',selectionStart:3,selectionEnd:3}],[`${ORIGIN}/tx/${SIGNATURE}`,{value:'abc',selectionStart:1,selectionEnd:3}]]) paste(value,field);
+    input().props.onPaste({target:null,preventDefault(){prevented++;}});
+    input().props.onPaste({target:{},clipboardData:{getData(){throw new Error('clipboard unavailable');}},preventDefault(){prevented++;}});
+    assert.equal(prevented,3);assert.equal(input().props.value,HASH);assert.deepEqual(harness.navigations,[]);
+    one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+    assert.deepEqual(harness.navigations,[`/history/block/${HASH}`]);
+    // A link typed or dropped into the field is still understood on submit, and only as a path of this explorer.
+    tree=type(harness,`${ORIGIN}/tx/${SIGNATURE}`);
+    assert.equal(text(one(tree,node=>node.props.role==='status')),'Transaction signature — press Enter');
+    one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+    tree=type(harness,`https://other.example/tx/${SIGNATURE}`);
+    one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
+    assert.equal(text(one(tree,node=>node.props.role==='alert')),'Only links from this explorer can be opened here. Paste the wallet address, transaction signature or block number instead.');
+    assert.deepEqual(harness.navigations,[`/history/block/${HASH}`,`/tx/${SIGNATURE}`]);
+    for(const path of harness.navigations)assert.match(path,SAME_EXPLORER_PATH);
+  });
+  // Outside a browser there is no origin, so no link is accepted.
+  const harness=navigationHarness();let prevented=0;
+  one(harness.render(),node=>node.type==='input').props.onPaste({target:{value:''},clipboardData:{getData:()=>`${ORIGIN}/account/${ADDRESS}`},preventDefault(){prevented++;}});
+  assert.equal(prevented,0);assert.equal(one(harness.render(),node=>node.type==='input').props.value,'');
+});
+
+test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
+  const run=(matchMedia,value)=>{
+    if(matchMedia===undefined)delete globalThis.matchMedia;else Object.defineProperty(globalThis,'matchMedia',{value:matchMedia,configurable:true,writable:true});
+    const harness=navigationHarness();let tree=harness.render(),blurred=0;
+    one(tree,node=>node.type==='input').props.ref.current={blur(){blurred++;},focus(){}};
+    tree=type(harness,value);one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});harness.render();
+    return [blurred,harness.navigations.length];
+  };
+  try {
+    const queries=[];
+    assert.deepEqual(run(query=>{queries.push(query);return{matches:true};},'27201'),[1,1]);assert.deepEqual(queries,['(pointer: coarse)']);
+    // A search that opens nothing leaves the reader in the field with the explanation.
+    assert.deepEqual(run(()=>({matches:true}),'not this'),[0,0]);
+    assert.deepEqual(run(()=>({matches:false}),'27201'),[0,1]);
+    assert.deepEqual(run(()=>{throw new Error('unsupported');},'27201'),[0,1]);
+    assert.deepEqual(run(undefined,'27201'),[0,1]);
+  } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+});
+
+test('the header keeps the hooks shared styles rely on and never marks chain data for translation',()=>{
+  const harness=navigationHarness('/','mainnet');let tree=harness.render();
+  assert.equal(tree.type,'header');assert.equal(tree.props.className,'explorer-header');
+  for(const name of ['explorer-header-main','explorer-wordmark','explorer-menu','explorer-search','explorer-search-shortcut'])one(tree,node=>node.props.className===name);
+  assert.equal(one(tree,node=>node.type==='nav').props.className,'explorer-navigation');assert.equal(one(tree,node=>node.type==='nav').props.id,'explorer-navigation');
+  assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-controls'],'explorer-navigation');
+  const wordmark=one(tree,node=>node.props.className==='explorer-wordmark');
+  assert.equal(wordmark.props.to,'/');assert.equal(one(wordmark,node=>node.type==='img').props.alt,'');
+  assert.equal(wordmark.children[1].props.translate,'no');assert.equal(text(wordmark.children[1]),'XERIS  EXPLORER');
+  assert.equal(one(tree,node=>node.type==='form').props.role,'search');
+  assert.equal(one(tree,node=>node.type==='button'&&node.props.type==='submit').props['aria-label'],'Search');
+  // Decorative marks stay out of the accessibility tree.
+  for(const mark of nodes(tree,node=>node.type==='svg'))assert.equal(mark.props['aria-hidden'],'true');
+  assert.equal(one(tree,node=>node.props.className==='explorer-search-shortcut').props['aria-hidden'],'true');
+});
+
+test('every phrase the header shows or speaks is listed for language catalogs',()=>{
+  assert.ok(Object.isFrozen(HEADER_TEXT));assert.equal(new Set(HEADER_TEXT).size,HEADER_TEXT.length);
+  for(const phrase of HEADER_TEXT)assert.ok(typeof phrase==='string'&&phrase===phrase.trim()&&phrase.length>1&&phrase.length<=160&&!/\s{2,}/.test(phrase),phrase);
+  // Collect what a reader can see or hear, leaving out what is marked as never translated (the wordmark, counters).
+  const spoken=(node,found=[])=>{
+    if(typeof node==='string'){if(/\p{L}/u.test(node))found.push(node);return found;}
+    for(const name of ['aria-label','placeholder','title','alt'])if(typeof node.props[name]==='string'&&node.props[name])found.push(node.props[name]);
+    if(node.props.translate!=='no'&&node.type!=='kbd')for(const child of node.children||[])spoken(child,found);
+    return found;
+  };
+  const seen=new Set();
+  for(const network of ['testnet','mainnet']) {
+    const harness=navigationHarness('/',network);let tree=harness.render();
+    const collect=()=>{for(const phrase of spoken(tree))seen.add(phrase);};
+    collect();
+    for(const scope of ['auto','block','account','tx','token','contract','pool'])
+      for(const value of ['27201','12a',ADDRESS,ADDRESS.slice(0,20),ADDRESS+'x',ADDRESS.slice(0,43)+'0',SIGNATURE,SIGNATURE.slice(0,60),SIGNATURE+'Sig',HASH,'plain','usdc','xeris_usdc','a-b',
+        '4p89…nLoL','two words','<script>','x'.repeat(129),'9007199254740992','https://other.example/tx/'+SIGNATURE,'']) {
+        one(tree,node=>node.type==='select').props.onChange({target:{value:scope}});tree=type(harness,value);collect();
+        one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();collect();
+      }
+    one(tree,node=>node.props.className==='explorer-menu').props.onClick();tree=harness.render();collect();
+  }
+  for(const phrase of seen)assert.ok(HEADER_TEXT.includes(phrase),`not listed: ${phrase}`);
+  assert.ok(seen.size>=45,`only ${seen.size} phrases were exercised`);
+  for(const phrase of ['Overview','Transactions','Blocks','Wallets','Tokens','Pools','Validators','Contracts','Network','Search by wallet address, transaction or block number',
+    'Looks like a wallet address — press Enter','Wallet addresses are 32–44 characters.'])assert.ok(seen.has(phrase),phrase);
+});
+
+test('header styles take every colour from the shared palette',async()=>{
+  const css=(await readFile(new URL('../src/styles/45-header.css',import.meta.url),'utf8')).replace(/\/\*[\s\S]*?\*\//g,'');
+  assert.doesNotMatch(css,/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/i);
+  for(const [,name] of css.matchAll(/var\((--[a-z0-9-]+)/g))assert.match(name,/^--(?:x|header)-/);
+  for(const hook of ['.explorer-header','.explorer-wordmark','.explorer-search','.explorer-search-assist','.explorer-navigation','.explorer-menu','prefers-reduced-motion'])assert.ok(css.includes(hook),hook);
 });
