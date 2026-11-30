@@ -17,6 +17,26 @@ export function retryAfterMilliseconds(value, now = Date.now()) {
     : /^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(text) ? Date.parse(text) - now : NaN;
   return Number.isFinite(delay) ? Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.ceil(delay))) : 0;
 }
+// A shared answer from the CDN can be some seconds old. Its age comes from the CDN's own Age
+// header, which counts seconds without any clock, and never from comparing the proxy's clock
+// with this browser's: a browser clock that runs fast would add its whole lead to every answer.
+// The proxy's read time (X-Xeris-Observed-At) is a cross-check only: an answer without it did
+// not come through the proxy, and the age is never taken as more than that time allows. No
+// answer is shared longer than 30 seconds, so a larger age is held to this limit. Without a
+// readable Age the answer counts as read just now, as every answer did before.
+export const MAX_ANSWER_AGE_MS = 32_000;
+export function answerObservedAt(observed, age, now) {
+  const count = (value, pattern) => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return pattern.test(text) ? Number(text) : NaN;
+  };
+  const readAt = count(observed, /^\d{1,16}$/), seconds = count(age, /^\d{1,9}$/);
+  if (!Number.isSafeInteger(readAt) || readAt <= 0 || !Number.isSafeInteger(seconds)) return now;
+  let ageMs = Math.min(seconds * 1000, MAX_ANSWER_AGE_MS);
+  // A read time ahead of this clock says nothing (this clock may be slow); one behind it caps the age.
+  if (readAt <= now) ageMs = Math.min(ageMs, now - readAt);
+  return now - ageMs;
+}
 
 export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage} = {}) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Unknown network');
@@ -25,6 +45,12 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   const pending = new Map();
   const stalePaths = new Set();
   const retryNotBefore = new Map(), retryFailures = new Map();
+  // When the answer last returned for a path was read from the node, newest paths last.
+  const observedAt = new Map();
+  const noteObserved = (path, at) => {
+    observedAt.delete(path); observedAt.set(path, at);
+    if (observedAt.size > 100) observedAt.delete(observedAt.keys().next().value);
+  };
   if (cacheStorage === undefined) { try { cacheStorage = globalThis.localStorage; } catch { cacheStorage = null; } }
   const cacheKey = path => `xeris:explorer:verified:v1:${network}:${encodeURIComponent(path)}`;
   const exactKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
@@ -56,7 +82,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   const retained = (path, retryAfterMs = 0) => {
     const value = cached(path);
     if (!value) return null;
-    stalePaths.add(path);
+    stalePaths.add(path); noteObserved(path, value.observedAtMs);
     try { onFreshness({state:'stale', observedAtMs:value.observedAtMs, path, retryAfterMs}); } catch { /* Presentation callbacks never invalidate verified data. */ }
     return value.value;
   };
@@ -125,14 +151,12 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             if (!result || typeof result !== 'object' || Array.isArray(result)) throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
             if (result.success === false || result.error) throw error(`${NETWORKS[network].name}: requested record is unavailable`, {code: 'RECORD_UNAVAILABLE'});
             const state = response.headers.get('x-xeris-data-state') === 'stale' ? 'stale' : 'live';
-            const headerTime = Number(response.headers.get('x-xeris-observed-at'));
-            const observedAtMs = Number.isSafeInteger(headerTime) && headerTime > 0 && headerTime <= now() ? headerTime : now();
-            stalePaths[state === 'stale' ? 'add' : 'delete'](path);
+            const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), response.headers.get('age'), now());
+            stalePaths[state === 'stale' ? 'add' : 'delete'](path); noteObserved(path, observedAtMs);
             retryNotBefore.delete(path); retryFailures.delete(path);
-            if (retain) {
-              remember(path, result, observedAtMs);
-              try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
-            }
+            if (retain) remember(path, result, observedAtMs);
+            // A good answer is news of the network whether or not a copy of it is kept.
+            try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
             if (bindingFailure) throw bindingFailure;
             return result;
           } catch (cause) {
@@ -275,7 +299,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     },
     // A page of the node's newest blocks for the network page. It is a background read, so a
     // failure stays quiet, and nothing of it is kept: an old page of blocks is of no use later.
-    // `stale` says the proxy itself answered with a copy it had kept.
+    // `stale` says the proxy itself answered with a copy it had kept, and `observedAtMs` is when
+    // the node was read for it (a shared answer can be seconds old).
     recentBlocks: async (page = 1, pageSize = 100) => {
       if (!Number.isInteger(page) || page < 1 || page > 10 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
         throw error('Invalid blocks page', {code: 'INVALID_REQUEST'});
@@ -283,7 +308,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       const response = await read(path, {reportError: false, retain: false});
       if (!Array.isArray(response.data) || response.data.length > pageSize) throw error('Invalid blocks response', {code: 'INVALID_RESPONSE'});
       const total = response.pagination?.total;
-      return {blocks: response.data.map(normalizeBlock), total: Number.isSafeInteger(total) && total >= 0 ? total : null, stale: stalePaths.has(path)};
+      return {blocks: response.data.map(normalizeBlock), total: Number.isSafeInteger(total) && total >= 0 ? total : null, stale: stalePaths.has(path),
+        observedAtMs: observedAt.get(path) ?? now()};
     },
     block: async (slot, {optional = false} = {}) => {
       if (!/^\d{1,16}$/.test(String(slot)) || !Number.isSafeInteger(Number(slot))) throw error('Invalid block slot', {code: 'INVALID_IDENTIFIER'});

@@ -154,10 +154,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), response.headers.get('age'), now());
             stalePaths[state === 'stale' ? 'add' : 'delete'](path); noteObserved(path, observedAtMs);
             retryNotBefore.delete(path); retryFailures.delete(path);
-            if (retain) {
-              remember(path, result, observedAtMs);
-              try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
-            }
+            if (retain) remember(path, result, observedAtMs);
+            // A good answer is news of the network whether or not a copy of it is kept.
+            try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
             if (bindingFailure) throw bindingFailure;
             return result;
           } catch (cause) {
