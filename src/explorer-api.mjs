@@ -301,7 +301,10 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   // costs one read whether the network has 2 tokens or a million.
   const LISTS = {tokens: {key: 'data', id: 'token_id'}, pools: {key: 'pools', id: 'pool_id'}, contracts: {key: 'contracts', id: 'contract_id'}};
   const tooMany = () => error('Too many to list here. Open a token or pool by its ID.', {code: 'TOO_MANY'});
-  const invalid = message => error(message, {code: 'INVALID_RESPONSE'});
+  // One wording for every answer of the wrong shape, the one the catalog already has.
+  const invalid = () => error('Invalid public response', {code: 'INVALID_RESPONSE'});
+  // A request the caller should never have made, refused before any read; no visitor sees its words.
+  const refused = code => new ExplorerError('Invalid request', {network, code});
   const plainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   // A list read whose answer is past the size this browser accepts is "too many to list here".
   const listRead = async (path, options) => {
@@ -336,13 +339,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   async function page(kind, {limit = 25, after = null, optional = false} = {}) {
     const list = Object.hasOwn(LISTS, kind) ? LISTS[kind] : null;
     if (!list || !Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isCursorText(after) ||
-        after != null && network === 'testnet' && kind === 'tokens') throw error('Invalid list page', {code: 'INVALID_REQUEST'});
+        after != null && network === 'testnet' && kind === 'tokens') throw refused('INVALID_REQUEST');
     const context = getContext();
     const path = `/v2/${kind}?limit=${limit}` + (after == null ? '' : `&after=${encodeURIComponent(after)}`);
     // Only a first page is kept for an outage: a later page is soon out of step with the list.
     const answer = await listRead(path, {reportError: !optional, retain: after == null});
     const rows = answer[list.key];
-    if (!Array.isArray(rows) || !rows.every(plainObject)) throw invalid('Invalid list response');
+    if (!Array.isArray(rows) || !rows.every(plainObject)) throw invalid();
     const result = onePage(answer, rows, list.id, limit, after);
     // Testnet's token list is the network's own tokens and the newest ones, out of all it has.
     // The count is written in the explorer's own English form, never the device's: the page
@@ -359,14 +362,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
    * many rows as the count.
    */
   async function holdersPage(id, {limit = 25, after = null, optional = false} = {}) {
-    if (!isTokenId(id)) throw error('Invalid token ID', {code: 'INVALID_IDENTIFIER'});
+    if (!isTokenId(id)) throw refused('INVALID_IDENTIFIER');
     if (!Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isTokenId(after))
-      throw error('Invalid holders page', {code: 'INVALID_REQUEST'});
+      throw refused('INVALID_REQUEST');
     const answer = await listRead(`/v2/token/${encodeURIComponent(id)}/holders?limit=${limit}` +
       (after == null ? '' : `&after=${encodeURIComponent(after)}`), {reportError: !optional, retain: after == null});
     if (answer.token_id !== undefined && answer.token_id !== id) throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
     const rows = answer.holders;
-    if (!Array.isArray(rows) || !rows.every(row => plainObject(row) && typeof row.address === 'string')) throw invalid('Invalid holders response');
+    if (!Array.isArray(rows) || !rows.every(row => plainObject(row) && typeof row.address === 'string')) throw invalid();
     // A holder cursor is a wallet address, which the proxy carries only in the ID's characters.
     const result = onePage(answer, rows, 'address', limit, after, isTokenId);
     const total = count(answer.holder_count);
@@ -382,7 +385,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const path = network === 'testnet' ? `/v2/tokens?token_id=${encodeURIComponent(id)}`
       : below === null ? '/v2/tokens?limit=1' : `/v2/tokens?limit=1&after=${encodeURIComponent(below)}`;
     const answer = await read(path, optional ? {reportError: false} : {});
-    if (!Array.isArray(answer.data)) throw invalid('Invalid token lookup');
+    if (!Array.isArray(answer.data)) throw invalid();
     // Mainnet: the first row after the ID just below is the token, or the token does not exist.
     const row = network === 'testnet' ? answer.data.find(row => row?.token_id === id) : answer.data[0];
     return plainObject(row) && row.token_id === id ? row : null;
@@ -433,7 +436,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     try {
       const answer = await read(`/v2/contract/${encodeURIComponent(id)}`, optional ? {reportError: false} : {});
       const contract = answer?.contract || answer?.data;
-      if (!plainObject(contract)) throw invalid('Invalid contract response');
+      if (!plainObject(contract)) throw invalid();
       if ((contract.contract_id || contract.id) !== id) throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
       return {answer, contract};
     } catch (cause) {
@@ -467,12 +470,12 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const record = await contractRecord(poolId, optional);
     if (!record) return null;
     let pool;
-    try { pool = normalizeContract(record.answer, poolId); } catch { throw invalid('Invalid pool record'); }
+    try { pool = normalizeContract(record.answer, poolId); } catch { throw invalid(); }
     const state = pool.contract_type === 'swap' ? pool.params || pool.state : null;
     if (!plainObject(state)) return null;
     const reserveA = rawAmount(state.reserve_a), reserveB = rawAmount(state.reserve_b);
     if (!isTokenId(state.token_a) || !isTokenId(state.token_b) || reserveA === null || reserveB === null ||
-        !Number.isInteger(state.fee_bps) || state.fee_bps < 0 || state.fee_bps >= 10000) throw invalid('Invalid pool record');
+        !Number.isInteger(state.fee_bps) || state.fee_bps < 0 || state.fee_bps >= 10000) throw invalid();
     const active = typeof record.contract.is_active === 'boolean' ? record.contract.is_active
       : typeof state.is_active === 'boolean' ? state.is_active : null;
     return {token_a: state.token_a, token_b: state.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: state.fee_bps, is_active: active};
@@ -484,12 +487,12 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   async function searchTokens(q) {
     if (network !== 'testnet') return null;
     const text = searchText(q);
-    if (text === null) throw error('Invalid name search', {code: 'INVALID_REQUEST'});
+    if (text === null) throw refused('INVALID_REQUEST');
     let answer;
     try { answer = await listRead(`/v2/tokens?q=${encodeURIComponent(text)}`, {reportError: false, retain: false}); }
     catch (cause) { if (cause?.code === 'TIMEOUT') return {timeout: true}; throw cause; }
     if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row => plainObject(row) && isTokenId(row.token_id)))
-      throw invalid('Invalid name search response');
+      throw invalid();
     return {rows: answer.data, more: answer.more === true, total: count(answer.total)};
   }
   // The earlier whole-list methods, kept for views that have not moved to page() yet. None walks a

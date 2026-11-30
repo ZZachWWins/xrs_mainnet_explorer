@@ -297,7 +297,10 @@ test('a pool state is one contract read of live reserves', async () => {
   assert.equal(big.reserve_a, '1000000000000000000'); assert.equal(big.is_active, null);
   assert.equal(await api.poolState('launch'), null);
   assert.equal(await api.poolState('missing'), null);
-  await assert.rejects(api.poolState('broken'), {code: 'INVALID_RESPONSE'});
+  // Every wrong-shaped answer and every refused request keeps one wording, so none is a new text to translate.
+  await assert.rejects(api.poolState('broken'), {code: 'INVALID_RESPONSE', message: 'Invalid public response'});
+  await assert.rejects(api.page('tokens', {limit: 0}), {code: 'INVALID_REQUEST', message: 'Invalid request'});
+  await assert.rejects(api.holdersPage('with space'), {code: 'INVALID_IDENTIFIER', message: 'Invalid request'});
   await assert.rejects(api.poolState('elsewhere'), {code: 'RECORD_MISMATCH'});
 });
 
