@@ -296,6 +296,39 @@ class KeptFirstRecordedTests(unittest.TestCase):
         self.assertIn((b58(bytes([77]) * 32), 7), self.kept())
         self.assertEqual(self.kept(), scanned(self.fixture.index_path))
 
+    def test_a_revision_change_the_call_was_not_told_about_rebuilds_the_rows(self):
+        # A same-size replacement: the counts stay as they were, so only the revision
+        # can say the rows are stale. One row is left wrong to stand for an orphan.
+        address = b58(bytes([3]) * 32)
+        index = history.Index(self.fixture.index_path)
+        try:
+            revision = int(index.meta('revision') or 0) + 1
+            with history.atomic(index.db):
+                index.db.execute('UPDATE account_first SET slot=? WHERE address=?', (2, address))
+                index.setmeta('revision', revision)
+                state = cloud.update_accounts(index)
+            index.db.commit()
+        finally:
+            index.close()
+        self.assertEqual(state['revision'], revision)
+        self.assertEqual(self.state()['revision'], revision)
+        self.assertEqual(self.kept(), scanned(self.fixture.index_path))
+        self.assertNotIn((address, 2), self.kept())
+
+    def test_rows_marked_ready_below_the_current_tip_are_not_served(self):
+        state = self.state()
+        self.assertEqual((state['status'], state['through_slot']), ('ready', 8))
+        index = history.Index(self.fixture.index_path)
+        try:
+            index.setmeta('accounts_state', history.canonical({**state, 'through_slot': 7}))
+            index.db.commit()
+        finally:
+            index.close()
+        status, body = self.service.dispatch('/history/accounts')
+        self.assertEqual((status, body['error']['code']), (503, 'not_ready'))
+        self.assertEqual(body['accounts']['complete_through_slot'], 7)
+        self.assertEqual(body['accounts']['tip_slot'], 8)
+
     def test_a_failure_in_the_kept_rows_leaves_every_other_route_healthy(self):
         with patch.object(cloud, 'account_counts', side_effect=RuntimeError('accounts fault')):
             self.grow(range(9, 11), transaction_slot=9)
