@@ -249,7 +249,9 @@ export function blockPageWindow({stack,part,rows,cursor=null,size=BLOCK_PAGE_SIZ
     pageCount:Number.isSafeInteger(total)&&total>0?Math.max(1,Math.ceil(total/size)):null};
 }
 
-export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path),document:page=globalThis.document,slotReadGapMs=SLOT_READ_GAP_MS}={}) {
+// How long a status line holds the words it has just announced before it is emptied again.
+const SPOKEN_MS=2000;
+export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path),document:page=globalThis.document,slotReadGapMs=SLOT_READ_GAP_MS,spokenMs=SPOKEN_MS}={}) {
   const h=React.createElement;
   // The experience kit adds values in the reader's currency, glossary help and name tags.
   // Each piece renders nothing when its feature is missing, so every view reads the same without it.
@@ -504,7 +506,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
     const [view,setView]=React.useState({feed,index:0,retry:0}),[stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
     const [choice,setChoice]=React.useState({way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
-    const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0),spoken=React.useRef({key:null,text:''}),keep=useFocusKeeper();
+    const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0),spoken=React.useRef(null),sayTimer=React.useRef(null),keep=useFocusKeeper();
+    const [said,setSaid]=React.useState('');
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
     const index=view.feed===feed?view.index:0,key=index+':'+view.retry,now=useNow();
     latest.current={feed,index,key};
@@ -588,7 +591,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return()=>{active=false;clearTimeout(timer);};
     },[timed]);
     const timeFor=row=>row?row.timestamp??times.get(row.slot):null;
-    const go=next=>setView({feed,index:Math.max(0,next),retry:view.feed===feed?view.retry:0});
+    // A page that then fails to load replaces the list and its pager: keep() hands focus on when the pressed button is gone.
+    const go=next=>{keep();setView({feed,index:Math.max(0,next),retry:view.feed===feed?view.retry:0});};
     const busy=state.status==='loading';
     const from=rows.length?index*feed.pageSize+1:0,to=index*feed.pageSize+rows.length;
 
@@ -651,10 +655,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const range=!result?'':filtering?(!matches||matches.length===0?''
         :choice.way==='in'?`Showing ${first}–${last} of ${found} received transaction${plural}`:`Showing ${first}–${last} of ${found} sent transaction${plural}`)
       :rows.length===0?'':`Showing ${numeric(from)}–${numeric(to)}${result.total!==null?` of ${numeric(result.total)}`:''} transaction${result.total===1?'':'s'}`;
-    // The range is read out only when the reader changes what is listed (another page, a filter) or the list
-    // first arrives. The list's own refresh every few seconds changes the visible line without a word.
-    const spokenKey=[index,choice.way,filterIndex].join(':');
-    if(range&&spoken.current.key!==spokenKey&&(filtering?Boolean(matches):state.status==='ready'))spoken.current={key:spokenKey,text:range};
+    // The range is read out when the reader changes what is listed (another page, a filter) and when the list
+    // first arrives; the list's own refresh every few seconds changes the visible line without a word. The
+    // status line holds the words only for a moment and is then emptied, so a screen reader that browses the
+    // page later meets the one visible, current line and never an older copy beside it.
+    const spokenKey=[index,choice.way,filterIndex].join(':'),settled=Boolean(range)&&(filtering?Boolean(matches):state.status==='ready');
+    React.useEffect(()=>()=>{clearTimeout(sayTimer.current);},[]);
+    React.useEffect(()=>{
+      if(!settled||spoken.current===spokenKey)return;
+      spoken.current=spokenKey;setSaid(range);
+      clearTimeout(sayTimer.current);
+      sayTimer.current=setTimeout(()=>{if(alive.current)setSaid('');},spokenMs);
+      attempt(()=>{sayTimer.current?.unref?.();});
+    },[spokenKey,settled]);
     // A filter covers the history that could be read; when that is not all of it, one line says what it covers.
     const scope=!matches?null:all.data.capped?`This filter covers the newest ${numeric(all.data.rows.length)} transactions.`
       :all.data.mode!=='archive'?'This filter covers recent transactions only.'
@@ -697,7 +710,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       overview,
       state.status!=='error'&&actions,
       state.status!=='error'&&saving,
-      result&&state.status!=='error'&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range'},range),h('p',{className:'sr-only',role:'status'},spoken.current.text),
+      result&&state.status!=='error'&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range'},range),h('p',{className:'sr-only',role:'status'},said),
         h('p',{className:'activity-source'+(result.gap||result.mode==='live'&&client.network==='mainnet'?' is-limited':'')},...source,
         result.mode==='live'&&client.network==='mainnet'&&h('button',{type:'button',className:'activity-inline-action',onClick:()=>{keep();setVersion(value=>value+1);}},'Load full history'))),
       scope&&state.status!=='error'&&h('p',{className:'activity-scope',role:'status'},scope),

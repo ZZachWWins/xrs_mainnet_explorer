@@ -367,6 +367,22 @@ test('the wallet page lists every transaction with its date and time, direction 
   } finally { ui.dispose(); }
 });
 
+
+test('the spoken copy of the range is emptied a moment after it is said, so it is never read twice or out of date', async () => {
+  const records = [archived(1, 990), archived(2, 950, {from: OTHER, to: WALLET, amount: '5000000000'})];
+  const client = {...archiveClient(records), record: async (kind, slot) => ({data: {slot, poh_timestamp: Date.UTC(2026, 10, 28, 12, 0, 0) + slot * 1000}})};
+  const api = {...liveApi([]), block: async slot => ({slot, poh_timestamp: Date.UTC(2026, 10, 29, 12, 0, 0) + slot * 1000})};
+  const blockTimes = createBlockTimes({...fast, readers: [async slot => (await client.record('block', slot)).data.poh_timestamp]});
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api, blockTimes, spokenMs: 0}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    await ui.ready(); await new Promise(resolve => setTimeout(resolve, 5));
+    const tree = ui.render(), spoken = find(tree, n => n.props?.className === 'sr-only' && n.props.role === 'status');
+    // The live region is still there, ready for the next change, but holds no words; the visible line is the one current copy.
+    assert.equal(spoken.length, 1); assert.equal(text(spoken[0]), '');
+    assert.match(text(find(tree, n => n.props?.className === 'activity-range')[0]), /^Showing 1–2 of 2 transactions$/);
+  } finally { ui.dispose(); }
+});
+
 test('when the archive is down the wallet still lists live rows and labels the list as recent only', async () => {
   // A request for archive rows is recorded, not failed from inside: the page catches an archive error, so assert.fail there could never fail this test.
   const asked = [];

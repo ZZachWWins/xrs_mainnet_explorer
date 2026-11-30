@@ -227,6 +227,39 @@ test('a later page of Blocks whose snapshot expired starts the list again from i
   // No error is left on the page and no dead cursor is asked for twice: the list is back on its newest page.
   assert.doesNotMatch(textOf(tree),/History is updating|Try again/);assert.match(textOf(tree),/1,000/);
   assert.equal(cursors.filter(cursor=>cursor==='next-page').length,1);
+  // The reader asked for the next page and got the first: one status line says why.
+  const notice=/New blocks arrived while this list was open, so it starts again from the newest block\./;
+  const said=findNodes(tree,n=>n.props?.role==='status'&&notice.test(textOf(n)));
+  assert.equal(said.length,1);assert.match(textOf(tree),/Page 1/);
+  // It is said once: after the next page change it is gone.
+  dead=false;await press('Next');
+  assert.doesNotMatch(textOf(tree),notice);assert.match(textOf(tree),/Page 2/);
+});
+
+test('a page of Blocks that fails to load hands the keyboard to the page content, not to the top of the document',async()=>{
+  const down=()=>Object.assign(new Error('History is temporarily unavailable'),{code:'UNAVAILABLE'});
+  const block=slot=>({slot,hash:'a'.repeat(64),transaction_count:0,proposer:'1'.repeat(32),block_time_ms:1795545129854});
+  let failing=false;
+  const client={network:'mainnet',readiness:async()=>({ready:true}),page:async(kind,cursor)=>{
+    if(cursor&&failing)throw down();
+    return {...body(Array.from({length:100},(_,index)=>block(1000-index-(cursor?100:0)))),cursor:cursor?null:'next-page'};
+  }};
+  const original=globalThis.document,focused=[],pageBody={},next={isConnected:true};let active=pageBody;
+  globalThis.document={body:pageBody,get activeElement(){return active;},getElementById:id=>{assert.equal(id,'explorer-content');return{focus:options=>focused.push(options)};}};
+  try{
+    const ui=recordHarness({client,api:null,pathname:'/history/blocks'});
+    let tree=await ui.settled({kind:'blocks'});
+    const press=()=>{const button=findNodes(tree,n=>n.type==='button'&&textOf(n)==='Next'&&!n.props['aria-disabled'])[0];assert.ok(button);button.props.onClick();};
+    // The reader tabs to Next and presses it. Pages within the loaded hundred keep the button, so focus stays on it.
+    active=next;
+    for(let step=0;step<3;step++){press();tree=await ui.settled({kind:'blocks'});}
+    assert.deepEqual(focused,[]);
+    // The next hundred cannot be read: the list and both pagers give way to the message, and the pressed button goes with them.
+    failing=true;press();next.isConnected=false;active=pageBody;
+    tree=await ui.settled({kind:'blocks'});
+    assert.match(textOf(tree),/History is updating/);assert.equal(findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again').length,1);
+    assert.deepEqual(focused,[{preventScroll:true}]);
+  }finally{if(original===undefined)delete globalThis.document;else globalThis.document=original;}
 });
 
 test('a Try again button that gives way to what it asked for hands the keyboard to the page content',async()=>{
