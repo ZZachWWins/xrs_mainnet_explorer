@@ -197,7 +197,7 @@ test('a ready Mainnet snapshot renders every section, top to bottom', () => {
   assert.match(words(rows[2]), /No blocks in this range$/);
   assert.ok(all(validators, node => node.type === 'td').every(cell => typeof cell.props['data-label'] === 'string'), 'stacked rows name each value');
   const supply = section(tree, 'Supply and value');
-  assert.match(words(supply), /XRS price\$0\.01423Market cap\$2\.87MCirculating supply201,898,195 XRSTotal staked3,000 XRS/);
+  assert.match(words(supply), /XRS price\$0\.01423Price over timeMarket cap\$2\.87MCirculating supply201,898,195 XRSTotal staked3,000 XRS/);
   unmount();
 });
 

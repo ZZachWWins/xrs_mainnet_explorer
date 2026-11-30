@@ -24,6 +24,8 @@ const NETWORK_LINE = Object.freeze({mainnet: 'On Xeris Mainnet Beta', testnet: '
 // six seconds, so a calm chain with one slow block is not painted as a problem.
 const LONG_WAIT_FACTOR = 2, LONG_WAIT_FLOOR_S = 6, MAX_MARKED = 30;
 const XRS_DECIMALS = 9n;
+// The pool the XRS price is read from (the same one src/accounts.mjs requires of the supply feed).
+const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
 const NARROW = '(max-width: 639px)';
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
@@ -128,7 +130,7 @@ export const NETWORK_TEXT = Object.freeze([
   'Transactions per day, newest first', 'Date', 'Counted', 'All counted', 'Still counting',
   // Validators, supply and value
   'Validators', 'Validators and their stake', 'Validator', 'Stake', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Producing',
-  'No blocks in this range', 'Supply and value', 'Staking and wallets', 'XRS price', 'Market cap', 'Circulating supply', 'Total staked', 'Wallets',
+  'No blocks in this range', 'Supply and value', 'Staking and wallets', 'XRS price', 'Price over time', 'Market cap', 'Circulating supply', 'Total staked', 'Wallets',
   'Delayed: the last verified figure is shown.',
 ]);
 
@@ -489,7 +491,9 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
         // Said in words where it can be read, not in a hover: the supply, and the market cap worked out from it, are a kept copy.
         late ? h('p', {className: 'network-note'}, 'Delayed: the last verified figure is shown.') : null),
       h('dl', {className: 'network-figures-grid'},
-        figure('price', 'XRS price', price, {hint: 'xrs-price'}),
+        // The price comes from one pool, and that pool's page charts it over time.
+        figure('price', 'XRS price', price, {hint: 'xrs-price',
+          sub: price ? h(Link, {to: '/contract/' + PRICE_POOL, className: 'network-link'}, 'Price over time') : null}),
         figure('cap', 'Market cap', cap, {hint: 'market-cap'}),
         figure('circulating', 'Circulating supply', circulating === null ? null : h('span', {translate: 'no'}, circulating, ' ', h('span', {className: 'home-unit'}, 'XRS')), {hint: 'circulating-supply'}),
         figure('staked', 'Total staked', stakedFigure, {hint: 'total-staked',
