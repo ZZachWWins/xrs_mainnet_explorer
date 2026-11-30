@@ -150,7 +150,7 @@ test('lane geometry: one row per lane, a tick per event, unknown lanes left out'
   assert.equal(layout.xs[0], layout.plot.left); assert.equal(layout.xs[2], layout.plot.right);
   assert.ok(layout.plot.left >= 72 && layout.plot.left <= 240);
   const long = laneLayout([{id: 'x', label: 'x'.repeat(200)}], [{x: T0, lane: 'x'}], {width: 300});
-  assert.ok(long.lanes[0].label.endsWith('…')); assert.equal(long.lanes[0].full.length, 200); assert.ok(long.plot.left <= 120);
+  assert.ok(long.lanes[0].label.endsWith('…')); assert.equal(long.lanes[0].full.length, 200); assert.ok(long.plot.left <= 138, 'a long label never takes more than 46% of a narrow chart');
 });
 
 test('bar geometry: 24px at most, 2px apart, zero as an empty slot, labels only where they fit', () => {

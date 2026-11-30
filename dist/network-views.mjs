@@ -15,6 +15,7 @@ import {relativeAge, formatDateTime, formatUTC, isoTime} from './chain-time.mjs'
 import {fallbackKit} from './experience.mjs';
 import {compactUSD} from './network.mjs';
 import {numberLocale, localCount, localText} from './numbers.mjs';
+import {shortIdentifier} from './activity.mjs';
 
 const RANGE_LABELS = Object.freeze({100: 'Last 100 blocks', 300: 'Last 300 blocks', 1000: 'Last 1,000 blocks'});
 // A count since the first block says so and names the network it is counted on, as on the overview.
@@ -27,11 +28,10 @@ const NARROW = '(max-width: 639px)';
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
 
-/** "4p89…nLoL": enough of an address to tell validators apart; the full one stays in the title. */
+/** "4p897n…4vnLoL": an address shortened the one way the whole site shortens identifiers; the full one stays in the title. */
 export function shortAddress(value) {
   const text = typeof value === 'string' ? value.trim() : '';
-  if (!text) return '—';
-  return text.length > 12 ? text.slice(0, 4) + '…' + text.slice(-4) : text;
+  return text ? shortIdentifier(text) : '—';
 }
 
 /** Whole XRS from exact raw units (digits), with the reader's separators: "3,000". Null when unreadable. */

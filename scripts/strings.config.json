@@ -135,7 +135,7 @@
     {"match": "^1 wait was longer than (.+) and is marked on the line\\.$", "example": "1 wait was longer than 6 seconds and is marked on the line.", "replace": "1 wait was longer than $1 and is marked on the line."},
     {"match": "^(\\d[\\d.,’' ]*) waits were longer than (.+)\\.$", "example": "56 waits were longer than 6 seconds.", "replace": "$1 waits were longer than $2."},
     {"match": "^(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) validators produced blocks in this range\\.$", "example": "2 of 3 validators produced blocks in this range.", "replace": "$1 of $2 validators produced blocks in this range."},
-    {"match": "^(.+) produced none\\.$", "example": "6Y4e…y6XH produced none.", "replace": "$1 produced none."},
+    {"match": "^(.+) produced none\\.$", "example": "6Y4eJN…sby6XH produced none.", "replace": "$1 produced none."},
     {"match": "^(\\d[\\d.,’' ]*) blocks$", "example": "66 blocks", "replace": "$1 blocks", "keep": true, "note": "src/network-views.mjs: a validator's share of the range in the legend and tooltip, \"66 blocks\" (returned by a function)"},
     {"match": "^(\\d[\\d.,’' ]*) transactions in the last 14 days\\.$", "example": "77 transactions in the last 14 days.", "replace": "$1 transactions in the last 14 days."},
     {"match": "^(\\d[\\d.,’' ]*) of these days may still have more to count\\.$", "example": "2 of these days may still have more to count.", "replace": "$1 of these days may still have more to count."},

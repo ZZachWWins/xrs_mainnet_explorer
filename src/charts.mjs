@@ -344,14 +344,15 @@ export function laneLayout(lanes, events, {width = FALLBACK_WIDTH, laneHeight = 
   laneHeight = clamp(finite(laneHeight) ? laneHeight : 36, 24, 80);
   const top = 4, bottom = 28, right = 12;
   const longest = Math.max(0, ...rows.map(lane => textWidth(lane.label ?? lane.id, 13)));
-  const gutter = Math.round(clamp(longest + 30, 72, Math.max(72, width * 0.4)));
+  // Room for a label (a shortened address is 13 characters) and a clear gap before the first mark, even on a phone.
+  const gutter = Math.round(clamp(longest + 36, 72, Math.max(72, width * 0.46)));
   const plot = {left: gutter, top, right: Math.max(gutter + 20, width - right), bottom: top + Math.max(1, rows.length) * laneHeight};
   plot.width = plot.right - plot.left; plot.height = plot.bottom - plot.top;
   const domain = timeDomain(data.map(event => event.x), xDomain);
   const x = linearScale(domain, [plot.left, plot.right]);
   const markHeight = Math.max(10, laneHeight - 14);
   // How many characters of a label fit in the gutter; only a longer one ends in "…".
-  const fits = Math.max(4, Math.floor((gutter - 30) / (13 * 0.6) + 0.5));
+  const fits = Math.max(4, Math.floor((gutter - 36) / (13 * 0.6) + 0.5));
   return {plot, width, height: plot.bottom + bottom, laneHeight, data,
     lanes: rows.map((lane, at) => {
       const name = String(lane.label ?? lane.id);

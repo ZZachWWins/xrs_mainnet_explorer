@@ -183,17 +183,17 @@ test('a ready Mainnet snapshot renders every section, top to bottom', () => {
   assert.match(words(all(time, cls('chart-legend'))[0]), /Seconds between blocksAverage3\.8 secMuch longer than usual/);
   // Every registered validator has a lane, including the one that produced nothing.
   const lanes = section(tree, 'Blocks by validator');
-  assert.deepEqual(all(lanes, cls('chart-lane-label')).map(words), ['4p89…nLoL', '86TZ…mkB1', '6Y4e…y6XH']);
-  assert.match(words(lanes), /2 of 3 validators produced blocks in this range\. 6Y4e…y6XH produced none\./);
+  assert.deepEqual(all(lanes, cls('chart-lane-label')).map(words), ['4p897n…4vnLoL', '86TZWQ…uYmkB1', '6Y4eJN…sby6XH']);
+  assert.match(words(lanes), /2 of 3 validators produced blocks in this range\. 6Y4eJN…sby6XH produced none\./);
   assert.equal(all(lanes, cls('chart-share-part')).length, 2, 'a share at zero draws nothing');
-  assert.match(words(all(lanes, cls('chart-legend'))[0]), /6Y4e…y6XH0%0 blocks/);
+  assert.match(words(all(lanes, cls('chart-legend'))[0]), /6Y4eJN…sby6XH0%0 blocks/);
   const daily = section(tree, 'Transactions per day');
   assert.match(words(daily), /77 transactions in the last 14 days\./);
   assert.equal(all(daily, cls('chart-bar-slot')).length, 14);
   const validators = section(tree, 'Validators');
   const rows = all(validators, node => node.type === 'tr').slice(1);
   assert.equal(rows.length, 3);
-  assert.match(words(rows[0]), /4p89…nLoL.*1,000 XRS.*33\.3%.*66.*66%.*62,936.*Producing/);
+  assert.match(words(rows[0]), /4p897n…4vnLoL.*1,000 XRS.*33\.3%.*66.*66%.*62,936.*Producing/);
   assert.match(words(rows[2]), /No blocks in this range$/);
   assert.ok(all(validators, node => node.type === 'td').every(cell => typeof cell.props['data-label'] === 'string'), 'stacked rows name each value');
   const supply = section(tree, 'Supply and value');
@@ -206,7 +206,7 @@ test('the tooltips lead with values and name the block, its producer and its tra
   all(section(tree, 'Block time'), cls('chart-plot'))[0].props.onKeyDown({key: 'End', preventDefault() {}});
   const tip = all(section(draw(), 'Block time'), cls('chart-tip'))[0];
   assert.deepEqual(all(tip, cls('chart-tip-row')).map(row => [words(all(row, cls('chart-tip-value'))[0]), words(all(row, cls('chart-tip-label'))[0] ?? '')]),
-    [['3 sec', 'Since the previous block'], ['190,099', 'Block'], ['86TZ…mkB1', 'Produced by'], ['0', 'Transactions']]);
+    [['3 sec', 'Since the previous block'], ['190,099', 'Block'], ['86TZWQ…uYmkB1', 'Produced by'], ['0', 'Transactions']]);
   unmount();
 });
 
@@ -284,7 +284,7 @@ test('a mark in the lanes opens its block', () => {
   const {tree, draw, unmount} = page({navigate: path => opened.push(path)});
   all(section(tree, 'Blocks by validator'), cls('chart-plot'))[0].props.onKeyDown({key: 'End', preventDefault() {}});
   const plot = all(section(draw(), 'Blocks by validator'), cls('chart-plot'))[0];
-  assert.match(words(all(plot, cls('chart-tip'))[0]), /190,099Block86TZ…mkB1Produced by/);
+  assert.match(words(all(plot, cls('chart-tip'))[0]), /190,099Block86TZWQ…uYmkB1Produced by/);
   plot.props.onKeyDown({key: 'Enter', preventDefault() {}});
   assert.deepEqual(opened, ['/block/190099']);
   unmount();
@@ -320,7 +320,7 @@ test('the compiled view takes over when the page cannot load or throws', async (
 // ---- Helpers and wording ---------------------------------------------------------
 
 test('helpers format for the reader and never throw', () => {
-  assert.equal(shortAddress(A), '4p89…nLoL'); assert.equal(shortAddress(''), '—'); assert.equal(shortAddress('short'), 'short');
+  assert.equal(shortAddress(A), '4p897n…4vnLoL'); assert.equal(shortAddress(''), '—'); assert.equal(shortAddress('short'), 'short');
   assert.equal(wholeXrs('3000000000000'), '3,000'); assert.equal(wholeXrs('3000000000000', 'de-DE'), '3.000'); assert.equal(wholeXrs('-1'), null); assert.equal(wholeXrs(5), null);
   assert.equal(secondsInWords(4.1), '4.1 seconds'); assert.equal(secondsInWords(1), '1 second'); assert.equal(secondsInWords(NaN), '—');
   assert.equal(milliseconds(212.4), '212 ms'); assert.equal(milliseconds(null), '—');
@@ -417,7 +417,7 @@ const PATTERNS = [
   ['^1 wait was longer than (.+) and is marked on the line\\.$', '1 wait was longer than 6 seconds and is marked on the line.'],
   [`^${N} waits were longer than (.+)\\.$`, '56 waits were longer than 6 seconds.'],
   [`^${N} of ${N} validators produced blocks in this range\\.$`, '2 of 3 validators produced blocks in this range.'],
-  ['^(.+) produced none\\.$', '6Y4e…y6XH produced none.'],
+  ['^(.+) produced none\\.$', '6Y4eJN…sby6XH produced none.'],
   [`^${N} blocks$`, '66 blocks'],
   [`^${N} transactions in the last 14 days\\.$`, '77 transactions in the last 14 days.'],
   [`^${N} of these days may still have more to count\\.$`, '2 of these days may still have more to count.'],
@@ -426,7 +426,7 @@ const PATTERNS = [
   [`^Showing the newest ${N} of ${N} rows; older rows are left out\\.$`, 'Showing the newest 50 of 120 rows; older rows are left out.'],
 ].map(([match, example]) => ({match, example, regex: new RegExp(match, 'u')}));
 // What the platform writes in the reader's own language (axis and tooltip values), which no catalog translates.
-const LEFT_ALONE = [/^\d[\d.,]* (?:sec|min|hr|ms)$/, /^\d{1,2}:\d{2}(?::\d{2})? [AP]M$/, /^[A-Z][a-z]{2} \d{1,2}$/, /^[A-Z][a-z]+, [A-Z][a-z]+ \d{1,2}$/, /^[0-9A-HJ-NP-Za-km-z]{4}…[0-9A-HJ-NP-Za-km-z]{4}$/, /^\d{4}-\d{2}-\d{2} [\d:]+ UTC$/];
+const LEFT_ALONE = [/^\d[\d.,]* (?:sec|min|hr|ms)$/, /^\d{1,2}:\d{2}(?::\d{2})? [AP]M$/, /^[A-Z][a-z]{2} \d{1,2}$/, /^[A-Z][a-z]+, [A-Z][a-z]+ \d{1,2}$/, /^[0-9A-HJ-NP-Za-km-z]{6}…[0-9A-HJ-NP-Za-km-z]{6}$/, /^\d{4}-\d{2}-\d{2} [\d:]+ UTC$/];
 const ATTRIBUTES = ['title', 'aria-label', 'data-label', 'placeholder', 'alt'];
 // Every text the page translator would meet, the way it meets it: one text node (or attribute) at a time,
 // skipping what is marked translate="no".
@@ -499,7 +499,7 @@ test('a sentence with a number in it is one text, written the reader\'s way; a f
     const {tree, unmount} = page({view});
     const texts = translatable(tree);
     for (const sentence of ['Average over the last 1.000 blocks', 'In the last 1.000 blocks', '2 of 3', '2.345 in the last 1.000 blocks', '12.345 transactions in the last 14 days.',
-      '2 of 3 validators produced blocks in this range.', '6Y4e…y6XH produced none.', 'Blocks are arriving every 3,8 Sekunden on average.', 'The longest wait was 10 Sekunden.',
+      '2 of 3 validators produced blocks in this range.', '6Y4eJN…sby6XH produced none.', 'Blocks are arriving every 3,8 Sekunden on average.', 'The longest wait was 10 Sekunden.',
       '2 of these days may still have more to count.', '3 transactions do not have a time yet.', '66 blocks', '0 blocks'])
       assert.ok(texts.includes(sentence), sentence + ' is one text; got ' + texts.filter(value => /\d/.test(value)).join(' | '));
     // Written the German way, every sentence with a figure in it is still one the catalog can answer. The axis values
