@@ -1,0 +1,243 @@
+// The Xeris list at build time: build.py checks data/verified-tokens.json, stops the build on
+// any problem with a message naming the entry, publishes the checked file as
+// /verified-tokens.json and writes it into the published verified-tokens.mjs. Every broken file
+// here is a scratch copy in a temporary directory; the file in the tree is never touched.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, dirname} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {NETWORK_TOKENS, WEB_ADDRESS, createVerifiedTokens} from '../src/verified-tokens.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SHIPPED = readFileSync(join(ROOT, 'data/verified-tokens.json'), 'utf8');
+const MODULE = readFileSync(join(ROOT, 'src/verified-tokens.mjs'), 'utf8');
+const TODAY = '2026-11-30';
+
+/** Runs build.check_verified_tokens over each text in one Python process, with a fixed today: [{ok, value} | {ok: false, error}]. */
+function check(texts, {module = null, today = TODAY} = {}) {
+  const program = 'import datetime, json, sys\nsys.path.insert(0, sys.argv[1])\nimport build\nout = []\nask = json.load(sys.stdin)\n'
+    + 'today = datetime.date.fromisoformat(ask["today"])\n'
+    + 'for text in ask["texts"]:\n    try: out.append({"ok": True, "value": build.check_verified_tokens(text, ask["module"], today)})\n'
+    + '    except ValueError as error: out.append({"ok": False, "error": str(error)})\nprint(json.dumps(out))\n';
+  const input = JSON.stringify({today, module, texts: texts.map(text => typeof text === 'string' ? text : JSON.stringify(text))});
+  const run = spawnSync('python3', ['-B', '-c', program, ROOT], {input, encoding: 'utf8'});
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+const network = name => NETWORK_TOKENS[name].map(entry => ({...entry}));
+const file = ({mainnet = [], testnet = [], hidden = {}} = {}) => ({version: 1,
+  networks: {mainnet: [...network('mainnet'), ...mainnet], testnet: [...network('testnet'), ...testnet]},
+  hidden: {mainnet: [], testnet: [], ...hidden}});
+const checked = (fields = {}) => ({token_id: 'vg_123', kind: 'checked', symbol: 'VG', name: 'Village Green', decimals: 9,
+  mint_authority: 'vg_launch_7e6d59', added: '2026-11-01', ...fields});
+/** Asserts each file is refused with a message that matches. */
+function refuses(cases) {
+  const results = check(cases.map(([text]) => text));
+  results.forEach((result, index) => {
+    assert.equal(result.ok, false, `case ${index + 1} was accepted: ${JSON.stringify(cases[index][0]).slice(0, 300)}`);
+    assert.match(result.error, cases[index][1], `case ${index + 1}`);
+  });
+}
+
+test('the shipped file passes, and a checked project token with an ordinary name passes too', () => {
+  const [shipped, project, xerisName] = check([SHIPPED, file({mainnet: [checked({note: 'Checked on the project\'s own chat.'})]}),
+    file({mainnet: [checked({token_id: 'xg_1', symbol: 'XGLD', name: 'Xeris Gold'})], hidden: {testnet: [{token_id: 'lp_rude_1', added: TODAY}]}})]);
+  assert.equal(shipped.ok, true, shipped.error);
+  assert.deepEqual(shipped.value, JSON.parse(SHIPPED));
+  assert.equal(project.ok, true, project.error);
+  // A name may carry the network's name ("Xeris Gold"): only a copy of a network token is refused.
+  assert.equal(xerisName.ok, true, xerisName.error);
+});
+
+test('the file\'s shape: version, networks, hidden and nothing else', () => {
+  refuses([
+    ['{', /not valid JSON/],
+    [{...file(), extra: 1}, /nothing else at the top/],
+    [{networks: file().networks, hidden: file().hidden}, /nothing else at the top/],
+    [{...file(), version: 2}, /"version" must be 1/], [{...file(), version: true}, /"version" must be 1/],
+    ['{"version": 1, "version": 1, "networks": {}, "hidden": {}}', /a key appears twice/],
+    [{...file(), networks: []}, /"networks" must be an object/],
+    [{...file(), hidden: {mainnet: []}}, /"hidden" must have a list for testnet/],
+  ]);
+});
+
+test('an unknown network is refused, in the list and in the hidden part', () => {
+  refuses([
+    [{...file(), networks: {...file().networks, devnet: []}}, /"networks" names the network 'devnet'; the networks are mainnet and testnet/],
+    [{...file(), hidden: {mainnet: [], testnet: [], Mainnet: []}}, /"hidden" names the network 'Mainnet'/],
+  ]);
+});
+
+test('a repeated ID, and a listed token that is also hidden, are refused with the entry named', () => {
+  refuses([
+    [file({mainnet: [checked(), checked({symbol: 'VG2', name: 'Other'})]}), /mainnet entry 4 \(vg_123\): the same token ID is already mainnet entry 3/],
+    [file({mainnet: [checked()], hidden: {mainnet: [{token_id: 'vg_123', added: TODAY}]}}),
+      /mainnet hidden entry 1 \(vg_123\): this token is on the Xeris list \(mainnet entry 3\), so it cannot be hidden/],
+    [file({hidden: {testnet: [{token_id: 'xeris_usdc', added: TODAY}]}}), /testnet hidden entry 1 \(xeris_usdc\): this token is on the Xeris list/],
+    [file({hidden: {mainnet: [{token_id: 'h_1', added: TODAY}, {token_id: 'h_1', added: TODAY}]}}), /mainnet hidden entry 2 \(h_1\): the same token ID is already mainnet hidden entry 1/],
+    [file({hidden: {mainnet: [{token_id: 'bad id', added: TODAY}]}}), /mainnet hidden entry 1: "token_id" must be 1 to 128/],
+    [file({mainnet: [checked({token_id: 'x'.repeat(129)})]}), /mainnet entry 3: "token_id" must be 1 to 128/],
+  ]);
+});
+
+test('a symbol or name that reads the same as another entry\'s is refused', () => {
+  refuses([
+    // Spaces, punctuation and look-alike letters do not make two symbols different.
+    [file({mainnet: [checked(), checked({token_id: 'vg_2', symbol: 'V-G', name: 'Other'})]}), /mainnet entry 4 \(vg_2\): the symbol 'V-G' reads the same as the symbol of mainnet entry 3/],
+    [file({mainnet: [checked(), checked({token_id: 'vg_3', symbol: 'VG3', name: 'Vi11age Green'})]}), /entry 4 \(vg_3\): the name 'Vi11age Green' reads the same as the name of mainnet entry 3/],
+    // The network's own tokens count: a project may not take their names either.
+    [file({testnet: [checked({symbol: 'MOON', name: 'Wrapped-XRS'})]}), /testnet entry 3 \(vg_123\): the name 'Wrapped-XRS' reads the same as the name of testnet entry 2/],
+  ]);
+});
+
+test('a checked entry that would be a copy of a network token is refused', () => {
+  refuses([
+    // The symbol rule: equal to, starting with or ending with any reserved word.
+    ...['USDC2', 'хUSDC2', 'MYXRS', 'XERIS', 'wXRS9'].map(symbol => [file({mainnet: [checked({symbol})]}), /the symbol .* would make it a copy of a network token/]),
+    // The name rule: equal to a reserved word, or starting or ending with a network token's own words, or starting with "Xeris USD".
+    ...['XRS', 'Xeris', 'USDC', 'xUSDC Classic', 'Super Wrapped XRS', 'Xeris USD Gold'].map(name => [file({mainnet: [checked({name})]}), /the name .* would make it a copy of a network token/]),
+  ]);
+});
+
+test('a web address, a control character or a wrong length in a symbol, name or note is refused', () => {
+  refuses([
+    [file({mainnet: [checked({name: 'Dr.Pepe'})]}), /mainnet entry 3 \(vg_123\): the name 'Dr.Pepe' looks like a web address/],
+    [file({mainnet: [checked({symbol: 'www.VG'})]}), /the symbol 'www.VG' looks like a web address/],
+    [file({mainnet: [checked({note: 'See https://example.org'})]}), /the note .* looks like a web address/],
+    [file({mainnet: [checked({note: 'pepe.io/claim'})]}), /looks like a web address/],
+    [file({mainnet: [checked({symbol: 'V\u0000G'})]}), /the symbol .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({name: 'Village‮Green'})]}), /hidden character/],
+    [file({mainnet: [checked({note: 'two\nlines'})]}), /hidden character/],
+    [file({mainnet: [checked({name: ' Village Green'})]}), /a space at one end/],
+    [file({mainnet: [checked({symbol: ''})]}), /is 0 characters; it must be 1 to 20/],
+    [file({mainnet: [checked({symbol: 'S'.repeat(21)})]}), /is 21 characters; it must be 1 to 20/],
+    [file({mainnet: [checked({name: 'N'.repeat(65)})]}), /is 65 characters; it must be 1 to 64/],
+    [file({mainnet: [checked({note: 'n'.repeat(141)})]}), /is 141 characters; it must be 1 to 140/],
+    [file({mainnet: [checked({symbol: 7})]}), /"symbol" must be text/],
+  ]);
+});
+
+test('a date in the future, or anything that is not a date, is refused', () => {
+  refuses([
+    [file({mainnet: [checked({added: '2026-12-01'})]}), /mainnet entry 3 \(vg_123\): "added" is 2026-12-01, which is after today/],
+    [file({mainnet: [checked({added: 'yesterday'})]}), /"added" must be a date written like 2026-12-01, got 'yesterday'/],
+    [file({mainnet: [checked({added: '2026-02-30'})]}), /"added" must be a date/],
+    [file({mainnet: [checked({added: '2026-1-5'})]}), /"added" must be a date/],
+    [file({hidden: {mainnet: [{token_id: 'h_1', added: '2027-01-01'}]}}), /mainnet hidden entry 1 \(h_1\): "added" is 2027-01-01, which is after today/],
+  ]);
+});
+
+test('other fields: kind, decimals and mint authority', () => {
+  refuses([
+    [file({mainnet: [checked({kind: 'trusted'})]}), /"kind" must be "network" or "checked"/],
+    [file({mainnet: [checked({kind: 'network'})]}), /only xeris_usdc and xrs_native are the network's own tokens/],
+    [file({mainnet: [checked({decimals: 19})]}), /"decimals" must be a whole number from 0 to 18/],
+    [file({mainnet: [checked({decimals: '9'})]}), /"decimals" must be a whole number/],
+    [file({mainnet: [checked({decimals: true})]}), /"decimals" must be a whole number/],
+    [file({mainnet: [checked({mint_authority: 'a b'})]}), /"mint_authority" must be a wallet address \(32 bytes in base58\) or a contract ID/],
+    // Wallet-shaped, but not 32 bytes: a typing mistake in an address, not a contract ID.
+    [file({mainnet: [checked({mint_authority: '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLo'})]}), /"mint_authority" must be a wallet address/],
+  ]);
+  const [wallet] = check([file({mainnet: [checked({mint_authority: '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL'})]})]);
+  assert.equal(wallet.ok, true, wallet.error);
+});
+
+test('unknown keys are refused, in an entry and in a hidden entry', () => {
+  refuses([
+    [file({mainnet: [checked({logo: 'x.png'})]}), /mainnet entry 3: unknown key 'logo'; the keys are added, decimals, kind, mint_authority, name, symbol, token_id and note/],
+    [file({mainnet: [{token_id: 'vg_1', kind: 'checked', symbol: 'VG'}]}), /mainnet entry 3: 'added', 'decimals', 'mint_authority', 'name' is missing/],
+    [file({hidden: {mainnet: [{token_id: 'h_1', added: TODAY, why: 'rude'}]}}), /mainnet hidden entry 1: must be \{"token_id": \.\.\., "added": \.\.\.\} with nothing else/],
+  ]);
+});
+
+test('the network\'s own entries must be exactly the module\'s NETWORK_TOKENS', () => {
+  const changed = file();
+  changed.networks.mainnet[0] = {...changed.networks.mainnet[0], mint_authority: NETWORK_TOKENS.testnet[0].mint_authority};
+  const missing = file();
+  missing.networks.testnet.pop();
+  refuses([
+    [changed, /the "network" entries of mainnet must be exactly the network's own tokens as src\/verified-tokens\.mjs writes them \(NETWORK_TOKENS\)/],
+    [missing, /the "network" entries of testnet must be exactly/],
+    [file({mainnet: [checked({token_id: 'xrs_native', symbol: 'ZZ', name: 'Zed'})]}), /the same token ID is already mainnet entry 2/],
+  ]);
+  const swapped = file();
+  swapped.networks.mainnet = [{...swapped.networks.mainnet[1], kind: 'checked'}, swapped.networks.mainnet[0]];
+  refuses([[swapped, /mainnet entry 1 \(xrs_native\): this is a network token, so its "kind" must be "network"/]]);
+});
+
+test('more than 500 listed or 1,000 hidden entries per network, or a file over 64 KB, is refused', () => {
+  // Short entries, so 500 of them still fit in 64 KB.
+  const many = count => Array.from({length: count}, (_, i) => checked({token_id: `p_${i}`, symbol: `P${i}`, name: `N${i}`, mint_authority: 'c'}));
+  const hidden = count => Array.from({length: count}, (_, i) => ({token_id: `h_${i}`, added: TODAY}));
+  const [fits, over, hiddenFits, hiddenOver] = check([file({mainnet: many(498)}), file({mainnet: many(499)}),
+    file({testnet: [], hidden: {testnet: hidden(1000)}}), file({hidden: {testnet: hidden(1001)}})]);
+  assert.equal(fits.ok, true, fits.error);
+  assert.equal(over.ok, false); assert.match(over.error, /mainnet lists 501 tokens; at most 500 are allowed/);
+  assert.equal(hiddenFits.ok, true, hiddenFits.error);
+  assert.equal(hiddenOver.ok, false); assert.match(hiddenOver.error, /testnet hides 1001 tokens; at most 1,000 are allowed/);
+  refuses([[JSON.stringify(file()) + ' '.repeat(65 * 1024), /bytes; at most 65,536 are allowed/]]);
+});
+
+test('the build reads its rules from the module, and stops if the web-address rule there changes', () => {
+  const [changedRule] = check([SHIPPED], {module: MODULE.replace('(?:[/:?#]|\\b)/iu;', '(?:[/:?#])/iu;')});
+  assert.equal(changedRule.ok, false);
+  assert.match(changedRule.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
+  // A reserved word added to the module is refused by the build at once.
+  const [moreWords] = check([file({mainnet: [checked({symbol: 'MOONX', name: 'Moon'})]})],
+    {module: MODULE.replace("'wrappedxrs']);", "'wrappedxrs', 'moon']);")});
+  assert.equal(moreWords.ok, false);
+  assert.match(moreWords.error, /the symbol 'MOONX' would make it a copy/);
+});
+
+test('the build\'s web-address rule refuses exactly what the module\'s WEB_ADDRESS matches', () => {
+  const cases = ['see example.com', 'https://x', 'HTTP://X', 'www.pepe', 'WWW.PEPE', 'Dr.Pepe', 'pepe.io/x', 'pepe.io', 'a.bc', 'a.b', 'pepe.c0m',
+    'Village Green', 'Dr. Pepe', 'V.2', 'X.R.S', '3.14', 'ペペ.com', 'ペペ.コム', 'Ünï.de', 'x_y.com', '_.com', 'a-b.org', 'pepe.comet', 'pepe.com2',
+    'pepe.ſt', 'pepe.Ko', 'pepe.İo', 'mail me at a@b.cz', 'v1.0', 'Token 2.0', 'a.' + 'b'.repeat(25), 'a.' + 'b'.repeat(24), 'end.', '.com', 'x.co#y'];
+  const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport build\nprint(json.dumps([bool(build.WEB_ADDRESS.search(t)) for t in json.load(sys.stdin)]))\n';
+  const run = spawnSync('python3', ['-B', '-c', program, ROOT], {input: JSON.stringify(cases), encoding: 'utf8'});
+  assert.equal(run.status, 0, run.stderr);
+  const python = JSON.parse(run.stdout);
+  cases.forEach((text, index) => assert.equal(python[index], WEB_ADDRESS.test(text), JSON.stringify(text)));
+  assert.ok(python.some(Boolean) && !python.every(Boolean));
+});
+
+test('the build publishes the checked list inside the module and as /verified-tokens.json; a broken file stops it', async t => {
+  const scratch = mkdtempSync(join(tmpdir(), 'xeris-verified-'));
+  t.after(() => rmSync(scratch, {recursive: true, force: true}));
+  const build = (verified, out) => spawnSync('python3', ['-B', '-c', 'import sys\nsys.path.insert(0, sys.argv[1])\nimport build\nbuild.build(sys.argv[2], verified=sys.argv[3])',
+    ROOT, out, verified], {encoding: 'utf8'});
+  const good = join(scratch, 'good.json');
+  writeFileSync(good, JSON.stringify(file({mainnet: [checked()], hidden: {mainnet: [{token_id: 'lp_rude_1', added: '2026-11-02'}]}}), null, 2));
+  const built = build(good, join(scratch, 'good'));
+  assert.equal(built.status, 0, built.stderr);
+  const published = readFileSync(join(scratch, 'good/verified-tokens.mjs'), 'utf8');
+  assert.equal(published.includes('const OWNER_LIST = null; // owner-list'), false);
+  assert.equal(published.split('\nconst OWNER_LIST = {"version":1,').length, 2, 'one line, compact JSON');
+  assert.equal(published.replace(/\nconst OWNER_LIST = .*; \/\/ owner-list\n/, '\nconst OWNER_LIST = null; // owner-list\n'), MODULE, 'nothing else changes');
+  assert.deepEqual(JSON.parse(readFileSync(join(scratch, 'good/verified-tokens.json'), 'utf8')), JSON.parse(readFileSync(good, 'utf8')));
+  assert.ok(JSON.parse(readFileSync(join(scratch, 'good/build-manifest.json'), 'utf8')).files['verified-tokens.json']);
+  // The published module, loaded as the browser loads it, knows the checked token and the hidden one.
+  copyFileSync(join(scratch, 'good/verified-tokens.mjs'), join(scratch, 'good/verified-tokens-probe.mjs'));
+  const bundled = await import(pathToFileURL(join(scratch, 'good/verified-tokens-probe.mjs')).href);
+  assert.deepEqual(bundled.listed('mainnet').map(entry => entry.token_id), ['xeris_usdc', 'xrs_native', 'vg_123']);
+  assert.equal(bundled.hidden('mainnet', 'lp_rude_1'), true);
+  assert.deepEqual(createVerifiedTokens(null).listed('mainnet').map(entry => entry.token_id), ['xeris_usdc', 'xrs_native']);
+  // A broken scratch copy: the build stops, names the file and the entry, and publishes nothing after the check.
+  const broken = join(scratch, 'verified-tokens.json');
+  writeFileSync(broken, JSON.stringify(file({mainnet: [checked({symbol: 'USDC2'})]})));
+  const stopped = build(broken, join(scratch, 'broken'));
+  assert.notEqual(stopped.status, 0);
+  assert.match(stopped.stderr, /Build stopped: verified-tokens\.json has a problem: mainnet entry 3 \(vg_123\): the symbol 'USDC2' would make it a copy/);
+  assert.equal(existsSync(join(scratch, 'broken/verified-tokens.json')), false);
+  assert.equal(existsSync(join(scratch, 'broken/index.html')), false, 'nothing after the check is written');
+  // No file at all: the module keeps only the network's own tokens, and no list is published.
+  const none = build(join(scratch, 'missing.json'), join(scratch, 'none'));
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(existsSync(join(scratch, 'none/verified-tokens.json')), false);
+  assert.equal(readFileSync(join(scratch, 'none/verified-tokens.mjs'), 'utf8'), MODULE);
+  // The tree's own file is unchanged.
+  assert.equal(readFileSync(join(ROOT, 'data/verified-tokens.json'), 'utf8'), SHIPPED);
+});

@@ -226,6 +226,43 @@ test('the built shell loads the startup guard before the module and preloads onl
   assert.match(readFileSync(join(out, 'assets/explorer-ui.js'), 'utf8'), /^if\(window\.XerisExplorerClaim&&!window\.XerisExplorerClaim\(/);
 });
 
+/** The modules a module in src/ imports statically ("import … from './x.mjs'"), by file name. */
+const staticImports = name => [...readFileSync(join(ROOT, 'src', name), 'utf8')
+  .matchAll(/^\s*(?:import|export)\s[^'"`;]*?from\s*['"]\.\/([^'"/]+\.mjs)['"]/gm)].map(match => match[1]);
+/** Every module reachable from these by static imports alone. */
+function staticGraph(roots) {
+  const seen = new Set(), queue = [...roots];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    queue.push(...staticImports(name));
+  }
+  return seen;
+}
+
+test('the core preloads exactly what its static imports need; token modules a page loads are published but not preloaded', () => {
+  const python = readFileSync(join(ROOT, 'build.py'), 'utf8');
+  const list = name => [...python.match(new RegExp(`^${name} = \\(([^)]*)\\)`, 'm'))[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+  const core = list('CORE_MODULES'), optional = list('OPTIONAL_MODULES'), pages = list('PAGE_MODULES');
+  const bootCore = [...readFileSync(join(ROOT, 'src/bootstrap.mjs'), 'utf8').match(/^const CORE = Object\.freeze\(\[([^\]]*)\]\)/m)[1]
+    .matchAll(/'\.\/([^']+)'/g)].map(match => match[1]);
+  // The startup's own core, and everything it imports statically, is preloaded as the core.
+  const graph = staticGraph(bootCore);
+  assert.deepEqual([...graph].sort(), [...core].sort(), 'CORE_MODULES in build.py must be the static import graph of bootstrap.mjs CORE');
+  // The token modules: token-ids.mjs is in that graph (explorer-api.mjs and navigation.mjs import it); the others are
+  // reached only from a page module (token-views.mjs) or a dynamic import (history-views.mjs loads token-amounts.mjs).
+  assert.ok(graph.has('token-ids.mjs'));
+  for (const name of ['token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs']) {
+    assert.ok(!graph.has(name), `${name} is not imported statically by the core`);
+    assert.ok(pages.includes(name), `${name} is published as a page module`);
+    assert.ok(!core.includes(name) && !optional.includes(name), `${name} is not preloaded`);
+  }
+  // Whatever a page or optional module imports statically is published as well.
+  const published = new Set([...core, ...optional, ...pages]);
+  for (const name of staticGraph([...optional, ...pages].filter(file => existsSync(join(ROOT, 'src', file))))) assert.ok(published.has(name), `${name} is published`);
+});
+
 test('the manifest lists exactly this build, and files only an earlier build wrote are removed', t => {
   const shell = build(); if (shell.skip) return t.skip(shell.skip);
   const out = mkdtempSync(join(tmpdir(), 'xeris-clean-'));

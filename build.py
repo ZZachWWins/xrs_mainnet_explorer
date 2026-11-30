@@ -21,14 +21,19 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
 VENDOR = ROOT / 'vendor'
 MANIFEST = 'build-manifest.json'
-# The module graph bootstrap.mjs loads before anything else runs.
+# The module graph bootstrap.mjs loads before anything else runs: its CORE list and every module
+# those import statically (token-ids.mjs comes in through explorer-api.mjs and navigation.mjs).
+# test/startup.test.mjs holds this list equal to that graph.
 CORE_MODULES = ('network.mjs', 'accounts.mjs', 'explorer-api.mjs', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs',
                 'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs', 'page-kit.mjs', 'token-ids.mjs')
 # Experience modules are optional at runtime; the ones that exist are published.
 OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs',
                     'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')
 # Modules of one page, published but never preloaded: bootstrap.mjs fetches them when that
-# page opens, so they cannot slow the first paint of any other page.
+# page opens, so they cannot slow the first paint of any other page. The token modules other than
+# token-ids.mjs are here: token-views.mjs (through market-views.mjs) imports them, and history-views.mjs
+# loads token-amounts.mjs only when a list shows a token amount. verified-tokens.mjs is published with
+# the checked data/verified-tokens.json written into it (publish_verified_tokens).
 PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs',
                 'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'watchlist.mjs', 'price-history.mjs',
                 'token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs')
@@ -239,7 +244,253 @@ def publish_names(out, source=NAMES):
     out.write_text('names.json', json.dumps(directory, ensure_ascii=False, separators=(',', ':')) + '\n')
 
 
-def build(dist=DIST, names=NAMES):
+
+# The Xeris list: data/verified-tokens.json, edited by hand, lists the network's own tokens
+# and the project tokens the owner has checked, and the token IDs whose names the site hides.
+# A file that breaks a rule stops the build. src/verified-tokens.mjs drops the same bad lines
+# again in the page; its fixed words, limits and network tokens are read from that module here,
+# so the two cannot drift apart.
+VERIFIED = ROOT / 'data/verified-tokens.json'
+VERIFIED_MODULE = ROOT / 'src/verified-tokens.mjs'
+FOLD_RULES = ROOT / 'services/history-index/token_fold.json'
+# The line of the published module the checked list replaces (it occurs exactly once).
+OWNER_LIST_LINE = 'const OWNER_LIST = null; // owner-list'
+TOKEN_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
+NETWORK_TOKEN_IDS = ('xeris_usdc', 'xrs_native')
+# The module's WEB_ADDRESS, as written there. The build refuses exactly what it matches; if the
+# module's rule changes, the build stops until WEB_ADDRESS below is changed to match it again.
+WEB_ADDRESS_JS = r'/:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu'
+# The same rule in Python's terms. JavaScript's \b (with the i and u flags) knows only A-Z, a-z,
+# 0-9, _ and the two letters that fold to s and k (U+017F, U+212A); [\p{L}\p{N}-] is a letter or
+# digit of any script, or -; [a-z] under i and u matches A-Z, a-z and those same two letters.
+# Python's re.I would also let [A-Z] and [a-z] take the dotted and dotless i (U+0130, U+0131),
+# so the word letters are matched case for case and those two are kept out of [a-z].
+_JS_WORD = '(?-i:[A-Za-z0-9_\u017f\u212a])'
+_JS_EDGE = f'(?:(?<={_JS_WORD})(?!{_JS_WORD})|(?<!{_JS_WORD})(?={_JS_WORD}))'
+WEB_ADDRESS = re.compile(
+    f'://|{_JS_EDGE}www\\.|{_JS_EDGE}(?:[^\\W_]|-)+\\.(?:(?!(?-i:[\u0130\u0131]))[a-z]){{2,24}}(?:[/:?#]|{_JS_EDGE})', re.I)
+
+
+def verified_rules(module_text):
+    """The fixed words, limits and network tokens of src/verified-tokens.mjs, read from its text."""
+    def words(name):
+        found = re.search(rf'^export const {name} = Object\.freeze\(\[([^\]]*)\]\);', module_text, re.M)
+        if not found:
+            raise ValueError(f'src/verified-tokens.mjs no longer has {name} in the form the build reads')
+        return tuple(re.findall(r"'([^']*)'", found.group(1)))
+    web = re.search(r'^export const WEB_ADDRESS = (.+);$', module_text, re.M)
+    if not web or web.group(1) != WEB_ADDRESS_JS:
+        raise ValueError('the web-address rule in src/verified-tokens.mjs changed; change WEB_ADDRESS in build.py to refuse exactly the same')
+    limits = re.search(r'^const MAX_LISTED = (\d+), MAX_HIDDEN = (\d+), MAX_NOTE = (\d+);$', module_text, re.M)
+    authority = re.search(r"^const AUTHORITY = Object\.freeze\(\{mainnet: '([^']+)',\s*testnet: '([^']+)'\}\);", module_text, re.M)
+    entries = re.findall(r"^\s*\{(token_id: '[^']+', kind: 'network', [^}]*)\},?$", module_text, re.M)
+    if not limits or not authority or len(entries) != len(NETWORK_TOKEN_IDS):
+        raise ValueError('src/verified-tokens.mjs no longer has its limits or network tokens in the form the build reads')
+    network_tokens = {}
+    for network, wallet in (('mainnet', authority.group(1)), ('testnet', authority.group(2))):
+        network_tokens[network] = []
+        for entry in entries:
+            fields = {}
+            for key, value in re.findall(r"(\w+): ('[^']*'|\d+|AUTHORITY\[network\])", entry):
+                fields[key] = wallet if value == 'AUTHORITY[network]' else value[1:-1] if value.startswith("'") else int(value)
+            network_tokens[network].append(fields)
+    return {'reserved': words('RESERVED'), 'name_edges': words('NAME_EDGE_WORDS'), 'name_prefixes': words('NAME_PREFIXES'),
+            'max_listed': int(limits.group(1)), 'max_hidden': int(limits.group(2)), 'max_note': int(limits.group(3)),
+            'network_tokens': network_tokens}
+
+
+def token_fold(text, rules=None):
+    """The comparison form of a name or symbol, by the steps in services/history-index/token_fold.json."""
+    import unicodedata
+    rules = rules or json.loads(FOLD_RULES.read_text(encoding='utf-8'))
+    if not isinstance(text, str):
+        return ''
+    text = unicodedata.normalize('NFKC', text).lower()
+    text = ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.category(c).startswith('M'))
+    text = ''.join(rules['single'].get(c, c) for c in text)
+    text = ''.join(c for c in text if unicodedata.category(c)[0] in 'LN')
+    for old, new in rules['sequences']:
+        text = text.replace(old, new)
+    return text
+
+
+def is_wallet_address(text):
+    """True for 32 bytes written in base58."""
+    if not (isinstance(text, str) and 32 <= len(text) <= 44 and all(c in BASE58 for c in text)):
+        return False
+    number = 0
+    for c in text:
+        number = number * 58 + BASE58.index(c)
+    return len(text) - len(text.lstrip('1')) + (number.bit_length() + 7) // 8 == 32
+
+
+def check_verified_tokens(text, module_text=None, today=None):
+    """Returns the checked Xeris list, or raises ValueError saying what is wrong and where."""
+    import datetime
+    import unicodedata
+    rules = verified_rules(module_text if module_text is not None else VERIFIED_MODULE.read_text(encoding='utf-8'))
+    fold_rules = json.loads(FOLD_RULES.read_text(encoding='utf-8'))
+    fold = lambda value: token_fold(value, fold_rules)
+    reserved = [fold(word) for word in rules['reserved']]
+    name_edges = [fold(word) for word in rules['name_edges']]
+    name_prefixes = [fold(word) for word in rules['name_prefixes']]
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    size = len(text.encode('utf-8'))
+    if size > 64 * 1024:
+        raise ValueError(f'the file is {size:,} bytes; at most 65,536 are allowed')
+
+    def unique(pairs):
+        keys = [key for key, _ in pairs]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f'a key appears twice in one object: {sorted(k for k in set(keys) if keys.count(k) > 1)}')
+        return dict(pairs)
+    try:
+        document = json.loads(text, object_pairs_hook=unique)
+    except json.JSONDecodeError as error:
+        raise ValueError(f'not valid JSON ({error})') from None
+    if not isinstance(document, dict) or set(document) != {'version', 'networks', 'hidden'}:
+        raise ValueError('the file must be {"version": 1, "networks": {...}, "hidden": {...}} with nothing else at the top')
+    if document['version'] != 1 or isinstance(document['version'], bool):
+        raise ValueError('"version" must be 1')
+    for part in ('networks', 'hidden'):
+        if not isinstance(document[part], dict):
+            raise ValueError(f'"{part}" must be an object with a list for mainnet and one for testnet')
+        for network in document[part]:
+            if network not in ('mainnet', 'testnet'):
+                raise ValueError(f'"{part}" names the network {network!r}; the networks are mainnet and testnet')
+        for network in ('mainnet', 'testnet'):
+            if not isinstance(document[part].get(network), list):
+                raise ValueError(f'"{part}" must have a list for {network}')
+
+    def check_date(value, where):
+        day = None
+        if isinstance(value, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+            try:
+                day = datetime.date.fromisoformat(value)
+            except ValueError:
+                pass
+        if day is None:
+            raise ValueError(f'{where}: "added" must be a date written like 2026-12-01, got {value!r}')
+        if day > today:
+            raise ValueError(f'{where}: "added" is {value}, which is after today')
+
+    def check_words(value, label, low, high, where):
+        if not isinstance(value, str):
+            raise ValueError(f'{where}: "{label}" must be text')
+        if any(unicodedata.category(c).startswith('C') for c in value):
+            raise ValueError(f'{where}: the {label} {value!r} holds a line break, tab or hidden character')
+        if value != value.strip() or re.search(r'\s\s', value):
+            raise ValueError(f'{where}: the {label} {value!r} has a space at one end or two spaces together')
+        if WEB_ADDRESS.search(value):
+            raise ValueError(f'{where}: the {label} {value!r} looks like a web address')
+        if not low <= len(value) <= high:
+            raise ValueError(f'{where}: the {label} {value!r} is {len(value)} characters; it must be {low} to {high}')
+
+    def copies_symbol(folded):
+        return any(folded == word or folded.startswith(word) or folded.endswith(word) for word in reserved)
+
+    def copies_name(folded):
+        return (folded in reserved or any(folded.startswith(word) or folded.endswith(word) for word in name_edges)
+                or any(folded.startswith(word) for word in name_prefixes))
+
+    keys = {'token_id', 'kind', 'symbol', 'name', 'decimals', 'mint_authority', 'added'}
+    for network in ('mainnet', 'testnet'):
+        entries, hidden = document['networks'][network], document['hidden'][network]
+        if len(entries) > rules['max_listed']:
+            raise ValueError(f'{network} lists {len(entries)} tokens; at most {rules["max_listed"]:,} are allowed')
+        if len(hidden) > rules['max_hidden']:
+            raise ValueError(f'{network} hides {len(hidden)} tokens; at most {rules["max_hidden"]:,} are allowed')
+        seen, symbols, names, network_entries = {}, {}, {}, []
+        for number, entry in enumerate(entries, 1):
+            where = f'{network} entry {number}'
+            if not isinstance(entry, dict):
+                raise ValueError(f'{where}: must be an object with {", ".join(sorted(keys))}')
+            unknown = sorted(set(entry) - keys - {'note'})
+            if unknown:
+                raise ValueError(f'{where}: unknown key {", ".join(map(repr, unknown))}; the keys are {", ".join(sorted(keys))} and note')
+            missing = sorted(keys - set(entry))
+            if missing:
+                raise ValueError(f'{where}: {", ".join(map(repr, missing))} is missing')
+            token_id = entry['token_id']
+            if not isinstance(token_id, str) or not TOKEN_ID.fullmatch(token_id):
+                raise ValueError(f'{where}: "token_id" must be 1 to 128 letters, digits, _ or -, got {token_id!r}')
+            where = f'{network} entry {number} ({token_id})'
+            if token_id in seen:
+                raise ValueError(f'{where}: the same token ID is already {network} entry {seen[token_id]}')
+            seen[token_id] = number
+            if entry['kind'] not in ('network', 'checked'):
+                raise ValueError(f'{where}: "kind" must be "network" or "checked", got {entry["kind"]!r}')
+            check_words(entry['symbol'], 'symbol', 1, 20, where)
+            check_words(entry['name'], 'name', 1, 64, where)
+            decimals = entry['decimals']
+            if not isinstance(decimals, int) or isinstance(decimals, bool) or not 0 <= decimals <= 18:
+                raise ValueError(f'{where}: "decimals" must be a whole number from 0 to 18, got {decimals!r}')
+            authority = entry['mint_authority']
+            shaped = isinstance(authority, str) and TOKEN_ID.fullmatch(authority)
+            wallet_like = shaped and 32 <= len(authority) <= 44 and all(c in BASE58 for c in authority)
+            if not (is_wallet_address(authority) or (shaped and not wallet_like)):
+                raise ValueError(f'{where}: "mint_authority" must be a wallet address (32 bytes in base58) or a contract ID, got {authority!r}')
+            check_date(entry['added'], where)
+            if 'note' in entry:
+                check_words(entry['note'], 'note', 1, rules['max_note'], where)
+            symbol, name = fold(entry['symbol']), fold(entry['name'])
+            if symbol in symbols:
+                raise ValueError(f'{where}: the symbol {entry["symbol"]!r} reads the same as the symbol of {network} entry {symbols[symbol]}')
+            if name in names:
+                raise ValueError(f'{where}: the name {entry["name"]!r} reads the same as the name of {network} entry {names[name]}')
+            symbols[symbol], names[name] = number, number
+            if entry['kind'] == 'network':
+                if token_id not in NETWORK_TOKEN_IDS:
+                    raise ValueError(f'{where}: only xeris_usdc and xrs_native are the network\'s own tokens; a project token is "checked"')
+                network_entries.append(entry)
+                continue
+            if token_id in NETWORK_TOKEN_IDS:
+                raise ValueError(f'{where}: this is a network token, so its "kind" must be "network"')
+            if copies_symbol(symbol):
+                raise ValueError(f'{where}: the symbol {entry["symbol"]!r} would make it a copy of a network token (a word kept for them)')
+            if copies_name(name):
+                raise ValueError(f'{where}: the name {entry["name"]!r} would make it a copy of a network token (a word kept for them)')
+        expected = rules['network_tokens'][network]
+        if sorted(network_entries, key=lambda e: e['token_id']) != sorted(expected, key=lambda e: e['token_id']):
+            raise ValueError(f'the "network" entries of {network} must be exactly the network\'s own tokens as src/verified-tokens.mjs '
+                             f'writes them (NETWORK_TOKENS): {json.dumps(expected)}')
+        hidden_seen = {}
+        for number, entry in enumerate(hidden, 1):
+            where = f'{network} hidden entry {number}'
+            if not isinstance(entry, dict) or set(entry) != {'token_id', 'added'}:
+                raise ValueError(f'{where}: must be {{"token_id": ..., "added": ...}} with nothing else')
+            token_id = entry['token_id']
+            if not isinstance(token_id, str) or not TOKEN_ID.fullmatch(token_id):
+                raise ValueError(f'{where}: "token_id" must be 1 to 128 letters, digits, _ or -, got {token_id!r}')
+            where = f'{network} hidden entry {number} ({token_id})'
+            if token_id in seen:
+                raise ValueError(f'{where}: this token is on the Xeris list ({network} entry {seen[token_id]}), so it cannot be hidden')
+            if token_id in hidden_seen:
+                raise ValueError(f'{where}: the same token ID is already {network} hidden entry {hidden_seen[token_id]}')
+            hidden_seen[token_id] = number
+            check_date(entry['added'], where)
+    return document
+
+
+def publish_verified_tokens(out, source=VERIFIED):
+    """Checks the Xeris list, publishes it as /verified-tokens.json and writes it into the
+    published verified-tokens.mjs. No file: the module keeps only the network's own tokens."""
+    source = Path(source)
+    module = VERIFIED_MODULE.read_text(encoding='utf-8')
+    if module.count(f'\n{OWNER_LIST_LINE}\n') != 1:
+        raise SystemExit(f'Build stopped: src/verified-tokens.mjs must hold the line "{OWNER_LIST_LINE}" exactly once')
+    if not source.exists():
+        return
+    try:
+        document = check_verified_tokens(source.read_text(encoding='utf-8'), module)
+    except (ValueError, UnicodeDecodeError) as error:
+        raise SystemExit(f'Build stopped: {source.name} has a problem: {error}') from None
+    compact = json.dumps(document, ensure_ascii=True, separators=(',', ':'))
+    out.write_text('verified-tokens.json', compact + '\n')
+    out.write_text('verified-tokens.mjs', module.replace(f'\n{OWNER_LIST_LINE}\n', f'\nconst OWNER_LIST = {compact}; // owner-list\n'))
+
+
+def build(dist=DIST, names=NAMES, verified=VERIFIED):
     default_network = re.search(r"export const DEFAULT_NETWORK = '(mainnet|testnet)';", (ROOT / 'src/network.mjs').read_text()).group(1)
     # The site's public address is set once, in src/link-preview.mjs; link previews need it absolute.
     site_origin = re.search(r"export const SITE_ORIGIN = '(https://[a-z0-9.-]+)';", (ROOT / 'src/link-preview.mjs').read_text()).group(1)
@@ -267,6 +518,7 @@ def build(dist=DIST, names=NAMES):
         out.copy(ROOT / 'src' / filename, filename)
     out.write_text('startup-guard.js', STARTUP_GUARD)
     publish_names(out, names)
+    publish_verified_tokens(out, verified)
     # Translation catalogs are published; the English source list is a build input only.
     if (ROOT / 'locales').is_dir():
         for catalog in sorted((ROOT / 'locales').glob('*.json')):
