@@ -1,6 +1,6 @@
 import {createHistoryBlobAdapter} from '../../services/history-index/blobs.mjs';
 import {createHistoryApiHandler} from '../../services/history-index/read-api.mjs';
-import {parseArchiveJSON, validateCoverage} from '../../src/history-client.mjs';
+import {parseArchiveJSON, validateCoverage, validateDaily} from '../../src/history-client.mjs';
 
 const CHAIN='xeris-mainnet-v4', CLOUD='https://mainnetrpc.xerisweb.com/history';
 const MAX_BYTES=4_194_304, ID=/^[A-Za-z0-9_-]{1,128}$/, BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/;
@@ -23,7 +23,7 @@ function route(request){
   need(typeof request.url==='string'&&request.url.length<=4096&&!request.url.includes('\\'),'Invalid URL.');
   const url=new URL(request.url);
   if(url.pathname.startsWith('/.netlify/functions/history/'))url.pathname='/api/history/'+url.pathname.slice('/.netlify/functions/history/'.length);
-  const match=/^\/api\/history\/(coverage|blocks|transactions|search|block|transaction|address)(?:\/([^/]+))?$/.exec(url.pathname);
+  const match=/^\/api\/history\/(coverage|daily|blocks|transactions|search|block|transaction|address)(?:\/([^/]+))?$/.exec(url.pathname);
   if(!match)throw new RequestError(404,'Unknown history endpoint.');
   const [,kind,id]=match;
   need((id!==undefined)===['block','transaction','address'].includes(kind),'Invalid identifier.');
@@ -55,6 +55,8 @@ function stamp(body,source,selected,now,tipTimestamp=null){
   if(body?.coverage?.chain_id&&body.coverage.chain_id!==CHAIN)throw new BindingError('History body network mismatch');
   if(!Number.isSafeInteger(now)||now<0)throw new Error('Invalid clock');
   validateCoverage(body);
+  // The summary is checked whole here too: a wrong shape is unavailable, never passed on.
+  if(selected.kind==='daily'&&body.data!==null)validateDaily(body);
   body.coverage={...body.coverage,source,
     snapshot_tip_timestamp_ms:tipTimestamp,
     snapshot_age_ms:tipTimestamp===null?null:Math.max(0,now-tipTimestamp)};

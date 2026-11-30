@@ -67,6 +67,12 @@ function routeFor(url, basePath) {
   if (url.pathname !== basePath && !url.pathname.startsWith(basePath + '/')) throw new HttpError(404, 'unknown_route', 'Unknown history endpoint.');
   const path = url.pathname.slice(basePath.length);
   if (path.includes('%') || path.length > 256) invalid('Invalid endpoint path.');
+  if (path === '/daily') {
+    // Kept only by the live archive service. A stored snapshot has no summary, so it
+    // answers unavailable (before reading anything) rather than some other shape.
+    checkParams(url, []);
+    throw new HttpError(503, 'archive_unavailable', 'Daily summaries are not part of stored snapshots.');
+  }
   if (['/coverage', '/blocks', '/transactions', '/search'].includes(path)) {
     const kind = path.slice(1);
     checkParams(url, kind === 'search' ? ['q'] : kind === 'coverage' ? [] : ['cursor']);
