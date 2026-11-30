@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {NETWORKS} from '../src/network.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
 import {proxyResponse} from '../src/proxy.mjs';
-import {ID_ORDER, isCursorText, isTokenId, justBelow, searchText} from '../src/token-ids.mjs';
+import {ID_ORDER, TOP, TOP_RUN, isCursorText, isTokenId, justBelow, searchText, sortsBefore} from '../src/token-ids.mjs';
 
 const answer = (value, network, headers = {}) => new Response(JSON.stringify(value), {headers: {'x-xeris-network': network,
   ...(network === 'mainnet' ? {'x-xeris-chain-id': NETWORKS.mainnet.chainId} : {}), ...headers}});
@@ -44,32 +44,42 @@ function nodeAPI(network, routes, options = {}) {
   return {api, calls};
 }
 
-test('the ID just below each ID, at the "-" and first-character edges', () => {
+test('the cursor just below each ID leaves no room for another ID', () => {
   assert.equal(ID_ORDER, [...ID_ORDER].sort().join(''), 'the alphabet is in byte order');
-  assert.equal(justBelow('-'), null);
-  assert.equal(justBelow('a-'), 'a');
-  assert.equal(justBelow('a--'), 'a-');
-  assert.equal(justBelow('0'), '-' + 'z'.repeat(127));
-  assert.equal(justBelow('A'), '9' + 'z'.repeat(127));
-  assert.equal(justBelow('a'), '_' + 'z'.repeat(127));
-  assert.equal(justBelow('_'), 'Z' + 'z'.repeat(127));
-  assert.equal(justBelow('xeris_usdc'), 'xeris_usdb'.padEnd(128, 'z'));
-  assert.equal(justBelow('z'.repeat(128)), 'z'.repeat(127) + 'y');
+  const pad = TOP.repeat(TOP_RUN);
+  assert.equal(TOP, '\u{10FFFF}'); assert.equal(TOP_RUN, 32);
+  assert.equal(justBelow('-'), ',' + pad);
+  assert.equal(justBelow('a-'), 'a,' + pad);
+  assert.equal(justBelow('0'), '/' + pad);
+  assert.equal(justBelow('A'), '@' + pad);
+  assert.equal(justBelow('a'), '`' + pad);
+  assert.equal(justBelow('_'), '^' + pad);
+  assert.equal(justBelow('xeris_usdc'), 'xeris_usdb' + pad);
   for (const bad of ['', 'a b', 'a'.repeat(129), 'é', null]) assert.throws(() => justBelow(bad));
-  // Nothing in the alphabet sorts between an ID and the one just below it.
-  const sample = ['-', '0', '9', 'A', 'Z', '_', 'a', 'z', 'a-', 'a0', 'ab', 'lp_mvmnt_764612', 'z'.repeat(128)];
-  const all = [...new Set([...sample, ...sample.map(id => justBelow(id)).filter(Boolean)])].sort();
-  for (const id of sample) {
-    const below = justBelow(id);
-    if (below === null) assert.equal(all[0], id);
-    else { assert.ok(below < id); assert.equal(all[all.indexOf(id) - 1], below, id); }
+  for (const id of ['-', '0', '9', 'A', 'Z', '_', 'a', 'z', 'a-', 'a0', 'ab', 'lp_mvmnt_764612', 'z'.repeat(128)]) {
+    assert.ok(isCursorText(justBelow(id)), id); assert.ok(sortsBefore(justBelow(id), id), id);
   }
+  // The node does not keep IDs to the usual characters. An ID made to sit just under a token,
+  // whatever it is written with, sorts before the cursor, so the token is still the first row after it.
+  for (const [id, squatters] of [
+    ['xeris_usdc', ['xeris_usdb', 'xeris_usdb~', 'xeris_usdb{', 'xeris_usdb' + 'z'.repeat(300), 'xeris_usdb\u00e9', 'xeris_usdb\uffff', 'xeris_usdb\u{10FFFE}', 'xeris_usdb' + TOP.repeat(TOP_RUN - 1) + '~']],
+    ['abA', ['ab:', 'ab@', 'ab9zzz', 'ab@~~~', 'ab@' + TOP]],
+    ['a-', ['a', 'a ', 'a,', 'a,~', 'a+zzz']],
+    ['-', ['', ' ', ',', ',~~']]])
+    for (const squatter of squatters) assert.ok(sortsBefore(squatter, justBelow(id)), `${JSON.stringify(squatter)} would hide ${id}`);
+  // Only an ID that holds the whole run of the top character can sort in between.
+  const between = justBelow('xeris_usdc') + 'x';
+  assert.ok(sortsBefore(justBelow('xeris_usdc'), between)); assert.ok(sortsBefore(between, 'xeris_usdc'));
+  // The order is the order of the text's bytes, not of its UTF-16 units.
+  assert.equal(sortsBefore('\uffff', TOP), true); assert.equal('\uffff' < TOP, false);
+  assert.equal(sortsBefore('a', 'a'), false); assert.equal(sortsBefore('a', 'ab'), true); assert.equal(sortsBefore('b', 'ab'), false);
 });
 test('IDs, cursors and searched text each have their own rule', () => {
   assert.equal(isTokenId('lp_mvmnt_764612'), true);
   for (const bad of ['', 'a b', 'a/b', 'a'.repeat(129), 7]) assert.equal(isTokenId(bad), false);
-  for (const good of ['with space', '~!@#$%^&*()', 'a'.repeat(128), ' ']) assert.equal(isCursorText(good), true, good);
-  for (const bad of ['', 'a'.repeat(129), 'tab\there', 'café', 'new\nline', null]) assert.equal(isCursorText(bad), false);
+  // A cursor is the last ID of a page, and IDs may hold any text: refusing one would stop the list for everyone.
+  for (const good of ['with space', '~!@#$%^&*()', 'a'.repeat(256), ' ', 'café', 'ペペ', justBelow('z'.repeat(128))]) assert.equal(isCursorText(good), true, good);
+  for (const bad of ['', 'a'.repeat(257), 'tab\there', 'new\nline', 'del\u007f', 'c1\u0085', '\ud800', 'x\udc00', null]) assert.equal(isCursorText(bad), false);
   assert.equal(searchText('  $PEPE '), 'PEPE');
   assert.equal(searchText('ＰＥＰＥ'), 'PEPE');
   assert.equal(searchText('Wrapped XRS'), 'Wrapped XRS');
@@ -97,15 +107,59 @@ test('one Mainnet token is one read, found and not found, in registries of 5,000
     }
   }
 });
-test('the "-" ID is read from the start of the list, and an ID with "-" at its end from the shorter ID', async () => {
+test('IDs made of "-" are read like any other, one read each', async () => {
   const registry = fakeRegistry(4, {idOf: i => ['-', 'a', 'a-', 'a--'][i]});
   const {api, calls} = nodeAPI('mainnet', (path, query) => path === '/v2/tokens' ? registry.list(query) : null);
+  const pad = encodeURIComponent(TOP.repeat(TOP_RUN));
   assert.equal((await api.token('-')).token_id, '-');
-  assert.equal(calls.at(-1), '/v2/tokens?limit=1');
+  assert.equal(calls.at(-1), '/v2/tokens?limit=1&after=%2C' + pad);
   assert.equal((await api.token('a-')).token_id, 'a-');
-  assert.equal(calls.at(-1), '/v2/tokens?limit=1&after=a');
+  assert.equal(calls.at(-1), '/v2/tokens?limit=1&after=a%2C' + pad);
   assert.equal((await api.token('a--')).token_id, 'a--');
   assert.equal((await api.token('a')).token_id, 'a');
+  assert.equal(calls.filter(path => path.startsWith('/v2/tokens')).length, 4);
+});
+// A node that lists in the byte order of the IDs, whatever they are written with.
+function byteRegistry(ids) {
+  const sorted = [...ids].sort((a, b) => (a === b ? 0 : sortsBefore(a, b) ? -1 : 1));
+  return query => {
+    const after = query.get('after'), limit = Number(query.get('limit') || 100);
+    const rows = sorted.filter(id => after == null || sortsBefore(after, id)).slice(0, limit);
+    return {success: true, count: sorted.length, data: rows.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 9})), next_after: null};
+  };
+}
+test('an ID made to sit just under a token cannot hide it', async () => {
+  // Before the cursor was tightened, each of these rows was answered instead of the token after it,
+  // and the real token's page said "Token not found".
+  const ids = ['xeris_usdb', 'xeris_usdb~', 'xeris_usdb{squat', 'xeris_usdb\u00e9', 'xeris_usdb' + 'z'.repeat(200), 'xeris_usdc',
+    'xrs_nativ', 'xrs_nativd~', 'xrs_nativ`', 'xrs_native', 'abA', 'ab:', 'ab@~'];
+  const {api, calls} = nodeAPI('mainnet', (path, query) => path === '/v2/tokens' ? byteRegistry(ids)(query) : null);
+  for (const id of ['xeris_usdc', 'xrs_native', 'abA']) {
+    const before = calls.length;
+    assert.equal((await api.token(id)).token_id, id);
+    assert.equal(calls.length - before, 1, `${id} is one read`);
+  }
+  assert.equal(await api.token('xeris_usdd', {optional: true}), null);
+});
+test('an ID that holds the cursor itself is looked past, and a wall of them is never "no such token"', async () => {
+  const cursor = justBelow('xeris_usdc');
+  // Two such IDs: the token is found by one wider read from the same cursor.
+  const two = nodeAPI('mainnet', (path, query) => byteRegistry([cursor + 'a', cursor + 'b', 'xeris_usdc', 'xrs_native'])(query));
+  assert.equal((await two.api.token('xeris_usdc')).token_id, 'xeris_usdc');
+  assert.deepEqual(two.calls.filter(path => path.startsWith('/v2/tokens')).map(path => new URL(path, 'https://x.invalid').searchParams.get('limit')), ['1', '100']);
+  assert.equal(new URL(two.calls.at(-1), 'https://x.invalid').searchParams.get('after'), cursor);
+  // The token does not exist: the wider read reaches a row past where it would be.
+  const absent = nodeAPI('mainnet', (path, query) => byteRegistry([cursor + 'a', 'xrs_native'])(query));
+  assert.equal(await absent.api.token('xeris_usdc', {optional: true}), null);
+  // The list ends inside the gap: nothing more can follow, so the token does not exist.
+  const ends = nodeAPI('mainnet', (path, query) => byteRegistry([cursor + 'a'])(query));
+  assert.equal(await ends.api.token('xeris_usdc', {optional: true}), null);
+  // A hundred of them: the token may or may not follow, so the answer is unreadable, not "not found".
+  const wall = nodeAPI('mainnet', (path, query) => byteRegistry([...Array.from({length: 100}, (_, i) => cursor + String(i).padStart(3, '0')), 'xeris_usdc'])(query));
+  await assert.rejects(wall.api.token('xeris_usdc', {optional: true}), {code: 'INVALID_RESPONSE'});
+  // A wider answer that is not a list of rows is refused too.
+  const broken = nodeAPI('mainnet', (path, query) => query.get('limit') === '1' ? {success: true, data: [{token_id: cursor + 'a'}], next_after: null} : {success: true, data: [5]});
+  await assert.rejects(broken.api.token('xeris_usdc', {optional: true}), {code: 'INVALID_RESPONSE'});
 });
 test('an exact read that answers another order or a longer page still names only the token asked for', async () => {
   // The node ignores limit: the first row is still the one wanted.
@@ -180,10 +234,15 @@ test('an ID with a space as the next cursor pages on', async () => {
   assert.equal(target, 'https://mainnetrpc.xerisweb.com/v2/tokens?limit=2&after=odd%20id');
 });
 test('a repeated, empty or unprintable cursor stops the pager', async () => {
-  for (const next of ['same', '', 'tab\there', 'é', 5]) {
+  for (const next of ['same', '', 'tab\there', '\ud800', 'a'.repeat(257), 5]) {
     const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'x'}], next_after: next}));
     const result = await api.page('tokens', {after: 'same'});
     assert.equal(result.next, null, String(next)); assert.equal(result.stopped, true);
+  }
+  // An ID written with other letters is a cursor like any other: one such token must not end the list.
+  for (const next of ['é', 'ペペ', 'with space']) {
+    const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'x'}], next_after: next}));
+    assert.deepEqual(await api.page('tokens', {after: 'same'}).then(page => [page.next, page.stopped]), [next, false]);
   }
   // A cut whose last row is the cursor itself cannot advance.
   const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'b'}, {token_id: 'c'}], next_after: null}));
@@ -196,7 +255,7 @@ test('a repeated, empty or unprintable cursor stops the pager', async () => {
 });
 test('a page refuses a bad request and a bad answer', async () => {
   const {api, calls} = nodeAPI('mainnet', () => ({success: true, data: [1, 2]}));
-  for (const [kind, options] of [['blocks', {}], ['tokens', {limit: 0}], ['tokens', {limit: 101}], ['tokens', {after: ''}], ['tokens', {after: 'a'.repeat(129)}]])
+  for (const [kind, options] of [['blocks', {}], ['tokens', {limit: 0}], ['tokens', {limit: 101}], ['tokens', {after: ''}], ['tokens', {after: 'a'.repeat(257)}], ['tokens', {after: 'tab\there'}]])
     await assert.rejects(api.page(kind, options), {code: 'INVALID_REQUEST'});
   assert.equal(calls.length, 0);
   await assert.rejects(api.page('tokens'), {code: 'INVALID_RESPONSE'});

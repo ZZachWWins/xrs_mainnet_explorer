@@ -106,15 +106,17 @@ test('allowlisted RPC uses the actual root RPC endpoint and validates params', (
   assert.throws(() => routeRequest('/networks/mainnet/rpc', 'POST', JSON.stringify({jsonrpc: '2.0', id: 1, method: 'getSlot', params: ['other']})));
 });
 test('query bounds prevent unbounded pages or ambiguous fields', () => {
-  for (const query of ['limit=101', 'page_size=0', 'page=-1', 'page=1&page=2', 'q=<script>', 'after=' + 'a'.repeat(129), 'after=',
-    'after=tab%09id', 'after=caf%C3%A9', 'amount=18446744073709551616']) assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?' + query), query);
+  for (const query of ['limit=101', 'page_size=0', 'page=-1', 'page=1&page=2', 'q=<script>', 'after=' + 'a'.repeat(257), 'after=',
+    'after=tab%09id', 'after=line%0Abreak', 'after=c1%C2%85', 'amount=18446744073709551616']) assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?' + query), query);
   assert.match(routeRequest('/networks/mainnet/v2/tokens?limit=100&after=xrs_native').url, /limit=100&after=xrs_native$/);
 });
 test('a list cursor may be any printable text, sent on to the node in one spelling', () => {
   // Testnet has token IDs with spaces; one of them as a cursor must not stop a pager.
   for (const list of ['tokens', 'pools', 'contracts']) {
     for (const [query, sent] of [['limit=25&after=with%20space', 'limit=25&after=with%20space'], ['limit=25&after=with+space', 'limit=25&after=with%20space'],
-      ['limit=25&after=x%2Fy%26z', 'limit=25&after=x%2Fy%26z'], ['after=~%21', 'after=~!']])
+      ['limit=25&after=x%2Fy%26z', 'limit=25&after=x%2Fy%26z'], ['after=~%21', 'after=~!'],
+      // IDs are not kept to ASCII, and the cursor of an exact token read ends in U+10FFFF repeated.
+      ['limit=25&after=caf%C3%A9', 'limit=25&after=caf%C3%A9'], ['limit=1&after=xeris_usdb' + '%F4%8F%BF%BF'.repeat(32), 'limit=1&after=xeris_usdb' + '%F4%8F%BF%BF'.repeat(32)]])
       assert.equal(routeRequest(`/networks/mainnet/v2/${list}?${query}`).url, `https://mainnetrpc.xerisweb.com/v2/${list}?${sent}`, query);
   }
   // Every other identifier keeps the ID's characters.

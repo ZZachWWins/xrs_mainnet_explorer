@@ -1,6 +1,6 @@
 import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice} from './accounts.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
-import {isCursorText, isTokenId, justBelow, searchText} from './token-ids.mjs';
+import {isCursorText, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
 
 export class ExplorerError extends Error {
   constructor(message, {code = 'UNAVAILABLE', network, retryable = false, retryAfterMs = 0, status = null} = {}) {
@@ -377,18 +377,34 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       answer.next_after == null && total !== null && result.rows.length === total;
     return {rows: result.rows, next: result.next, total, complete, stopped: result.stopped};
   }
+  // How many rows are read past IDs that sit between an exact read's cursor and its token.
+  const EXACT_SCAN = 100;
   /** One token by its exact ID, in one read, or null when the network has no such token. */
   async function token(id, {optional = false} = {}) {
     // An ID the node's routes cannot carry (Testnet has some with spaces) is never looked up.
     if (!isTokenId(id)) return null;
-    const below = network === 'testnet' ? undefined : justBelow(id);
-    const path = network === 'testnet' ? `/v2/tokens?token_id=${encodeURIComponent(id)}`
-      : below === null ? '/v2/tokens?limit=1' : `/v2/tokens?limit=1&after=${encodeURIComponent(below)}`;
-    const answer = await read(path, optional ? {reportError: false} : {});
+    const options = optional ? {reportError: false} : {};
+    if (network === 'testnet') {
+      const answer = await read(`/v2/tokens?token_id=${encodeURIComponent(id)}`, options);
+      if (!Array.isArray(answer.data)) throw invalid();
+      return answer.data.find(row => plainObject(row) && row.token_id === id) ?? null;
+    }
+    // Mainnet: the first row after the cursor just below the ID is the token, or it does not exist.
+    const after = `&after=${encodeURIComponent(justBelow(id))}`;
+    const answer = await read(`/v2/tokens?limit=1${after}`, options);
     if (!Array.isArray(answer.data)) throw invalid();
-    // Mainnet: the first row after the ID just below is the token, or the token does not exist.
-    const row = network === 'testnet' ? answer.data.find(row => row?.token_id === id) : answer.data[0];
-    return plainObject(row) && row.token_id === id ? row : null;
+    const row = answer.data[0];
+    if (plainObject(row) && row.token_id === id) return row;
+    // A first row that sorts before the ID sits in the little room the cursor leaves (an ID made
+    // of the cursor's own padding). The token may still follow it, so the page of rows is read
+    // before anything is called missing; a wall of such rows is an unreadable answer, not "no such token".
+    if (!plainObject(row) || typeof row.token_id !== 'string' || !sortsBefore(row.token_id, id)) return null;
+    const wide = await read(`/v2/tokens?limit=${EXACT_SCAN}${after}`, options);
+    if (!Array.isArray(wide.data) || !wide.data.every(entry => plainObject(entry) && typeof entry.token_id === 'string')) throw invalid();
+    const found = wide.data.find(entry => entry.token_id === id);
+    if (found) return found;
+    if (wide.data.length < EXACT_SCAN || wide.data.some(entry => !sortsBefore(entry.token_id, id))) return null;
+    throw invalid();
   }
   // Symbols and decimals seen in this visit. A token's symbol and decimals do not change.
   const metaSeen = new Map();
