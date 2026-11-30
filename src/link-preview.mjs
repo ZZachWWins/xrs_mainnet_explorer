@@ -13,6 +13,8 @@ export const DEFAULT_TITLE = 'Xeris Explorer';
 export const DEFAULT_DESCRIPTION = 'Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens.';
 // The names the footer switch uses (src/network.mjs); a test keeps the two equal.
 export const NETWORK_NAMES = Object.freeze({mainnet: 'Mainnet Beta', testnet: 'Testnet'});
+// The network an address without ?network shows (src/network.mjs); a test keeps the two equal.
+export const DEFAULT_NETWORK = 'mainnet';
 // The page addresses the Edge Function is declared for in netlify.toml (a test keeps the
 // two lists equal). A "*" stands for exactly one identifier.
 export const PREVIEW_PATHS = Object.freeze(['/', '/transactions', '/history/blocks', '/balances', '/tokens', '/pools', '/contracts', '/validators',
@@ -80,7 +82,7 @@ function parse(input) {
   if (/[^A-Za-z0-9_\-/]/.test(pathname)) return null;
   const networks = url.searchParams.getAll('network');
   if (networks.length > 1 || (networks.length === 1 && !Object.hasOwn(NETWORK_NAMES, networks[0]))) return null;
-  const network = networks[0] ?? 'mainnet';
+  const network = networks[0] ?? DEFAULT_NETWORK;
   if (pathname === '/' || Object.hasOwn(LISTS, pathname)) return {network, pathname, page: pathname};
   const match = /^\/(account|tx|block|token|contract|validator)\/([^/]+)$/.exec(pathname);
   if (!match || !DETAILS[match[1]].valid(match[2])) return null;
@@ -107,7 +109,7 @@ export function previewFor(url) {
 /** The address a shared link should settle on: the public site, the page and the network if it is not the default. */
 export function canonicalUrl(url) {
   const found = parse(url);
-  return found ? SITE_ORIGIN + found.pathname + (found.network === 'testnet' ? '?network=testnet' : '') : null;
+  return found ? SITE_ORIGIN + found.pathname + (found.network === DEFAULT_NETWORK ? '' : '?network=' + found.network) : null;
 }
 
 /** Text made safe for an HTML attribute or element. Control characters are dropped. */

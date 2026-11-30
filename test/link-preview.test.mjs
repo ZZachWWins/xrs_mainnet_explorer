@@ -9,9 +9,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {previewFor, rewriteHead, canonicalUrl, escapeHTML, SITE_ORIGIN, DEFAULT_TITLE, DEFAULT_DESCRIPTION, NETWORK_NAMES, PREVIEW_PATHS,
-  MAX_PAGE_BYTES} from '../src/link-preview.mjs';
+  MAX_PAGE_BYTES, DEFAULT_NETWORK} from '../src/link-preview.mjs';
 import linkPreview, {createLinkPreview} from '../netlify/edge-functions/link-preview.js';
-import {NETWORKS} from '../src/network.mjs';
+import {NETWORKS, DEFAULT_NETWORK as PAGE_DEFAULT_NETWORK} from '../src/network.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = 'https://explorer.example';
@@ -74,6 +74,8 @@ test('?network=testnet says Testnet, and ?network=mainnet is the same as no choi
   assert.deepEqual(previewFor(at('/tx/' + SIGNATURE + '?network=mainnet')), previewFor(at('/tx/' + SIGNATURE)));
   // The names are the ones the footer switch shows.
   assert.deepEqual(NETWORK_NAMES, Object.fromEntries(Object.entries(NETWORKS).map(([key, value]) => [key, value.name])));
+  // An address without ?network shows the page's default network, so the preview names the same one.
+  assert.equal(DEFAULT_NETWORK, PAGE_DEFAULT_NETWORK);
 });
 
 test('an address that is not exactly an explorer page gets no preview, so the defaults stand', () => {
@@ -157,7 +159,8 @@ test('rewriteHead is a no-op on a page without every marker exactly once, and on
 const html = (body = PAGE, init = {}) => new Response(body, {status: 200, ...init, headers: {'content-type': 'text/html; charset=UTF-8', ...init.headers}});
 function context(response) {
   const calls = [];
-  return {calls, next: async () => { calls.push('next'); return typeof response === 'function' ? response() : response; }};
+  const requests = [];
+  return {calls, requests, next: async request => { calls.push('next'); requests.push(request); return typeof response === 'function' ? response() : response; }};
 }
 const request = (path, init) => new Request(at(path), init);
 
@@ -175,6 +178,25 @@ test('the Edge Function writes the preview into the page and keeps every header 
   const text = await response.text();
   assert.match(text, /<title data-preview="title">Wallet 8TfDYQe6…Ar8Tj · Xeris Explorer<\/title>/);
   assert.equal(text, rewriteHead(PAGE, previewFor(at('/account/' + WALLET)), at('/account/' + WALLET)));
+});
+
+test('a crawler that asks for part of the page is sent the whole page with the preview written in', async () => {
+  const path = '/account/' + WALLET;
+  const ctx = context(html());
+  const response = await linkPreview(request(path, {headers: {range: 'bytes=0-524287', 'if-range': '"abc"', 'user-agent': 'facebookexternalhit/1.1'}}), ctx);
+  assert.equal(ctx.requests.length, 1);
+  const sent = ctx.requests[0];
+  assert.equal(sent.headers.get('range'), null);
+  assert.equal(sent.headers.get('if-range'), null);
+  assert.equal(sent.headers.get('user-agent'), 'facebookexternalhit/1.1');
+  assert.equal(sent.url, at(path));
+  assert.equal(sent.method, 'GET');
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), rewriteHead(PAGE, previewFor(at(path)), at(path)));
+  // Without a Range header the request reaches the site exactly as it came.
+  const plain = context(html()), original = request(path);
+  await linkPreview(original, plain);
+  assert.equal(plain.requests[0], original);
 });
 
 test('the Edge Function leaves an address that does not validate to the site without fetching the page', async () => {

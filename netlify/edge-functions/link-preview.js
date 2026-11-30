@@ -31,6 +31,19 @@ async function smallText(response, limit) {
   try { return new TextDecoder('utf-8', {fatal: true}).decode(bytes); } catch { return null; }
 }
 
+/**
+ * The request as it should reach the site. Some crawlers (Facebook's among them) ask for
+ * only the first part of a page with a Range header, and the answer would be a 206 that is
+ * passed on without the preview; the page is small, so the whole of it is asked for instead.
+ */
+function wholePage(request) {
+  if (!request.headers.has('range') && !request.headers.has('if-range')) return request;
+  const headers = new Headers(request.headers);
+  headers.delete('range');
+  headers.delete('if-range');
+  return new Request(request, {headers});
+}
+
 export function createLinkPreview({maxBytes = MAX_PAGE_BYTES} = {}) {
   return async function linkPreview(request, context) {
     let preview = null;
@@ -39,7 +52,7 @@ export function createLinkPreview({maxBytes = MAX_PAGE_BYTES} = {}) {
     if (!preview) return;
     let response;
     // If the site's own answer cannot be fetched here, the request is handed back to the site.
-    try { response = await context.next(); } catch { return; }
+    try { response = await context.next(wholePage(request)); } catch { return; }
     try {
       const type = response.headers.get('content-type') || '';
       const encoding = (response.headers.get('content-encoding') || 'identity').toLowerCase();
