@@ -317,6 +317,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const shared=attempt(()=>amounts.sharedSymbols(wanted.map(id=>metaReader.known(id)).filter(Boolean)));
     return(units,token)=>attempt(()=>amounts.tokenAmount(units,token,metaReader.known(token),{network:tokenNetwork,shared}));
   }
+  // The token-amounts module's shortTokenId rule, for the moments that module is not loaded (or never loads).
+  const shortId=id=>id.length>28?id.slice(0,19)+'…'+id.slice(-8):id;
   const groupDigits=digits=>String(digits).replace(/\B(?=(\d{3})+(?!\d))/g,',');
   /**
    * A token amount. Written as whole tokens: the figure (its full value in the title when it was cut to 4
@@ -333,7 +335,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(!value||value.kind!=='tokens'){
       const raw=units==='1'?'1 raw unit':`${groupDigits(units)} raw units`;
       return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},figure(shown(raw),{className:stack?'activity-amount-xrs':undefined}),
-        token&&SAFE_ID.test(token)?quiet('id',idLink(value?.idText||token,{className:'token-amount-id','aria-label':token})):null);
+        token&&SAFE_ID.test(token)?quiet('id',idLink(value?.idText||shortId(token),{className:'token-amount-id','aria-label':token})):null);
     }
     const name=value.symbol!==null
       ?idLink(value.symbol,{className:'token-amount-symbol','aria-label':`${value.symbol} ${token}`})

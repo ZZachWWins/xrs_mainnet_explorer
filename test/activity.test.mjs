@@ -827,3 +827,22 @@ test('a result that names no token takes the transaction’s token only when eve
     assert.deepEqual(cells, ['3,200,000 raw units'], 'one result of a transaction that moves two tokens is never written in either token');
   } finally { ui.dispose(); }
 });
+
+test('while the token module has not loaded, or never loads, a raw amount shows the token’s ID shortened', async () => {
+  const long = 'launch_' + 'q'.repeat(100);
+  const tx = archived(1, 990, {type: 'token_transfer', from: OTHER, to: WALLET, amount: '1000000'});
+  tx.instructions[0].decoded.token_id = long;
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async () => new Map()};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient([tx]),
+      {api, importModule: async () => { throw Error('offline'); }, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const cell = find(find(await ui.ready(), n => n.type === 'tr')[1], n => n.props?.['data-label'] === 'Amount')[0];
+    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), `1,000,000 raw units launch_qqqqqqqqqqqq…qqqqqqqq`);
+    const id = find(cell, n => n.type === 'Link')[0];
+    assert.deepEqual([id.props.to, id.props.title, id.props['aria-label']], ['/token/' + long, long, long], 'the full ID stays in the link, its title and its name');
+  } finally { ui.dispose(); }
+});
+
