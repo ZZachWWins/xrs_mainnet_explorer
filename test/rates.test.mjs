@@ -323,10 +323,10 @@ test('the client asks only its own origin, sends no credentials and returns chec
   assert.deepEqual(JSON.parse(storage.values.get(KEY)), {base: 'USD', as_of: '2026-11-30', rates: rates.rates, observed_at_ms: NOON, stale: false});
   // Each load asks again, and the direct function route can be used instead.
   await client.load(); assert.equal(calls.length, 2);
-  const direct = createRatesClient({fetchImpl: async path => { calls.push({path}); return reply(DOCUMENT, {type: 'application/json'}); }, path: '/.netlify/functions/rates', storageKey: 'other'});
+  const direct = createRatesClient({fetchImpl: async path => { calls.push({path}); return reply(DOCUMENT, {type: 'application/json'}); }, path: '/.netlify/functions/rates', storageKey: 'other', now: () => NOON});
   assert.deepEqual(await direct.load(), NORMAL); assert.equal(calls.at(-1).path, '/.netlify/functions/rates');
   // When the function itself is serving kept rates, the reader is told so too.
-  assert.deepEqual(await createRatesClient({fetchImpl: page({...DOCUMENT, stale: true})}).load(), {...NORMAL, stale: true});
+  assert.deepEqual(await createRatesClient({fetchImpl: page({...DOCUMENT, stale: true}), now: () => NOON}).load(), {...NORMAL, stale: true});
 });
 
 test('when the request fails, the last good rates are returned marked stale, for at most seven days', async () => {
@@ -406,8 +406,8 @@ test('load never rejects, whatever the network, the answer or storage does', asy
   for (const [index, fetchImpl] of answers.entries()) assert.equal(await createRatesClient({fetchImpl, timeoutMs: 5, now: () => NOON}).load(), null, 'answer ' + index);
   assert.equal(large.cancelled, true); assert.equal(cancelled.cancelled, true); assert.equal(stalled.signal.aborted, true);
   // Exactly at the 256 KiB bound is still read.
-  assert.deepEqual(await createRatesClient({fetchImpl: async () => sized(262_144, DOCUMENT)}).load(), NORMAL);
-  assert.deepEqual(await createRatesClient({fetchImpl: async () => reply(DOCUMENT, {headers: {'content-length': '262144'}})}).load(), NORMAL);
+  assert.deepEqual(await createRatesClient({fetchImpl: async () => sized(262_144, DOCUMENT), now: () => NOON}).load(), NORMAL);
+  assert.deepEqual(await createRatesClient({fetchImpl: async () => reply(DOCUMENT, {headers: {'content-length': '262144'}}), now: () => NOON}).load(), NORMAL);
   // Storage that throws (private mode, blocked site data, quota) costs only the fallback.
   const broken = {getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('QuotaExceededError'); }, removeItem() { throw new Error('SecurityError'); }};
   assert.equal(await createRatesClient({fetchImpl: offline, storage: broken, now: () => NOON}).load(), null);

@@ -6,7 +6,7 @@ const CORE_DEADLINE_MS = 20_000;
 const BUNDLE_DEADLINE_MS = 30_000;
 // The bundle waits at most this long for the optional layer; a later module still
 // upgrades the views (see experience.mjs).
-const EXPERIENCE_WAIT_MS = 300;
+const EXPERIENCE_WAIT_MS = 300, LANGUAGE_WAIT_MS = 1500;
 // The network buttons work before any other module has loaded, so the two names
 // are known here too (network.mjs holds their details).
 const NETWORK_NAMES = Object.freeze(['mainnet', 'testnet']);
@@ -47,9 +47,27 @@ export function showStartupFailure({document, location}) {
   const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Refresh';
   button.addEventListener('click', () => location.reload());
   panel.append(heading, button);
+  // The loader that held the polite status is about to go: the failure is announced, and the keyboard lands on it.
+  panel.setAttribute('role', 'alert');
+  const lost = !document.activeElement || document.activeElement === document.body || document.activeElement === startup;
   root.replaceChildren(panel); root.setAttribute('aria-busy', 'false');
   if (startup) startup.hidden = true;
+  const skip = document.getElementById('skip-to-content');
+  if (skip) skip.href = '#explorer-content';
+  if (lost) try { panel.focus({preventScroll: true}); } catch { /* focus is a nicety */ }
   return panel;
+}
+
+/**
+ * Whether the page will be read in English: the language the reader chose here, else the
+ * browser's. Anything unreadable counts as English, which needs no catalog.
+ */
+export function readsEnglish({storage = null, navigator = null} = {}) {
+  try {
+    const chosen = storage?.getItem?.('xeris:explorer:language');
+    const wanted = typeof chosen === 'string' && chosen ? chosen : navigator?.languages?.[0] || navigator?.language || 'en';
+    return /^en(?:-|$)/i.test(String(wanted));
+  } catch { return true; }
 }
 
 // The Network page's own modules (its charts and live figures) are fetched only when the
@@ -148,7 +166,9 @@ const startup = document.getElementById('startup-loader');
 const root = document.getElementById('root');
 const skipLink = document.getElementById('skip-to-content');
 const finishStartup = () => {
-  const restoreFocus = document.activeElement === startup;
+  // Focus that was on the loader, or was lost when a panel it sat in was replaced, goes to the new content.
+  const active = document.activeElement;
+  const restoreFocus = active === startup || active === document.body || !active || active.isConnected === false;
   startup.hidden = true; root.setAttribute('aria-busy', 'false');
   const content = document.getElementById('explorer-content');
   if (content) {
@@ -291,9 +311,9 @@ if (network) {
     if (recent.length) {
       const section = document.createElement('section'), title = document.createElement('h2'), list = document.createElement('ol');
       title.textContent = 'Last verified blocks'; list.className = 'archive-blocks';
-      for (const block of recent) { const item = document.createElement('li'), link = document.createElement('a'), count = document.createElement('span');
+      for (const block of recent) { const item = document.createElement('li'), link = document.createElement('a'), held = document.createElement('span');
         link.href = networkLink(`/history/block/${block.slot}`, network, location.href); link.textContent = `Block ${count(block.slot)}`;
-        count.textContent = `${count(block.transaction_count)} transactions`; item.append(link, count); list.append(item); }
+        held.textContent = `${count(block.transaction_count)} transactions`; item.append(link, held); list.append(item); }
       section.append(title, list); panel.append(section);
     }
     archiveMounted = true; connectionPanel = connectionButton = connectionMessage = null; fallbackPanel = panel;
@@ -316,7 +336,9 @@ if (network) {
   // renders exactly as before while one is missing.
   const tagApi = Object.freeze({...api,
     validators: options => quietly('/v2/validators', () => api.validators(options)),
-    pools: options => quietly('/v2/pools', () => api.pools(options))});
+    pools: options => quietly('/v2/pools', () => api.pools(options)),
+    // The price in the top bar is an extra: when its read fails, the page's own data is no older for it.
+    accountPrice: () => quietly('/market/supply', () => api.accountPrice())});
   let experience = null;
   try {
     experience = startExperience({api: tagApi, network, document, location, networkLink: href => networkLink(href, network, location.href),
@@ -327,9 +349,11 @@ if (network) {
   window.XerisExplorerKit = kitFor;
   // The compiled views draw their figures through this (see ui_numbers.py); without it they draw them as before.
   window.XerisExplorerNumbers = experience?.numbers || null;
+  // An English page needs no catalog, so it waits only a moment for the optional modules. A reader of another
+  // language waits a little longer for their catalog, so the page is not drawn in English and then drawn again.
   const experienceReady = new Promise(resolve => {
-    setTimeout(resolve, EXPERIENCE_WAIT_MS);
-    Promise.resolve(experience?.ready).then(resolve, resolve);
+    setTimeout(resolve, readsEnglish({storage: timeStorage, navigator: globalThis.navigator}) ? EXPERIENCE_WAIT_MS : LANGUAGE_WAIT_MS);
+    Promise.resolve(experience?.ready).then(() => Promise.resolve(experience?.i18n?.ready)).then(resolve, resolve);
   });
   window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes, kit: kitFor(React)});
   // The Network page, loaded on first use (and at once when the visit starts on it).

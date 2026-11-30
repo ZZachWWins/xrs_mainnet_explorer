@@ -64,6 +64,8 @@
 .network-table-wrap{margin:0 -12px}
 .network-table{width:100%;border-collapse:collapse;color:var(--x-text-body);font:400 15px/1.45 Inter,system-ui,sans-serif}
 #root .network-table th,#root .network-table td,.network-table th,.network-table td{padding:6px 12px;border-bottom:1px solid var(--x-border-soft);text-align:start;vertical-align:middle;text-transform:none;letter-spacing:0}
+/* One divider color across the whole row, in both themes (the compiled styles give data cells their own). */
+#root .network-table tbody th,#root .network-table tbody td{border-bottom-color:var(--x-border-soft)!important}
 #root .network-table tbody tr:last-child>*,.network-table tbody tr:last-child>*{border-bottom:0}
 #root .network-table thead th,.network-table thead th{padding-block:10px;color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif;white-space:nowrap}
 #root .network-table tbody th,.network-table tbody th{color:var(--x-text);font-weight:500}
@@ -75,7 +77,7 @@
 .network-address{font:500 14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
 .network-money{display:inline-flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
 .network-money .fiat-secondary{color:var(--x-text-dim);font-size:13px}
-.network-meter-row{display:grid;grid-template-columns:minmax(72px,140px) 3.5em 3em;align-items:center;gap:12px}
+.network-meter-row{display:grid;grid-template-columns:minmax(72px,1fr) 3.5em 3em;align-items:center;gap:12px}
 /* A thin bar is square at both ends: a corner as large as half its height would draw a round cap. */
 .network-meter{display:block;height:8px;overflow:hidden;background:var(--x-chart-grid)}
 .network-meter-fill{display:block;height:100%;background:var(--chart-ink)}
@@ -114,8 +116,6 @@
   #root .network-table .is-numeric,.network-table .is-numeric{text-align:start}
   .network-table td[data-label]::before{content:attr(data-label);display:block;margin:0 0 2px;color:var(--x-text-dim);font:400 13px/1.4 Inter,system-ui,sans-serif}
   .network-table td.is-wide{grid-column:1/-1}
-  /* The last cell already says "Producing" or "No blocks in this range": its heading above it would only repeat it. */
-  .network-table td.is-producing[data-label]::before,.network-table td.is-idle[data-label]::before{display:none}
   .network-money{align-items:flex-start}
   #root .network-table td .network-link{min-height:0}
 }

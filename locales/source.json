@@ -368,6 +368,7 @@
     "Loading the full history…",
     "Loading the latest blocks…",
     "Loading the network page…",
+    "Loading the watchlist…",
     "Loading this wallet’s transactions…",
     "Loading token details...",
     "Loading tokens…",
@@ -376,6 +377,7 @@
     "Loading transactions…",
     "Loading transaction…",
     "Loading validators…",
+    "Loading validator…",
     "Loading wallets…",
     "Loading…",
     "Locked",
@@ -489,6 +491,7 @@
     "Other",
     "Others",
     "Out",
+    "Out of 1 day",
     "Outcome",
     "Over the last minute",
     "Overview",
@@ -632,6 +635,7 @@
     "Singapore Dollar",
     "Skip to explorer content",
     "Slot",
+    "So far today",
     "Solana",
     "Some newer transactions are not listed yet.",
     "Some of its actions went through and others failed.",
@@ -789,6 +793,7 @@
     "Transactions per day, newest first",
     "Transactions per second",
     "Transactions table",
+    "Transactions today",
     "Transactions, newest first",
     "Transfer",
     "Transfer Information",
@@ -1255,6 +1260,11 @@
       "match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$",
       "example": "3 received · 55 sent",
       "replace": "$1 received · $2 sent"
+    },
+    {
+      "match": "^Out of (\\d[\\d.,’' ]*) days$",
+      "example": "Out of 6 days",
+      "replace": "Out of $1 days"
     },
     {
       "match": "^(\\d[\\d.,’' ]*) days$",

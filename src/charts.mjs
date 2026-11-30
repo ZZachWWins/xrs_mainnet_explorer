@@ -830,7 +830,7 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
    *   The same numbers as the chart, newest first; at most the newest 50 rows are shown.
    * @param {*} props.children The chart.
    */
-  function ChartFrame({title = '', level = 2, summary = null, ranges = null, range = null, onRange, table = null, children = null, className = ''} = {}) {
+  function ChartFrame({title = '', level = 2, summary = null, ranges = null, range = null, onRange, table = null, children = null, className = '', titleHint = null} = {}) {
     const [showTable, setShowTable] = React.useState(false);
     const id = useStableId('chart-frame');
     const choices = (Array.isArray(ranges) ? ranges : []).filter(choice => choice && choice.key != null);
@@ -839,7 +839,8 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     return h('section', {className: 'chart-frame' + (typeof className === 'string' && className ? ' ' + className : ''), 'aria-labelledby': id + '-title'},
       h('div', {className: 'chart-frame-head'},
         h('div', {className: 'chart-frame-text'},
-          h(level === 3 ? 'h3' : 'h2', {className: 'chart-title', id: id + '-title'}, say(title)),
+          // The explanation bubble sits beside the heading, not inside it, so the heading's own name stays the title alone.
+          h('div', {className: 'chart-title-row'}, h(level === 3 ? 'h3' : 'h2', {className: 'chart-title', id: id + '-title'}, say(title)), titleHint ?? null),
           summary ? h('p', {className: 'chart-summary'}, words(summary)) : null),
         h('div', {className: 'chart-controls'},
           choices.length ? h('div', {className: 'chart-ranges', role: 'group', 'aria-label': say('Range')}, ...choices.map(choice =>

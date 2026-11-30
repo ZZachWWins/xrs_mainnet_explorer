@@ -48,6 +48,7 @@ const NUMBER = "(\\d[\\d.,’' ]*)";
 const PHRASES = [
   {match: `^${NUMBER} received · ${NUMBER} sent$`, example: '3 received · 55 sent', replace: '$1 erhalten · $2 gesendet'},
   {match: `^${NUMBER} days$`, example: '6 days', replace: '$1 Tage'},
+  {match: `^Out of ${NUMBER} days$`, example: 'Out of 6 days', replace: 'Von $1 Tagen'},
   {match: '^Since (.+)$', example: 'Since Nov 26, 2026', replace: 'Seit $1'},
   {match: `^${NUMBER} transfers$`, example: '2 transfers', replace: '$1 Überweisungen'},
   {match: `^${NUMBER} transactions$`, example: '26 transactions', replace: '$1 Transaktionen'},
@@ -175,8 +176,12 @@ test('received and sent share one axis around a zero line', () => {
   const layout = flowLayout(groups, {width: 600, height: 280, formatY: value => value + ' XRS', formatX: group => 'd' + group.start / DAY});
   const {plot, zero, bars} = layout;
   assert.ok(zero > plot.top && zero < plot.bottom, 'the zero line is inside the plot');
-  // The larger side ends on a tick; the smaller side only gets the room its longest bar needs.
-  assert.equal(layout.yTicks.at(-1).y, plot.top);
+  // The larger side reaches its top tick and leaves a line of room above it for the bar's amount;
+  // the smaller side only gets the room its longest bar needs.
+  assert.ok(layout.yTicks.at(-1).y - plot.top >= 16 && layout.yTicks.at(-1).y - plot.top < 60);
+  // With room beside its neighbours, each bar end says its amount: the small sends can be read beside the large receipt.
+  assert.deepEqual(bars.map(bar => [bar.inText?.text ?? null, bar.outText?.text ?? null]), [['100 XRS', null], [null, '15 XRS'], ['1 XRS', '20 XRS']]);
+  assert.ok(bars[0].inText.y > plot.top && bars[2].outText.y <= plot.bottom + 2, 'the amounts stay inside the plot');
   assert.ok(plot.bottom - zero < (zero - plot.top) / 2);
   assert.ok(layout.yTicks.every(tick => tick.value >= 0), 'no tick is invented below a short side');
   assert.equal(layout.yTicks.find(tick => tick.value === 0).y, zero);
@@ -193,6 +198,8 @@ test('received and sent share one axis around a zero line', () => {
   // Many narrow bars: the newest always has a label and labels never crowd.
   const many = flowLayout(Array.from({length: 90}, (_, i) => ({start: i * DAY, inRaw: xrs(1), outRaw: '0'})), {width: 400, formatX: () => 'x'});
   assert.equal(many.bars.at(-1).label, 'x'); assert.ok(many.bars.filter(bar => bar.label !== null).length <= 8);
+  // Narrow bars carry no amounts (the tooltip has them), and then the larger side ends on its tick.
+  assert.ok(many.bars.every(bar => bar.inText === null && bar.outText === null)); assert.equal(many.yTicks.at(-1).y, many.plot.top);
   assert.deepEqual(flowLayout(null).bars, []);
   assert.equal(hangingBarPath(0, 10, 0, 5), ''); assert.match(hangingBarPath(0, 10, 20, 30), /^M0,10V36A4,4 0 0 0 4,40H16A4,4 0 0 0 20,36V10Z$/);
 });
@@ -249,7 +256,7 @@ test('the figures, the balance line and the lists match the wallet’s own trans
     // A young wallet opens on all of its history.
     assert.equal(button(tree, 'All').props['aria-pressed'], true);
     assert.deepEqual(find(tree, withClass('wallet-figures'))[0].children.map(clean),
-      ['Lifetime transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4', 'Longest streak 2 days Nov 26 – Nov 27']);
+      ['Lifetime transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4 Out of 5 days', 'Longest streak 2 days Nov 26 – Nov 27']);
     // The balance box is there because the transfers account for the balance; its table ends on the current balance.
     const expected = walletInsights({rows: HISTORY, times: slot => TIMES.get(slot), wallet: WALLET, balanceRaw: BALANCE, now: NOW, timeZone: 'UTC', range: 'all'});
     assert.equal(expected.balance.status, 'ready'); assert.equal(expected.balance.points.at(-1).balanceRaw, BALANCE);
@@ -786,5 +793,29 @@ test('a history cut to its newest part draws only the days it covers, and leaves
     // The same rows as a whole history behave as before.
     const whole = walletInsights({rows: rows.slice(0, 300), times: slot => known.get(slot) ?? null, wallet: WALLET, balanceRaw: xrs(5000), now: NOW, timeZone: 'UTC', range: 90});
     assert.equal(whole.range.days, 90); assert.equal(whole.balance.points[0].signature, null);
+  } finally { ui.dispose(); }
+});
+
+test('the tiles and the chart headings carry their explanation bubbles', async () => {
+  const asked = [];
+  const ui = mount(React => {
+    const mark = id => { asked.push(id); return React.createElement('span', {className: 'glossary-hint', 'data-id': id}); };
+    const views = createWalletViews(React, {
+      kit: {t: value => value, Term: ({id, children}) => [children, mark(id)], Hint: ({id}) => mark(id), i18n: {locale: () => 'en-US'}},
+      link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
+      feedFor: () => ({page: async () => ({rows: HISTORY, mode: 'archive', hasNext: false})}), collect: collectActivity,
+      times: createBlockTimes({minIntervalMs: 0, sleep: async () => {}, retryMs: 0, readers: [async slot => TIMES.get(slot) ?? null]}), now: () => NOW, timeZone: 'UTC',
+      api: {account: async () => ({balance: BALANCE})}, wait: () => 0, cancel: () => {}});
+    return () => React.createElement(views.WalletCharts, {address: WALLET});
+  });
+  try {
+    const tree = await ui.ready(12);
+    for (const id of ['lifetime-transactions', 'active-for', 'days-active', 'longest-streak', 'balance-history', 'xrs-in-out', 'activity-calendar']) assert.ok(asked.includes(id), id);
+    // A chart's bubble sits beside its heading, never inside it: the heading stays the chart's own name.
+    for (const row of find(tree, withClass('chart-title-row'))) {
+      assert.equal(find(row.children[0], withClass('glossary-hint')).length, 0);
+      assert.equal(find(row, withClass('glossary-hint')).length, 1);
+    }
+    assert.equal(find(tree, withClass('chart-title-row')).length, 3);
   } finally { ui.dispose(); }
 });

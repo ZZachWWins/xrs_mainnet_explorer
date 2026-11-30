@@ -364,6 +364,11 @@ html #network-freshness:empty{display:none}
 @media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
 @media(max-width:480px){.footer-network{padding:20px 12px}}
 
+/* Japanese has no spaces to break at: where the browser can, a line breaks between phrases, never inside a word
+   or a date, and a long-vowel mark never starts a line. Range buttons keep each label on one line. */
+html:lang(ja) body{line-break:strict;word-break:auto-phrase}
+html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-filter{white-space:nowrap}
+
 /* The headings every page shares (src/page-kit.mjs): one for a list page, one for a record's
    page. They sit on the page's own left edge, the same line the logo and the footer start on. */
 :root{--x-gutter:40px}
@@ -1066,6 +1071,8 @@ html[data-theme="light"]{
   background:var(--x-chart-surface);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .chart-frame-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 20px;margin:0 0 14px}
 .chart-frame-text{min-width:0;flex:1 1 260px}
+/* A chart's heading and the "?" that explains it, side by side. */
+.chart-title-row{display:flex;align-items:center;gap:2px;min-width:0}
 #root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 #root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
 .chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}
@@ -1237,6 +1244,8 @@ html[data-theme="light"]{
 .network-table-wrap{margin:0 -12px}
 .network-table{width:100%;border-collapse:collapse;color:var(--x-text-body);font:400 15px/1.45 Inter,system-ui,sans-serif}
 #root .network-table th,#root .network-table td,.network-table th,.network-table td{padding:6px 12px;border-bottom:1px solid var(--x-border-soft);text-align:start;vertical-align:middle;text-transform:none;letter-spacing:0}
+/* One divider color across the whole row, in both themes (the compiled styles give data cells their own). */
+#root .network-table tbody th,#root .network-table tbody td{border-bottom-color:var(--x-border-soft)!important}
 #root .network-table tbody tr:last-child>*,.network-table tbody tr:last-child>*{border-bottom:0}
 #root .network-table thead th,.network-table thead th{padding-block:10px;color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif;white-space:nowrap}
 #root .network-table tbody th,.network-table tbody th{color:var(--x-text);font-weight:500}
@@ -1248,7 +1257,7 @@ html[data-theme="light"]{
 .network-address{font:500 14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
 .network-money{display:inline-flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
 .network-money .fiat-secondary{color:var(--x-text-dim);font-size:13px}
-.network-meter-row{display:grid;grid-template-columns:minmax(72px,140px) 3.5em 3em;align-items:center;gap:12px}
+.network-meter-row{display:grid;grid-template-columns:minmax(72px,1fr) 3.5em 3em;align-items:center;gap:12px}
 /* A thin bar is square at both ends: a corner as large as half its height would draw a round cap. */
 .network-meter{display:block;height:8px;overflow:hidden;background:var(--x-chart-grid)}
 .network-meter-fill{display:block;height:100%;background:var(--chart-ink)}
@@ -1287,8 +1296,6 @@ html[data-theme="light"]{
   #root .network-table .is-numeric,.network-table .is-numeric{text-align:start}
   .network-table td[data-label]::before{content:attr(data-label);display:block;margin:0 0 2px;color:var(--x-text-dim);font:400 13px/1.4 Inter,system-ui,sans-serif}
   .network-table td.is-wide{grid-column:1/-1}
-  /* The last cell already says "Producing" or "No blocks in this range": its heading above it would only repeat it. */
-  .network-table td.is-producing[data-label]::before,.network-table td.is-idle[data-label]::before{display:none}
   .network-money{align-items:flex-start}
   #root .network-table td .network-link{min-height:0}
 }
@@ -1371,6 +1378,7 @@ html[data-theme="light"]{
 @media(min-width:1100px){.wallet-flow-row{grid-template-columns:minmax(0,2fr) minmax(320px,1fr)}}
 /* In the narrow box the table button stays beside the heading; the sentence under it wraps instead. */
 .wallet-flow-row .chart-frame-text{flex-basis:150px}
+.wallet-flow-row .wallet-calendar-busiest{flex-basis:100%;margin-inline-start:0}
 .wallet-party-list{margin:10px 0 0;padding:0;list-style:none}
 .wallet-party{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px 16px;padding:12px 0;border-top:1px solid var(--x-border-soft)}
 .wallet-party:first-child{padding-top:2px;border-top:0}
@@ -1398,6 +1406,10 @@ html[data-theme="light"]{
 .wallet-day.is-level-2,.wallet-day-key.is-level-2{--day-ink:color-mix(in srgb,var(--x-chart-1) 52%,var(--x-chart-surface))}
 .wallet-day.is-level-3,.wallet-day-key.is-level-3{--day-ink:color-mix(in srgb,var(--x-chart-1) 76%,var(--x-chart-surface))}
 .wallet-day.is-level-4,.wallet-day-key.is-level-4{--day-ink:var(--x-chart-1)}
+/* On the dark surface the lightest step must still stand apart from a day with nothing. */
+html:not([data-theme="light"]) .wallet-day.is-level-1,html:not([data-theme="light"]) .wallet-day-key.is-level-1{--day-ink:color-mix(in srgb,var(--x-chart-1) 45%,var(--x-chart-surface))}
+html:not([data-theme="light"]) .wallet-day.is-level-2,html:not([data-theme="light"]) .wallet-day-key.is-level-2{--day-ink:color-mix(in srgb,var(--x-chart-1) 62%,var(--x-chart-surface))}
+html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="light"]) .wallet-day-key.is-level-3{--day-ink:color-mix(in srgb,var(--x-chart-1) 80%,var(--x-chart-surface))}
 .wallet-day{fill:var(--day-ink)}
 .wallet-day.is-active{stroke:var(--x-text);stroke-width:2}
 .wallet-calendar-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:14px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
@@ -1412,7 +1424,9 @@ html[data-theme="light"]{
   .wallet-charts{gap:12px}
   .wallet-charts .chart-frame{padding:14px 14px 16px}
   .wallet-charts-bar{align-items:flex-start;flex-direction:column}
-  .wallet-charts-bar .activity-filter-group{width:100%}
+  /* The label sits above its buttons, so the row is never wider than the box in a longer language. */
+  .wallet-charts-bar .activity-filter-group{flex-direction:column;align-items:stretch;gap:6px;width:100%;min-width:0}
+  .wallet-charts>*{min-width:0}
   .wallet-charts-bar .activity-filters{flex:1}
   .wallet-charts-bar .activity-filter{flex:1 1 0;min-width:0;padding-inline:8px}
   /* On a phone the address has a line to itself, so it is never broken into pieces. */

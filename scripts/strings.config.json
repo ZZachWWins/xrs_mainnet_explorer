@@ -74,6 +74,7 @@
     {"match": "^Loading the full history: (\\d[\\d.,’' ]*) transactions so far$", "example": "Loading the full history: 1,200 transactions so far", "replace": "Loading the full history: $1 transactions so far"},
     {"match": "^Reading block times: (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$", "example": "Reading block times: 1,040 of 3,120", "replace": "Reading block times: $1 of $2"},
     {"match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$", "example": "3 received · 55 sent", "replace": "$1 received · $2 sent", "note": "a wallet's Charts view: how many of its transactions came in and went out"},
+    {"match": "^Out of (\\d[\\d.,’' ]*) days$", "example": "Out of 6 days", "replace": "Out of $1 days", "note": "a wallet's Charts view, under Days active: out of how many days since its first transaction"},
     {"match": "^(\\d[\\d.,’' ]*) days$", "example": "6 days", "replace": "$1 days", "note": "any count but one; '1 day' and the range buttons '7 days', '30 days', '90 days' are strings of their own"},
     {"match": "^Since (.*\\d.*)$", "example": "Since Nov 26, 2026", "replace": "Since $1", "note": "the date is written by Intl in the reader's locale"},
     {"match": "^(\\d[\\d.,’' ]*) transfers$", "example": "2 transfers", "replace": "$1 transfers"},

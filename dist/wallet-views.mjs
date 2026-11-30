@@ -122,7 +122,12 @@ export function flowLayout(groups, {width = 640, height = 260, formatY = value =
   // The larger side ends on a tick. The smaller side gets only the room its longest bar needs
   // (and enough to be seen), so a wallet that mostly receives is not drawn half empty.
   const minor = value => value > 0 ? Math.min(toTick(value), Math.max(value * 1.15, major * 0.08)) : 0;
-  const upper = up >= down ? Math.max(step, toTick(up)) : minor(up), lower = down > up ? Math.max(step, toTick(down)) : minor(down);
+  // Amount labels are drawn at the bar ends when each bar has about a label's width to itself.
+  const labelled = data.length > 0 && Math.max(40, width - 80) / data.length >= 46;
+  // Room for one line of text beyond the longest bar on each side, in the chart's own units.
+  const roomFor = (longest, other) => labelled && longest > 0 ? (longest + 18 * other / plotHeight) / (1 - 18 / plotHeight) : 0;
+  let upper = up >= down ? Math.max(step, toTick(up)) : minor(up), lower = down > up ? Math.max(step, toTick(down)) : minor(down);
+  upper = Math.max(upper, roomFor(up, lower)); lower = Math.max(lower, roomFor(down, upper));
   const values = [];
   for (let index = -Math.floor(lower / step + 1e-9); index <= Math.floor(upper / step + 1e-9); index++) values.push(Number((index * step).toPrecision(12)));
   const texts = values.map(value => { try { return String(formatY(Math.abs(value))); } catch { return '—'; } });
@@ -136,11 +141,15 @@ export function flowLayout(groups, {width = 640, height = 260, formatY = value =
   const bars = data.map((group, index) => {
     const center = plot.left + slot * (index + 0.5), x = center - barWidth / 2;
     const inTop = y(ups[index]), outBottom = y(-downs[index]);
+    // Where a bar has room beside its neighbours, each end says its amount: a small bar next to a large one can still be read.
+    const write = value => { try { return String(formatY(value)); } catch { return null; } };
     return {index, center, hit: {x: plot.left + slot * index, width: slot},
       received: ups[index] > 0 ? barPath(x, Math.min(inTop, zero - 2), barWidth, Math.max(2, zero - inTop)) : '',
       sent: downs[index] > 0 ? hangingBarPath(x, zero, barWidth, Math.max(2, outBottom - zero)) : '',
-      // The newest bar always carries a label; the others are counted back from it.
-      label: (data.length - 1 - index) % every === 0 ? String(formatX(group)) : null};
+      inText: labelled && ups[index] > 0 ? {text: write(ups[index]), y: Math.min(inTop, zero - 2) - 6} : null,
+      outText: labelled && downs[index] > 0 ? {text: write(downs[index]), y: Math.max(outBottom, zero + 2) + 14} : null,
+      // The newest bar always carries a date; the others are counted back from it, and the oldest keeps one where it does not crowd the next.
+      label: (data.length - 1 - index) % every === 0 || (index === 0 && (data.length - 1) % every >= Math.ceil(every / 2)) ? String(formatX(group)) : null};
   });
   return {width, height, plot, zero, slot, bars, yTicks: values.map((value, index) => ({value, y: y(value), text: texts[index]}))};
 }
@@ -197,7 +206,7 @@ export function calendarStep(key, active, cells) {
  * answered by a pattern in the catalog; only its form for exactly one is listed here.
  */
 export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '90 days', 'All', 'Transactions', 'Lifetime transactions', 'Active for', 'Days active', 'Longest streak',
-  '1 day', 'Balance', 'XRS balance after each transfer.', 'Change', 'Balance over time',
+  '1 day', 'Out of 1 day', 'Balance', 'XRS balance after each transfer.', 'Change', 'Balance over time',
   'Balance after each transfer, newest first', 'Time', 'Change (XRS)', 'Balance (XRS)', 'Start of this range',
   'XRS in and out', 'Received above the line and sent below it, for each day.', 'Each bar covers more than one day.', 'Received', 'Sent', 'Net',
   '1 transaction', 'XRS received and sent for each day', 'XRS received and sent for each day, newest first', 'Day', 'Received (XRS)', 'Sent (XRS)', 'Net (XRS)',
@@ -333,7 +342,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     const at = active < layout.data.length ? active : -1, point = layout.data[at]?.point;
     const rows = !point ? [] : [{value: exact(point.balanceRaw), extra: fiat(point.balanceRaw, {className: 'fiat-secondary'}), label: 'Balance'},
       ...(isZero(point.changeRaw) ? [] : [{value: signed(point.changeRaw), label: 'Change'}])];
-    const title = point ? (point.signature ? formatDateTime(point.time) : say('Start of this range')) : '';
+    const title = point ? (point.signature ? formatDateTime(point.time, {timeZone}) : say('Start of this range')) : '';
     const events = handlers({count: layout.data.length, active: at, setActive, label: 'Balance over time', hintId, width: layout.width,
       indexAt: x => heldIndex(layout.xs, x), step: (key, current) => keyStep(key, current, layout.data.length)});
     return shell({holder, className: 'chart-line wallet-balance', events, layout, active: at, title, rows, x: at >= 0 ? layout.xs[at] : 0, hintId, hint: ARROWS, children: [
@@ -345,7 +354,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         charts.pointMark(layout.xs[at], layout.ys[at], {className: 'chart-marker is-active chart-s1'})) : null]});
   }
   const balanceTable = insights => ({caption: 'Balance after each transfer, newest first', total: insights.balance.points.length,
-    columns: [{key: 'time', label: 'Time', format: row => row.signature ? formatDateTime(row.time) : say('Start of this range')},
+    columns: [{key: 'time', label: 'Time', format: row => row.signature ? formatDateTime(row.time, {timeZone}) : say('Start of this range')},
       {key: 'change', label: 'Change (XRS)', numeric: true, format: row => isZero(row.changeRaw) ? '—' : signed(row.changeRaw).replace(/ XRS$/, '')},
       {key: 'balance', label: 'Balance (XRS)', numeric: true, format: row => exact(row.balanceRaw).replace(/ XRS$/, '')}],
     rows: [...insights.balance.points].reverse().map((row, index) => ({...row, key: (row.signature || 'start') + index}))});
@@ -372,6 +381,8 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
           h('rect', {className: 'chart-hit', x: px(bar.hit.x), y: layout.plot.top, width: px(bar.hit.width), height: layout.plot.height}),
           bar.received ? h('path', {className: 'chart-bar chart-s1', d: bar.received}) : null,
           bar.sent ? h('path', {className: 'chart-bar chart-s2', d: bar.sent}) : null,
+          bar.inText?.text ? h('text', {className: 'chart-value', x: px(bar.center), y: px(bar.inText.y), textAnchor: 'middle'}, bar.inText.text) : null,
+          bar.outText?.text ? h('text', {className: 'chart-value', x: px(bar.center), y: px(bar.outText.y), textAnchor: 'middle'}, bar.outText.text) : null,
           bar.label !== null ? h('text', {className: 'chart-tick', x: px(bar.center), y: layout.plot.bottom + 18, textAnchor: 'middle'}, bar.label) : null)))]});
   }
   const flowTable = groups => ({caption: 'XRS received and sent for each day, newest first', total: groups.length,
@@ -444,7 +455,10 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
 
   /* ---- The view --------------------------------------------------------------- */
 
-  const fact = (label, value, note = null) => h('div', null, h('dt', null, say(label)), h('dd', null, value), note && h('dd', {className: 'activity-fact-note'}, note));
+  // A figure's label, with the "?" that explains it where the glossary has an entry.
+  const term = (id, label) => id && typeof K.Term === 'function' ? h(K.Term, {id}, say(label)) : say(label);
+  const hint = id => id && typeof K.Hint === 'function' ? h(K.Hint, {id}) : null;
+  const fact = (label, value, note = null, help = null) => h('div', null, h('dt', null, term(help, label)), h('dd', null, value), note && h('dd', {className: 'activity-fact-note'}, note));
 
   function WalletCharts({address}) {
     const [retry, setRetry] = React.useState(0);
@@ -557,22 +571,24 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
       h('dl', {className: 'history-metrics activity-summary wallet-figures'},
         // On the whole history, with every transaction counted, this is the wallet's lifetime count and says so.
         fact(range === 'all' && !current.capped && !counts.undated ? 'Lifetime transactions' : 'Transactions', figure(whole(counts.transactions)),
-          say(`${whole(counts.received)} received · ${whole(counts.sent)} sent`)),
+          say(`${whole(counts.received)} received · ${whole(counts.sent)} sent`), range === 'all' && !current.capped && !counts.undated ? 'lifetime-transactions' : null),
         // How long the wallet has been active, on how many days and its longest run are only known from its whole history.
         current.capped ? null : fact('Active for', activity.firstTime === null ? '—' : daysText(activity.activeForDays),
           // The word and the date are one text; the exact time is in the title, the same for every reader.
-          activity.firstTime === null ? null : h('span', {title: formatUTC(activity.firstTime)}, say(`Since ${dayName(activity.firstTime)}`))),
-        current.capped ? null : fact('Days active', figure(whole(activity.activeDays))),
+          activity.firstTime === null ? null : h('span', {title: formatUTC(activity.firstTime)}, say(`Since ${dayName(activity.firstTime)}`)), 'active-for'),
+        // Beside "Active for", the days that really had a transaction, out of that whole span.
+        current.capped ? null : fact('Days active', figure(whole(activity.activeDays)),
+          activity.activeForDays === 1 ? say('Out of 1 day') : activity.activeForDays > 1 ? say(`Out of ${whole(activity.activeForDays)} days`) : null, 'days-active'),
         current.capped ? null : fact('Longest streak', daysText(activity.longestRun.days), activity.longestRun.days > 1
-          ? figure(`${shortDay(attempt(() => Date.parse(activity.longestRun.first + 'T12:00:00Z'), 0))} – ${shortDay(attempt(() => Date.parse(activity.longestRun.last + 'T12:00:00Z'), 0))}`) : null)),
-      insights.balance.status === 'ready' && insights.balance.points.length ? h(charts.ChartFrame, {title: 'Balance', level: 3, className: 'wallet-frame', summary: 'XRS balance after each transfer.', table: balanceTable(insights)},
+          ? figure(`${shortDay(attempt(() => Date.parse(activity.longestRun.first + 'T12:00:00Z'), 0))} – ${shortDay(attempt(() => Date.parse(activity.longestRun.last + 'T12:00:00Z'), 0))}`) : null, 'longest-streak')),
+      insights.balance.status === 'ready' && insights.balance.points.length ? h(charts.ChartFrame, {title: 'Balance', titleHint: hint('balance-history'), level: 3, className: 'wallet-frame', summary: 'XRS balance after each transfer.', table: balanceTable(insights)},
         h(BalanceChart, {insights})) : null,
       // The calendar is a small drawing: on a wide page it sits beside the daily bars rather than alone in a wide box.
       h('div', {className: 'wallet-flow-row'},
-        h(charts.ChartFrame, {title: 'XRS in and out', level: 3, className: 'wallet-frame', table: moved ? flowTable(groups) : null,
+        h(charts.ChartFrame, {title: 'XRS in and out', titleHint: hint('xrs-in-out'), level: 3, className: 'wallet-frame', table: moved ? flowTable(groups) : null,
           summary: groups.some(group => group.days > 1) ? 'Each bar covers more than one day.' : 'Received above the line and sent below it, for each day.'},
           moved ? h(FlowChart, {groups}) : h('p', {className: 'wallet-parties-empty'}, say('No transactions in this range.'))),
-        h(charts.ChartFrame, {title: 'Activity by day', level: 3, className: 'wallet-frame', summary: 'Transactions on each day over the last three months.', table: calendarTable(calendar)},
+        h(charts.ChartFrame, {title: 'Activity by day', titleHint: hint('activity-calendar'), level: 3, className: 'wallet-frame', summary: 'Transactions on each day over the last three months.', table: calendarTable(calendar)},
           h(CalendarChart, {calendar}))),
       h('div', {className: 'wallet-parties-row'},
         parties('Received from', insights.counterparties.received, 'Nothing received in this range.', 0),

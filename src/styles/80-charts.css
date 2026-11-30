@@ -24,6 +24,8 @@ html[data-theme="light"]{
   background:var(--x-chart-surface);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .chart-frame-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 20px;margin:0 0 14px}
 .chart-frame-text{min-width:0;flex:1 1 260px}
+/* A chart's heading and the "?" that explains it, side by side. */
+.chart-title-row{display:flex;align-items:center;gap:2px;min-width:0}
 #root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 #root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
 .chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}

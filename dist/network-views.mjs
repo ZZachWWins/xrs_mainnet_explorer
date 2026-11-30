@@ -111,6 +111,7 @@ export const NETWORK_TEXT = Object.freeze([
   'Network figures are up to date.', 'Updates are taking longer than usual.', 'Older blocks are loaded.',
   'Not available right now', 'Network figures', 'Latest block', 'Block time', 'Transactions per second', 'Validators producing', 'Response time',
   'Lifetime transactions', 'On Xeris Mainnet Beta', 'On Xeris Testnet', 'Transactions', 'Over the last minute', 'In the last block',
+  'Transactions today', 'So far today', 'Status',
   'Average time to read the newest blocks',
   // Range
   'Blocks shown', 'Last 100 blocks', 'Last 300 blocks', 'Last 1,000 blocks', 'Loading older blocks…',
@@ -219,9 +220,10 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
   // The overview's figure box (home-stat in 70-home.css), with one more row for a trend or a detail.
   // value null: a dash, never a zero. sub null: the line is kept, empty, so nothing moves when it fills.
   // `figure: false` is for a value that has a word in it ("2 of 3"), which is translated like any text.
-  function Stat({label, value, text, sub = null, trend = null, loading = false, figure = true}) {
+  function Stat({label, hint = null, value, text, sub = null, trend = null, loading = false, figure = true}) {
     return h('div', {className: 'home-stat network-stat'},
-      h('dt', {className: 'home-stat-label'}, label),
+      // The "?" beside a label opens the plain explanation of that figure.
+      h('dt', {className: 'home-stat-label' + (hint ? ' has-hint' : '')}, hint ? h(K.Term, {id: hint}, label) : label),
       h('dd', {className: 'home-stat-value'},
         loading ? h('span', {className: 'home-skeleton'}, h('span', {className: 'home-sr'}, 'Loading…'))
         : value == null ? [h('span', {key: 'm', className: 'home-missing', 'aria-hidden': 'true'}, '—'), h('span', {key: 't', className: 'home-sr'}, 'Not available right now')]
@@ -240,6 +242,9 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
     // The words beside a trend line describe exactly the values it draws.
     const spark = (values, write) => values.length > 1 ? h(C.Sparkline, {values, height: 32, label: `Shortest ${write(Math.min(...values))}, longest ${write(Math.max(...values))}`}) : null;
     const rate = snapshot.transactionsPerSecond.lastMinute;
+    // Today's count, once the daily figures are in: the day that is still going.
+    const ongoing = ['ready', 'partial'].includes(snapshot.daily?.status) ? snapshot.daily.days.find(day => day.ongoing) : null;
+    const today = ongoing && Number.isSafeInteger(ongoing.count) ? ongoing.count : null;
     const rateText = finite(rate) ? formatNumber(rate, {locale: lang, digits: 2}) : null;
     const reads = snapshot.browserReadTime.samples.map(sample => sample.ms);
     // The figure is the average of the recent reads, the same kind of figure as the block time beside it.
@@ -252,19 +257,24 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
       h('dl', {className: 'home-stats network-stats'},
         h(Stat, {key: 'block', label: 'Latest block', value: latestSlot, text: latestSlot, loading: waiting && !latestSlot,
           sub: latest?.time ? h(Ago, {at: latest.time}) : null}),
-        h(Stat, {key: 'time', label: 'Block time', value: average, text: average, loading: waiting,
+        h(Stat, {key: 'time', label: 'Block time', hint: 'block-time', value: average, text: average, loading: waiting,
           sub: average && held > 1 ? `Average over the last ${count(held)} blocks` : null,
           trend: spark(seconds.slice(-120), value => formatDuration(value, {locale: lang}))}),
-        h(Stat, {key: 'rate', label: 'Transactions per second', value: rateText, text: rateText, loading: waiting, sub: rateText ? 'Over the last minute' : null}),
-        h(Stat, {key: 'producing', label: 'Validators producing', value: producing, text: producing, figure: false,
+        // A quiet chain rounds to nothing per second, which reads as a network that has stopped. Then the tile
+        // counts today's transactions instead, a figure that is alive at any pace.
+        today !== null && !(rate >= 0.005)
+          ? h(Stat, {key: 'today', label: 'Transactions today', value: count(today), text: count(today), loading: false, sub: 'So far today'})
+          : h(Stat, {key: 'rate', label: 'Transactions per second', hint: 'transactions-per-second', value: rateText, text: rateText, loading: waiting,
+            sub: rateText ? 'Over the last minute' : null}),
+        h(Stat, {key: 'producing', label: 'Validators producing', hint: 'validators-producing', value: producing, text: producing, figure: false,
           loading: validators.status === 'loading' && !known,
           sub: !known || held < 1 ? null : held === 1 ? 'In the last block' : `In the last ${count(held)} blocks`}),
         // What the figure measures is said in words under it, not left to a hover.
-        h(Stat, {key: 'read', label: 'Response time', value: readText, text: readText, loading: waiting,
+        h(Stat, {key: 'read', label: 'Response time', hint: 'response-time', value: readText, text: readText, loading: waiting,
           sub: readText ? 'Average time to read the newest blocks' : null,
           trend: spark(reads, value => milliseconds(value, lang))}),
         // A count since the first block: it says so, names its network, and keeps the recent part on its own line.
-        h(Stat, {key: 'transactions', label: 'Lifetime transactions', value: total, text: total, loading: chain.status === 'loading' && !total,
+        h(Stat, {key: 'transactions', label: 'Lifetime transactions', hint: 'lifetime-transactions', value: total, text: total, loading: chain.status === 'loading' && !total,
           sub: total ? NETWORK_LINE[network] ?? null : null,
           trend: held < 1 ? null : h('span', {className: 'network-stat-detail'}, held === 1 ? `${count(inRange)} in the last block` : `${count(inRange)} in the last ${count(held)} blocks`)})));
   }
@@ -421,16 +431,17 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
       !rows.length ? h('p', {className: 'network-waiting'}, freshness(validators).kind === 'unavailable' ? 'Waiting for the network to answer…' : 'Loading…')
       : h('div', {className: 'network-table-wrap'}, h('table', {className: 'network-table'},
         h('caption', {className: 'home-sr'}, 'Validators and their stake'),
-        h('thead', null, h('tr', null, head('Validator'), head('Stake', {className: 'is-numeric'}), head('Share of stake', {className: 'is-numeric'}),
-          head('Blocks in this range'), head(h(K.Term, {id: 'blocks-proposed'}, 'Lifetime blocks'), {className: 'is-numeric'}), head('Producing'))),
+        h('thead', null, h('tr', null, head('Validator'), head('Stake', {className: 'is-numeric'}), head(h(K.Term, {id: 'stake-share'}, 'Share of stake'), {className: 'is-numeric'}),
+          head('Blocks in this range'), head(h(K.Term, {id: 'blocks-proposed'}, 'Lifetime blocks'), {className: 'is-numeric'}), head('Status'))),
         h('tbody', null, ...rows.map(row => {
           // The same color as the validator's lane and share; past the fourth color, the muted key and its name.
           const color = seriesClass(series.get(row.address) ?? 0, lanes.length), stake = wholeXrs(row.stake, lang);
           return h('tr', {key: row.address},
             h('th', {scope: 'row', 'data-label': 'Validator'}, h('span', {className: 'network-validator'},
               h('span', {className: 'chart-key-box ' + color, 'aria-hidden': 'true'}),
-              h(Link, {to: '/account/' + row.address, className: 'network-link network-address', title: row.address, translate: 'no'}, shortAddress(row.address)),
-              h(K.NameTag, {address: row.address}))),
+              h(Link, {to: '/validator/' + row.address, className: 'network-link network-address', title: row.address, translate: 'no'}, shortAddress(row.address)),
+              // In a table of validators the plain "Validator" tag says nothing; a name the owner gave is shown.
+              (tagName(row.address) || 'Validator') !== 'Validator' ? h(K.NameTag, {address: row.address}) : null)),
             cell('Stake', stake === null ? '—' : h('span', {className: 'network-money'},
               num(stake + ' XRS'),
               mainnet && row.stake ? h(K.Fiat, {raw: row.stake, compact: true, className: 'fiat-secondary'}) : null), 'is-numeric'),
@@ -439,7 +450,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
               h('span', {className: 'network-meter', 'aria-hidden': 'true'}, h('span', {className: 'network-meter-fill ' + color, style: {width: (Math.max(0, Math.min(1, row.windowShare)) * 100).toFixed(2) + '%'}})),
               num(count(row.windowBlocks)), h('span', {className: 'network-meter-share'}, num(formatPercent(row.windowShare, {locale: lang})))), 'is-wide'),
             cell('Lifetime blocks', count(row.blocksProposed) ? num(count(row.blocksProposed)) : '—', 'is-numeric'),
-            cell('Producing', row.producing ? 'Producing' : 'No blocks in this range', row.producing ? 'is-producing' : 'is-idle'));
+            cell('Status', row.producing ? 'Producing' : 'No blocks in this range', row.producing ? 'is-producing' : 'is-idle'));
         })))));
   }
 
@@ -478,7 +489,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
         // Said in words where it can be read, not in a hover: the supply, and the market cap worked out from it, are a kept copy.
         late ? h('p', {className: 'network-note'}, 'Delayed: the last verified figure is shown.') : null),
       h('dl', {className: 'network-figures-grid'},
-        figure('price', 'XRS price', price),
+        figure('price', 'XRS price', price, {hint: 'xrs-price'}),
         figure('cap', 'Market cap', cap, {hint: 'market-cap'}),
         figure('circulating', 'Circulating supply', circulating === null ? null : h('span', {translate: 'no'}, circulating, ' ', h('span', {className: 'home-unit'}, 'XRS')), {hint: 'circulating-supply'}),
         figure('staked', 'Total staked', stakedFigure, {hint: 'total-staked',

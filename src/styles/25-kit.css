@@ -183,3 +183,8 @@ html #network-freshness:empty{display:none}
 .footer-network .network-choice{flex:0 1 320px}
 @media(max-width:767px){.footer-network{padding:20px 16px}.footer-network .network-choice{flex-basis:100%}}
 @media(max-width:480px){.footer-network{padding:20px 12px}}
+
+/* Japanese has no spaces to break at: where the browser can, a line breaks between phrases, never inside a word
+   or a date, and a long-vowel mark never starts a line. Range buttons keep each label on one line. */
+html:lang(ja) body{line-break:strict;word-break:auto-phrase}
+html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-filter{white-space:nowrap}

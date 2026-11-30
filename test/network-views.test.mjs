@@ -159,7 +159,8 @@ test('a ready Mainnet snapshot renders every section, top to bottom', () => {
   assert.equal(figures.length, 6);
   assert.match(figures[0], /^Latest block190,099/);
   assert.match(figures[1], /^Block time3\.8 secAverage over the last 100 blocks/);
-  assert.match(figures[2], /^Transactions per second0Over the last minute/);
+  // A quiet chain rounds to nothing per second: the tile counts today's transactions instead.
+  assert.match(figures[2], /^Transactions today13So far today/);
   assert.match(figures[3], /^Validators producing2 of 3In the last 100 blocks/);
   // The figure is the average of the recent reads, and the line under it says so.
   assert.match(figures[4], /^Response time230 msAverage time to read the newest blocks/);
@@ -601,7 +602,7 @@ test('counts since the first block say so: lifetime transactions on the named ne
   const main = page();
   assert.match(words(all(main.tree, cls('network-stat'))[5]), /^Lifetime transactions114On Xeris Mainnet Beta/);
   const heads = all(section(main.tree, 'Validators'), node => node.type === 'th' && node.props.scope === 'col').map(words);
-  assert.deepEqual(heads, ['Validator', 'Stake', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Producing']);
+  assert.deepEqual(heads, ['Validator', 'Stake', 'Share of stake', 'Blocks in this range', 'Lifetime blocks', 'Status']);
   assert.ok(all(section(main.tree, 'Validators'), node => node.type === 'td' && node.props['data-label'] === 'Lifetime blocks').length === 3);
   assert.doesNotMatch(words(main.tree), /All-time/);
   main.unmount();
@@ -629,4 +630,28 @@ test('a page that failed to load is tried again on the next visit; the visit tha
   assert.equal(second().children[0].props.className, 'network', 'the second visit loads the page');
   assert.equal(attempts, 2);
   assert.equal(first().props.className, 'compiled', 'the visit that fell back does not switch under the reader');
+});
+
+test('a quiet chain shows today\'s transactions; a busy one, or one without daily figures, shows the rate per second', () => {
+  const labels = view => { const {tree, unmount} = page({view}); const found = all(tree, cls('network-stat')).map(words); unmount(); return found; };
+  // Nothing per second and the day's count in hand: today's transactions.
+  assert.ok(labels(snapshot()).some(text => text.startsWith('Transactions today13So far today')));
+  assert.ok(!labels(snapshot()).some(text => text.startsWith('Transactions per second')));
+  // A real rate is shown as a rate.
+  const busy = structuredClone(snapshot()); busy.transactionsPerSecond.lastMinute = 2.5;
+  assert.ok(labels(busy).some(text => /^Transactions per second2\.5Over the last minute/.test(text)));
+  // Without daily figures (Testnet, or not read yet) the tile is the rate, as before.
+  assert.ok(labels(snapshot({daily: 'unavailable'})).some(text => text.startsWith('Transactions per second0Over the last minute')));
+  assert.ok(labels(snapshot({network: 'testnet'})).some(text => text.startsWith('Transactions per second')));
+});
+
+test('figures that need explaining carry their explanation bubble', () => {
+  const asked = [];
+  const Term = ({id, children}) => { asked.push(id); return children; };
+  const busy = structuredClone(snapshot()); busy.transactionsPerSecond.lastMinute = 2.5;
+  for (const view of [snapshot(), busy]) { const {unmount} = page({view, kit: {Term}}); unmount(); }
+  for (const id of ['block-time', 'validators-producing', 'response-time', 'lifetime-transactions', 'transactions-per-second', 'xrs-price', 'market-cap',
+    'circulating-supply', 'total-staked', 'stake-share', 'blocks-proposed']) assert.ok(asked.includes(id), id);
+  // The latest block and today's count are plain enough to need none.
+  assert.ok(!asked.includes('block') && !asked.includes('transaction'));
 });
