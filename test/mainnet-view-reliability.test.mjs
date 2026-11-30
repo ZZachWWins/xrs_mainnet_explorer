@@ -48,10 +48,10 @@ function harness(name,api={},params={}){
 test('Accounts has named loading, retry on failure, and an explicit successful-empty state',async()=>{
   let attempt=deferred(),calls=0;const ui=harness('nv',{balances:()=>{calls++;return attempt.promise;}});
   try{
-    loading(ui.render(),/loading.*account/i);attempt.reject(Error('offline'));let tree=await ui.settled();
-    assert.match(text(tree),/unavailable|could not|failed/i);assert.doesNotMatch(text(tree),/no (accounts|balances|holders)/i);
-    attempt=deferred();button(tree,/retry/i).props.onClick();loading(ui.render(),/loading.*account/i);attempt.resolve({});tree=await ui.settled();
-    assert.equal(calls,2);assert.match(text(tree),/no (accounts|balances|holders)/i);assert.doesNotMatch(text(tree),/Accounts data is unavailable|Accounts data could not|Accounts data failed/i);
+    loading(ui.render(),/loading.*wallet/i);attempt.reject(Error('offline'));let tree=await ui.settled();
+    assert.match(text(tree),/unavailable|could not|failed/i);assert.doesNotMatch(text(tree),/no (wallets|accounts|balances|holders)/i);
+    attempt=deferred();button(tree,/retry/i).props.onClick();loading(ui.render(),/loading.*wallet/i);attempt.resolve({});tree=await ui.settled();
+    assert.equal(calls,2);assert.match(text(tree),/no (wallets|accounts|balances|holders)/i);assert.doesNotMatch(text(tree),/Accounts data is unavailable|Accounts data could not|Accounts data failed/i);
   }finally{ui.dispose();}
 });
 
@@ -60,7 +60,7 @@ test('Accounts retains the last valid rows while refresh is pending and after a 
   try{
     ui.render();let tree=await ui.settled();assert.match(text(tree),new RegExp(owner));
     refresh=deferred();button(tree,/refresh/i).props.onClick();tree=ui.render();assert.match(text(tree),new RegExp(owner));
-    refresh.reject(Error('temporary failure'));tree=await ui.settled();assert.match(text(tree),new RegExp(owner));assert.match(text(tree),/Showing the latest saved account data/);
+    refresh.reject(Error('temporary failure'));tree=await ui.settled();assert.match(text(tree),new RegExp(owner));assert.match(text(tree),/Showing the latest saved wallet data/);
     assert.equal(nodes(tree,n=>n.type==='Link'&&n.props.to==='/account/'+owner).length,1);
   }finally{ui.dispose();}
 });
@@ -142,54 +142,39 @@ test('Accounts replaces wealth-ranking labels and defaults to oldest known activ
   const ui=harness('nv',{balances:async()=>balances,accountAges:async()=>ages,accountPrice:async()=>accountQuote});ui.setNow(10000);
   try{
     ui.render();let tree=await ui.settled();
-    assert.equal(text(nodes(tree,node=>node.type==='h1')[0]),'Accounts');assert.doesNotMatch(bundle,/Rich List|Top Holder/);
+    assert.equal(text(nodes(tree,node=>node.type==='h1')[0]),'Wallets');assert.doesNotMatch(bundle,/Rich List|Top Holder/);
     assert.deepEqual(accountLinks(tree),[addresses[1],addresses[0],addresses[2],addresses[3]]);
     assert.match(text(tree),/First-recorded coverage is still expanding/);assert.match(text(tree),/200,165,828\.090408815/);
-    assert.ok(usdCells(tree).includes('$2,001,658,280.90'));assert.ok(usdCells(tree).includes('$0.00'));
-    assert.match(text(tree),/xUSDC valued at US\$1/);assert.match(text(tree),/Actual trade proceeds vary with fees and price impact/);
-    for(const row of accountRows(tree))assert.equal(nodes(row,node=>node.props['data-label']==='Est. value (USD)').length,1);
+    // Values now come from the shared kit in the reader's currency (test/ui-money.test.mjs). This harness has no
+    // price, so every row shows a dash: never a zero and never a figure the list worked out for itself.
+    assert.deepEqual(usdCells(tree),['—','—','—','—']);assert.doesNotMatch(text(tree),/\$/);
+    for(const row of accountRows(tree))assert.equal(nodes(row,node=>node.props['data-label']==='Value').length,1);
     button(tree,/Balance \(XRS\)/).props.onClick();tree=ui.render();
     assert.deepEqual(accountLinks(tree),[addresses[3],addresses[0],addresses[1],addresses[2]]);
   }finally{ui.dispose();}
 });
 
-test('optional age and price reads can remain pending or fail without removing native balance rows',async()=>{
-  const ages=deferred(),price=deferred();const ui=harness('nv',{balances:async()=>({[owner]:'9007199254740993'}),accountAges:()=>ages.promise,accountPrice:()=>price.promise});
+test('optional age reads can remain pending or fail without removing native balance rows',async()=>{
+  const ages=deferred();const ui=harness('nv',{balances:async()=>({[owner]:'9007199254740993'}),accountAges:()=>ages.promise});
   try{
     ui.render();let tree=await ui.settled();assert.deepEqual(accountLinks(tree),[owner]);assert.match(text(tree),/9,007,199\.254740993/);
     assert.deepEqual(usdCells(tree),['—']);
     assert.equal(nodes(tree,node=>node.props['data-source']==='ages').length,0);
-    ages.reject(Error('history offline'));price.reject(Error('invalid quote'));tree=await ui.settled();
+    ages.reject(Error('history offline'));tree=await ui.settled();
     assert.deepEqual(accountLinks(tree),[owner]);assert.deepEqual(usdCells(tree),['—']);
     assert.equal(nodes(tree,node=>node.props['data-source']==='ages'||node.props['data-source']==='price').length,0);
     assert.doesNotMatch(text(tree),/unavailable|refreshing the pool|updating market values/i);
   }finally{ui.dispose();}
 });
 
-test('transient price failure keeps the last verified values visible beyond the quote refresh window',async()=>{
-  let failure=false;const ui=harness('nv',{balances:async()=>({[owner]:'1000000000'}),accountPrice:async()=>{if(failure)throw Object.assign(Error('temporary'),{retryable:true});return accountQuote;}});ui.setNow(10000);
-  try{
-    ui.render();let tree=await ui.settled();assert.deepEqual(usdCells(tree),['$10.00']);
-    failure=true;ui.timer(10000);tree=await ui.settled();assert.deepEqual(usdCells(tree),['$10.00']);assert.equal(nodes(tree,node=>node.props['data-source']==='price').length,0);
-    ui.setNow(29000);ui.timer(1000);tree=ui.render();assert.deepEqual(usdCells(tree),['$10.00']);assert.deepEqual(accountLinks(tree),[owner]);
-  }finally{ui.dispose();}
-});
-
-test('invalid or wrong-chain price failures clear the prior quote before its expiry',async()=>{
-  for(const code of ['INVALID_RESPONSE','NETWORK_MISMATCH']){
-    let invalid=false;const ui=harness('nv',{balances:async()=>({[owner]:'1000000000'}),accountPrice:async()=>{if(invalid)throw Object.assign(Error('invalid'),{code,retryable:false});return accountQuote;}});ui.setNow(10000);
-    try{
-      ui.render();assert.deepEqual(usdCells(await ui.settled()),['$10.00']);invalid=true;ui.timer(10000);
-      const tree=await ui.settled();assert.deepEqual(usdCells(tree),['—']);assert.deepEqual(accountLinks(tree),[owner]);assert.equal(nodes(tree,node=>node.props['data-source']==='price').length,0);
-    }finally{ui.dispose();}
-  }
-});
-
-test('price polling and manual refresh share an in-flight read and dispose both timers',async()=>{
-  const price=deferred();let calls=0;const ui=harness('nv',{balances:async()=>({[owner]:'1'}),accountPrice:()=>{calls++;return price.promise;}});ui.setNow(10000);
-  ui.render();let tree=await ui.settled();assert.equal(calls,1);ui.timer(10000);ui.timer(10000);assert.equal(calls,1);
-  button(tree,/Refresh accounts/).props.onClick();ui.render();tree=await ui.settled();assert.equal(calls,1);
-  price.resolve(accountQuote);tree=await ui.settled();assert.deepEqual(usdCells(tree),['<$0.01']);
+// The list used to read and poll the price itself. The shared money store now owns that (one load at a time, the
+// last good price kept and marked when a refresh fails, invalid answers refused: test/money.test.mjs), and the list
+// shows each value through the kit (test/ui-money.test.mjs). What remains to prove here is that it no longer does either.
+test('the list leaves the price to the shared money store: no price read and no timer of its own',async()=>{
+  let calls=0;const ui=harness('nv',{balances:async()=>({[owner]:'1000000000'}),accountPrice:async()=>{calls++;return accountQuote;}});ui.setNow(10000);
+  ui.render();let tree=await ui.settled();assert.equal(calls,0);assert.equal(ui.timerCount(),0);assert.deepEqual(usdCells(tree),['—']);
+  button(tree,/Refresh wallets/).props.onClick();ui.render();tree=await ui.settled();assert.equal(calls,0);assert.equal(ui.timerCount(),0);
+  assert.deepEqual(accountLinks(tree),[owner]);assert.equal(nodes(tree,node=>node.props['data-source']==='price').length,0);
   ui.dispose();assert.equal(ui.timerCount(),0);
 });
 
@@ -207,9 +192,9 @@ test('Accounts pagination makes every returned account reachable and search rese
   const ui=harness('nv',{network:'testnet',balances:async()=>balances});
   try{
     ui.render();let tree=await ui.settled();assert.equal(accountLinks(tree).length,50);
-    button(tree,/Next accounts/).props.onClick();tree=ui.render();assert.equal(accountLinks(tree).length,1);
+    button(tree,/Next wallets/).props.onClick();tree=ui.render();assert.equal(accountLinks(tree).length,1);
     const last=accountLinks(tree)[0];const search=nodes(tree,node=>node.type==='input'&&node.props.type==='search')[0];search.props.onChange({target:{value:last}});
-    tree=ui.render();assert.deepEqual(accountLinks(tree),[last]);assert.match(text(tree),/1–1 of 1 matching accounts/);
+    tree=ui.render();assert.deepEqual(accountLinks(tree),[last]);assert.match(text(tree),/1–1 of 1 matching wallets/);
   }finally{ui.dispose();}
 });
 
@@ -217,7 +202,7 @@ test('mobile Accounts exposes labeled sorting synchronized with desktop headers 
   const addresses=[0,1,2].map(accountAddress),balances=Object.fromEntries(addresses.map((address,index)=>[address,String(3-index)]));
   const ages={basis:'earliest_indexed_activity',truncated:false,data:addresses.slice(0,2).map((address,index)=>({address,first_seen_slot:index+1,first_seen_timestamp_ms:null}))};
   const ui=harness('nv',{balances:async()=>balances,accountAges:async()=>ages});
-  const control=tree=>nodes(tree,node=>node.type==='select'&&node.props['aria-label']==='Sort accounts')[0];
+  const control=tree=>nodes(tree,node=>node.type==='select'&&node.props['aria-label']==='Sort wallets')[0];
   try{
     ui.render();let tree=await ui.settled();assert.equal(control(tree).props.value,'age:asc');
     assert.equal(nodes(tree,node=>node.type==='label'&&node.props.className==='accounts-mobile-sort').length,1);
