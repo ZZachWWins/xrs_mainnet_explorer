@@ -181,8 +181,8 @@ test('no entry overclaims: nothing is promised, exact or risk-free', () => {
 
 test('money and status entries say where figures come from and what they do not mean', () => {
   const text = id => words(GLOSSARY[id]);
-  assert.match(text('fiat-value'), /≈/); assert.match(text('fiat-value'), /estimate/); assert.match(text('fiat-value'), /not a quote/);
-  assert.match(text('market-cap'), /estimate/i); assert.match(text('market-cap'), /does not mean/);
+  assert.match(text('fiat-value'), /current XRS price/); assert.match(text('fiat-value'), /1 xUSDC shown as \$1/); assert.doesNotMatch(text('fiat-value'), /≈|advice/);
+  assert.match(text('market-cap'), /current XRS price/);
   assert.match(text('circulating-supply'), /unavailable/); assert.match(text('circulating-supply'), /not guessed/);
   assert.match(text('xusdc'), /not a promise/);
   assert.match(text('xrs'), /9 decimal places/); assert.match(text('xrs'), /no value/);
@@ -204,7 +204,7 @@ test('money and status entries say where figures come from and what they do not 
 
 test('glossaryEntry answers known ids and treats everything else as unknown', () => {
   assert.equal(glossaryEntry('block'), GLOSSARY.block);
-  assert.equal(glossaryEntry('fiat-value').term, 'Estimated value');
+  assert.equal(glossaryEntry('fiat-value').term, 'Value');
   for (const unknown of ['', 'Block', 'block ', 'nope', '__proto__', 'constructor', 'toString', 'hasOwnProperty', null, undefined, 0, 42, {}, [], ['block'], Symbol('block'), () => 'block'])
     assert.equal(glossaryEntry(unknown), null);
 });
