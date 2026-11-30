@@ -207,6 +207,14 @@ test('only a first page is kept for an outage', async () => {
   const kept = [...values.keys()].filter(key => key.includes(':verified:')).map(key => decodeURIComponent(key.split(':mainnet:')[1]));
   assert.deepEqual(kept.filter(path => path.startsWith('/v2/tokens')), ['/v2/tokens?limit=25']);
 });
+test('a record, block or account answer past the size limits keeps the plain failure, never "too many"', async () => {
+  const notices = [];
+  const {api} = nodeAPI('mainnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'mainnet', 'x-xeris-error': 'too_large'}}),
+    {onError: message => notices.push(message)});
+  for (const read of [() => api.contract('xeris_pq_keys'), () => api.block(123)])
+    await assert.rejects(read(), e => e.code !== 'TOO_MANY' && e.retryable === true && !/Too many/.test(e.message));
+  assert.ok(notices.length > 0 && notices.every(message => !/Too many/.test(message)));
+});
 test('a Testnet list past the size limits is "too many", not a failed read', async () => {
   const {api} = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet', 'x-xeris-error': 'too_large'}}));
   await assert.rejects(api.page('pools'), {code: 'TOO_MANY'});

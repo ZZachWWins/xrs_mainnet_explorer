@@ -346,10 +346,13 @@ test('the proxy names a too-large answer and a timeout, and the browser keeps th
   const broken = await proxyResponse(new Request('https://explorer.example/networks/mainnet/v2/pools?limit=25'), {
     fetchImpl: async () => new Response('not json', {headers: {'Content-Type': 'application/json'}})});
   assert.equal(broken.headers.get('x-xeris-error'), 'upstream_unavailable');
-  for (const [header, code, retryable] of [['too_large', 'TOO_MANY', false], ['timeout', 'TIMEOUT', true], ['upstream_unavailable', 'HTTP_ERROR', true], [null, 'HTTP_ERROR', true]]) {
+  // A too-large answer is marked as such but keeps the plain, retryable failure: only a list read
+  // words it as "too many to list here".
+  for (const [header, code, retryable] of [['too_large', 'HTTP_ERROR', true], ['timeout', 'TIMEOUT', true], ['upstream_unavailable', 'HTTP_ERROR', true], [null, 'HTTP_ERROR', true]]) {
     const api = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => url.endsWith('/identity/checkpoint') ? identity('mainnet')
       : reply({}, 'mainnet', {status: 502, headers: header ? {'x-xeris-error': header} : {}})});
-    await assert.rejects(api.validators(), e => e.code === code && e.retryable === retryable && e.status === 502, String(header));
+    await assert.rejects(api.validators(), e => e.code === code && e.retryable === retryable && e.status === 502 &&
+      e.tooLarge === (header === 'too_large' || undefined), String(header));
   }
   // Only a 502 from the proxy carries a name; the same header on another status is ignored.
   const api = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => url.endsWith('/identity/checkpoint') ? identity('mainnet')

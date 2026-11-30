@@ -209,12 +209,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
               // or the answer was past the limits the proxy can carry.
               const named = response.status === 502 ? response.headers.get('x-xeris-error') : null;
               if (named === 'timeout') throw error(`${NETWORKS[network].name}: the data request timed out`, {code: 'TIMEOUT', status: 502, retryable: true});
-              if (named === 'too_large') throw error('Too many to list here. Open a token or pool by its ID.', {code: 'TOO_MANY', status: 502});
-              throw error(`${NETWORKS[network].name}: this data is currently unavailable`, {
+              // An answer too large to carry is "too many to list here" only for a list read (listRead
+              // says so); a record, block or account page keeps the plain failure and its recovery.
+              throw Object.assign(error(`${NETWORKS[network].name}: this data is currently unavailable`, {
               code: response.status === 429 ? 'RATE_LIMITED' : response.status === 501 ? 'UNSUPPORTED_ENDPOINT' : 'HTTP_ERROR',
               status: response.status, retryable: response.status === 429 || response.status >= 500 && response.status !== 501,
               retryAfterMs: retryAfterMilliseconds(response.headers.get('retry-after'), now()),
-            });
+            }), named === 'too_large' ? {tooLarge: true} : {});
             }
             if (response.headers.get('x-xeris-network') !== network) throw error('Network response binding failed', {code: 'NETWORK_MISMATCH'});
             if (path === '/identity/checkpoint' && response.headers.get('x-xeris-chain-id') !== NETWORKS[network].chainId)
