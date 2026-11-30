@@ -51,3 +51,19 @@ test('a status is words and color: no dot and no box around the label', () => {
   // The override must stay last so nothing later can draw the dot or box again.
   assert.equal(files.at(-1), 'styles/90-shape.css');
 });
+
+test('controls and cards in the maintained stylesheets take their corners from the two shape tokens', () => {
+  // Only a token, a square corner, a true circle, or the corner of a decoration drawn by a pseudo-element.
+  const token = /calc\(var\(--x-radius(?:-small)?(?:,\d+px)?\)\s*-\s*1px\)|var\(--x-radius(?:-small)?(?:,\d+px)?\)/g;
+  const allowed = value => value === '50%' || value.replace(token, '').trim().split(/\s+/).every(part => part === '' || part === '0');
+  const offenders = [];
+  for (const file of ['explorer.css', 'styles/40-footer.css', 'styles/45-header.css', 'styles/70-home.css']) {
+    for (const {selector, declarations} of rules(readFileSync(new URL(file, root), 'utf8'))) {
+      for (const radius of declarations.matchAll(/border(?:-[a-z]+){0,2}-radius\s*:\s*([^;]+)/g)) {
+        const value = radius[1].replace(/!important/, '').trim();
+        if (!allowed(value) && !/::?(?:before|after)\b/.test(selector)) offenders.push(`${file}: ${selector} { border-radius: ${value} }`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});

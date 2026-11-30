@@ -335,3 +335,13 @@ test('legacy token details request exact ID instead of requiring it in limited l
   assert.equal((await createExplorerAPI('testnet', fixture).token('older_token')).decimals, 6);
   assert.equal(fixture.calls.at(-1), '/networks/testnet/v2/tokens?token_id=older_token');
 });
+
+test('a page path that starts with two slashes never becomes a link to another host', () => {
+  for (const href of ['https://explorer.example//attacker.example/explorer', 'https://explorer.example/\\attacker.example/explorer',
+    'https://explorer.example///\\attacker.example/explorer']) {
+    const link = networkLink(href, 'mainnet', href);
+    assert.equal(link, '/attacker.example/explorer?network=mainnet');
+    assert.equal(new URL(link, 'https://explorer.example/').origin, 'https://explorer.example');
+  }
+  assert.equal(networkLink('/', 'testnet', 'https://explorer.example//x'), '/?network=testnet');
+});

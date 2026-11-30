@@ -424,7 +424,7 @@ html #network-freshness:empty{display:none}
 .site-footer :where(p,h2,ul){margin:0}
 .site-footer a{color:var(--x-text-body);text-decoration:none;transition:color .15s ease}
 .site-footer a:hover{color:var(--x-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
-.site-footer a:focus-visible{outline:3px solid var(--x-focus);outline-offset:3px;border-radius:4px}
+.site-footer a:focus-visible{outline:3px solid var(--x-focus);outline-offset:3px;border-radius:var(--x-radius-small,4px)}
 
 .site-footer-grid,.site-footer-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:32px}
 /* Headings are written as sentences, whatever the page's own headings do. */
@@ -819,6 +819,10 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .accounts-identity .name-tag{flex:0 0 auto;margin-left:0}
 /* The value column keeps its width while the price loads, so the other columns stay put. */
 @media(min-width:768px){.accounts-table td.accounts-usd{min-width:148px}}
+
+/* Pools: a long reserve breaks inside its own column instead of running into the next. */
+#root .glass-card .grid>.flex-col{min-width:0}
+#root .glass-card .grid>.flex-col>span.font-mono{overflow-wrap:anywhere}
 
 /* The home page (the "/" view; its markup comes from ui_home.py). One calm column:
    a welcome, the figures, the two latest lists, then the three Xeris sites. Every

@@ -1,0 +1,465 @@
+// Runs the real page startup (src/bootstrap.mjs, src/experience.mjs and the built
+// index.html and startup guard) against a small fake DOM, a fake clock and synthetic
+// responses. No network and no real waits.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, statSync, utimesSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import vm from 'node:vm';
+import {startExplorer, startupViewName, switchLink} from '../src/bootstrap.mjs';
+import {startExperience} from '../src/experience.mjs';
+import {NETWORKS} from '../src/network.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+// ---- one build into a temporary directory, shared by every test below ----
+let built;
+function build() {
+  if (built) return built;
+  const out = mkdtempSync(join(tmpdir(), 'xeris-startup-'));
+  const run = spawnSync('python3', ['-B', join(ROOT, 'build.py'), '--out', out], {encoding: 'utf8'});
+  if (run.error) return (built = {skip: 'python3 is not available here'});
+  assert.equal(run.status, 0, run.stderr);
+  process.on('exit', () => rmSync(out, {recursive: true, force: true}));
+  return (built = {out, html: readFileSync(join(out, 'index.html'), 'utf8')});
+}
+
+// ---- a fake DOM: just what the startup code touches ----
+class Node {
+  constructor(document, tag) {
+    Object.assign(this, {ownerDocument: document, tagName: tag.toUpperCase(), children: [], parentNode: null, attributes: new Map(),
+      listeners: new Map(), dataset: {}, style: {}, ownText: ''});
+  }
+  get id() { return this.getAttribute('id') ?? ''; } set id(value) { this.setAttribute('id', value); }
+  get className() { return this.getAttribute('class') ?? ''; } set className(value) { this.setAttribute('class', value); }
+  get hidden() { return this.attributes.has('hidden'); } set hidden(value) { if (value) this.setAttribute('hidden', ''); else this.removeAttribute('hidden'); }
+  get href() { return this.getAttribute('href') ?? ''; } set href(value) { this.setAttribute('href', value); }
+  get type() { return this.getAttribute('type') ?? ''; } set type(value) { this.setAttribute('type', value); }
+  get tabIndex() { return Number(this.getAttribute('tabindex') ?? -1); } set tabIndex(value) { this.setAttribute('tabindex', String(value)); }
+  get disabled() { return this.attributes.has('disabled'); } set disabled(value) { if (value) this.setAttribute('disabled', ''); else this.removeAttribute('disabled'); }
+  get childElementCount() { return this.children.length; }
+  get firstElementChild() { return this.children[0] ?? null; }
+  get textContent() { return this.ownText + this.children.map(child => child.textContent).join(''); }
+  set textContent(value) { this.detachAll(); this.ownText = String(value); this.changed(); }
+  getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
+  hasAttribute(name) { return this.attributes.has(name); }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+    if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(value);
+    this.changed();
+  }
+  removeAttribute(name) { this.attributes.delete(name); }
+  detachAll() { for (const child of this.children) child.parentNode = null; this.children = []; }
+  append(...nodes) { for (const node of nodes) { if (typeof node === 'string') this.ownText += node; else { node.parentNode?.removeChild(node); node.parentNode = this; this.children.push(node); } } this.changed(); }
+  appendChild(node) { this.append(node); return node; }
+  removeChild(node) { this.children = this.children.filter(child => child !== node); node.parentNode = null; this.changed(); }
+  remove() { this.parentNode?.removeChild(this); }
+  replaceChildren(...nodes) { this.detachAll(); this.ownText = ''; this.append(...nodes); }
+  contains(node) { for (let at = node; at; at = at.parentNode) if (at === this) return true; return false; }
+  addEventListener(type, listener) { if (!this.listeners.has(type)) this.listeners.set(type, []); this.listeners.get(type).push(listener); }
+  dispatch(type, event = {}) { for (const listener of this.listeners.get(type) ?? []) listener({type, target: this, currentTarget: this, ...event}); }
+  click() { this.dispatch('click'); this.onclick?.(); }
+  focus() { this.ownerDocument.activeElement = this; }
+  matches(selector) {
+    return selector.split(',').some(part => {
+      const match = part.trim().match(/^([a-z0-9]+)?(?:#([\w-]+))?(?:\.([\w-]+))?(?:\[([\w-]+)\])?$/);
+      if (!match) throw new Error('Unsupported selector ' + selector);
+      const [, tag, id, cls, attribute] = match;
+      return (!tag || this.tagName === tag.toUpperCase()) && (!id || this.id === id) &&
+        (!cls || this.className.split(/\s+/).includes(cls)) && (!attribute || this.hasAttribute(attribute));
+    });
+  }
+  descendants() { return this.children.flatMap(child => [child, ...child.descendants()]); }
+  querySelectorAll(selector) {
+    const parts = selector.trim().split(/\s+/);
+    let scope = [this];
+    for (const part of parts) scope = scope.flatMap(node => node.descendants().filter(child => child.matches(part)));
+    return [...new Set(scope)];
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+  changed() { this.ownerDocument.mutated(this); }
+}
+
+const VOID = new Set(['meta', 'link', 'br', 'img', 'input']);
+/** Builds the fake document from the built index.html, so ids and structure come from the real shell. */
+function parseShell(document, html) {
+  const stack = [document.documentElement];
+  const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)[1].replace(/<noscript>[\s\S]*?<\/noscript>/g, '');
+  for (const token of body.match(/<\/?[a-z][^>]*>|[^<]+/g)) {
+    if (token.startsWith('</')) { stack.pop(); continue; }
+    if (!token.startsWith('<')) { stack.at(-1).ownText += token; continue; }
+    const [, tag, rest] = /^<([a-z0-9]+)([^>]*)>$/.exec(token);
+    const element = new Node(document, tag);
+    for (const [, name, , value = ''] of rest.matchAll(/([\w-]+)(="([^"]*)")?/g)) element.setAttribute(name, value);
+    stack.at(-1).append(element);
+    if (!VOID.has(tag)) stack.push(element);
+  }
+  return document;
+}
+
+function fakeDocument(html) {
+  const observers = [];
+  const document = {
+    activeElement: null, title: '', listeners: new Map(), visibilityState: 'visible', hidden: false,
+    mutated(node) { for (const observer of observers) if (observer.watches(node)) observer.queue(); },
+    createElement: tag => new Node(document, tag),
+    getElementById: id => document.documentElement.descendants().find(node => node.id === id) ?? null,
+    querySelectorAll: selector => document.documentElement.querySelectorAll(selector),
+    querySelector: selector => document.documentElement.querySelector(selector),
+    addEventListener(type, listener) { if (!document.listeners.has(type)) document.listeners.set(type, []); document.listeners.get(type).push(listener); },
+  };
+  document.documentElement = new Node(document, 'html');
+  document.body = document.documentElement;
+  class MutationObserver {
+    constructor(callback) { this.callback = callback; this.targets = []; this.pending = false; }
+    observe(target, options) { this.targets.push({target, subtree: options?.subtree}); observers.push(this); }
+    disconnect() { this.targets = []; observers.splice(observers.indexOf(this) >>> 0, 1); }
+    watches(node) { return this.targets.some(({target, subtree}) => node === target || node.parentNode === target || (subtree && target.contains(node))); }
+    queue() { if (this.pending) return; this.pending = true; queueMicrotask(() => { this.pending = false; if (this.targets.length) this.callback([]); }); }
+  }
+  parseShell(document, html);
+  return {document, MutationObserver};
+}
+
+// ---- a fake clock that only moves when the test says so ----
+function fakeClock() {
+  let now = 0, id = 0;
+  const timers = new Map();
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+  return {
+    setTimeout: (run, ms = 0) => { timers.set(++id, {run, at: now + Math.max(0, ms)}); return id; },
+    clearTimeout: key => { timers.delete(key); },
+    setInterval: () => ++id, clearInterval: () => {},
+    pending: () => [...timers.values()].map(timer => timer.at - now),
+    settle,
+    async advance(ms) {
+      const until = now + ms;
+      await settle();
+      for (;;) {
+        const next = [...timers.entries()].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!next) break;
+        timers.delete(next[0]); now = next[1].at; next[1].run(); await settle();
+      }
+      now = until; await settle();
+    },
+  };
+}
+
+const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return {promise, resolve, reject}; };
+
+function checkpointResponse(network) {
+  const {checkpointSlot: slot, checkpointHash: hash, chainId} = NETWORKS[network];
+  return new Response(JSON.stringify({success: true, data: {slot, hash}}),
+    {status: 200, headers: {'content-type': 'application/json', 'x-xeris-network': network, ...(chainId ? {'x-xeris-chain-id': chainId} : {})}});
+}
+
+/** A page with the built shell; returns handles for driving and inspecting it. */
+function page(t, {path = '/?network=testnet', core = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url)),
+  bundle, experienceImport = async () => { throw new Error('not published'); }, fetchImpl, storage = null} = {}) {
+  const shell = build();
+  if (shell.skip) { t.skip(shell.skip); return null; }
+  const {document, MutationObserver} = fakeDocument(shell.html);
+  const clock = fakeClock();
+  const assigned = [], replaced = [], reloads = [];
+  const location = {
+    url: new URL('https://explorer.example' + path),
+    get href() { return this.url.href; }, get pathname() { return this.url.pathname; }, get search() { return this.url.search; }, get hash() { return this.url.hash; },
+    assign: href => assigned.push(href), reload: () => reloads.push(true),
+  };
+  const history = {state: null,
+    pushState(state, unused, url) { location.url = new URL(url, location.url); },
+    replaceState(state, unused, url) {
+      // Like a browser: a URL on another origin is refused.
+      const next = new URL(url, location.url);
+      if (next.origin !== location.url.origin) throw new Error('SecurityError');
+      replaced.push(url); location.url = next;
+    }};
+  const listeners = new Map();
+  const window = {document, location, history, addEventListener: (type, listener) => listeners.set(type, listener)};
+  const bundles = [];
+  const importModule = specifier => {
+    if (!specifier.startsWith('/assets/explorer-ui.js?boot=')) return core(specifier);
+    const boot = specifier.split('=')[1];
+    bundles.push(boot);
+    return (bundle ?? (() => Promise.resolve()))(boot, {window, document});
+  };
+  const fetches = [];
+  const fetcher = fetchImpl ?? (async path => { fetches.push(path); if (path.endsWith('/v2/block/slot/27201') || path.endsWith('/identity/checkpoint')) return checkpointResponse(path.split('/')[2]); throw new Error('no route ' + path); });
+  const started = startExplorer({window, importModule, experienceImport, fetchImpl: (...args) => { fetches.push(args[0]); return fetcher(...args); }, storage,
+    MutationObserver, ...clock});
+  const id = name => document.getElementById(name);
+  return {document, window, location, clock, started, assigned, replaced, reloads, bundles, fetches, id,
+    text: name => id(name)?.textContent ?? null,
+    panelHeading: () => id('root').querySelector('h1')?.textContent ?? null};
+}
+
+/** What the real bundle does at the start and end of its evaluation, in miniature. */
+const renderingBundle = ({fail = new Set(), hold = new Map()} = {}) => async (boot, {window, document}) => {
+  if (fail.has(boot)) throw new Error('bundle request failed');
+  if (hold.has(boot)) await hold.get(boot).promise;
+  if (!window.XerisExplorerClaim(boot)) throw new Error('Superseded explorer load');
+  const kit = window.XerisExplorerKit({createElement: () => null, useState: () => [0, () => {}], useEffect: () => {}});
+  assert.equal(typeof kit.Fiat, 'function');
+  const app = document.createElement('section'); app.id = 'explorer-content'; app.className = 'explorer-app';
+  queueMicrotask(() => document.getElementById('root').replaceChildren(app));
+};
+
+const mounted = ui => !!ui.id('root').querySelector('section.explorer-app') && ui.id('startup-loader').hidden;
+
+test('the built shell loads the startup guard before the module and preloads only files it publishes', t => {
+  const shell = build(); if (shell.skip) return t.skip(shell.skip);
+  const {html, out} = shell;
+  assert.ok(html.indexOf('<script src="/startup-guard.js"></script>') < html.indexOf('<script type="module" src="/bootstrap.mjs"></script>'));
+  const preloads = [...html.matchAll(/<link rel="modulepreload" href="\/([^"]+)">/g)].map(match => match[1]);
+  assert.equal(preloads[0], 'assets/explorer-ui.js?boot=1');
+  for (const name of ['network.mjs', 'explorer-api.mjs', 'experience.mjs', 'connection-recovery.mjs', 'history-views.mjs']) assert.ok(preloads.includes(name), name);
+  for (const name of preloads) assert.ok(existsSync(join(out, name.split('?')[0])), name + ' is published');
+  // bootstrap.mjs imports nothing statically, so one failed module cannot stop it from running.
+  assert.doesNotMatch(readFileSync(join(out, 'bootstrap.mjs'), 'utf8'), /^\s*import\s/m);
+  for (const id of ['network-price', 'network-status', 'network-freshness', 'quick-controls', 'root', 'site-footer-content', 'network-selector', 'startup-loader', 'loading-title'])
+    assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(readFileSync(join(out, 'assets/explorer-ui.js'), 'utf8'), /^if\(window\.XerisExplorerClaim&&!window\.XerisExplorerClaim\(/);
+});
+
+test('the manifest lists exactly this build, and files only an earlier build wrote are removed', t => {
+  const shell = build(); if (shell.skip) return t.skip(shell.skip);
+  const out = mkdtempSync(join(tmpdir(), 'xeris-clean-'));
+  try {
+    const run = () => { const result = spawnSync('python3', ['-B', join(ROOT, 'build.py'), '--out', out], {encoding: 'utf8'}); assert.equal(result.status, 0, result.stderr); };
+    run();
+    const manifestPath = join(out, 'build-manifest.json'), manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    assert.deepEqual(manifest.patch_modules, ['ui_reliability', 'ui_money', 'ui_home', 'ui_text']);
+    const listed = (dir, prefix = '') => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? listed(join(dir, name), prefix + name + '/') : [prefix + name]);
+    assert.deepEqual(Object.keys(manifest.files).sort(), listed(out).filter(name => name !== 'build-manifest.json').sort());
+    // A module an earlier build published but this source tree no longer has.
+    writeFileSync(join(out, 'retired.mjs'), 'export {};'); writeFileSync(join(out, 'locales-old.json'), '{}');
+    writeFileSync(manifestPath, JSON.stringify({...manifest, files: {...manifest.files, 'retired.mjs': 'x', 'locales-old.json': 'x'}}));
+    writeFileSync(join(out, 'not-ours.txt'), 'kept');
+    run();
+    assert.equal(existsSync(join(out, 'retired.mjs')), false);
+    assert.equal(existsSync(join(out, 'locales-old.json')), false);
+    assert.equal(existsSync(join(out, 'not-ours.txt')), true, 'a file the build never wrote is left alone');
+    assert.equal(JSON.parse(readFileSync(manifestPath, 'utf8')).files['not-ours.txt'], undefined);
+  } finally { rmSync(out, {recursive: true, force: true}); }
+});
+
+test('patch modules are read from their current source, even when a cached copy would still validate', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'xeris-patch-'));
+  try {
+    const file = join(dir, 'ui_probe.py'), stamp = new Date('2026-01-01T00:00:00Z');
+    const script = ['import sys, importlib', `sys.path.insert(0, ${JSON.stringify(ROOT)}); sys.path.insert(0, ${JSON.stringify(dir)})`,
+      'mode = sys.argv[2]', 'if mode == "import": print(importlib.import_module("ui_probe").ROWS)',
+      'else:', '    import build', '    build.ROOT = __import__("pathlib").Path(sys.argv[1])', '    print(build.load_source_module("ui_probe").ROWS)'].join('\n');
+    const read = mode => { const run = spawnSync('python3', ['-c', script, dir, mode], {encoding: 'utf8'}); assert.equal(run.status, 0, run.stderr); return run.stdout.trim(); };
+    writeFileSync(file, 'ROWS = 6\n'); utimesSync(file, stamp, stamp);
+    assert.equal(read('import'), '6');   // writes a bytecode cache
+    writeFileSync(file, 'ROWS = 8\n'); utimesSync(file, stamp, stamp);  // same size, same second
+    assert.equal(read('import'), '6', 'an ordinary import still trusts the cache');
+    assert.equal(read('source'), '8');
+  } finally { rmSync(dir, {recursive: true, force: true}); }
+});
+
+test('a normal start shows the explorer and reports the node as live', async t => {
+  const ui = page(t, {bundle: renderingBundle()}); if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  assert.ok(mounted(ui));
+  assert.equal(ui.text('network-status'), 'Testnet · Live');
+  assert.equal(ui.document.documentElement.dataset.freshness, 'live');
+  assert.equal(ui.id('root').getAttribute('aria-busy'), 'false');
+  assert.deepEqual(ui.bundles, ['1'], 'the preloaded ?boot=1 request is the one used');
+  assert.equal(ui.window.XerisExplorerStarted, true);
+});
+
+test('one core module that fails or never answers ends in a message with a working Refresh', async t => {
+  for (const mode of ['fails', 'stalls']) {
+    const ui = page(t, {core: specifier => specifier === './history-views.mjs'
+      ? (mode === 'fails' ? Promise.reject(new Error('reset')) : new Promise(() => {})) : import(new URL('../src/' + specifier.slice(2), import.meta.url))});
+    if (!ui) return;
+    if (mode === 'stalls') { await ui.clock.advance(19_000); assert.equal(ui.panelHeading(), null); await ui.clock.advance(1_000); }
+    await ui.started;
+    assert.equal(ui.panelHeading(), 'The explorer could not be loaded', mode);
+    assert.equal(ui.id('startup-loader').hidden, true);
+    ui.id('root').querySelector('button').click();
+    assert.equal(ui.reloads.length, 1);
+    // The network buttons work with nothing but bootstrap loaded.
+    ui.id('network-selector').querySelector('button').click();
+    assert.deepEqual(ui.assigned, ['/?network=mainnet']);
+  }
+});
+
+test('a bundle request that stalls times out, keeps the node status, and a late answer still starts the app once', async t => {
+  const hold = new Map([['1', deferred()]]);
+  const ui = page(t, {bundle: renderingBundle({hold})}); if (!ui) return;
+  await ui.started; await ui.clock.advance(29_000);
+  assert.equal(ui.panelHeading(), null);
+  await ui.clock.advance(1_400);
+  assert.equal(ui.panelHeading(), 'The explorer could not be loaded');
+  assert.equal(ui.text('network-status'), 'Testnet · Live', 'the node is fine; only the interface is late');
+  assert.doesNotMatch(ui.text('root'), /Live node updates are temporarily delayed/);
+  hold.get('1').resolve(); await ui.clock.advance(0);
+  assert.ok(mounted(ui));
+  assert.equal(ui.panelHeading(), null);
+  // The automatic retry still runs, and its copy of the bundle stands down.
+  await ui.clock.advance(6_000);
+  assert.equal(ui.bundles.length, 1, 'no new request once the app is running');
+  assert.equal(ui.id('root').querySelectorAll('section').length, 1);
+});
+
+test('a failed bundle load retries in place and ends live, not stuck on Updating', async t => {
+  const ui = page(t, {bundle: renderingBundle({fail: new Set(['1', '3'])})}); if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  const first = ui.id('root').firstElementChild;
+  assert.equal(ui.panelHeading(), 'The explorer could not be loaded');
+  let loaderShown = false;
+  const startup = ui.id('startup-loader'), watch = setInterval(() => { loaderShown ||= !startup.hidden; }, 0);
+  await ui.clock.advance(5_000);   // first retry fails as well
+  assert.equal(loaderShown, false, 'the panel stays on screen while the retry runs');
+  assert.notEqual(ui.id('root').firstElementChild, null);
+  await ui.clock.advance(10_000);  // second retry succeeds
+  clearInterval(watch);
+  assert.ok(mounted(ui));
+  assert.notEqual(ui.id('root').firstElementChild, first);
+  assert.equal(ui.text('network-status'), 'Testnet · Live');
+  assert.match(ui.text('network-freshness'), /^Updated /);
+});
+
+test('a path starting with // or /\\ is cleaned before startup and the network buttons stay on this site', async t => {
+  for (const path of ['//attacker.example/explorer?network=testnet', '/\\attacker.example/wallet?network=main']) {
+    const ui = page(t, {path, bundle: renderingBundle()}); if (!ui) return;
+    await ui.started; await ui.clock.advance(400);
+    assert.equal(ui.location.url.origin, 'https://explorer.example');
+    assert.match(ui.location.pathname, /^\/attacker\.example\//);
+    for (const button of ui.id('network-selector').querySelectorAll('button')) button.click();
+    for (const href of ui.assigned) assert.equal(new URL(href, 'https://explorer.example/').origin, 'https://explorer.example', href);
+    assert.ok(ui.assigned.length >= 1);
+  }
+  assert.equal(switchLink('https://explorer.example//evil.example/x', 'mainnet'), '/evil.example/x?network=mainnet');
+});
+
+test('the startup heading names known views only, never text from the address', async t => {
+  assert.equal(startupViewName('/'), 'blocks');
+  assert.equal(startupViewName('/tokens'), 'tokens');
+  assert.equal(startupViewName('/tx/abc'), 'transaction');
+  assert.equal(startupViewName('/security-alert:-call-+1-555-0100'), null);
+  assert.equal(startupViewName('/constructor'), null);
+  const ui = page(t, {path: '/security-alert:-your-wallet-is-at-risk?network=testnet', bundle: () => new Promise(() => {})}); if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  assert.equal(ui.text('loading-title'), 'Loading the explorer…');
+});
+
+test('a slow optional module holds the bundle for a brief moment only', async t => {
+  const ui = page(t, {bundle: renderingBundle(), experienceImport: path => path === './money.mjs' ? new Promise(() => {}) : Promise.resolve({})}); if (!ui) return;
+  await ui.started; await ui.clock.advance(250);
+  assert.deepEqual(ui.bundles, []);
+  await ui.clock.advance(60);
+  assert.deepEqual(ui.bundles, ['1']);
+  assert.ok(mounted(ui));
+});
+
+test('a cached answer to an optional name-tag read does not mark the explorer as updating', async t => {
+  const network = 'testnet', key = path => `xeris:explorer:verified:v1:${network}:${encodeURIComponent(path)}`;
+  const store = new Map([[key('/v2/validators'), JSON.stringify({version: 1, network, path: '/v2/validators', observedAtMs: Date.now() - 3 * 86_400_000, value: {data: []}})]]);
+  const storage = {getItem: name => store.get(name) ?? null, setItem: (name, value) => store.set(name, value), removeItem: name => store.delete(name)};
+  let tagApi;
+  const labels = {createLabels: ({api}) => { tagApi = api; return {load: () => api.validators(), label: () => null, subscribe: () => () => {}}; }};
+  const ui = page(t, {storage, bundle: renderingBundle(), experienceImport: async path => path === './labels.mjs' ? labels : null,
+    fetchImpl: async path => path.endsWith('/v2/block/slot/27201') ? checkpointResponse(network) : new Response('busy', {status: 503})});
+  if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  assert.ok(tagApi, 'the name-tag module received its read access');
+  assert.ok(ui.fetches.some(path => path.endsWith('/v2/validators')));
+  assert.equal(ui.document.documentElement.dataset.freshness, 'live');
+  assert.equal(ui.text('network-status'), 'Testnet · Live');
+  assert.equal(ui.clock.pending().filter(delay => delay === 5000).length, 0, 'no 5-second recovery probe');
+  // The same cached answer for a view's own read does mark the page.
+  await ui.window.XerisExplorerAPI.validators();
+  assert.equal(ui.document.documentElement.dataset.freshness, 'delayed');
+  assert.equal(ui.text('network-status'), 'Testnet · Updating');
+});
+
+test('the startup guard shows a Refresh message when bootstrap.mjs fails or never starts', t => {
+  const shell = build(); if (shell.skip) return t.skip(shell.skip);
+  const source = readFileSync(join(shell.out, 'startup-guard.js'), 'utf8');
+  for (const mode of ['error', 'timeout', 'started']) {
+    const {document} = fakeDocument(shell.html);
+    const timers = [], reloads = [], assigned = [];
+    const window = {listeners: [], addEventListener(type, listener, capture) { this.listeners.push({type, listener, capture}); }};
+    const location = {href: 'https://explorer.example/tokens?network=testnet', reload: () => reloads.push(1), assign: href => assigned.push(href)};
+    window.window = window;
+    vm.runInNewContext(source, {window, document, location, URL, setTimeout: run => timers.push(run), clearTimeout: () => {}});
+    if (mode === 'started') window.XerisExplorerStarted = true;
+    if (mode === 'error') {
+      const listener = window.listeners.find(entry => entry.type === 'error' && entry.capture).listener;
+      listener({target: {tagName: 'SCRIPT', src: 'https://explorer.example/theme-core.js'}});
+      assert.equal(document.getElementById('root').childElementCount, 0, 'another file failing is not this guard\'s business');
+      listener({target: {tagName: 'SCRIPT', src: 'https://explorer.example/bootstrap.mjs'}});
+    } else timers.forEach(run => run());
+    const heading = document.getElementById('root').querySelector('h1');
+    if (mode === 'started') { assert.equal(heading, null); continue; }
+    assert.equal(heading.textContent, 'The explorer could not be loaded', mode);
+    assert.equal(document.getElementById('startup-loader').hidden, true);
+    document.getElementById('root').querySelector('button').dispatch('click');
+    assert.equal(reloads.length, 1);
+    const testnet = document.getElementById('network-selector').querySelectorAll('button')[0];
+    testnet.dispatch('click', {currentTarget: testnet});
+    assert.deepEqual(assigned, ['/tokens?network=mainnet']);
+  }
+});
+
+// ---- the experience layer on its own ----
+function fakeReact() {
+  const renders = [];
+  return {renders, createElement: (type, props) => ({type, props}),
+    useState: initial => [initial, update => renders.push(update)], useEffect: effect => { effect(); }};
+}
+
+test('each optional module starts on its own; a stalled one only removes its own feature', async () => {
+  const clock = fakeClock(), mountedFooter = [], held = deferred();
+  const modules = {
+    footer: {mountFooter: options => mountedFooter.push(options)},
+    'site-links': new Promise(() => {}),        // never answers
+    glossary: held.promise,
+  };
+  const experience = startExperience({api: {}, network: 'testnet', document: null, importModule: path => {
+    const name = path.slice(2, -4);
+    return name in modules ? modules[name] : Promise.reject(new Error('missing'));
+  }, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, deadlineMs: 3000});
+  let ready = false; void experience.ready.then(() => { ready = true; });
+  await clock.advance(2_900);
+  assert.equal(ready, false); assert.equal(mountedFooter.length, 0);
+  await clock.advance(200);
+  assert.equal(ready, true, 'the layer is ready once each module arrived or passed its own deadline');
+  assert.equal(mountedFooter.length, 1, 'the footer does not wait for its links forever');
+  assert.deepEqual(mountedFooter[0].links, []);
+  // A module that arrives late still upgrades views already on screen.
+  const React = fakeReact(), kit = experience.kit(React);
+  const before = kit.Term({children: 'Stake'});
+  const Plain = before.type;
+  const Term = props => ({glossaryTerm: props.children});
+  held.resolve({createGlossary: () => ({Term, Hint: () => null})});
+  await clock.advance(0);
+  assert.ok(React.renders.length > 0, 'mounted terms were asked to render again');
+  const after = kit.Term({children: 'Stake'});
+  assert.notEqual(after.type, Plain);
+  assert.equal(after.type, Term);
+  assert.equal(experience.kit(React), kit, 'views keep one kit object for the life of the page');
+});
+
+test('values in the reader\'s currency appear when the money modules arrive after the views', async () => {
+  const clock = fakeClock(), money = {start() {}, refresh: async () => {}, subscribe() {}, unitPrice: () => ({text: '$0.01'})};
+  const views = deferred();
+  const experience = startExperience({api: {accountPrice: async () => null}, network: 'mainnet', document: null,
+    importModule: async path => path === './money.mjs' ? {createMoney: () => money} : path === './money-views.mjs' ? views.promise : null,
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout});
+  const React = fakeReact(), kit = experience.kit(React);
+  await clock.advance(0);
+  assert.equal(kit.money, money);
+  assert.equal(kit.useMoney(), money);
+  const Fiat = () => 'value';
+  views.resolve({createMoneyViews: () => ({useMoney: () => money, Fiat, XrsWithFiat: () => null})});
+  await clock.advance(0);
+  assert.equal(kit.Fiat({raw: '1'}).type, Fiat);
+});

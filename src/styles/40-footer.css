@@ -9,7 +9,7 @@
 .site-footer :where(p,h2,ul){margin:0}
 .site-footer a{color:var(--x-text-body);text-decoration:none;transition:color .15s ease}
 .site-footer a:hover{color:var(--x-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
-.site-footer a:focus-visible{outline:3px solid var(--x-focus);outline-offset:3px;border-radius:4px}
+.site-footer a:focus-visible{outline:3px solid var(--x-focus);outline-offset:3px;border-radius:var(--x-radius-small,4px)}
 
 .site-footer-grid,.site-footer-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:32px}
 /* Headings are written as sentences, whatever the page's own headings do. */

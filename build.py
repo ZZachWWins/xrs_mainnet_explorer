@@ -6,50 +6,153 @@ not included in the supplied deployment. The static UI build needs no downloads;
 the Netlify history Function uses the pinned SDK dependency.
 """
 import hashlib
-import importlib
 import json
+import os
 import re
+import sys
+import types
 from pathlib import Path
-import shutil
-from ui_reliability import repair_views
+
+# The patch modules are read from source on every build: a bytecode cache checked
+# only by whole-second mtime and size can hide a quick edit.
+sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
 VENDOR = ROOT / 'vendor'
+MANIFEST = 'build-manifest.json'
+# The module graph bootstrap.mjs loads before anything else runs.
+CORE_MODULES = ('network.mjs', 'accounts.mjs', 'explorer-api.mjs', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs',
+                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'experience.mjs', 'connection-recovery.mjs')
+# Experience modules are optional at runtime; the ones that exist are published.
+OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs',
+                    'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')
+PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text')
+# A classic script, so it still runs when the module graph cannot load at all.
+STARTUP_GUARD = r"""// If /bootstrap.mjs fails to load or never starts, the loader turns into a short
+// message with a Refresh button instead of spinning forever. bootstrap.mjs sets
+// XerisExplorerStarted as its first statement and takes over from there.
+(function () {
+  'use strict';
+  var shown = false, timer;
+  function fail() {
+    if (shown || window.XerisExplorerStarted === true) return;
+    var loader = document.getElementById('startup-loader'), root = document.getElementById('root');
+    if (!loader || !root) return;
+    shown = true; clearTimeout(timer);
+    var panel = document.createElement('main'), heading = document.createElement('h1'), button = document.createElement('button');
+    panel.className = 'connection-panel'; panel.id = 'explorer-content'; panel.tabIndex = -1;
+    heading.textContent = 'The explorer could not be loaded';
+    button.type = 'button'; button.textContent = 'Refresh';
+    button.addEventListener('click', function () { location.reload(); });
+    panel.appendChild(heading); panel.appendChild(button);
+    root.replaceChildren(panel); root.setAttribute('aria-busy', 'false'); loader.hidden = true;
+    var choices = document.querySelectorAll('#network-selector button[data-network]');
+    for (var i = 0; i < choices.length; i++) choices[i].addEventListener('click', function (event) {
+      var name = event.currentTarget.getAttribute('data-network');
+      if (name !== 'mainnet' && name !== 'testnet') return;
+      var url = new URL(location.href); url.searchParams.set('network', name);
+      location.assign('/' + url.pathname.replace(/^[\\/]+/, '') + url.search + url.hash);
+    });
+  }
+  var fromBootstrap = function (value) { return typeof value === 'string' && /\/bootstrap\.mjs$/.test(value.split('?')[0]); };
+  window.addEventListener('error', function (event) {
+    var target = event.target;
+    if ((target && target.tagName === 'SCRIPT' && fromBootstrap(target.src)) || fromBootstrap(event.filename)) fail();
+  }, true);
+  timer = setTimeout(fail, 20000);
+})();
+"""
 
 
-def build():
+def load_source_module(name):
+    """Imports ROOT/name.py from its current text, never from a cached copy."""
+    path = ROOT / f'{name}.py'
+    module = types.ModuleType(name)
+    module.__file__ = str(path)
+    exec(compile(path.read_text(), str(path), 'exec'), module.__dict__)
+    return module
+
+
+class Output:
+    """Writes into dist/ and remembers every file it wrote, so the manifest lists
+    exactly this build and files an earlier build wrote but this one did not can go."""
+
+    def __init__(self, dist):
+        self.dist, self.written = dist, set()
+
+    def write_bytes(self, relative, data):
+        target = self.dist / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # Written beside the target and renamed, so a server reading dist/ during a
+        # build never sees half a file.
+        temporary = target.with_name(f'.{target.name}.{os.getpid()}.tmp')
+        temporary.write_bytes(data)
+        os.replace(temporary, target)
+        self.written.add(Path(relative).as_posix())
+
+    def write_text(self, relative, text):
+        self.write_bytes(relative, text.encode())
+
+    def copy(self, source, relative):
+        self.write_bytes(relative, Path(source).read_bytes())
+
+    def remove_stale(self, previous):
+        """Deletes files the previous build listed and this one did not write. Anything
+        else in dist/ was not written by this script and is left alone."""
+        removed = []
+        for relative in sorted(set(previous) - self.written):
+            target = (self.dist / relative).resolve()
+            if self.dist.resolve() not in target.parents or not target.is_file():
+                continue
+            target.unlink()
+            removed.append(relative)
+            parent = target.parent
+            while parent != self.dist.resolve() and not any(parent.iterdir()):
+                parent.rmdir()
+                parent = parent.parent
+        return removed
+
+
+def previous_files(dist):
+    try:
+        files = json.loads((dist / MANIFEST).read_text()).get('files', {})
+        return [name for name in files if isinstance(name, str)]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def build(dist=DIST):
     default_network = re.search(r"export const DEFAULT_NETWORK = '(mainnet|testnet)';", (ROOT / 'src/network.mjs').read_text()).group(1)
-    DIST.mkdir(exist_ok=True)
-    (DIST / 'assets').mkdir(exist_ok=True)
-    shutil.copytree(VENDOR / 'logos', DIST / 'logos', dirs_exist_ok=True)
-    shutil.copyfile(VENDOR / 'favicon.ico', DIST / 'favicon.ico')
-    shutil.copyfile(VENDOR / 'assets/index-bamvo4ap.css', DIST / 'assets/explorer-ui.css')
-    for filename in ('accounts.mjs', 'network.mjs', 'explorer-api.mjs', 'bootstrap.mjs', 'explorer.css', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs', 'history-views.mjs', 'connection-recovery.mjs', 'activity.mjs', 'chain-time.mjs'):
-        shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
-    # Experience modules are optional at runtime; publish the ones that exist.
-    shutil.copyfile(ROOT / 'src/experience.mjs', DIST / 'experience.mjs')
-    for filename in ('currencies.mjs', 'site-links.mjs', 'money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs',
-                     'languages.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs', 'footer.mjs'):
-        if (ROOT / 'src' / filename).exists():
-            shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
+    dist = Path(dist)
+    owned = previous_files(dist)
+    dist.mkdir(parents=True, exist_ok=True)
+    out = Output(dist)
+    for logo in sorted((VENDOR / 'logos').rglob('*')):
+        if logo.is_file():
+            out.copy(logo, Path('logos') / logo.relative_to(VENDOR / 'logos'))
+    out.copy(VENDOR / 'favicon.ico', 'favicon.ico')
+    out.copy(VENDOR / 'assets/index-bamvo4ap.css', 'assets/explorer-ui.css')
+    for filename in ('bootstrap.mjs', 'explorer.css') + CORE_MODULES:
+        out.copy(ROOT / 'src' / filename, filename)
+    optional = [name for name in OPTIONAL_MODULES if (ROOT / 'src' / name).exists()]
+    for filename in optional:
+        out.copy(ROOT / 'src' / filename, filename)
+    out.write_text('startup-guard.js', STARTUP_GUARD)
     # Translation catalogs are published; the English source list is a build input only.
     if (ROOT / 'locales').is_dir():
-        (DIST / 'locales').mkdir(exist_ok=True)
-        for stale in (DIST / 'locales').glob('*.json'):
-            stale.unlink()
         for catalog in sorted((ROOT / 'locales').glob('*.json')):
             if catalog.name != 'source.json':
-                shutil.copyfile(catalog, DIST / 'locales' / catalog.name)
+                out.copy(catalog, Path('locales') / catalog.name)
     # Maintained component styles live in src/styles and are concatenated in name
     # order: tokens first, so both themes read one palette.
     styles = sorted((ROOT / 'src/styles').glob('*.css'))
-    (DIST / 'experience.css').write_text('\n'.join(path.read_text() for path in styles))
+    out.write_text('experience.css', '\n'.join(path.read_text() for path in styles))
     # The theme is decided before first paint by a render-blocking same-origin script
     # (the site's CSP allows no inline script).
     theme_core = ROOT / 'src/theme-core.js'
     if theme_core.exists():
-        shutil.copyfile(theme_core, DIST / 'theme-core.js')
+        out.copy(theme_core, 'theme-core.js')
     original = (VENDOR / 'assets/index-xu2oldtt.js').read_text()
     start, end = original.index(',vc=new Map;'), original.index('function hs(e)')
     aliases = {'stats': 'sf', 'blocks': 'eg', 'block': 'tn', 'transactions': 'of',
@@ -123,7 +226,7 @@ def build():
             raise RuntimeError('Token metadata/holder separation patch no longer matches')
         token_ui = token_ui.replace(before, after)
     code = code[:token_start] + token_ui + code[token_end:]
-    code, reliability_count = repair_views(code)
+    code, reliability_count = load_source_module('ui_reliability').repair_views(code)
     # The wallet page keeps its live balance; its transaction list is the maintained
     # activity panel (complete archive history plus newer live rows, every row timed).
     account_start, account_end = code.index('function ov('), code.index('function iv(')
@@ -180,17 +283,25 @@ def build():
     code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
     # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
     # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
-    for name in ('ui_money', 'ui_home', 'ui_text'):
-        if (ROOT / f'{name}.py').exists():
-            code, extra = importlib.import_module(name).apply(code)
-            reliability_count += extra
-    (DIST / 'assets/explorer-ui.js').write_text(code)
-    (DIST / 'index.html').write_text('''<!doctype html>
+    for name in PATCH_MODULES:
+        if not (ROOT / f'{name}.py').exists():
+            raise RuntimeError(f'Patch module {name}.py is missing')
+        code, extra = load_source_module(name).apply(code)
+        reliability_count += extra
+    # Only the first copy of the bundle to run may start the app. A request that
+    # timed out and arrives after a retry has started stops here.
+    code = ('if(window.XerisExplorerClaim&&!window.XerisExplorerClaim(new URL(import.meta.url).searchParams.get("boot")))'
+            'throw new Error("Superseded explorer load");') + code
+    out.write_text('assets/explorer-ui.js', code)
+    # The browser fetches the bundle (largest, so first) and the whole startup graph at once instead of
+    # discovering it one import level at a time. Same-origin, so CSP script-src 'self' holds.
+    preload = ''.join(f'<link rel="modulepreload" href="/{name}">' for name in ('assets/explorer-ui.js?boot=1',) + CORE_MODULES + tuple(optional))
+    out.write_text('index.html', '''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Explore Xeris blocks, transactions, tokens, pools and validators. Choose a network explicitly at the top of every page.">
-<link rel="icon" href="/favicon.ico"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
-@THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script type="module" src="/bootstrap.mjs"></script>
+@THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script src="/startup-guard.js"></script><script type="module" src="/bootstrap.mjs"></script>
 </head><body class="bg-brand-navy text-text-body antialiased">
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>
 <header class="network-bar"><div class="network-identification"><span class="network-price" id="network-price" hidden></span><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness"></span></div>
@@ -201,15 +312,19 @@ def build():
 <div id="root" aria-busy="true"></div>
 <footer class="site-footer" id="site-footer"><div id="site-footer-content"></div>
 <div class="footer-network" id="footer-network"><span class="footer-network-label">Network</span><div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button></div></div></footer>
-<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
+<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@PRELOAD@', preload).replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
     manifest = {'format': 1, 'recovered_ui': True, 'default_network': default_network,
         'read_only': True, 'source_sha256': hashlib.sha256(original.encode()).hexdigest(),
         'patched_ui_sha256': hashlib.sha256(code.encode()).hexdigest(), 'asserted_ui_corrections': len(changes) + len(token_changes) + 1 + reliability_count,
         'network_state': 'URL query; no persisted data or cross-network fallback',
-        'files': {str(p.relative_to(DIST)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(DIST.rglob('*')) if p.is_file() and p.name != 'build-manifest.json'}}
-    (DIST / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    print(f'Built explorer: {len(manifest["files"])} files; {manifest["asserted_ui_corrections"]} asserted UI corrections')
+        'patch_modules': ['ui_reliability', *PATCH_MODULES],
+        'files': {name: hashlib.sha256((dist / name).read_bytes()).hexdigest() for name in sorted(out.written)}}
+    out.write_text(MANIFEST, json.dumps(manifest, indent=2) + '\n')
+    removed = out.remove_stale(owned)
+    print(f'Built explorer: {len(manifest["files"])} files; {manifest["asserted_ui_corrections"]} asserted UI corrections'
+          + (f'; removed {len(removed)} stale' if removed else ''))
 
 
 if __name__ == '__main__':
-    build()
+    # --out DIR builds somewhere else (the tests use a temporary directory).
+    build(Path(sys.argv[sys.argv.index('--out') + 1]) if '--out' in sys.argv else DIST)

@@ -45,7 +45,6 @@
     "Amount": "数量",
     "An amount counted in a token's smallest unit, before the decimal point is applied.": "以代币最小单位计的数量，尚未按小数位换算。",
     "An asset created on Xeris, separate from the native coin XRS.": "在 Xeris 上创建的资产，有别于原生币 XRS。",
-    "Analytics": "数据分析",
     "Any amount on the row is in raw units, the token's smallest unit, so the number can look much larger than the everyday amount. The token's page gives its name and decimals.": "这一行的数量以原始单位（即代币的最小单位）显示，所以数字可能看起来比日常数量大得多。代币页面会列出它的名称和小数位数。",
     "Any type": "任意类型",
     "Anyone can look up an address and see its balance and transactions. Knowing an address lets someone view it or send to it, not spend from it.": "任何人都可以查询某个地址，查看它的余额和交易。知道地址只能查看它或向它转账，无法动用其中的资产。",
@@ -94,7 +93,7 @@
     "Blocks, newest first": "区块，最新的在前",
     "Both parties must confirm to release funds.": "需双方确认后才能释放资金。",
     "Brazilian Real": "巴西雷亚尔",
-    "Breadcrumb": "路径导航",
+    "Breadcrumb": "面包屑导航",
     "British Pound": "英镑",
     "Browse verified blocks": "浏览已验证的区块",
     "Browse verified transactions": "浏览已验证的交易",
@@ -153,7 +152,7 @@
     "Czech Koruna": "捷克克朗",
     "Danish Krone": "丹麦克朗",
     "Dark": "深色",
-    "Data": "数据来源",
+    "Data": "数据",
     "Decimals": "小数位数",
     "Decoded fields": "已解析的字段",
     "Delayed: the last verified figure is shown.": "数据延迟：显示的是最近一次验证的数值。",
@@ -240,7 +239,7 @@
     "It keeps every block and transaction from the first block on, so older activity stays visible after the live node stops keeping it. It can run behind the newest blocks, and pages say so when it does.": "存档保存了从第一个区块起的所有区块和交易，因此即使实时节点不再保留，较早的活动依然可以查看。存档有时会落后于最新区块，出现这种情况时页面会注明。",
     "It keeps only recent transactions, so full history comes from the archive.": "实时节点只保留近期交易，因此完整历史来自存档。",
     "Italian": "意大利语",
-    "Its outcome is not available yet.": "这笔交易的结果暂时还无法获取。",
+    "Its outcome is not available yet.": "这笔交易的结果暂时还不知道。",
     "Japanese": "日语",
     "Japanese Yen": "日元",
     "Kenyan Shilling": "肯尼亚先令",
@@ -248,7 +247,6 @@
     "Language": "语言",
     "Last": "末页",
     "Last verified blocks": "最近验证的区块",
-    "Latest": "最新",
     "Latest activity": "最近活动",
     "Latest block": "最新区块",
     "Latest blocks": "最新区块",
@@ -257,7 +255,8 @@
     "Learn about the Xeris network": "了解 Xeris 网络",
     "Light": "浅色",
     "Liquidity": "流动性",
-    "Liquidity pool": "流动性资金池",
+    "Liquidity pool": "流动性池",
+    "Liquidity pools": "流动性池",
     "Listed Validators": "已列出的验证者",
     "Live node": "实时节点",
     "Live node updates are temporarily delayed. The most recent integrity-checked archive remains available while reconnection continues.": "实时节点的更新暂时延迟。重新连接期间，仍可查看最近一次通过完整性校验的存档。",
@@ -319,14 +318,16 @@
     "Missing public response": "公共接口未返回数据",
     "More currencies": "更多货币",
     "Moroccan Dirham": "摩洛哥迪拉姆",
-    "MultiSig": "多重签名",
+    "MultiSig": "多签",
     "N/A": "暂无",
     "Native transfer": "原生币转账",
     "Network": "网络",
+    "Network analytics": "网络数据分析",
     "Network chain binding failed": "网络链绑定校验失败",
     "Network checkpoint mismatch; data display stopped": "网络检查点不一致，已停止显示数据",
     "Network figures": "网络数据",
     "Network response binding failed": "网络响应绑定校验失败",
+    "Network validators": "网络验证者",
     "Network verification is paused. Unverified updates will not be displayed.": "网络验证已暂停。未经验证的更新不会显示。",
     "Network verification required": "需要进行网络验证",
     "Network wallets": "全网钱包",
@@ -383,7 +384,7 @@
     "Owner": "所有者",
     "Page not found": "找不到页面",
     "Pakistani Rupee": "巴基斯坦卢比",
-    "Parent Hash": "父区块哈希",
+    "Parent Hash": "上一区块哈希",
     "Partial": "部分成功",
     "Party A": "甲方",
     "Party B": "乙方",
@@ -414,8 +415,8 @@
     "Previous block not available": "上一个区块暂不可用",
     "Previous wallets": "上一页钱包",
     "Private transfer": "隐私转账",
-    "Produced": "生成时间",
-    "Produced (UTC)": "生成时间 (UTC)",
+    "Produced": "出块时间",
+    "Produced (UTC)": "出块时间 (UTC)",
     "Produced by": "出块者",
     "Proposals": "提案",
     "Proposer": "出块者",
@@ -453,24 +454,24 @@
     "Reserve B": "储备 B",
     "Reserves": "储备",
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "随着大家通过资金池兑换，储备会不断变化。两种资产之间的比例决定了资金池的价格。",
-    "Results": "执行结果",
-    "Results of this transaction": "此交易的执行结果",
-    "Retry contracts": "重试加载合约",
+    "Results": "结果",
+    "Results of this transaction": "这笔交易的结果",
+    "Retry contracts": "重新加载合约",
     "Retry page": "重新加载页面",
-    "Retry tokens": "重试加载代币",
-    "Retry wallets": "重试加载钱包",
+    "Retry tokens": "重新加载代币",
+    "Retry wallets": "重新加载钱包",
     "Romanian Leu": "罗马尼亚列伊",
     "Russian": "俄语",
     "SECURITY AUDITED": "已通过安全审计",
-    "SELF": "自转",
-    "SELF means the address sent to itself. A dash means it took part in the transaction without being the sender or the receiver.": "“自转”表示该地址转给了自己。短横线表示它参与了这笔交易，但既不是发送方，也不是接收方。",
+    "SELF": "转给自己",
+    "SELF means the address sent to itself. A dash means it took part in the transaction without being the sender or the receiver.": "“转给自己”表示该地址把资产转给了自己。短横线表示它参与了这笔交易，但既不是发送方，也不是接收方。",
     "Saudi Riyal": "沙特里亚尔",
     "Saved 1 transaction as a CSV file.": "已将 1 笔交易保存为 CSV 文件。",
     "Scrollable explorer data table": "可滚动的区块浏览器数据表格",
     "Search": "搜索",
     "Search an address": "搜索地址",
     "Search by wallet address, transaction or block number": "搜索钱包地址、交易或区块号",
-    "Search could not open that. Please check it and try again.": "无法打开搜索的内容，请检查后重试。",
+    "Search could not open that. Please check it and try again.": "无法打开该内容，请检查后重试。",
     "Search type": "搜索类型",
     "Search wallets": "搜索钱包",
     "Security audit status": "安全审计状态",
@@ -485,7 +486,7 @@
     "Several amounts, listed below": "多笔数量，详见下方",
     "Show": "显示",
     "Show all transactions": "显示全部交易",
-    "Show transactions": "筛选交易",
+    "Show transactions": "显示交易",
     "Showing 1–1 of 1 received transaction": "显示第 1–1 笔，共 1 笔转入交易",
     "Showing 1–1 of 1 sent transaction": "显示第 1–1 笔，共 1 笔转出交易",
     "Showing 1–1 of 1 transaction": "显示第 1–1 笔，共 1 笔交易",
@@ -592,7 +593,7 @@
     "This may take a moment…": "可能需要一点时间…",
     "This transaction did not go through.": "这笔交易没有成功。",
     "This transaction is waiting to be added to a block.": "这笔交易正在等待被打包进区块。",
-    "This transaction went through.": "这笔交易已成功。",
+    "This transaction went through.": "这笔交易已成功完成。",
     "This type of search is not supported.": "不支持这种搜索类型。",
     "This view could not be displayed": "无法显示此页面",
     "This view is not provided on Mainnet Beta.": "Mainnet Beta 上不提供此页面。",
@@ -630,7 +631,7 @@
     "Transaction Details": "交易详情",
     "Transaction details": "交易详情",
     "Transaction pages": "交易分页",
-    "Transaction results": "交易执行结果",
+    "Transaction results": "交易结果",
     "Transaction signature — press Enter": "交易签名 — 按回车键",
     "Transaction signatures are 85–88 characters.": "交易签名为 85–88 个字符。",
     "Transaction signatures never contain zero, capital O, capital I, lowercase L or symbols.": "交易签名不会包含数字 0、大写 O、大写 I、小写 L 或符号。",
@@ -661,7 +662,7 @@
     "Updating": "更新中",
     "Updating automatically. This may take a moment…": "正在自动更新，可能需要一点时间…",
     "Updating…": "正在更新…",
-    "VERIFIED MAINNET SNAPSHOT": "已验证的 MAINNET 快照",
+    "VERIFIED MAINNET SNAPSHOT": "已验证的 Mainnet 快照",
     "Validation": "验证",
     "Validator": "验证者",
     "Validator Network": "验证者网络",
@@ -779,10 +780,10 @@
     "for": "给",
     "in a post-quantum transfer": "（抗量子转账）",
     "made a post-quantum transfer": "发起了一笔抗量子转账",
-    "made a post-quantum transfer to": "发起了一笔抗量子转账，转给",
+    "made a post-quantum transfer to": "发起了一笔抗量子转账给",
     "made a post-quantum transfer to itself": "给自己发起了一笔抗量子转账",
     "made a private transfer": "发起了一笔隐私转账",
-    "made a private transfer to": "发起了一笔隐私转账，转给",
+    "made a private transfer to": "发起了一笔隐私转账给",
     "made a private transfer to itself": "给自己发起了一笔隐私转账",
     "made a transaction": "发起了一笔交易",
     "moved": "转了",
@@ -794,7 +795,7 @@
     "of a token to": "代币给",
     "of a token to itself": "代币给自己",
     "of token": "代币",
-    "pending": "待处理",
+    "pending": "待确认",
     "received": "收到了",
     "received XRS": "收到了 XRS",
     "received a post-quantum transfer": "收到了一笔抗量子转账",
@@ -810,11 +811,11 @@
     "to": "给",
     "to itself": "给自己",
     "to itself in a post-quantum transfer": "给自己（抗量子转账）",
-    "transferred": "转出了",
-    "transferred tokens": "转出了代币",
-    "transferred tokens to": "转出了代币给",
-    "transferred units of token": "转出了代币",
-    "unstaked": "解除质押",
+    "transferred": "转了",
+    "transferred tokens": "转了代币",
+    "transferred tokens to": "转了代币给",
+    "transferred units of token": "转了代币",
+    "unstaked": "解除质押了",
     "unstaked XRS": "解除了 XRS 质押",
     "unwrapped": "解封装了",
     "unwrapped XRS": "解封装了 XRS",
@@ -872,31 +873,31 @@
     },
     {
       "match": "^Auto · light until sunset, about (.+)$",
-      "replace": "自动 · 浅色，直到日落（约 $1）"
+      "replace": "自动 · 浅色至日落（约 $1）"
     },
     {
       "match": "^Auto · dark until sunrise, about (.+)$",
-      "replace": "自动 · 深色，直到日出（约 $1）"
+      "replace": "自动 · 深色至日出（约 $1）"
     },
     {
       "match": "^Auto · light until (.+)$",
-      "replace": "自动 · 浅色，直到 $1"
+      "replace": "自动 · 浅色至 $1"
     },
     {
       "match": "^Auto · dark until (.+)$",
-      "replace": "自动 · 深色，直到 $1"
+      "replace": "自动 · 深色至 $1"
     },
     {
       "match": "^Updated (\\d+)s ago$",
-      "replace": "$1 秒前更新"
+      "replace": "更新于 $1 秒前"
     },
     {
       "match": "^Updated (\\d+)m ago$",
-      "replace": "$1 分钟前更新"
+      "replace": "更新于 $1 分钟前"
     },
     {
       "match": "^Updated (\\d+)h ago$",
-      "replace": "$1 小时前更新"
+      "replace": "更新于 $1 小时前"
     },
     {
       "match": "^Updating · Last verified (\\d+)s ago$",
@@ -1075,10 +1076,6 @@
       "replace": "，是这笔交易 $1 项操作中的一项"
     },
     {
-      "match": "^(.+), one of (\\d+) actions in this transaction$",
-      "replace": "$1，是这笔交易 $2 项操作中的一项"
-    },
-    {
       "match": "^Validator · (.+)$",
       "replace": "验证者 · $1"
     },
@@ -1108,7 +1105,7 @@
     },
     {
       "match": "^Avg block time: (\\d[\\d.,’' ]*)ms$",
-      "replace": "平均出块时间：$1ms"
+      "replace": "平均出块时间：$1 毫秒"
     },
     {
       "match": "^Blocks proposed: (\\d[\\d.,’' ]*)$",

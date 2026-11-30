@@ -173,7 +173,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   const titles={blocks:'Blocks',block:'Block details',transaction:'Transaction details'};
   const link=(to,text,props={})=>h(Link,{to,...props},text);
   const duration=value=>value==null?'—':value<60_000?'Less than a minute old':value<3_600_000?`${Math.floor(value/60_000)} minutes old`:value<86_400_000?`${Math.floor(value/3_600_000)} hours old`:`${Math.floor(value/86_400_000)} days old`;
-  const numeric=value=>Number.isSafeInteger(value)?value.toLocaleString():'—';
+  // Same separators as the amounts beside them, so no number can be misread by a factor of 1,000.
+  const numeric=value=>Number.isSafeInteger(value)?value.toLocaleString('en-US'):'—';
   // Each sentence is its own element, so each can be translated on its own.
   const sentences=(...parts)=>parts.filter(Boolean).flatMap((text,index)=>[index?' ':null,h('span',{key:index},text)]).filter(Boolean);
   const spinner=()=>h('span',{className:'loading-circle','aria-hidden':'true'});
@@ -342,11 +343,12 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
     const [view,setView]=React.useState({feed,index:0,retry:0}),[stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
     const [choice,setChoice]=React.useState({way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
-    const alive=React.useRef(true),latest=React.useRef(null);
+    const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0);
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
     const index=view.feed===feed?view.index:0,key=index+':'+view.retry,now=useNow();
     latest.current={feed,index,key};
-    const state=stored.feed===feed&&stored.key===key?stored:{status:'loading',previous:stored.feed===feed?stored.result:null};
+    // While a recent-only first page is replaced by full history, its rows stay on screen.
+    const state=stored.feed===feed&&stored.key===key?stored:{status:'loading',previous:stored.feed===feed||stored.result?.mode==='live'&&stored.result.page===0&&index===0?stored.result:null};
     React.useEffect(()=>{
       let active=true;
       feed.page(index).then(result=>{if(active){setStored({status:'ready',feed,key,result});onCoverage?.(result.coverage||null);}})
@@ -359,11 +361,18 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     React.useEffect(()=>{
       if(index!==0||state.status!=='ready')return;
       let active=true,ticks=0,running=false,newest=state.result.rows[0]?.signature;
+      if(state.result.mode==='archive')returns.current=0;
+      // An archive that was not ready is asked again every minute. One that was ready but could not
+      // give this list is asked less and less often, so a lasting failure never reloads the list in a loop.
+      const every=state.result.archiveReady?3*2**Math.min(returns.current,5):3;
       const timer=setInterval(async()=>{
         if(running||globalThis.document?.hidden)return;
         running=true;ticks++;
         try{
-          if(state.result.mode==='live'&&client.network==='mainnet'&&ticks%3===0&&(await client.readiness()).ready){if(active)setVersion(value=>value+1);return;}
+          if(state.result.mode==='live'&&client.network==='mainnet'&&ticks%every===0&&(await client.readiness()).ready){
+            if(active){if(state.result.archiveReady)returns.current++;setVersion(value=>value+1);}
+            return;
+          }
           if(await feed.refresh()){
             const fresh=await feed.page(0);
             if(!active)return;
@@ -496,7 +505,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const overview=summary&&result?h('dl',{className:'history-metrics activity-summary'},
       fact('Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,result.mode==='archive'?'Full history':'Recent only'),
       fact('Received / sent',result.counts?`${numeric(result.counts.in)} / ${numeric(result.counts.out)}`:'—',result.counts?.self?`${numeric(result.counts.self)} to itself`:null),
-      fact('First activity',...(result.first?edge(result.first):[result.total===0?'None':'—',result.first===null&&rows.length?'Open the last page to load it':null])),
+      fact('First activity',...(result.first?edge(result.first):[result.total===0?'None':'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
       fact('Latest activity',...edge(result.latest))):null;
     const table=list=>h(ActivityTable,{rows:list,wallet:address,timeFor,settled:clock.settled,now});
     const body=state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'Transactions could not be loaded'),
@@ -713,13 +722,15 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   };
   // Dashboard card: the newest transactions on the network, each with its time.
   HistoryRoute.RecentActivity=function RecentActivity({limit=6}) {
-    const feed=React.useMemo(()=>createActivityFeed({api,history:client,pageSize:ACTIVITY_PAGE_SIZE}),[]);
+    const [build,setBuild]=React.useState(0),returns=React.useRef(0);
+    const feed=React.useMemo(()=>createActivityFeed({api,history:client,pageSize:ACTIVITY_PAGE_SIZE}),[build]);
     const [state,setState]=React.useState({status:'loading',rows:[]}),[,setVersion]=React.useState(0),now=useNow(10_000);
     React.useEffect(()=>{
-      let active=true,running=false,shown=[];
+      let active=true,running=false,shown=[],ticks=0,last=null;
       const show=async()=>{
-        const rows=(await feed.page(0)).rows.slice(0,limit);
+        const page=await feed.page(0),rows=page.rows.slice(0,limit);
         if(!active)return;
+        last=page;if(page.mode==='archive')returns.current=0;
         shown=rows;
         setState({status:'ready',rows});
         for(const row of rows)if(row.timestamp!==null)times.remember(row.slot,row.timestamp);
@@ -729,8 +740,15 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       show().catch(()=>{if(active)setState(value=>value.status==='ready'?value:{status:'error',rows:[]});});
       const timer=setInterval(async()=>{
         if(running||globalThis.document?.hidden)return;
-        running=true;
+        running=true;ticks++;
         try{
+          // Like the wallet list, a card that fell back to the live node returns to the archive by itself;
+          // its rows stay on screen until the new list arrives.
+          const every=last?.archiveReady?3*2**Math.min(returns.current,5):3;
+          if(last?.mode==='live'&&mainnet&&ticks%every===0&&(await client.readiness()).ready){
+            if(active){if(last.archiveReady)returns.current++;setBuild(value=>value+1);}
+            return;
+          }
           if(await feed.refresh())await show();
           else if(shown.some(row=>row.timestamp===null&&times.get(row.slot)===null)){await times.resolve(shown.map(row=>row.slot),{active:()=>active});if(active)setVersion(value=>value+1);}
         }catch{/* keep the visible rows */}finally{running=false;}

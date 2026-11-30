@@ -17,7 +17,13 @@ export function networkLink(input, network, base) {
   const url = new URL(input, base);
   if (url.origin !== new URL(base).origin) return url.href;
   url.searchParams.set('network', network);
-  return url.pathname + url.search + url.hash;
+  // A path such as "//other.example/x" would read as another host once returned
+  // as a relative reference, so leading slashes collapse to one.
+  return safePath(url.pathname) + url.search + url.hash;
+}
+/** The path with any run of leading slashes or backslashes reduced to a single "/". */
+export function safePath(pathname) {
+  return '/' + String(pathname ?? '').replace(/^[\\/]+/, '');
 }
 export function verifyCheckpoint(network, response) {
   const pinned = NETWORKS[network];

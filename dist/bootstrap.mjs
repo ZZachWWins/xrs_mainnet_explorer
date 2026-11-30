@@ -1,13 +1,87 @@
-import {NETWORKS, selectedNetwork, networkLink, rawUnits, compactUSD} from './network.mjs';
-import {createExplorerAPI} from './explorer-api.mjs';
-import * as views from './view-loaders.mjs';
-import {createNavigation} from './navigation.mjs';
-import {createHistoryClient} from './history-client.mjs';
-import {createHistoryViews} from './history-views.mjs';
-import {createBlockTimes} from './chain-time.mjs';
-import {startExperience, fallbackKit} from './experience.mjs';
-import {createConnectionRecovery, createFreshnessState} from './connection-recovery.mjs';
+// Page startup. This file has no static imports: it starts as soon as it arrives,
+// binds the network buttons, and then loads the rest of the explorer with a
+// deadline, so a failed or stalled request always ends in the page or in a short
+// message with a working Refresh button. index.html preloads the same modules.
+const CORE_DEADLINE_MS = 20_000;
+const BUNDLE_DEADLINE_MS = 30_000;
+// The bundle waits at most this long for the optional layer; a later module still
+// upgrades the views (see experience.mjs).
+const EXPERIENCE_WAIT_MS = 300;
+// The network buttons work before any other module has loaded, so the two names
+// are known here too (network.mjs holds their details).
+const NETWORK_NAMES = Object.freeze(['mainnet', 'testnet']);
+// The startup heading names the view from this fixed list; the address bar is never echoed.
+const VIEW_NAMES = Object.freeze({'': 'blocks', block: 'block', tx: 'transaction', transactions: 'transactions', account: 'account',
+  balances: 'balances', tokens: 'tokens', token: 'token', contracts: 'contracts', contract: 'contract', pools: 'pools',
+  validators: 'validators', stats: 'statistics', history: 'the archive'});
+const CORE = Object.freeze(['./network.mjs', './explorer-api.mjs', './view-loaders.mjs', './navigation.mjs', './history-client.mjs',
+  './history-views.mjs', './chain-time.mjs', './experience.mjs', './connection-recovery.mjs']);
 
+/** A path that cannot be read as another host: "//x" and "/\x" collapse to "/x". */
+export const safePath = pathname => '/' + String(pathname ?? '').replace(/^[\\/]+/, '');
+
+/** The same page on another network, as a same-origin path. */
+export function switchLink(href, network) {
+  if (!NETWORK_NAMES.includes(network)) throw new Error('Unknown network');
+  const url = new URL(href);
+  url.searchParams.set('network', network);
+  return safePath(url.pathname) + url.search + url.hash;
+}
+
+export function startupViewName(pathname) {
+  const segment = String(pathname ?? '/').split('/')[1] ?? '';
+  return Object.hasOwn(VIEW_NAMES, segment) ? VIEW_NAMES[segment] : null;
+}
+
+export function withDeadline(promise, ms, {setTimeout: wait = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout} = {}) {
+  let timer;
+  const deadline = new Promise((_, reject) => { timer = wait(() => reject(Object.assign(new Error('Timed out'), {code: 'TIMEOUT'})), ms); });
+  return Promise.race([promise, deadline]).finally(() => cancel(timer));
+}
+
+/** The message shown when the explorer itself cannot be loaded. Refresh reloads the page. */
+export function showStartupFailure({document, location}) {
+  const root = document.getElementById('root'), startup = document.getElementById('startup-loader');
+  const panel = document.createElement('main'); panel.className = 'connection-panel'; panel.id = 'explorer-content'; panel.tabIndex = -1;
+  const heading = document.createElement('h1'); heading.textContent = 'The explorer could not be loaded';
+  const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Refresh';
+  button.addEventListener('click', () => location.reload());
+  panel.append(heading, button);
+  root.replaceChildren(panel); root.setAttribute('aria-busy', 'false');
+  if (startup) startup.hidden = true;
+  return panel;
+}
+
+export async function startExplorer(env = {}) {
+  const window = env.window ?? globalThis.window;
+  const {document = window.document, location = window.location, history = window.history,
+    importModule = specifier => import(specifier), experienceImport, fetchImpl, storage,
+    setTimeout = window.setTimeout.bind(window), clearTimeout = window.clearTimeout.bind(window),
+    setInterval = window.setInterval.bind(window), clearInterval = window.clearInterval.bind(window),
+    MutationObserver = window.MutationObserver} = env;
+  // Tells the classic startup guard in index.html that this module is running.
+  window.XerisExplorerStarted = true;
+  // Before anything reads the address: "//host/x" must never be handed back as a link.
+  if (/^[\\/]{2}/.test(location.pathname)) {
+    try { history.replaceState(history.state, '', safePath(location.pathname) + location.search + location.hash); }
+    catch { /* The page still starts; every link below is built with safePath. */ }
+  }
+  const selector = document.getElementById('network-selector');
+  const choices = selector ? [...selector.querySelectorAll('button[data-network]')] : [];
+  for (const button of choices) button.addEventListener('click', () => {
+    const next = button.dataset.network;
+    if (next === document.documentElement.dataset.network) return;
+    if (NETWORK_NAMES.includes(next)) location.assign(switchLink(location.href, next));
+  });
+  const timers = {setTimeout, clearTimeout};
+  let modules;
+  try { modules = await withDeadline(Promise.all(CORE.map(specifier => importModule(specifier))), CORE_DEADLINE_MS, timers); }
+  catch { showStartupFailure({document, location}); return; }
+  try { run(modules); }
+  catch { showStartupFailure({document, location}); }
+
+  function run([{NETWORKS, selectedNetwork, networkLink, rawUnits, compactUSD}, {createExplorerAPI}, views, {createNavigation},
+    {createHistoryClient}, {createHistoryViews}, {createBlockTimes}, {startExperience, fallbackKit}, {createConnectionRecovery, createFreshnessState}]) {
 const status = document.getElementById('network-status');
 const freshness = document.getElementById('network-freshness');
 const notice = document.getElementById('data-notice');
@@ -24,14 +98,19 @@ const finishStartup = () => {
   }
 };
 let retryTimer, freshnessRetryTimer;
-let healthTimer, healthStartedAt, lastVerifiedAt, healthState = 'verifying';
+let healthTimer, healthStartedAt, lastVerifiedAt, healthState = 'verifying', network, statusOverride = null, paintedStatus = null;
 const duration = milliseconds => {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(value => String(value).padStart(2, '0')).join(':');
 };
 const age = milliseconds => milliseconds < 60_000 ? `${Math.max(0, Math.floor(milliseconds / 1000))}s ago`
   : milliseconds < 3_600_000 ? `${Math.floor(milliseconds / 60_000)}m ago` : `${Math.floor(milliseconds / 3_600_000)}h ago`;
+const STATUS_WORDS = {live: 'Live', delayed: 'Updating', unavailable: 'Verification required'};
 const paintHealth = () => {
+  // One place writes the status beside the network name, so it always matches the health shown next to it.
+  const word = statusOverride ?? STATUS_WORDS[healthState];
+  // Written only on a change, so a translated label is not reset every second.
+  if (network && word && `${network}:${word}` !== paintedStatus) { paintedStatus = `${network}:${word}`; status.textContent = `${NETWORKS[network].name} · ${word}`; }
   if (!freshness) return;
   // Readers need to know the data is current, not how long the tab has been open.
   freshness.textContent = healthState === 'delayed' && lastVerifiedAt
@@ -46,14 +125,6 @@ const setHealth = (state, observedAtMs = lastVerifiedAt) => {
   if (!healthTimer) healthTimer = setInterval(paintHealth, 1000);
   paintHealth();
 };
-const selector = document.getElementById('network-selector');
-const choices = [...selector.querySelectorAll('button[data-network]')];
-for (const button of choices) button.addEventListener('click', () => {
-  const next = button.dataset.network;
-  if (next === document.documentElement.dataset.network) return;
-  if (Object.hasOwn(NETWORKS, next)) location.assign(networkLink(location.href, next, location.href));
-});
-let network;
 try { network = selectedNetwork(location.href); }
 catch {
   status.textContent = 'Choose a valid network to continue.';
@@ -67,11 +138,16 @@ if (network) {
   document.title = `Xeris ${NETWORKS[network].name} Explorer`;
   document.getElementById('loading-title').textContent = `Connecting to ${NETWORKS[network].name}…`;
   document.getElementById('loading-detail').textContent = 'Preparing the latest verified data.';
-  let explorerMounted = false, archiveMounted = false, connectionEpoch = 0, mountPromise, recovery;
+  let explorerMounted = false, archiveMounted = false, connectionEpoch = 0, mountPromise, recovery, fallbackPanel = null, claimedBoot = null;
   const freshnessState = createFreshnessState();
   const checkpointPath = network === 'mainnet' ? '/identity/checkpoint'
     : `/v2/block/slot/${NETWORKS[network].checkpointSlot}`;
   const context = () => location.pathname + location.search;
+  // Health from what the views last read: live unless a displayed path is stale.
+  const settleHealth = (liveAt = lastVerifiedAt || Date.now()) => {
+    const summary = freshnessState.snapshot();
+    setHealth(summary.state === 'stale' ? 'delayed' : 'live', summary.state === 'stale' ? summary.observedAtMs : liveAt);
+  };
   const showError = (message, startedAt = context(), error) => {
     if (startedAt !== context()) return;
     clearTimeout(retryTimer);
@@ -97,22 +173,33 @@ if (network) {
     if (error?.retryable && (explorerMounted || mountPromise)) void recovery?.retry();
   };
   const showNotice = (message, startedAt) => { if (startedAt === context()) { notice.hidden = false; delete notice.dataset.transient; notice.textContent = message; } };
+  // Name-tag reads are a nicety: while one is in flight, a cached answer for its
+  // path does not mark the page as updating or start the 5-second retry.
+  const quietReads = new Map();
+  const isQuiet = path => [...quietReads.keys()].some(prefix => typeof path === 'string' && path.startsWith(prefix) && quietReads.get(prefix) > 0);
+  const quietly = (prefix, read) => {
+    quietReads.set(prefix, (quietReads.get(prefix) || 0) + 1);
+    return Promise.resolve().then(read).finally(() => quietReads.set(prefix, quietReads.get(prefix) - 1));
+  };
   const onFreshness = ({state, observedAtMs, path, retryAfterMs = 0}) => {
+    if (state === 'stale' && isQuiet(path)) return;
     const summary = freshnessState.update({state, observedAtMs, path});
     setHealth(summary.state === 'stale' ? 'delayed' : 'live', summary.observedAtMs);
     clearTimeout(freshnessRetryTimer);
     if (summary.state === 'stale') freshnessRetryTimer = setTimeout(() => { void recovery?.retry(); }, Math.max(5000, retryAfterMs));
     else if (notice.dataset.transient === 'true') { notice.hidden = true; notice.replaceChildren(); delete notice.dataset.transient; }
   };
-  const api = createExplorerAPI(network, {onError: showError, onNotice: showNotice, onFreshness, getContext: context});
+  const io = {...(fetchImpl ? {fetchImpl} : {}), ...(storage !== undefined ? {cacheStorage: storage} : {})};
+  const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context});
   window.XerisExplorerAPI = api;
   window.XerisExplorerFormat = rawUnits;
   window.XerisExplorerUSD = compactUSD;
   window.XerisExplorerViews = views;
   window.XerisExplorerNavigation = (...args) => createNavigation(...args, {network});
-  const historyClient = createHistoryClient(network);
+  const historyClient = createHistoryClient(network, io);
   const mountArchiveFallback = async (error, epoch) => {
-    if (network !== 'mainnet' || error?.retryable !== true) return false;
+    // The archive stands in for a delayed live node, not for an interface that failed to load.
+    if (network !== 'mainnet' || error?.retryable !== true || error?.code === 'UI_LOAD_ERROR') return false;
     const ready = await historyClient.readiness();
     if (!ready.ready || epoch !== connectionEpoch || explorerMounted) return false;
     const [blocksResult, transactionsResult] = await Promise.allSettled([
@@ -146,33 +233,40 @@ if (network) {
         count.textContent = `${block.transaction_count.toLocaleString()} transactions`; item.append(link, count); list.append(item); }
       section.append(title, list); panel.append(section);
     }
-    archiveMounted = true; connectionPanel = connectionButton = connectionMessage = null;
-    status.textContent = `${NETWORKS[network].name} · Data delayed`;
-    setHealth('delayed', observedAtMs);
+    archiveMounted = true; connectionPanel = connectionButton = connectionMessage = null; fallbackPanel = panel;
+    statusOverride = 'Data delayed'; setHealth('delayed', observedAtMs);
     notice.hidden = false; notice.dataset.transient = 'true'; notice.textContent = 'Showing the last verified Mainnet snapshot. Live updates will resume automatically.';
     root.replaceChildren(panel); finishStartup();
     return true;
   };
   // One slot -> time cache for every view. The archive holds every block; the live
   // node answers for blocks newer than the archive tip.
-  let timeStorage = null;
-  try { timeStorage = globalThis.localStorage; } catch { /* private mode: session cache only */ }
+  let timeStorage = storage ?? null;
+  if (storage === undefined) { try { timeStorage = globalThis.localStorage ?? null; } catch { /* private mode: session cache only */ } }
   const blockTimes = createBlockTimes({storage: timeStorage, storageKey: 'xeris:explorer:block-times:v1:' + network, readers: [
     async slot => network === 'mainnet' ? (await historyClient.record('block', slot)).data.poh_timestamp : null,
     async slot => { const block = await api.block(slot, {optional: true}); return block?.slot === slot ? block.poh_timestamp : null; },
   ]});
   window.XerisExplorerBlockTimes = blockTimes;
-  // Optional experience layer (currency values, theme, language, help, footer). Views
-  // ask for a kit; until the layer is ready, or if it is missing, they get one that
-  // renders exactly as before.
-  const plainKit = fallbackKit();
+  // Optional experience layer (currency values, theme, language, help, footer). Its
+  // modules load one by one; the kit views receive follows them as they arrive and
+  // renders exactly as before while one is missing.
+  const tagApi = Object.freeze({...api,
+    validators: options => quietly('/v2/validators', () => api.validators(options)),
+    pools: options => quietly('/v2/pools', () => api.pools(options))});
   let experience = null;
-  window.XerisExplorerKit = React => experience ? experience.kit(React) : plainKit;
-  const experienceReady = Promise.race([
-    startExperience({api, network, networkLink: href => networkLink(href, network, location.href)}).then(value => { experience = value; }).catch(() => {}),
-    new Promise(resolve => setTimeout(resolve, 4000)),
-  ]);
-  window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes, kit: window.XerisExplorerKit(React)});
+  try {
+    experience = startExperience({api: tagApi, network, document, location, networkLink: href => networkLink(href, network, location.href),
+      ...(experienceImport ? {importModule: experienceImport} : {}), setTimeout, clearTimeout});
+  } catch { /* the explorer runs on the plain kit */ }
+  const plainKit = fallbackKit();
+  const kitFor = React => experience ? experience.kit(React) : plainKit;
+  window.XerisExplorerKit = kitFor;
+  const experienceReady = new Promise(resolve => {
+    setTimeout(resolve, EXPERIENCE_WAIT_MS);
+    Promise.resolve(experience?.ready).then(resolve, resolve);
+  });
+  window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes, kit: kitFor(React)});
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {
@@ -186,7 +280,8 @@ if (network) {
       return original(state, unused, linked);
     };
   }
-  originalReplace(history.state, '', networkLink(location.href, network, location.href));
+  try { originalReplace(history.state, '', networkLink(location.href, network, location.href)); }
+  catch { /* An unusual address never stops startup. */ }
   window.addEventListener('popstate', () => {
     const summary = freshnessState.retain([checkpointPath]);
     setHealth(summary.state === 'stale' ? 'delayed' : 'live', summary.observedAtMs);
@@ -208,24 +303,44 @@ if (network) {
       if (!region.hasAttribute('aria-label')) region.setAttribute('aria-label', 'Scrollable explorer data table');
     }
   };
-  new MutationObserver(rewriteLinks).observe(document.getElementById('root'), {childList: true, subtree: true, attributes: true, attributeFilter: ['href']});
+  new MutationObserver(rewriteLinks).observe(root, {childList: true, subtree: true, attributes: true, attributeFilter: ['href']});
   let connectionButton, connectionMessage, connectionPanel;
+  // Only the first copy of the bundle to run starts the app (build.py adds the check).
+  window.XerisExplorerClaim = boot => {
+    if (claimedBoot !== null || explorerMounted) return false;
+    claimedBoot = String(boot ?? ''); return true;
+  };
+  const markMounted = () => {
+    if (explorerMounted) return;
+    explorerMounted = true; archiveMounted = false; statusOverride = null;
+    const shown = fallbackPanel;
+    fallbackPanel = connectionPanel = connectionButton = connectionMessage = null;
+    // A bundle that arrives after a fallback panel draws into an empty root.
+    if (shown && shown.parentNode === root) root.replaceChildren();
+    if (root.childElementCount) finishStartup();
+    else { const mounted = new MutationObserver(() => { if (root.childElementCount) { finishStartup(); mounted.disconnect(); } }); mounted.observe(root, {childList: true}); }
+    rewriteLinks();
+    if (notice.dataset.transient === 'true') { notice.hidden = true; notice.replaceChildren(); delete notice.dataset.transient; }
+    if (healthState !== 'unavailable') settleHealth();
+  };
   const mountExplorer = () => {
     if (explorerMounted) return Promise.resolve();
     if (mountPromise) return mountPromise;
-    connectionEpoch++;
-    startup.hidden = false;
-    root.setAttribute('aria-busy', 'true');
-    const viewName = location.pathname === '/' ? 'blocks' : location.pathname.split('/')[1].replaceAll('-', ' ');
-    document.getElementById('loading-title').textContent = `Loading ${viewName}…`;
-    document.getElementById('loading-detail').textContent = 'Preparing the latest verified data.';
-    const mounted = new MutationObserver(() => { if (root.childElementCount) { finishStartup(); mounted.disconnect(); } });
-    mounted.observe(root, {childList: true});
-    root.replaceChildren();
-    const attempt = experienceReady.then(() => import(`/assets/explorer-ui.js?boot=${connectionEpoch}`)).then(() => {
-      explorerMounted = true; archiveMounted = false; connectionPanel = connectionButton = connectionMessage = null; rewriteLinks();
-    }).catch(() => {
-      mounted.disconnect();
+    const boot = ++connectionEpoch;
+    // A retry leaves the panel already on screen (and the reader's focus) in place.
+    if (!fallbackPanel) {
+      startup.hidden = false;
+      root.setAttribute('aria-busy', 'true');
+      const viewName = startupViewName(location.pathname);
+      document.getElementById('loading-title').textContent = viewName ? `Loading ${viewName}…` : 'Loading the explorer…';
+      document.getElementById('loading-detail').textContent = 'Preparing the latest verified data.';
+      root.replaceChildren();
+    }
+    const loading = experienceReady.then(() => importModule(`/assets/explorer-ui.js?boot=${boot}`));
+    // A request that outlives its deadline may still finish and start the app.
+    loading.then(markMounted, () => { if (claimedBoot === String(boot)) claimedBoot = null; }).catch(() => {});
+    const attempt = withDeadline(loading, BUNDLE_DEADLINE_MS, {setTimeout, clearTimeout}).then(() => {}, () => {
+      if (explorerMounted) return;
       throw Object.assign(new Error('Explorer interface could not be loaded'), {code: 'UI_LOAD_ERROR', retryable: true});
     });
     const wrapped = attempt.finally(() => { if (mountPromise === wrapped) mountPromise = null; });
@@ -236,8 +351,8 @@ if (network) {
     // Once the UI has mounted, probe the live checkpoint again instead of
     // trusting the identity promise cached during initial startup.
     connect: () => explorerMounted ? api.probe() : api.ready(),
+    schedule: setTimeout, cancel: clearTimeout,
     onConnecting() {
-      status.textContent = `${NETWORKS[network].name} · Updating`;
       setHealth('delayed');
       if (connectionPanel) {
         connectionButton.disabled = true;
@@ -246,17 +361,19 @@ if (network) {
       }
     },
     async onConnected() {
+    const probed = explorerMounted;
     await mountExplorer();
-    status.textContent = `${NETWORKS[network].name} · ${healthState === 'delayed' ? 'Updating' : 'Live'}`;
-    if (healthState !== 'delayed') setHealth('live', Date.now());
+    // The checkpoint answered; the page is live unless a displayed path is still stale.
+    settleHealth(probed ? Date.now() : undefined);
     if (notice.dataset.transient === 'true') { notice.hidden = true; notice.replaceChildren(); delete notice.dataset.transient; }
     // A background probe recovered. Keep the mounted explorer and its last
     // verified rows in place; its normal polling will refresh them.
     return;
     },
     onFailure(error, {retryable, serverDelay}) {
-    status.textContent = `${NETWORKS[network].name} · ${retryable ? 'Updating' : 'Verification required'}`;
-    setHealth(retryable ? 'delayed' : 'unavailable');
+    const uiLoad = error?.code === 'UI_LOAD_ERROR';
+    // The node answered; only the interface is still loading, so the top bar keeps reporting the node.
+    if (uiLoad) settleHealth(); else setHealth(retryable ? 'delayed' : 'unavailable');
     if (explorerMounted || mountPromise) {
       if (retryable) { notice.hidden = true; notice.replaceChildren(); delete notice.dataset.transient; }
       else {
@@ -275,7 +392,8 @@ if (network) {
     const epoch = ++connectionEpoch;
     notice.hidden = true;
     const panel = document.createElement('main'); panel.className = 'connection-panel'; panel.id = 'explorer-content'; panel.tabIndex = -1;
-    const heading = document.createElement('h1'); heading.textContent = retryable ? 'Connecting to Xeris' : 'Network verification required';
+    const heading = document.createElement('h1'); heading.textContent = uiLoad ? 'The explorer could not be loaded'
+      : retryable ? 'Connecting to Xeris' : 'Network verification required';
     const text = document.createElement('p'); text.textContent = error?.code === 'NETWORK_MISMATCH'
       ? 'The selected network could not be verified. Display remains paused to protect data integrity.'
       : `Preparing the latest verified ${NETWORKS[network].name} data.`;
@@ -287,8 +405,8 @@ if (network) {
     button.disabled = retryable && serverDelay > 0;
     button.onclick = () => { if (retryable) void recovery.retry(); else location.reload(); };
     panel.append(heading, text);
-    if (retryable) panel.append(hint);
-    panel.append(message, button); connectionPanel = panel; connectionButton = button; connectionMessage = message;
+    if (retryable && !uiLoad) panel.append(hint);
+    panel.append(message, button); connectionPanel = panel; connectionButton = button; connectionMessage = message; fallbackPanel = panel;
     root.replaceChildren(panel); finishStartup();
     void mountArchiveFallback(error, epoch);
     }
@@ -302,3 +420,8 @@ if (network) {
   void mountExplorer().catch(() => { /* Recovery presents the bounded UI-load failure state. */ });
   void recovery.start();
 }
+  }
+}
+
+// In the browser the module starts itself; tests import it and call startExplorer.
+if (typeof window !== 'undefined' && window.document?.getElementById?.('startup-loader')) void startExplorer({window});
