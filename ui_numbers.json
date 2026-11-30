@@ -101,8 +101,8 @@
  },
  {
   "label": "network blocks proposed",
-  "before": "[\"Blocks proposed: \",o.blocks_proposed!=null?String(o.blocks_proposed):\"—\"]",
-  "after": "[\"Blocks proposed: \",o.blocks_proposed!=null?(window.XerisExplorerNumbers?.count?.(o.blocks_proposed)??(o.blocks_proposed)):\"—\"]"
+  "before": "[\"Lifetime blocks proposed: \",o.blocks_proposed!=null?String(o.blocks_proposed):\"—\"]",
+  "after": "[\"Lifetime blocks proposed: \",o.blocks_proposed!=null?(window.XerisExplorerNumbers?.count?.(o.blocks_proposed)??(o.blocks_proposed)):\"—\"]"
  },
  {
   "label": "block title",

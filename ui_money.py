@@ -106,7 +106,7 @@ def apply(code):
             'children:XerisMoneyXrs(t?t.stake:null,"stacked")})', 'wallet stake and its value')
         text = one(text, 'a.jsx("span",{className:"text-text-dim text-sm",children:"Blocks Proposed"}),a.jsxs("span",{className:"text-green-400 font-mono text-sm",'
             'children:t&&t.blocks_proposed!=null?String(t.blocks_proposed):"—"})',
-            'a.jsx("span",{className:"text-text-dim text-sm",children:' + term('blocks-proposed', 'Blocks proposed') + '}),a.jsx("span",{className:"wallet-fact",'
+            'a.jsx("span",{className:"text-text-dim text-sm",children:' + term('blocks-proposed', 'Lifetime blocks proposed') + '}),a.jsx("span",{className:"wallet-fact",'
             'children:t&&t.blocks_proposed!=null?XerisMoneyCount(t.blocks_proposed):"—"})', 'wallet blocks proposed')
         return text
     view('ov', 'XerisOwnerAddress', wallet)
@@ -160,7 +160,7 @@ def apply(code):
     # 3) Validators: each stake with its value under it. Column headings stay plain text.
     def validators(text):
         text = one(text, 'a.jsx("th",{className:"data-table-header text-right",children:"Blocks Proposed"})',
-            'a.jsx("th",{className:"data-table-header text-right",children:"Blocks proposed"})', 'validator blocks heading')
+            'a.jsx("th",{className:"data-table-header text-right",children:"Lifetime blocks proposed"})', 'validator blocks heading')
         text = one(text, 'children:o.stake!=null?window.XerisExplorerFormat(o.stake,9,0):"—"',
             'children:o.stake!=null?XerisMoneyAmount(o.stake,window.XerisExplorerFormat(o.stake,9,0),"stacked"):"—"', 'validator stake value')
         text = one(text, 'children:o.blocks_proposed!=null?String(o.blocks_proposed):"—"', 'children:o.blocks_proposed!=null?XerisMoneyCount(o.blocks_proposed):"—"',

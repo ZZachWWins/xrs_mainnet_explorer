@@ -113,7 +113,7 @@ def repair_views(code):
         text = one(text, 'children:n.filter(o=>o.active!==!1).length||n.length||"..."', 'children:validatorStatus==="ready"?n.length.toLocaleString():"—"', 'registered validator count')
         text = one(text, 'value:n.length.toString()', 'value:validatorStatus==="ready"?n.length.toString():"—"', 'listed validators availability')
         text = one(text, 'children:o.identity_pubkey?q(o.identity_pubkey).slice(0,10)+"...":"Validator "+(i+1)', 'children:o.address?q(o.address).slice(0,10)+"…":"—"', 'validator address field')
-        text = one(text, 'children:["Vote: ",o.vote_account?q(o.vote_account).slice(0,8):"..."]', 'children:["Blocks proposed: ",o.blocks_proposed!=null?String(o.blocks_proposed):"—"]', 'analytics actual validator metric')
+        text = one(text, 'children:["Vote: ",o.vote_account?q(o.vote_account).slice(0,8):"..."]', 'children:["Lifetime blocks proposed: ",o.blocks_proposed!=null?String(o.blocks_proposed):"—"]', 'analytics actual validator metric')
         text = one(text, '"Validating Ledger..."', 'validatorStatus==="loading"?"Loading registered validators…":validatorStatus==="unavailable"?"Validator list is updating":"No registered validators returned"', 'validator empty versus loading')
         text = one(text, 'e.tps_estimate.toFixed(1):e?"—":"..."', 'e.tps_estimate.toFixed(1):"—"', 'analytics TPS availability')
         return text

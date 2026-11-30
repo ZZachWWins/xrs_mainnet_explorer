@@ -200,7 +200,7 @@ test('Mainnet home shows the coin and the chain as plain figures, priced through
     const figures = figuresOf(tree);
     assert.equal(figures.props['aria-label'], 'Network figures');
     assert.match(one(byClass(figures, 'home-stats'), 'figures grid').props.className, /(^| )is-mainnet( |$)/);
-    assert.deepEqual(labelsOf(figures), ['XRS price', 'Market cap', 'Circulating supply', 'Total staked', 'Latest block', 'Transactions', 'Wallets', 'Validators']);
+    assert.deepEqual(labelsOf(figures), ['XRS price', 'Market cap', 'Circulating supply', 'Total staked', 'Latest block', 'Lifetime transactions', 'Wallets', 'Validators']);
     assert.deepEqual(nodes(tree, node => /^h[2-6]$/.test(node.type)).map(text), ['Latest blocks', 'Latest transactions', 'New to Xeris?']);
 
     assert.ok(kit.calls.useMoney > 0 && kit.calls.unitPrice > 0, 'The price comes from the money store');
@@ -219,20 +219,22 @@ test('Mainnet home shows the coin and the chain as plain figures, priced through
 
     assert.equal(statValue(figures, 'Latest block'), '187,447');
     assert.match(text(byClass(statCell(figures, 'Latest block'), 'home-stat-sub')[0]), /^\d+ secs ago$/);
-    assert.equal(statValue(figures, 'Transactions'), '113');
+    assert.equal(statValue(figures, 'Lifetime transactions'), '113');
     assert.equal(statValue(figures, 'Wallets'), '30');
     assert.equal(statValue(figures, 'Validators'), '3');
     assert.equal(statValue(figures, 'Total staked'), '3,000 XRS');
     assert.equal(text(byClass(statCell(figures, 'Total staked'), 'home-stat-sub')[0]), '€39.30');
     // The kit is asked for the value alone: the view hands it no prefix to print.
     assert.deepEqual(kit.calls.fiat.at(-1), {raw: '3000000000000', compact: true});
-    for (const label of ['XRS price', 'Market cap', 'Circulating supply', 'Latest block', 'Transactions', 'Wallets', 'Validators'])
-      assert.equal(byClass(statCell(figures, label), 'home-stat-sub').length, label === 'Latest block' ? 1 : 0, label + ' second line');
+    for (const label of ['XRS price', 'Market cap', 'Circulating supply', 'Latest block', 'Lifetime transactions', 'Wallets', 'Validators'])
+      assert.equal(byClass(statCell(figures, label), 'home-stat-sub').length, label === 'Latest block' || label === 'Lifetime transactions' ? 1 : 0, label + ' second line');
+    // A count since the first block says so and names the network it is counted on.
+    assert.equal(text(byClass(statCell(figures, 'Lifetime transactions'), 'home-stat-sub')[0]), 'On Xeris Mainnet Beta');
     assert.equal(nodes(tree, node => node.props.translate === 'no' && text(node) === 'XRS').length, 2, 'Currency codes are kept out of translation');
     // Each figure carries its own length, so the stylesheet can fit a long one to its cell instead of cutting it.
     const figure = label => one(byClass(statCell(figures, label), 'home-figure'), label + ' figure');
     for (const [label, shown, unit] of [['XRS price', '€0.01310', false], ['Market cap', '€2.64M', false], ['Circulating supply', '201.87M', true], ['Total staked', '3,000', true],
-      ['Latest block', '187,447', false], ['Transactions', '113', false], ['Wallets', '30', false], ['Validators', '3', false]]) {
+      ['Latest block', '187,447', false], ['Lifetime transactions', '113', false], ['Wallets', '30', false], ['Validators', '3', false]]) {
       assert.equal(figure(label).props.style['--home-chars'], shown.length, label + ' length');
       assert.equal(/(^| )has-unit( |$)/.test(figure(label).props.className), unit, label + ' unit');
     }
@@ -349,14 +351,16 @@ test('Testnet shows the network figures alone: no prices, no note and no fiat an
     ui.render(); const tree = await ui.settled(), page = text(tree);
     const figures = figuresOf(tree);
     assert.doesNotMatch(one(byClass(figures, 'home-stats'), 'figures grid').props.className, /is-mainnet/);
-    assert.deepEqual(labelsOf(figures), ['Latest block', 'Transactions', 'Wallets', 'Validators', 'Total staked']);
-    assert.doesNotMatch(page, /XRS price|Market cap|Circulating supply|Testnet|prices/);
+    assert.deepEqual(labelsOf(figures), ['Latest block', 'Lifetime transactions', 'Wallets', 'Validators', 'Total staked']);
+    assert.doesNotMatch(page, /XRS price|Market cap|Circulating supply|prices/);
+    // The lifetime count names the network it is counted on, and that is the only mention of it.
+    assert.equal(page.match(/Testnet/g).length, 1); assert.match(page, /Lifetime transactions 9 On Xeris Testnet/);
     // The welcome is followed directly by the figures: nothing is put where the prices would be.
     assert.deepEqual(Array.from(tree.children, node => node.props.className.split(' ').at(-1)), ['home-welcome', 'home-figures', 'home-lists', 'home-next']);
     assert.equal(byClass(tree, 'home-note').length, 0); assert.equal(nodes(tree, node => node.type === 'p').length, 2, 'Only the welcome sentence and the stand-in list are paragraphs');
     assert.deepEqual([kit.calls.useMoney, kit.calls.unitPrice, kit.calls.fromUsdMicros.length, kit.calls.fiat.length], [0, 0, 0, 0], 'Testnet never asks for a price');
     assert.equal(byClass(tree, 'fiat').length, 0); assert.doesNotMatch(everyString(tree), /[≈$€]/); assert.doesNotMatch(page, NOTES);
-    assert.equal(statValue(figures, 'Latest block'), '187,447'); assert.equal(statValue(figures, 'Transactions'), '9');
+    assert.equal(statValue(figures, 'Latest block'), '187,447'); assert.equal(statValue(figures, 'Lifetime transactions'), '9');
     assert.equal(statValue(figures, 'Wallets'), '4'); assert.equal(statValue(figures, 'Validators'), '2'); assert.equal(statValue(figures, 'Total staked'), '5 XRS');
     assert.equal(byClass(statCell(figures, 'Total staked'), 'home-stat-sub').length, 0);
     assert.deepEqual(hintsOf(tree), ['total-staked']);
@@ -396,12 +400,12 @@ test('a real zero is shown as zero, and the last good figures stay through a fai
   const ui = harness({network: 'testnet', api: {stats: async () => { if (fail) throw new Error('offline'); return zero; }, blocks: async () => { if (fail) throw new Error('offline'); return blockRows(2); }}});
   try {
     ui.render(); let tree = await ui.settled();
-    for (const label of ['Transactions', 'Wallets', 'Validators']) assert.equal(statValue(tree, label), '0');
+    for (const label of ['Lifetime transactions', 'Wallets', 'Validators']) assert.equal(statValue(tree, label), '0');
     assert.equal(statValue(tree, 'Total staked'), '0 XRS');
     const before = text(tree).replace(/\d+ secs? ago|just now/g, 'age');
     fail = true; ui.timer(30000); tree = await ui.settled();
     assert.equal(statValue(tree, 'Latest block'), '187,447'); assert.equal(statValue(tree, 'Total staked'), '0 XRS');
-    for (const label of ['Transactions', 'Wallets', 'Validators']) assert.equal(statValue(tree, label), '0');
+    for (const label of ['Lifetime transactions', 'Wallets', 'Validators']) assert.equal(statValue(tree, label), '0');
     // The page reads exactly as it did: the figures stay and no line appears to comment on them.
     assert.equal(text(tree).replace(/\d+ secs? ago|just now/g, 'age'), before);
     assert.equal(nodes(one(byClass(tree, 'home-blocks'), 'blocks panel'), node => node.type === 'tr' && node.props.className === 'data-table-row').length, 2);

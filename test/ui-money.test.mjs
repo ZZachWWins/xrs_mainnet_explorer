@@ -130,11 +130,11 @@ test('every currency, help and name-tag patch is present exactly once in the bui
     ov: ['children:"Wallet"', '," Back to Wallets"]', 'className:"wallet-identity"', 'a.jsx(XerisKit.NameTag,{address:e})',
       'className:"text-sm font-bold text-text-dim uppercase tracking-widest",children:"Balance"})',
       'a.jsx(XerisMoneyWalletValue,{raw:t?t.balance:null})', 'a.jsx(XerisKit.Term,{id:"staking",children:"Staked"})', 'XerisMoneyXrs(t?t.stake:null,"stacked")',
-      'a.jsx(XerisKit.Term,{id:"blocks-proposed",children:"Blocks proposed"})', 'XerisMoneyCount(t.blocks_proposed)'],
+      'a.jsx(XerisKit.Term,{id:"blocks-proposed",children:"Lifetime blocks proposed"})', 'XerisMoneyCount(t.blocks_proposed)'],
     nv: ['"data-label":"Value"},XerisMoneyFiat(raw,{empty:"—"})', 'h("th",{scope:"col",className:"data-table-header accounts-number"},"Value")', 'h(XerisKit.NameTag,{address:account})',
       '"Wallets")', 'className:"accounts-identity"'],
     mv: ['XerisMoneyAmount(o.stake,window.XerisExplorerFormat(o.stake,9,0),"stacked")', 'a.jsx("th",{className:"data-table-header text-right",children:"Stake (XRS)"})',
-      'a.jsx("th",{className:"data-table-header text-right",children:"Blocks proposed"})', 'XerisMoneyCount(o.blocks_proposed)'],
+      'a.jsx("th",{className:"data-table-header text-right",children:"Lifetime blocks proposed"})', 'XerisMoneyCount(o.blocks_proposed)'],
     lv: ['a.jsx(XerisMoneyPrice,{})', 'XerisMoneyMarketCap(e==null?void 0:e.market_cap_quote_raw,e==null?void 0:e.market_cap_quote_decimals)', 'XerisMoneyWhole(e.total_staked)',
       'a.jsx(XerisKit.Term,{id:"market-cap",children:"Market cap"})', 'children:"XRS price"})', 'children:"Circulating supply"})', 'children:"Total supply"})',
       'children:"Total staked"})', 'children:"Registered validators"})', '"Supply and value"]'],
@@ -144,7 +144,7 @@ test('every currency, help and name-tag patch is present exactly once in the bui
   };
   const following = {ov: 'XerisOwnerAddress', nv: 'rv', mv: 'hv', lv: 'Xo', rv: 'ul', sv: 'dl', av: 'Xs'};
   for (const [view, parts] of Object.entries(expected)) for (const part of parts) assert.equal(count(between(view, following[view]), part), 1, `${view}: ${part}`);
-  // Help marks: two on the wallet page (Staked, Blocks proposed), one on the network page (Market cap), and none
+  // Help marks: two on the wallet page (Staked, Lifetime blocks proposed), one on the network page (Market cap), and none
   // anywhere else in these views. A table column heading never carries one.
   const marks = {ov: 2, lv: 1};
   for (const [view, next] of Object.entries(following)) {
@@ -227,7 +227,7 @@ test('wallet page shows the balance, its value directly beneath, the price of 1 
     // The balance label is plain; help marks stay on the two staking terms only.
     const label = nodes(tree, node => node.type === 'h2'); assert.equal(label.length, 1); assert.equal(text(label[0]), 'Balance'); assert.deepEqual(terms(label[0]), []);
     assert.deepEqual(terms(tree), ['staking', 'blocks-proposed']);
-    assert.deepEqual(marked(tree, 'term-marker').map(text), ['Staked', 'Blocks proposed']); assert.equal(marked(tree, 'hint-marker').length, 0);
+    assert.deepEqual(marked(tree, 'term-marker').map(text), ['Staked', 'Lifetime blocks proposed']); assert.equal(marked(tree, 'hint-marker').length, 0);
     assert.deepEqual(marked(tree, 'name-tag-marker').map(node => node.props['data-address']), [wallet]);
     assert.equal(nodes(tree, node => node.props.translate === 'no' && text(node) === wallet).length, 1);
     assert.doesNotMatch(text(tree), /live node|Account Details|Testnet/); assert.doesNotMatch(text(tree), NOTES);
@@ -256,7 +256,7 @@ test('wallet page with no price shows the balance alone, with no sentence and no
   const account = async value => ({address: value, balance: '5000000000', stake: '7000000000', blocks_proposed: 3});
   // Everything the page says when it has no value to show: the same labels and amounts as ever, and not a word more.
   // ("Known address" is the stub's name tag.)
-  const expected = ['Back to Wallets', 'Wallet', address(2), 'Known address', 'Balance', '5 XRS', 'Staked', '7 XRS', 'Blocks proposed', '3'].join(' ');
+  const expected = ['Back to Wallets', 'Wallet', address(2), 'Known address', 'Balance', '5 XRS', 'Staked', '7 XRS', 'Lifetime blocks proposed', '3'].join(' ');
   let ui = harness('ov', {params: {address: address(2)}, kit: stubKit({priced: false}), api: {account}});
   try {
     ui.render(); let tree = await ui.settled();
@@ -363,7 +363,7 @@ test('validators show each stake with its value, and no value for a missing stak
     assert.equal(marked(rows[0], 'fiat-marker')[0].props['data-class'], 'fiat-secondary');
     assert.match(text(rows[2]), /—/);
     // Column headings are plain words, and the page carries no help mark at all.
-    assert.deepEqual(nodes(tree, node => node.type === 'th').map(tidy), ['#', 'Identity / Address', 'Stake (XRS)', 'Status', 'Blocks proposed']);
+    assert.deepEqual(nodes(tree, node => node.type === 'th').map(tidy), ['#', 'Identity / Address', 'Stake (XRS)', 'Status', 'Lifetime blocks proposed']);
     assert.deepEqual(terms(tree), []); assert.doesNotMatch(text(tree), NOTES);
   } finally { ui.dispose(); }
   // With no price the stake stands alone on Mainnet, and on Testnet no value is asked for even where one could be given.
@@ -499,8 +499,8 @@ test('with the real money module a value reads like the amount beside it: the cu
     assert.equal(text(withClass(tree, 'wallet-value-line')[0]), '$14,230.00'); assert.equal(text(withClass(tree, 'wallet-value-rate')[0]), '1 XRS = $0.01423');
     assert.equal(tidy(withClass(tree, 'wallet-fact')[0]), '2,500 XRS $35.58');
     assert.deepEqual(withClass(tree, 'fiat').map(node => node.props['data-currency']), ['USD', 'USD', 'USD']);
-    // The real help marks: one beside "Staked", one beside "Blocks proposed", none beside the balance or its value.
-    assert.deepEqual(withClass(tree, 'glossary-term').map(node => tidy(node).replace(/ \?$/, '')), ['Staked', 'Blocks proposed']);
+    // The real help marks: one beside "Staked", one beside "Lifetime blocks proposed", none beside the balance or its value.
+    assert.deepEqual(withClass(tree, 'glossary-term').map(node => tidy(node).replace(/ \?$/, '')), ['Staked', 'Lifetime blocks proposed']);
     assert.equal(withClass(tree, 'glossary-button').length, 2);
     // Another currency repaints every figure in place, still with nothing in front of it.
     assert.equal(money.setCurrency('EUR'), true); tree = page.render();

@@ -127,7 +127,8 @@ function XerisHomeFigures({stats,status,blocks,blocksStatus,mainnet}){
       mainnet?stake:null,
       h(XerisHomeStat,{key:"block",label:"Latest block",value:slot,
         sub:age==="—"?null:h("span",{title:views.formatUTC(top.poh_timestamp)},age),loading:slot===null&&(loading||blocksStatus==="loading")}),
-      h(XerisHomeStat,{key:"transactions",label:"Transactions",value:transactions,loading}),
+      // A count since the first block says so, and names the network it is counted on.
+      h(XerisHomeStat,{key:"transactions",label:"Lifetime transactions",value:transactions,sub:mainnet?"On Xeris Mainnet Beta":"On Xeris Testnet",loading}),
       h(XerisHomeStat,{key:"wallets",label:"Wallets",value:wallets,loading}),
       h(XerisHomeStat,{key:"validators",label:"Validators",value:validators,loading}),
       mainnet?null:stake));
