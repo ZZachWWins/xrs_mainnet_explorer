@@ -1,0 +1,105 @@
+/* Tokens, pools and contracts (src/market-views.mjs). The lists use the site's tables; a
+   token, a pool and a contract use the wallet page's pattern: a lead box with the figure
+   people came for, and a box of plain facts beside it. Labels are sentence case in the
+   body face; figures use tabular numerals; only identifiers and addresses are set in
+   monospace. Every color is a design token, and every corner a shape token. */
+
+.market-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.market-amount{white-space:nowrap;font-variant-numeric:tabular-nums}
+.market-unit{color:var(--x-text-dim)}
+.market-quiet{display:block;margin-top:2px;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif;white-space:normal}
+.market-id{color:var(--x-text-body);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.market-worth{display:block;margin-top:2px;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.history-view a.market-address,.market-address{font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.market-owner{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.market-owner .name-tag,.market-list .name-tag{margin-left:0}
+.market-owner-network{color:var(--x-text-body)}
+.market-status.is-active{color:var(--x-positive)}
+.market-status.is-inactive{color:var(--x-text-dim)}
+
+/* Lists: the shared table, numbers to the right, the first cell names the row. */
+.market-table .is-numeric{text-align:end}
+.history-view a.market-token-link,.history-view a.market-contract-link{font-weight:600;text-decoration:none}
+.history-view a.market-token-link{font-size:16px}
+.history-view a.market-token-link:hover,.history-view a.market-contract-link:hover{text-decoration:underline}
+.market-row-link{cursor:pointer}
+
+/* A record: the lead box and the facts box side by side, each only as tall as it needs. */
+.market-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;margin:0 0 32px}
+.market-card{box-sizing:border-box;min-width:0;padding:24px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body)}
+.history-view .market-label{margin:0 0 8px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none}
+.market-figure{margin:0;color:var(--x-text);font:700 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+.market-figure .market-amount{white-space:normal}
+.market-figure .market-unit{margin-inline-start:.15em;color:var(--x-accent);font-size:.55em;letter-spacing:0}
+.market-figure-worth{margin:8px 0 0;color:var(--x-text);font:700 22px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.market-rate{margin:6px 0 0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.market-facts{margin:0}
+.market-fact{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px;padding:14px 0;border-top:1px solid var(--x-border-soft)}
+.market-fact:first-child{padding-top:0;border-top:0}
+.market-fact:last-child{padding-bottom:0}
+.market-fact dt{color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
+.market-fact dd{min-width:0;max-width:100%;margin:0 0 0 auto;color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:end;overflow-wrap:anywhere}
+.market-stack{display:inline-flex;flex-direction:column;align-items:flex-end;gap:4px}
+.market-share{white-space:nowrap}
+.history-view a.market-sentence-link{font-weight:500}
+
+/* A pool: its name and the way to its page, then three boxes: price, what it holds, its fee. */
+.market-pools{display:grid;gap:24px}
+.market-pool-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:0 0 20px}
+.market-pool-name{min-width:0}
+.history-view .market-pool-title{margin:0 0 4px;font:800 24px/1.25 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.history-view .market-pool-title a{color:var(--x-text);text-decoration:none}
+.history-view .market-pool-title a:hover{text-decoration:underline}
+.history-view a.market-action{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 18px;border:1px solid var(--x-border-strong);
+  border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);color:var(--x-text);font:600 14px/1.2 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap}
+.history-view a.market-action:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.market-boxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.market-box{box-sizing:border-box;min-width:0;padding:16px 18px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.market-figure-mid{margin:0;color:var(--x-text);font:700 20px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.market-sides{display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none}
+.market-side{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;color:var(--x-text-body);font:500 15px/1.45 Inter,system-ui,sans-serif}
+.market-side .market-worth{display:inline;margin:0}
+/* On a pool's own page the three are rows of one box, divided by hairlines. */
+.market-boxes.is-stacked{grid-template-columns:minmax(0,1fr);gap:0}
+.market-boxes.is-stacked .market-box{padding:18px 0;border:0;border-top:1px solid var(--x-border-soft);border-radius:0;background:none}
+.market-boxes.is-stacked .market-box:first-child{padding-top:0;border-top:0}
+.market-boxes.is-stacked .market-box:last-child{padding-bottom:0}
+.market-boxes.is-stacked .market-figure-mid{font-size:24px}
+
+/* Sections under the boxes: the price over time, what happened, the registry's addresses. */
+.market-section,.market-history{margin:32px 0 0}
+.history-view .market-section-title{margin:0 0 6px;color:var(--x-text);font:700 22px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
+.market-section-lede{margin:0 0 16px;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
+.market-history .chart-frame{margin:0}
+.market-step{stroke-linejoin:miter;stroke-linecap:butt}
+.market-list{margin:0;padding:0;list-style:none}
+.market-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:12px 0;border-top:1px solid var(--x-border-soft)}
+.market-list li:first-child{border-top:0;padding-top:4px}
+
+/* Everything the node reports for the contract, closed until opened. */
+.market-raw{margin:32px 0 0;padding:0 22px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
+.history-view .market-raw summary{display:flex;align-items:center;min-height:56px;padding:0;color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif}
+.market-raw summary:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
+.market-raw[open]{padding-bottom:22px}
+.history-view .market-raw pre{margin:0;color:var(--x-text-body)}
+
+@media(max-width:1023px){
+  .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
+  .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}
+}
+@media(max-width:767px){
+  .market-cards{grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:24px}
+  .market-card{padding:18px}
+  .market-boxes{grid-template-columns:minmax(0,1fr);gap:12px}
+  .market-boxes>.market-box:last-child:nth-child(odd){grid-column:auto}
+  .market-pool-head{align-items:flex-start;flex-direction:column}
+  .history-view a.market-action{width:100%}
+  /* A row is a short card: its name on top, then each value under its own label. */
+  .market-table .market-token-cell::before{content:none!important}
+  .market-table .is-numeric{text-align:start}
+  .market-table .market-amount{white-space:normal;overflow-wrap:anywhere}
+  .market-raw{padding:0 16px}
+}
+@media(prefers-reduced-motion:reduce){.market-card,.market-raw{transition:none}}
+@media print{.market-raw{display:none}}
