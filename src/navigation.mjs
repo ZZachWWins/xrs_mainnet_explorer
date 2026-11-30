@@ -111,7 +111,13 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
-  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network'});
+  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network',
+  // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
+  typeShort: 'Type',
+  // Said in the help under the field while it is empty, on a device with a keyboard.
+  shortcut: 'Press / to search from any page.'});
+// The width at and under which the type menu is named by its short word.
+const NARROW_TYPE = 480;
 // The search field's hint, from the full sentence down to one word.
 const HINTS = Object.freeze([LABELS.field, LABELS.fieldShort, LABELS.search]);
 /** Index of the first (longest) hint whose drawn width fits the room; the last one when none does. */
@@ -212,18 +218,20 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     return media[width];
   };
   const hintFor = () => screenUpTo(380)?.matches === true ? LABELS.search : screenUpTo(520)?.matches === true ? LABELS.fieldShort : LABELS.field;
+  const narrowType = () => screenUpTo(NARROW_TYPE)?.matches === true;
   return function Navigation() {
     const location = useLocation(), navigate = useNavigate();
     const [open, setOpen] = React.useState(false), [query, setQuery] = React.useState(''),
       [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
-    const [fieldHint, setFieldHint] = React.useState(hintFor());
+    const [fieldHint, setFieldHint] = React.useState(hintFor()), [narrow, setNarrow] = React.useState(narrowType());
     // The three hints are also kept, unseen, beside the field. The page translator rewrites them like any
     // other text, so what is measured is the reader's own language, and the field shows the longest one that fits it.
     const hintCopies = React.useRef(null);
     React.useEffect(() => {
-      const watched = [screenUpTo(380), screenUpTo(520)].filter(query => query?.addEventListener), observers = [];
+      const watched = [screenUpTo(380), screenUpTo(520), screenUpTo(NARROW_TYPE)].filter(query => query?.addEventListener), observers = [];
       const follow = () => {
+        setNarrow(narrowType());
         try {
           const input = searchInput.current, copies = [...(hintCopies.current?.children || [])].map(node => node.textContent || '');
           const style = input && typeof input.clientWidth === 'number' && typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle(input) : null;
@@ -295,6 +303,8 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     let hint = null;
     try { hint = error ? null : searchHint(query, scope, searchOptions()); } catch { hint = null; }
     const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
+    // With nothing typed yet, the help says how to come back to the field from anywhere. Touch screens hide it.
+    const tip = state === 'idle' && !query.trim();
     return h('header', {className:'explorer-header',onKeyDown:closeMenu},
       h('div', {className:'explorer-header-main'},
         h(Link, {to:'/',className:'explorer-wordmark','aria-label':LABELS.home,onClick:event=>markNavigation(event,'/')},
@@ -305,18 +315,17 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         h('div',{className:'explorer-search-field'},
           h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
             icon('search','explorer-search-icon'),
-            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,placeholder:fieldHint,value:query,maxLength:512,
+            h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,'aria-keyshortcuts':'/',placeholder:fieldHint,value:query,maxLength:512,
               onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),
             h('span',{className:'explorer-search-hints',ref:hintCopies,hidden:true,'aria-hidden':'true'},...HINTS.map(text=>h('span',{key:text},text))),
-            h('span',{className:'explorer-search-shortcut','aria-hidden':'true'},'/'),
             h('span',{className:`explorer-search-type${scope==='auto'?'':' is-chosen'}`},
               h('select',{'aria-label':LABELS.searchType,value:scope,onChange:event=>{setScope(event.target.value);setError(null);}},
-                ...TYPES.map(([value,label])=>h('option',{key:value,value},label))),
+                ...TYPES.map(([value,label])=>h('option',{key:value,value},value==='auto'&&narrow?LABELS.typeShort:label))),
               icon('chevron','explorer-search-type-icon')),
             h('button',{type:'submit','aria-label':LABELS.search},icon('search','explorer-search-submit-icon'),h('span',null,LABELS.search))),
-          h('div',{className:`explorer-search-assist is-${state}`},
+          h('div',{className:`explorer-search-assist is-${tip?'tip':state}`},
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
             h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
@@ -324,7 +333,8 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
             hint?.progress&&h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`),
-            hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵')))),
+            hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
+            tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},
         ...links.map(([to,label])=>h(Link,{key:to,to,onClick:event=>{markNavigation(event,to);setOpen(false);},
           'aria-current':location.pathname===to?'page':section===to?'location':undefined},label))));

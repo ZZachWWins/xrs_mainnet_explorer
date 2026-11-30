@@ -369,11 +369,18 @@ test('the search field explains itself and an error takes the place of the hint'
     [['auto','Any type'],['account','Wallet'],['tx','Transaction'],['block','Block'],['token','Token'],['contract','Contract'],['pool','Pool']]);
   // The polite live region exists before anything is typed, so its first words are announced.
   let status=one(tree,node=>node.props.role==='status');
-  assert.equal(status.props.id,'explorer-search-hint');assert.equal(status.props['aria-live'],'polite');assert.equal(text(status),'');assert.equal(assist().props.className,'explorer-search-assist is-idle');
+  assert.equal(status.props.id,'explorer-search-hint');assert.equal(status.props['aria-live'],'polite');assert.equal(text(status),'');
+  // With nothing typed, the help that opens under the field says how to come back to it from any page. It is a
+  // whole sentence, not a bare "/" mark in the field, and the field itself announces the key.
+  assert.equal(assist().props.className,'explorer-search-assist is-tip');
+  const tip=one(tree,node=>node.props.className==='explorer-search-shortcut-tip');
+  assert.equal(text(tip),'Press / to search from any page.');assert.equal(tip.props['aria-hidden'],'true');
+  assert.equal(input().props['aria-keyshortcuts'],'/');
 
   tree=type(harness,ADDRESS.slice(0,20));
   assert.equal(text(one(tree,node=>node.props.role==='status')),'Wallet addresses are 32–44 characters. Looking for a token, contract or pool? Choose its type first.');
-  assert.equal(assist().props.className,'explorer-search-assist is-help');assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props['aria-invalid'],false);
+  assert.equal(assist().props.className,'explorer-search-assist is-help');assert.equal(nodes(tree,node=>node.props.className==='explorer-search-shortcut-tip').length,0);
+  assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props['aria-invalid'],false);
   const count=one(tree,node=>node.props.className==='explorer-search-count');
   assert.equal(text(count),'20 / 32');assert.equal(count.props.translate,'no');assert.equal(count.props['aria-hidden'],'true');
 
@@ -463,6 +470,18 @@ test('on a narrow screen the field shows a hint short enough to fit, and still s
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
 });
 
+test('on the narrowest screens the type menu is named by one short word, so the text box keeps its room',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
+  const labels=matchMedia=>{
+    Object.defineProperty(globalThis,'matchMedia',{value:matchMedia,configurable:true,writable:true});
+    return one(navigationHarness().render(),node=>node.type==='select').children.map(text);
+  };
+  try {
+    assert.deepEqual(labels(query=>({matches:query==='(max-width: 480px)'})),['Type','Wallet','Transaction','Block','Token','Contract','Pool']);
+    assert.deepEqual(labels(()=>({matches:false})),['Any type','Wallet','Transaction','Block','Token','Contract','Pool']);
+  } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+});
+
 test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
   const run=(matchMedia,value)=>{
@@ -488,7 +507,9 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
 test('the header keeps the hooks shared styles rely on and never marks chain data for translation',()=>{
   const harness=navigationHarness('/','mainnet');let tree=harness.render();
   assert.equal(tree.type,'header');assert.equal(tree.props.className,'explorer-header');
-  for(const name of ['explorer-header-main','explorer-wordmark','explorer-menu','explorer-search','explorer-search-shortcut'])one(tree,node=>node.props.className===name);
+  for(const name of ['explorer-header-main','explorer-wordmark','explorer-menu','explorer-search'])one(tree,node=>node.props.className===name);
+  // No bare "/" sits in the resting field: it read as a stray character, not as a key.
+  assert.equal(nodes(tree,node=>node.props.className==='explorer-search-shortcut').length,0);
   assert.equal(one(tree,node=>node.type==='nav').props.className,'explorer-navigation');assert.equal(one(tree,node=>node.type==='nav').props.id,'explorer-navigation');
   assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-controls'],'explorer-navigation');
   const wordmark=one(tree,node=>node.props.className==='explorer-wordmark');
@@ -498,7 +519,6 @@ test('the header keeps the hooks shared styles rely on and never marks chain dat
   assert.equal(one(tree,node=>node.type==='button'&&node.props.type==='submit').props['aria-label'],'Search');
   // Decorative marks stay out of the accessibility tree.
   for(const mark of nodes(tree,node=>node.type==='svg'))assert.equal(mark.props['aria-hidden'],'true');
-  assert.equal(one(tree,node=>node.props.className==='explorer-search-shortcut').props['aria-hidden'],'true');
 });
 
 test('every phrase the header shows or speaks is listed for language catalogs',()=>{
