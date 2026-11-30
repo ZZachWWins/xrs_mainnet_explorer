@@ -21,6 +21,9 @@ function storage(quota = Infinity) {
     removeItem: key => { values.delete(key); }};
 }
 const verifiedKeys = store => [...store.values.keys()].filter(key => key.startsWith(PREFIX));
+// The network checkpoint is always kept (see the test for it below); the bounds apply to everything else.
+const CHECKPOINT = PREFIX + encodeURIComponent('/identity/checkpoint');
+const pageKeys = store => verifiedKeys(store).filter(key => key !== CHECKPOINT);
 const pageKey = page => PREFIX + encodeURIComponent(`/v2/transactions?page=${page}&page_size=20`);
 function explorer(cacheStorage, {clock = {now: 1_800_000_000_000}, failing = new Set(), size = 10} = {}) {
   const headers = {'X-Xeris-Network': 'mainnet', 'X-Xeris-Chain-Id': NETWORKS.mainnet.chainId};
@@ -37,21 +40,38 @@ test('kept copies are bounded by count, oldest first, and the index lists exactl
   for (let page = 1; page <= 260; page++) { clock.now += 1000; await api.transactions(page); }
   const kept = verifiedKeys(store);
   assert.equal(kept.length, 200);
-  assert.ok(kept.includes(pageKey(260)) && kept.includes(pageKey(61)));
-  assert.ok(!kept.includes(pageKey(60)) && !kept.includes(pageKey(1)));
+  assert.ok(kept.includes(CHECKPOINT) && kept.includes(pageKey(260)) && kept.includes(pageKey(62)));
+  assert.ok(!kept.includes(pageKey(61)) && !kept.includes(pageKey(1)));
   assert.deepEqual(JSON.parse(store.getItem(INDEX)).map(entry => entry[0]).sort(), kept.sort());
+});
+
+test('the network checkpoint is never evicted, so kept copies still stand in during an outage after a long session', async () => {
+  const store = storage(), {api, clock} = explorer(store), checkpointKey = CHECKPOINT;
+  // One long visit: the checkpoint is read once, then more pages than the store keeps, each a second apart.
+  for (let page = 1; page <= 230; page++) { clock.now += 1000; await api.transactions(page); }
+  assert.equal(verifiedKeys(store).length, 200);
+  assert.ok(store.values.has(checkpointKey), 'the oldest copy of all, the checkpoint, is still kept');
+  assert.ok(verifiedKeys(store).includes(pageKey(230)) && !verifiedKeys(store).includes(pageKey(1)));
+  // The next visit finds the node unreachable: the newest kept page is shown, because the checkpoint can still be checked.
+  const offline = createExplorerAPI('mainnet', {cacheStorage: store, now: () => clock.now + 60_000, fetchImpl: async () => { throw new TypeError('offline'); }});
+  const page = await offline.transactions(230);
+  assert.deepEqual(page.data, ['x'.repeat(10)], 'a kept copy stands in');
+  // One very large copy cannot push the checkpoint out either.
+  const big = storage(), large = explorer(big, {size: 990_000});
+  await large.api.transactions(1); large.clock.now += 1000; await large.api.transactions(2);
+  assert.ok(big.values.has(checkpointKey));
 });
 
 test('kept copies are bounded by size and by age', async () => {
   const store = storage(), {api, clock} = explorer(store, {size: 300_000});
   for (let page = 1; page <= 5; page++) { clock.now += 1000; await api.transactions(page); }
-  const kept = verifiedKeys(store);
+  const kept = pageKeys(store);
   assert.deepEqual(kept.sort(), [pageKey(3), pageKey(4), pageKey(5)].sort());
-  assert.ok(kept.reduce((sum, key) => sum + store.getItem(key).length, 0) <= 1_000_000);
+  assert.ok(verifiedKeys(store).reduce((sum, key) => sum + store.getItem(key).length, 0) <= 1_000_000);
   // A month on, the next write lets every copy older than 30 days go.
   clock.now += 31 * DAY;
   await api.transactions(6);
-  assert.deepEqual(verifiedKeys(store), [pageKey(6)]);
+  assert.deepEqual(pageKeys(store), [pageKey(6)]);
 });
 
 test('a copy standing in for a failed read right now is never the one evicted', async () => {
@@ -67,7 +87,7 @@ test('a copy standing in for a failed read right now is never the one evicted', 
   // Once the read is live again, that copy is as evictable as any other.
   failing.clear(); await api.transactions(1);
   clock.now += 31 * DAY; await api.transactions(262);
-  assert.deepEqual(verifiedKeys(store), [pageKey(262)]);
+  assert.deepEqual(pageKeys(store), [pageKey(262)]);
 });
 
 test('a full storage quota gives up the oldest kept copies, never another store\'s keys', async () => {

@@ -136,7 +136,10 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       const index = readCacheIndex().filter(entry => entry[0] !== key);
       index.push([key, encoded.length, observedAtMs]);
       index.sort((a, b) => a[2] - b[2]);
-      const kept = new Set([key, ...[...stalePaths].map(cacheKey)]);
+      // Never given up: the copy being written, copies standing in for a failed read right now, and the
+      // network checkpoint. The checkpoint is read once per page, so it is soon the oldest copy; without it
+      // no kept copy can be trusted, and an outage would leave nothing to show at all.
+      const kept = new Set([key, cacheKey(checkpointPath), ...[...stalePaths].map(cacheKey)]);
       let total = index.reduce((sum, entry) => sum + entry[1], 0);
       // The oldest copy that may go; none when every copy left is the new one or in use.
       const evict = () => {
