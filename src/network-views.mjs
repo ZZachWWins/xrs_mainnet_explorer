@@ -155,7 +155,8 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
   const num = (text, props = {}) => h('span', {className: 'network-num', translate: 'no', ...props}, text);
   // A whole number written the reader's way, for a figure or inside a sentence. Null when there is none.
   const count = value => Number.isSafeInteger(value) ? localCount(value, locale()) : null;
-  const tagName = address => attempt(() => K.labels?.label?.(address)?.name, null);
+  // A validator the names directory also names reads "Validator · <name>": the row keeps only the name.
+  const tagName = address => attempt(() => { const tag = K.labels?.label?.(address); return tag?.directory?.name ?? tag?.name; }, null);
   const blockLink = slot => Number.isSafeInteger(slot) ? h(Link, {to: '/block/' + slot, className: 'network-link', translate: 'no'}, count(slot)) : '—';
   const clockTime = value => attempt(() => new Intl.DateTimeFormat(locale(), {hour: 'numeric', minute: '2-digit'}).format(new Date(value)), '—');
 

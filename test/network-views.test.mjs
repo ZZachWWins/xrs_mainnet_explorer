@@ -210,6 +210,18 @@ test('the tooltips lead with values and name the block, its producer and its tra
   unmount();
 });
 
+test('a producer the names directory names is shown by that name alone, never as "Validator · <name>"', () => {
+  const named = {name: 'Example Labs', kind: 'partner', source: 'directory'};
+  const labels = {label: address => address === B ? Object.freeze({name: 'Validator · Example Labs', kind: 'validator', directory: named})
+    : address === A ? {name: 'Validator', kind: 'validator'} : null};
+  const {tree, draw, unmount} = page({kit: {labels}});
+  all(section(tree, 'Block time'), cls('chart-plot'))[0].props.onKeyDown({key: 'End', preventDefault() {}});
+  const tip = all(section(draw(), 'Block time'), cls('chart-tip'))[0];
+  const producer = all(tip, cls('chart-tip-row')).map(row => words(all(row, cls('chart-tip-value'))[0])).find(value => value.startsWith('86TZ'));
+  assert.equal(producer, '86TZ…mkB1 · Example Labs');
+  unmount();
+});
+
 test('loading: skeletons and waiting text, no empty daily frame', () => {
   const {tree, unmount} = page({view: snapshot({status: 'loading', daily: 'loading'})});
   assert.equal(words(all(tree, cls('network-fresh'))[0]), 'Loading the latest blocks…');
