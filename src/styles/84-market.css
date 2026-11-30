@@ -78,7 +78,9 @@
 
 /* Everything the node reports for the contract, closed until opened. */
 .market-raw{margin:32px 0 0;padding:0 22px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
-.history-view .market-raw summary{display:flex;align-items:center;min-height:56px;padding:0;color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif}
+/* The summary keeps the browser's own open and closed arrow, as the site's other disclosures do. */
+.history-view .market-raw summary{display:list-item;box-sizing:border-box;min-height:56px;padding:17px 0;color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif}
+.market-raw summary::marker{color:var(--x-text-dim)}
 .market-raw summary:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
 .market-raw[open]{padding-bottom:22px}
 .history-view .market-raw pre{margin:0;color:var(--x-text-body)}
@@ -98,6 +100,7 @@
   /* A row is a short card: its name on top, then each value under its own label. */
   .market-table .market-token-cell::before{content:none!important}
   .market-table .is-numeric{text-align:start}
+  .market-table .market-stack{align-items:flex-start}
   .market-table .market-amount{white-space:normal;overflow-wrap:anywhere}
   .market-raw{padding:0 16px}
 }
