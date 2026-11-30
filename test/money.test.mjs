@@ -229,7 +229,7 @@ test('Testnet has no price, so every value is unavailable rather than $0', async
 test('values, the unit price and node-stated dollar amounts share one shape and one label', async () => {
   const {money} = await ready();
   assert.deepEqual(money.snapshot(), {currency: 'USD', available: true, priceStale: false, priceObservedAtMs: NOW - 3000, ratesAsOf: '2026-11-30', ratesStale: false, usingFallbackUsd: false});
-  assert.deepEqual(money.value(1000n * XRS), {text: '$14.23', code: 'USD', title: 'Estimated from the XRS/xUSDC pool price.', approximate: true, stale: false});
+  assert.deepEqual(money.value(1000n * XRS), {text: '$14.23', code: 'USD', title: 'Estimated from the XRS / xUSDC pool.', approximate: true, stale: false});
   assert.equal(money.value('1000000000000').text, '$14.23');
   assert.equal(money.value(1_000_000_000_000).text, '$14.23');
   assert.equal(money.value('0').text, '$0.00');
@@ -282,7 +282,7 @@ test('the reference rate\'s day is written in the reader\'s locale, with a safe 
   const {money} = await ready({locale: () => tag});
   money.setCurrency('EUR');
   const day = locale => new Intl.DateTimeFormat(locale, {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'}).format(new Date(Date.UTC(2026, 10, 30)));
-  const title = text => `Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of ${text}.`;
+  const title = text => `Estimated from the XRS / xUSDC pool. EUR uses the reference rate of ${text}.`;
   assert.notEqual(day('de-DE'), 'Nov 30, 2026');                        // the check below would prove nothing otherwise
   assert.equal(money.value(1000n * XRS).title, title(day('de-DE')));
   assert.ok(money.describe().endsWith(`EUR uses the reference rate of ${day('de-DE')}.`));
@@ -312,7 +312,7 @@ test('switching currency tells every subscriber, is remembered, and ignores unkn
   assert.equal(storage.data.get(KEY), 'EUR');
   assert.equal(money.value(1000n * XRS).text, '€12.98');                 // 14.23 * 0.91183 = 12.9753409
   assert.equal(money.value(1000n * XRS).code, 'EUR');
-  assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026.');
+  assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.');
   for (const unknown of ['DOGE', 'eur', '', null, undefined, 42, {}, ['EUR'], 'EUR ']) assert.equal(money.setCurrency(unknown), false);
   assert.equal(money.setCurrency('EUR'), true);                          // already selected: nothing to announce
   assert.equal(state.changes, before + 1);
@@ -356,9 +356,9 @@ test('a failed price refresh keeps the last good price and says how old it is', 
   assert.equal(state.changes, before + 1);
   assert.deepEqual(money.snapshot(), {currency: 'USD', available: true, priceStale: true, priceObservedAtMs: NOW - 3000, ratesAsOf: '2026-11-30', ratesStale: false, usingFallbackUsd: false});
   assert.deepEqual(money.value(1000n * XRS), {text: '$14.23', code: 'USD', approximate: true, stale: true,
-    title: 'Estimated from the XRS/xUSDC pool price, last updated 13 secs ago. It may be out of date.'});
-  assert.equal(money.unitPrice().title, 'Estimated from the XRS/xUSDC pool price, last updated 13 secs ago. It may be out of date.');
-  assert.equal(money.describe(), 'Estimated from the XRS/xUSDC pool price, last updated 13 secs ago. It may be out of date.');
+    title: 'Estimated from the XRS / xUSDC pool, last updated 13 secs ago. It may be out of date.'});
+  assert.equal(money.unitPrice().title, 'Estimated from the XRS / xUSDC pool, last updated 13 secs ago. It may be out of date.');
+  assert.equal(money.describe(), 'Estimated from the XRS / xUSDC pool, last updated 13 secs ago. It may be out of date.');
   // Still failing a minute later: the wording keeps up, so subscribers are told again.
   state.clock = NOW + 72_000; state.price = null;
   await money.refresh();
@@ -372,7 +372,7 @@ test('a failed price refresh keeps the last good price and says how old it is', 
   // Recovery: a new quote is fresh again.
   state.price = quote({numerator: '2846', observedAtMs: String(NOW + 70_000), expiresAtMs: String(NOW + 85_000)});
   await money.refresh();
-  assert.deepEqual(money.value(1000n * XRS), {text: '$28.46', code: 'USD', title: 'Estimated from the XRS/xUSDC pool price.', approximate: true, stale: false});
+  assert.deepEqual(money.value(1000n * XRS), {text: '$28.46', code: 'USD', title: 'Estimated from the XRS / xUSDC pool.', approximate: true, stale: false});
   assert.equal(money.snapshot().priceObservedAtMs, NOW + 70_000);
 });
 
@@ -380,7 +380,7 @@ test('a quote the node marks stale, an expired one, and an older one are all tre
   const marked = await ready({price: quote({stale: true, observedAtMs: String(NOW - 300_000), expiresAtMs: String(NOW - 285_000)})});
   assert.equal(marked.money.snapshot().priceStale, true);
   assert.equal(marked.money.value(1000n * XRS).stale, true);
-  assert.equal(marked.money.value(1000n * XRS).title, 'Estimated from the XRS/xUSDC pool price, last updated 5 mins ago. It may be out of date.');
+  assert.equal(marked.money.value(1000n * XRS).title, 'Estimated from the XRS / xUSDC pool, last updated 5 mins ago. It may be out of date.');
 
   // No refresh has failed, but none has happened either: past expiry plus one poll it is out of date.
   const idle = await ready();
@@ -411,12 +411,12 @@ test('a currency with no usable rate falls back to US dollars and says so', asyn
   const {money, state} = await ready({table: rates({rates: {EUR: '0.91183', GBP: '0', CHF: 'n/a', CAD: -1.3, AUD: null, DOGE: '12'}})});
   money.setCurrency('GBP');
   assert.deepEqual(money.value(1000n * XRS), {text: '$14.23', code: 'USD', approximate: true, stale: false,
-    title: 'Estimated from the XRS/xUSDC pool price. Shown in US dollars because no GBP rate is available right now.'});
+    title: 'Estimated from the XRS / xUSDC pool. Shown in US dollars because no GBP rate is available right now.'});
   assert.equal(money.snapshot().usingFallbackUsd, true);
   assert.equal(money.snapshot().currency, 'GBP');
   assert.equal(money.unitPrice().code, 'USD');
   assert.equal(money.fromUsdMicros('2871234560000', {compact: true}).text, '$2.87M');
-  assert.match(money.describe(), /^Estimated from the XRS\/xUSDC pool price, updated just now\. Shown in US dollars because no GBP rate is available right now\.$/);
+  assert.match(money.describe(), /^Estimated from the XRS \/ xUSDC pool, updated just now\. Shown in US dollars because no GBP rate is available right now\.$/);
   for (const code of ['CHF', 'CAD', 'AUD', 'JPY']) { money.setCurrency(code); assert.equal(money.value(1000n * XRS).code, 'USD', code); assert.equal(money.snapshot().usingFallbackUsd, true); }
   money.setCurrency('EUR');
   assert.equal(money.value(1000n * XRS).code, 'EUR');
@@ -442,7 +442,7 @@ test('a currency with no usable rate falls back to US dollars and says so', asyn
 test('reference rates that fail to refresh are kept, dated, and flagged as possibly out of date', async () => {
   const {money, state} = await ready({price: quote({observedAtMs: String(NOW - 12_000)})});
   money.setCurrency('EUR');
-  assert.equal(money.describe(), 'Estimated from the XRS/xUSDC pool price, updated 12 secs ago. EUR uses the reference rate of Nov 30, 2026.');
+  assert.equal(money.describe(), 'Estimated from the XRS / xUSDC pool, updated 12 secs ago. EUR uses the reference rate of Nov 30, 2026.');
   const before = state.changes;
   state.table = Error('offline');
   await money.refresh();
@@ -450,7 +450,7 @@ test('reference rates that fail to refresh are kept, dated, and flagged as possi
   assert.equal(money.snapshot().ratesStale, true);
   assert.equal(money.snapshot().ratesAsOf, '2026-11-30');
   assert.deepEqual(money.value(1000n * XRS), {text: '€12.98', code: 'EUR', approximate: true, stale: true,
-    title: 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026, which may be out of date.'});
+    title: 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026, which may be out of date.'});
   money.setCurrency('USD');
   assert.equal(money.value(1000n * XRS).stale, false);                   // dollars do not depend on the rates
   money.setCurrency('EUR');
@@ -463,7 +463,7 @@ test('reference rates that fail to refresh are kept, dated, and flagged as possi
     state.table = rates({asOf});
     await money.refresh();
     assert.equal(money.snapshot().ratesAsOf, null);
-    assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS/xUSDC pool price. EUR uses a reference exchange rate.');
+    assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS / xUSDC pool. EUR uses a reference exchange rate.');
   }
 });
 
@@ -645,7 +645,7 @@ test('rates the source itself marks out of date are asked for again within a min
   money.start(); await settle();
   assert.deepEqual([state.priceCalls, state.rateCalls], [1, 1]);
   assert.equal(money.snapshot().ratesStale, true);
-  assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 28, 2026, which may be out of date.');
+  assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 28, 2026, which may be out of date.');
   assert.equal(money.value(1000n * XRS).code, 'EUR');                    // the kept rate is still used, and flagged
   assert.equal(money.value(1000n * XRS).stale, true);
   for (let i = 0; i < 3; i++) { state.clock += 15_000; timers.fire(15_000); await settle(); }
@@ -658,7 +658,7 @@ test('rates the source itself marks out of date are asked for again within a min
   assert.equal(state.rateCalls, 3);
   assert.equal(money.snapshot().ratesStale, false);
   assert.equal(money.value(1000n * XRS).stale, false);
-  assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026.');
+  assert.equal(money.value(1000n * XRS).title, 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.');
   for (let i = 0; i < 8; i++) { state.clock += 15_000; timers.fire(15_000); await settle(); }
   assert.equal(state.rateCalls, 3);                                      // current rates go back to the slow schedule
   money.stop();
@@ -763,7 +763,7 @@ test('the node adapter plugs in as the price loader: live, retained through an o
   await money.refresh();
   assert.equal(money.value('198999000000').text, '$2.83');
   assert.equal(money.value('198999000000').stale, true);
-  assert.equal(money.value('198999000000').title, 'Estimated from the XRS/xUSDC pool price, last updated 10 mins ago. It may be out of date.');
+  assert.equal(money.value('198999000000').title, 'Estimated from the XRS / xUSDC pool, last updated 10 mins ago. It may be out of date.');
   // Testnet has no market feed at all.
   const testnet = createMoney({loadPrice: () => createExplorerAPI('testnet', {cacheStorage: null, fetchImpl}).accountPrice(), loadRates: async () => rates(), now: () => clock});
   await testnet.refresh();
@@ -788,13 +788,13 @@ test('the rates client plugs in as the rate loader: its kept copy is used, flagg
   // The first request fails: the copy kept from two days ago is used and says so.
   assert.equal(requests, 1);
   assert.deepEqual(money.value(1000n * XRS), {text: '€12.81', code: 'EUR', approximate: true, stale: true,
-    title: 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 28, 2026, which may be out of date.'});
+    title: 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 28, 2026, which may be out of date.'});
   // The connection is back a moment later. The reader is not left on old rates until the half-hour poll.
   offline = false;
   for (let i = 0; i < 4; i++) { clock += 15_000; timers.fire(15_000); await settle(12); }
   assert.equal(requests, 2);
   assert.deepEqual(money.value(1000n * XRS), {text: '€12.98', code: 'EUR', approximate: true, stale: false,
-    title: 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026.'});
+    title: 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.'});
   for (let i = 0; i < 8; i++) { clock += 15_000; timers.fire(15_000); await settle(12); }
   assert.equal(requests, 2);
   money.stop();
@@ -843,13 +843,13 @@ test('Fiat renders an estimate and repaints when the currency or the price chang
   const {money, state} = await ready();
   const {React, mount} = stubReact(), {Fiat, useMoney} = createMoneyViews(React, money);
   const view = mount(React.createElement(Fiat, {raw: String(1000n * XRS)}));
-  assert.deepEqual(view.tree, {type: 'span', props: {className: 'fiat', title: 'Estimated from the XRS/xUSDC pool price.', 'data-currency': 'USD'}, children: ['$14.23']});
+  assert.deepEqual(view.tree, {type: 'span', props: {className: 'fiat', title: 'Estimated from the XRS / xUSDC pool.', 'data-currency': 'USD'}, children: ['$14.23']});
   assert.equal(view.flush(), false);                                     // nothing changed, nothing to repaint
 
   money.setCurrency('EUR');
   assert.equal(view.flush(), true);
   assert.deepEqual(view.tree, {type: 'span', children: ['€12.98'],
-    props: {className: 'fiat', title: 'Estimated from the XRS/xUSDC pool price. EUR uses the reference rate of Nov 30, 2026.', 'data-currency': 'EUR'}});
+    props: {className: 'fiat', title: 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.', 'data-currency': 'EUR'}});
 
   state.price = quote({numerator: '2846', observedAtMs: String(NOW - 1000)});
   await money.refresh();
@@ -898,7 +898,7 @@ test('Fiat options: node-stated dollar amounts, compact, class names, prefixes a
   const {React, mount} = stubReact(), {Fiat} = createMoneyViews(React, money);
   const h = React.createElement, shown = props => mount(h(Fiat, props)).tree;
   assert.deepEqual(shown({usdMicros: '2871234560000', compact: true, prefix: '', className: 'stat-value'}),
-    {type: 'span', props: {className: 'fiat stat-value', title: 'Estimated from the XRS/xUSDC pool price.', 'data-currency': 'USD'}, children: ['$2.87M']});
+    {type: 'span', props: {className: 'fiat stat-value', title: 'Estimated from the XRS / xUSDC pool.', 'data-currency': 'USD'}, children: ['$2.87M']});
   assert.equal(textOf(shown({usdMicros: 2_871_234_560_000n})), '$2,871,234.56');
   assert.equal(textOf(shown({usdMicros: '287123456', decimals: 2, compact: true})), '$2.87M');
   assert.equal(textOf(shown({raw: U64, compact: true})), '$262.50M');
@@ -917,7 +917,7 @@ test('XrsWithFiat keeps the XRS amount first and the estimate secondary', async 
   const view = mount(React.createElement(XrsWithFiat, {raw: '1000000000000', text: '1,000 XRS'}));
   assert.deepEqual(view.tree, {type: 'span', props: {className: 'xrs-with-fiat'}, children: [
     {type: 'span', props: {className: 'xrs-amount'}, children: ['1,000 XRS']}, ' ',
-    {type: 'span', props: {className: 'fiat fiat-secondary', title: 'Estimated from the XRS/xUSDC pool price.', 'data-currency': 'USD'}, children: ['$14.23']}]});
+    {type: 'span', props: {className: 'fiat fiat-secondary', title: 'Estimated from the XRS / xUSDC pool.', 'data-currency': 'USD'}, children: ['$14.23']}]});
   assert.equal(textOf(view.tree), '1,000 XRS $14.23');
   money.setCurrency('JPY');
   assert.equal(view.flush(), true);
@@ -1029,4 +1029,96 @@ test('a first price that could not be read is asked for again shortly, and only 
   await later.money.refresh();
   assert.deepEqual(waits, []); assert.ok(later.money.unitPrice()?.text);
   later.money.stop();
+});
+
+// ---- A token valued through its own pool (token-value.mjs hands over the exact ratio) ----
+
+const VIA_XRS = {pool: 'lp_mvmnt_764612_xrs_pool', quote: 'xrs_native'}, VIA_USDC = {pool: 'abc_usdc_pool', quote: 'xeris_usdc'};
+
+test('a ratio in wXRS goes through the XRS price, rounded once, and names both pools', async () => {
+  const {money} = await ready();
+  // 1 MVMNT = 0.001204 wXRS, at $0.01423 per XRS = $0.00001713292.
+  assert.deepEqual(money.fromRatio(1204n, 1_000_000n, {via: VIA_XRS, minSignificant: 4}), {text: '$0.00001713', code: 'USD', approximate: true, stale: false,
+    title: 'Estimated from the pool lp_mvmnt_764612_xrs_pool and the XRS / xUSDC pool.'});
+  // Digit text works as well as bigints; 1,000 wXRS is the same as 1,000 XRS.
+  assert.equal(money.fromRatio('1000', '1', {via: VIA_XRS}).text, money.value(1000n * XRS).text);
+  assert.equal(money.fromRatio(2n, 3n, {via: VIA_XRS, compact: true}).text, '<$0.01');
+});
+
+test('a token value is rounded once: $0.000014449 to three digits is $0.0000144, not $0.0000145', async () => {
+  const {money} = await ready();
+  assert.equal(money.fromRatio(14_449n, 1_000_000_000n, {via: VIA_USDC, minSignificant: 3}).text, '$0.0000144');
+});
+
+test('a ratio in xUSDC is dollars, and its sentence names only its own pool', async () => {
+  const {money} = await ready();
+  assert.deepEqual(money.fromRatio(5n, 2n, {via: VIA_USDC}), {text: '$2.50', code: 'USD', approximate: true, stale: false, title: 'Estimated from the pool abc_usdc_pool.'});
+  assert.equal(money.provenance({via: VIA_USDC}), 'Estimated from the pool abc_usdc_pool.');
+  assert.equal(money.provenance({via: VIA_USDC, withAge: true}), 'Estimated from the pool abc_usdc_pool.');
+});
+
+test('a token value follows the currency switch, in one spelling with the reference rate', async () => {
+  const {money} = await ready();
+  money.setCurrency('EUR');
+  // 2.5 * 0.91183 = 2.279575.
+  assert.deepEqual(money.fromRatio(5n, 2n, {via: VIA_USDC}), {text: '€2.28', code: 'EUR', approximate: true, stale: false,
+    title: 'Estimated from the pool abc_usdc_pool. EUR uses the reference rate of Nov 30, 2026.'});
+  assert.equal(money.fromRatio(1000n, 1n, {via: VIA_XRS}).title,
+    'Estimated from the pool lp_mvmnt_764612_xrs_pool and the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.');
+  assert.equal(money.provenance({via: VIA_XRS, withAge: true}),
+    'Estimated from the pool lp_mvmnt_764612_xrs_pool and the XRS / xUSDC pool, updated just now. EUR uses the reference rate of Nov 30, 2026.');
+  assert.equal(money.provenance(), 'Estimated from the XRS / xUSDC pool. EUR uses the reference rate of Nov 30, 2026.');
+  money.setCurrency('GBP');
+  assert.equal(money.fromRatio(5n, 2n, {via: VIA_USDC}).title, 'Estimated from the pool abc_usdc_pool. Shown in US dollars because no GBP rate is available right now.');
+});
+
+test('no token value without a price, with an out-of-date price, or without a well-formed via', async () => {
+  const none = await ready({price: null});
+  assert.equal(none.money.fromRatio(5n, 2n, {via: VIA_USDC}), null);
+  assert.equal(none.money.provenance({via: VIA_XRS}), null);
+  assert.equal(none.money.xrsQuote(), null);
+
+  const {money, state} = await ready();
+  assert.deepEqual(money.xrsQuote(), {numerator: '1423', denominator: '100000000'});
+  for (const via of [undefined, null, {}, {pool: 'a b', quote: 'xrs_native'}, {pool: 'p', quote: 'abc_1'}, {pool: 'x'.repeat(129), quote: 'xeris_usdc'}, 'p'])
+    assert.equal(money.fromRatio(5n, 2n, {via}), null, JSON.stringify(via));
+  assert.equal(money.provenance({via: {pool: 'a b', quote: 'xrs_native'}}), null);
+  for (const [n, d] of [[5n, 0n], [-1n, 2n], [1.5, 2n], ['1e3', '1'], [5n, null]]) assert.equal(money.fromRatio(n, d, {via: VIA_USDC}), null, `${n}/${d}`);
+
+  // The XRS price goes out of date: plain XRS values stay, marked; token values go, so only pool terms show.
+  state.clock = NOW + 10_000; state.price = Error('offline');
+  await money.refresh();
+  assert.equal(money.value(1000n * XRS).stale, true);
+  assert.equal(money.fromRatio(1000n, 1n, {via: VIA_XRS}), null);
+  assert.equal(money.fromRatio(5n, 2n, {via: VIA_USDC}), null);
+  // Its size can still be measured against the floor.
+  assert.deepEqual(money.xrsQuote(), {numerator: '1423', denominator: '100000000'});
+});
+
+test('Fiat values a token through its pool from a ratio or a raw quote amount, and repaints on a currency switch', async () => {
+  const {money} = await ready();
+  const {React, mount} = stubReact(), {Fiat} = createMoneyViews(React, money);
+  const unit = mount(React.createElement(Fiat, {via: VIA_XRS, ratio: {n: 1204n, d: 1_000_000n}, minSignificant: 4}));
+  assert.deepEqual(unit.tree, {type: 'span', children: ['$0.00001713'],
+    props: {className: 'fiat', title: 'Estimated from the pool lp_mvmnt_764612_xrs_pool and the XRS / xUSDC pool.', 'data-currency': 'USD'}});
+  // A sale value arrives in the quote token's raw units: 2,500,000 raw xUSDC is $2.50.
+  const sale = mount(React.createElement(Fiat, {via: VIA_USDC, raw: '2500000', className: 'fiat-secondary'}));
+  assert.deepEqual(sale.tree, {type: 'span', children: ['$2.50'], props: {className: 'fiat fiat-secondary', title: 'Estimated from the pool abc_usdc_pool.', 'data-currency': 'USD'}});
+  money.setCurrency('EUR');
+  assert.equal(sale.flush(), true);
+  assert.equal(textOf(sale.tree), '€2.28');
+  // A via the kit does not know renders the fallback, never an XRS value of the raw figure.
+  const odd = mount(React.createElement(Fiat, {via: {pool: 'p', quote: 'abc_1'}, raw: '1000000000', fallback: '—'}));
+  assert.equal(odd.tree, '—');
+});
+
+test('NoPrice says why a token has no price, and "No price found." says only some pools were checked', async () => {
+  const {money} = await ready();
+  const {React, mount} = stubReact(), {NoPrice} = createMoneyViews(React, money);
+  const shown = reason => mount(React.createElement(NoPrice, {reason})).tree;
+  assert.deepEqual(shown('no-pool'), {type: 'span', props: {className: 'no-price'}, children: ['No price. It is not traded in a pool with XRS or xUSDC.']});
+  assert.deepEqual(shown('not-found'), {type: 'span', props: {className: 'no-price', title: 'Only some pools were checked.'}, children: ['No price found.']});
+  assert.deepEqual(shown('too-small').children, ['No price. Its pool is too small to give one.']);
+  assert.deepEqual(shown('closed').children, ['No price. Its pool is closed.']);
+  for (const reason of [undefined, 'toString', '__proto__', 'none']) assert.equal(shown(reason), null);
 });
