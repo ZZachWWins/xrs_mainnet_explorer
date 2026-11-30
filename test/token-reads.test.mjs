@@ -188,6 +188,9 @@ test('a repeated, empty or unprintable cursor stops the pager', async () => {
   // A cut whose last row is the cursor itself cannot advance.
   const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'b'}, {token_id: 'c'}], next_after: null}));
   assert.deepEqual(await api.page('tokens', {limit: 1, after: 'a'}).then(page => [page.next, page.stopped]), ['b', false]);
+  const twice = ['a', ...Array.from({length: 24}, (_, i) => 'r' + String(i).padStart(2, '0')), 'a', 'z'].map(id => ({token_id: id}));
+  const looping = nodeAPI('mainnet', () => ({success: true, data: twice, next_after: null}));
+  assert.deepEqual(await looping.api.page('tokens', {after: 'a'}).then(page => [page.rows.length, page.cut, page.next, page.stopped]), [25, true, null, true]);
   const blank = nodeAPI('mainnet', () => ({success: true, data: [{token_id: ''}, {token_id: 'c'}], next_after: null}));
   assert.deepEqual(await blank.api.page('tokens', {limit: 1}).then(page => [page.next, page.stopped]), [null, true]);
 });
@@ -249,6 +252,10 @@ test('a holders page is complete only when its length equals the count and nothi
   assert.equal(second.rows[0].address, holders(40)[25].address); assert.equal(second.complete, false); assert.equal(second.next, null);
   assert.equal((await api.holdersPage('tok', {limit: 100})).complete, true);
   assert.equal(calls.at(-1), '/v2/token/tok/holders?limit=100');
+  // Even when a later page happens to hold as many rows as the count.
+  const later = nodeAPI('mainnet', () => ({token_id: 'tok', holder_count: 3, holders: holders(3), next_after: null}));
+  const after = await later.api.holdersPage('tok', {after: 'Earlier' + 'x'.repeat(30)});
+  assert.equal(after.rows.length, 3); assert.equal(after.complete, false);
 });
 test('a holders page refuses another token and bad cursors', async () => {
   const {api} = nodeAPI('mainnet', () => ({token_id: 'other', holder_count: 0, holders: []}));
