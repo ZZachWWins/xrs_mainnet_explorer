@@ -15,12 +15,15 @@ This repository contains no signing keys, live journal, operator service secrets
 - **Wallet pages with complete, timed history.** On Mainnet, `/account/<address>` walks the verified history archive (every transaction since block 1) and adds live-node rows newer than the archive tip, without duplicates. Every row shows its age and its full local date with a named time zone. The list refreshes itself. Balances do not wait for history.
 - **Value in the reader's currency.** Every XRS amount is shown with what it is worth. The XRS price comes from the on-chain XRS/xUSDC pool (pool `xrs-xusdc-mainnet-v1`, read from the Mainnet `/market/supply` feed), with 1 xUSDC shown as $1. Other currencies convert that dollar value with a public reference rate. There are 48 currencies (45 national currencies plus BTC, ETH and SOL), switched live without a reload. Testnet has no price, so no value is shown there.
 - **Day and night themes.** In Auto, the theme follows local sunrise and sunset, worked out from the device clock and time zone alone (no location request). Readers can also pick Light or Dark. The choice is saved in the browser.
-- **14 languages.** English, Spanish, Portuguese, French, German, Italian, Turkish, Russian, Chinese (Simplified), Japanese, Korean, Hindi, Indonesian and Vietnamese. The browser's language is used unless the reader picks another. Addresses, hashes and numbers are never translated.
+- **14 languages.** English, Spanish, Portuguese, French, German, Italian, Turkish, Russian, Chinese (Simplified), Japanese, Korean, Hindi, Indonesian and Vietnamese. On a first visit the page opens in the language the reader's browser is set to, and a choice made in the explorer is remembered. Addresses and hashes are never translated.
+- **Numbers the reader's way.** Amounts, counts and block numbers are grouped and punctuated as the reader's language and region write them (`28.853.866,04` in German, `2,88,53,866.04` in Indian English and Hindi), and short figures use that language's own words (`201,89 Mio.`). Every digit is kept; nothing is rounded by being shown. Downloads, copied values and links keep one exact form.
+- **Wallet charts.** Beside a wallet's transaction list, a Charts view shows its balance over time, XRS in and out per day, the wallets it receives from and sends to most, and a calendar of the days it was active.
+- **Network page.** Live figures and charts of how the chain is running: block time, blocks produced by each validator, transactions per day, validators and supply.
 - **Plain-language transactions.** Each transaction is described in one plain sentence, built only from what its record states.
 - **Help for terms.** Words such as block, slot and fee have a short definition next to them.
 - **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. An ordinary wallet is never given a name or owner.
 - **Guided search.** The header search recognises the shape of what was typed (block number, address, signature, hash, pasted explorer link) and says where it will go. It never queries the network to guess.
-- **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency, language and appearance controls.
+- **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency and language controls; the appearance choice is in the footer only.
 
 ## Where the code lives
 
@@ -32,6 +35,10 @@ This repository contains no signing keys, live journal, operator service secrets
 | Currencies and values | `src/currencies.mjs`, `src/money.mjs`, `src/money-views.mjs`, `src/rates.mjs`, `netlify/functions/rates.mjs` |
 | Themes | `src/theme-core.js` (runs before first paint), `src/theme.mjs` |
 | Languages | `src/languages.mjs`, `src/i18n.mjs`, `locales/` |
+| Numbers in the reader's writing | `src/numbers.mjs` (the writer), `ui_numbers.py` with `ui_numbers.json` (where the compiled views draw through it) |
+| Charts | `src/charts.mjs` (the chart kit), `src/styles/80-charts.css` |
+| Network page | `src/telemetry.mjs` (what is read and how often), `src/network-views.mjs`, `src/styles/81-network.css` |
+| Wallet charts | `src/wallet-insights.mjs` (the statistics), `src/wallet-views.mjs`, `src/styles/82-wallet-charts.css` |
 | Transaction sentences | `src/plain.mjs` |
 | Help for terms | `src/glossary.mjs` |
 | Name tags | `src/labels.mjs` |
@@ -58,8 +65,8 @@ The supplied UI was a compiled Vite deployment without its editable React source
 `python3 build.py` writes `dist/`:
 
 1. Copies the vendor bundle and replaces its data layer with `src/explorer-api.mjs`.
-2. Applies asserted patches to the compiled views, in this order: base repairs in `build.py`, then `ui_reliability.py`, then `ui_money.py` (values in the reader's currency, help marks, name tags), `ui_home.py` (the overview page) and `ui_text.py` (headings that translate as one sentence). Every patch checks that its anchor occurs exactly once, so a changed bundle stops the build with a named error instead of silently skipping a fix.
-3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`.
+2. Applies asserted patches to the compiled views, in this order: base repairs in `build.py`, then `ui_reliability.py`, then `ui_money.py` (values in the reader's currency, help marks, name tags), `ui_home.py` (the overview page), `ui_text.py` (headings that translate as one sentence) and `ui_numbers.py` (every figure the compiled views draw goes through the number writer; its replacement table is `ui_numbers.json`). Every patch checks that its anchor occurs exactly once, so a changed bundle stops the build with a named error instead of silently skipping a fix.
+3. Copies the maintained modules from `src/`. The core modules are always loaded by `src/bootstrap.mjs`. Page modules (the Network page and the wallet charts) are published too but loaded only when their page or tab is opened; if one cannot load, the compiled Network page or the plain transaction list is shown instead.
 4. Copies the optional experience layer. `src/experience.mjs` loads money, themes, languages, help, name tags and the footer one by one. The explorer works without any of them; a missing or failed module only removes its own feature.
 5. Concatenates `src/styles/*.css` in file-name order into `dist/experience.css`. `00-tokens.css` comes first, so both themes share one palette; `90-shape.css` must stay last. `src/explorer.css` is published as its own file.
 6. Copies `locales/*.json` (except `source.json`, which is a build input only).
