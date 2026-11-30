@@ -583,7 +583,7 @@
   "The transaction is in a block and its result is not known yet.": "La transaction est dans un bloc et son résultat n’est pas encore connu.",
   "The transaction is in a block, but what it asked for did not go through.": "La transaction est dans un bloc, mais ce qu’elle demandait n’a pas abouti.",
   "The transaction is on the chain and no result is reported for it.": "La transaction est sur la chaîne et aucun résultat n’est indiqué pour elle.",
-  "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "Les deux chaînes sont distinctes : les soldes et les transactions de l’une n’apparaissent pas sur l’autre. Le sélecteur en haut de la page indique celle sur laquelle vous vous trouvez.",
+  "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Les deux chaînes sont distinctes : les soldes et les transactions de l’une n’apparaissent pas sur l’autre. Le haut de la page indique celle sur laquelle vous vous trouvez, et vous pouvez en changer en bas de chaque page.",
   "The validator that produced a particular block.": "Le validateur qui a produit un bloc donné.",
   "This explorer needs JavaScript to verify and display the selected network.": "Cet explorateur a besoin de JavaScript pour vérifier et afficher le réseau sélectionné.",
   "This filter covers recent transactions only.": "Ce filtre ne couvre que les transactions récentes.",

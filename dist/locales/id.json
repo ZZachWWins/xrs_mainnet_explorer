@@ -583,7 +583,7 @@
     "The transaction is in a block and its result is not known yet.": "Transaksi sudah masuk blok dan hasilnya belum diketahui.",
     "The transaction is in a block, but what it asked for did not go through.": "Transaksi sudah masuk blok, tetapi permintaannya tidak berhasil.",
     "The transaction is on the chain and no result is reported for it.": "Transaksi ada di rantai dan tidak ada hasil yang dilaporkan untuknya.",
-    "The two chains are separate, so balances and transactions on one do not appear on the other. The selector at the top of the page shows which one you are on.": "Kedua rantai terpisah, jadi saldo dan transaksi di satu rantai tidak muncul di rantai lainnya. Pemilih jaringan di bagian atas halaman menunjukkan rantai yang sedang Anda buka.",
+    "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Kedua rantai terpisah, jadi saldo dan transaksi di satu rantai tidak muncul di rantai lainnya. Bagian atas halaman menunjukkan rantai yang sedang Anda buka, dan Anda dapat berpindah di bagian bawah halaman mana pun.",
     "The validator that produced a particular block.": "Validator yang membuat blok tertentu.",
     "This explorer needs JavaScript to verify and display the selected network.": "Explorer ini memerlukan JavaScript untuk memverifikasi dan menampilkan jaringan yang dipilih.",
     "This filter covers recent transactions only.": "Filter ini hanya mencakup transaksi terbaru.",

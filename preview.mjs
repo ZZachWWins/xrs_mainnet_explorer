@@ -71,8 +71,11 @@ const server = http.createServer(async (request, response) => {
         const init = {method: request.method, headers: {'Content-Type': 'application/json'}};
         if (request.method !== 'GET' && request.method !== 'HEAD') init.body = Buffer.concat(chunks);
         const read = async () => settled(await proxyResponse(new Request(url, init)));
-        // The market feed is only valid for seconds, so it is held for a few seconds at most.
-        const result = request.method === 'GET' ? await upstream('live:' + url.pathname + url.search, read, url.pathname.includes('/market/') ? Math.min(5, cacheSeconds) : cacheSeconds) : await read();
+        // The market feed is only valid for seconds, and the newest blocks and the chain's counters change every
+        // few seconds, so those are held for a few seconds at most. Everything else is held for the full time.
+        const head = /\/v2\/stats$/.test(url.pathname) || (/\/v2\/blocks$/.test(url.pathname) && (url.searchParams.get('page') || '1') === '1');
+        const hold = url.pathname.includes('/market/') ? Math.min(5, cacheSeconds) : head ? Math.min(3, cacheSeconds) : cacheSeconds;
+        const result = request.method === 'GET' ? await upstream('live:' + url.pathname + url.search, read, hold) : await read();
         response.writeHead(result.status, result.headers);
         response.end(result.body);
       } finally { active--; }

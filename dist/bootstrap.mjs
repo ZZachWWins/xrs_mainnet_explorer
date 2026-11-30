@@ -127,6 +127,8 @@ const setHealth = (state, observedAtMs = lastVerifiedAt) => {
 };
 try { network = selectedNetwork(location.href); }
 catch {
+  // No network is in use, so neither button is shown as chosen.
+  for (const button of choices) button.setAttribute('aria-pressed', 'false');
   status.textContent = 'Choose a valid network to continue.';
   const panel = document.createElement('main'); panel.id = 'explorer-content'; panel.tabIndex = -1; panel.className = 'connection-panel';
   panel.textContent = 'This link specifies an unknown network.'; root.replaceChildren(panel); finishStartup();
