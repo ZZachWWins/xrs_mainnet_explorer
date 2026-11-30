@@ -143,7 +143,15 @@
     {"match": "^All of it is held in the (\\S+ / \\S+) pool\\.$", "example": "All of it is held in the wXRS / xUSDC pool.", "replace": "All of it is held in the $1 pool.", "note": "src/market-views.mjs: a token's holders when one pool holds its whole supply; the pair is two token symbols"},
     {"match": "^(\\S+) of it is held in the (\\S+ / \\S+) pool\\.$", "example": "45% of it is held in the wXRS / xUSDC pool.", "replace": "$1 of it is held in the $2 pool.", "note": "src/market-views.mjs: the share of a token's supply a pool holds"},
     {"match": "^(\\S+ / \\S+) pool$", "example": "wXRS / xUSDC pool", "replace": "$1 pool", "note": "src/market-views.mjs: a pool named by its two token symbols"},
-    {"match": "^Token (\\S+)$", "example": "Token xUSDC", "replace": "Token $1", "note": "src/market-views.mjs: a token page's title, the word and the token's symbol"}
+    {"match": "^None in the last (\\d[\\d.,’' ]*) blocks$", "example": "None in the last 1,000 blocks", "replace": "None in the last $1 blocks"},
+    {"match": "^(%?\\d[\\d.,’'\\s]*%?) of all blocks$", "example": "33.6% of all blocks", "replace": "$1 of all blocks"},
+    {"match": "^Of (\\d[\\d.,’' ]*) blocks produced by all validators$", "example": "Of 192,469 blocks produced by all validators", "replace": "Of $1 blocks produced by all validators"},
+    {"match": "^Of the newest (\\d[\\d.,’' ]*) blocks$", "example": "Of the newest 1,000 blocks", "replace": "Of the newest $1 blocks"},
+    {"match": "^It produced none of the newest (\\d[\\d.,’' ]*) blocks\\.$", "example": "It produced none of the newest 1,000 blocks.", "replace": "It produced none of the newest $1 blocks."},
+    {"match": "^It produced (\\d[\\d.,’' ]*) of the newest (\\d[\\d.,’' ]*) blocks\\.$", "example": "It produced 334 of the newest 1,000 blocks.", "replace": "It produced $1 of the newest $2 blocks."},
+    {"match": "^(\\d[\\d.,’' ]*) blocks on the last UTC day\\.$", "example": "60 blocks on the last UTC day.", "replace": "$1 blocks on the last UTC day."},
+    {"match": "^1 block over the last (\\d[\\d.,’' ]*) days, counted by UTC day\\.$", "example": "1 block over the last 30 days, counted by UTC day.", "replace": "1 block over the last $1 days, counted by UTC day."},
+    {"match": "^(\\d[\\d.,’' ]*) blocks over the last (\\d[\\d.,’' ]*) days, counted by UTC day\\.$", "example": "60 blocks over the last 2 days, counted by UTC day.", "replace": "$1 blocks over the last $2 days, counted by UTC day."}
   ],
 
   "derivedPatterns": [
