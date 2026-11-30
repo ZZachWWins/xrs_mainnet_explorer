@@ -373,13 +373,16 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     unitPrice() {
       try { return price ? estimate(XRS_RAW * price.numerator, price.denominator * MICRO, {minSignificant: 4}) : null; } catch { return null; }
     },
-    /** For amounts the node already states in xUSDC raw units (6 decimals unless told otherwise), such as market cap. */
+    /**
+     * For amounts the node already states in xUSDC raw units (6 decimals unless told otherwise), such as market cap.
+     * `minSignificant` keeps enough places for a small price, as unitPrice() does.
+     */
     fromUsdMicros(micros, options) {
       try {
         const amount = typeof micros === 'bigint' ? micros : typeof micros === 'string' && /^\d{1,40}$/.test(micros) ? BigInt(micros) : null;
         const decimals = options?.decimals ?? 6;
         if (amount === null || amount < 0n || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
-        return estimate(amount, pow10(decimals), {compact: options?.compact});
+        return estimate(amount, pow10(decimals), {compact: options?.compact, minSignificant: options?.minSignificant});
       } catch { return null; }
     },
     describe() {

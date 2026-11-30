@@ -291,7 +291,7 @@ test('Contracts: plain kinds as words, the network as owner, an owner address as
   assert.deepEqual(terms(all(tree, node => node.type === 'thead')[0]), ['contract-owner']);
   const rows = all(tree, node => node.type === 'tr').slice(1);
   assert.match(words(rows[0]), /^xeris_pq_keysPost-quantum key registryNetworkActive$/);
-  assert.match(words(rows[1]), /^xrs-xusdc-mainnet-v1wXRS \/ xUSDC poolLiquidity poolHJBaUVbGbRm1…4cMuR315iXActive$/);
+  assert.match(words(rows[1]), /^xrs-xusdc-mainnet-v1wXRS \/ xUSDC poolLiquidity poolHJBaUV…R315iXActive$/);
   assert.ok(links(rows[1]).some(item => item.to === '/account/' + OWNER));
   // A kind is never a boxed chip.
   for (const cell of all(tree, node => node.props?.['data-label'] === 'Kind')) assert.deepEqual(all(cell, node => /chip|badge|rounded|uppercase/.test(node.props?.className || '')), []);
@@ -305,7 +305,7 @@ test('a pool\'s page: named by its pair, the pool first, its facts beside it, it
   const lead = words(all(tree, cls('market-lead'))[0]);
   assert.match(lead, /1 XRS = \$0\.01423.*\$70\.20.*2,466\.055199338 wXRS.*35\.101886 xUSDC.*0\.3%/);
   const facts = words(all(tree, cls('market-facts'))[0]);
-  assert.match(facts, /KindLiquidity poolOwnerHJBaUVbGbRm1…4cMuR315iXTokenswXRSxUSDCShare of supplywXRS 100%xUSDC 100%Created inBlock 27,201StatusActive/);
+  assert.match(facts, /KindLiquidity poolOwnerHJBaUV…R315iXTokenswXRSxUSDCShare of supplywXRS 100%xUSDC 100%Created inBlock 27,201StatusActive/);
   assert.deepEqual(loads, ['all']);
   const frame = all(tree, cls('chart-frame'))[0];
   assert.match(words(frame), /^Price over time/);
