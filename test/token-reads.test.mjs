@@ -274,6 +274,14 @@ test('a launch is one contract read, with raw amounts and nothing guessed', asyn
     raised: '321212100000000', goal: '10000000000000', left: '0', trades: 1, finished: true, poolId: 'lp_mvmnt_764612_xrs_pool',
     description: 'A plain description'});
   assert.deepEqual(calls, ['/v2/contract/mvmnt_764612']);
+  // What the maker wrote is cut to a fixed length, never dropped; a value that is not text is null.
+  const said = nodeAPI('testnet', path => {
+    const description = {'/v2/contract/long': 'word '.repeat(1000), '/v2/contract/odd': 42, '/v2/contract/blank': ''}[path];
+    return {success: true, contract: {contract_id: path.slice('/v2/contract/'.length), contract_type: 'Launchpad', owner: 'x', state: {Launchpad: {...launchState, description}}}};
+  });
+  assert.equal((await said.api.launch('long')).description, 'word '.repeat(1000).slice(0, 4096));
+  assert.equal((await said.api.launch('odd')).description, null);
+  assert.equal((await said.api.launch('blank')).description, '');
   const open = await api.launch('open_launch');
   assert.deepEqual([open.finished, open.poolId, open.left, open.raised, open.trades, open.creator], [false, null, '1000000000000000000', null, null, null]);
   // Not a launch, not held by the node, or an ID the routes cannot carry.

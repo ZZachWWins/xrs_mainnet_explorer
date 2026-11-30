@@ -444,6 +444,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       throw cause;
     }
   };
+  const DESCRIPTION_MAX = 4096;
   const rawAmount = value => (typeof value === 'number' ? Number.isSafeInteger(value) : typeof value === 'string') &&
     /^(0|[1-9]\d{0,19})$/.test(String(value)) && BigInt(value) <= 18446744073709551615n ? String(value) : null;
   /**
@@ -462,7 +463,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       trades: Number.isSafeInteger(state.trade_count) && state.trade_count >= 0 ? state.trade_count : null,
       finished: typeof state.finalized === 'boolean' ? state.finalized : null,
       poolId: isTokenId(state.dex_pool_id) ? state.dex_pool_id : null,
-      description: typeof state.description === 'string' && state.description.length <= 4096 ? state.description : ''};
+      // What the maker wrote, cut to a fixed length (never dropped); null when it is not text, so an
+      // unreadable value never reads as "nothing written".
+      description: typeof state.description === 'string' ? Array.from(state.description.slice(0, 2 * DESCRIPTION_MAX)).slice(0, DESCRIPTION_MAX).join('') : null};
   }
   /** A pool's live reserves, or null when the ID is not a pool. Reserves are raw digit strings. */
   async function poolState(poolId, {optional = false} = {}) {
