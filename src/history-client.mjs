@@ -382,8 +382,10 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // a kept or stored copy is trusted for a minute only. An archive that answers a token
   // route with not_deployed is not asked again during the visit.
   let tokenGate=null,coverageRead=null,notDeployed=false,metaCoverage=null;const metaKept=new Map();
+  // A copy from the stored snapshot is always marked stale (validateCoverage refuses one that is
+  // not), as is a kept copy, so `stale` alone tells a fresh answer from the archive.
   const learnTokens=body=>{const c=body?.coverage;if(!c)return;
-    tokenGate={available:validTokenCoverage(c.tokens),settled:c.source!=='blobs'&&c.stale!==true,until:now()+60_000};};
+    tokenGate={available:validTokenCoverage(c.tokens),settled:c.stale!==true,until:now()+60_000};};
   // One /coverage read in flight at a time, shared by readiness() and the token gate, so a
   // page that starts both in the same moment asks once.
   const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});

@@ -290,6 +290,19 @@ test('a token route never reads the stored snapshot, even with the cloud archive
   }
 });
 
+test('a token route never falls back to the stored snapshot, even one that would answer it', async () => {
+  // A stored snapshot that answers every path, so a fallback would show.
+  const asked = [];
+  const snapshot = async request => { asked.push(new URL(request.url).pathname); return reply({generation, coverage: coverage(), data: []}); };
+  for (const fetchImpl of [async () => { throw Error('offline fixture'); }, async () => reply({error: 'Archive busy'}, 503, {'retry-after': '3'})]) {
+    const handle = createHistoryFunction({adapter: store(), snapshot, fetchImpl, clock: () => now});
+    for (const path of Object.keys(answers())) assert.equal((await call(handle, '/api/history' + path)).status, 503, path);
+    // Other routes still fall back, which shows the stand-in is reached.
+    assert.equal((await call(handle, '/api/history/blocks')).status, 200);
+  }
+  assert.deepEqual(asked, ['/api/history/blocks', '/api/history/blocks']);
+});
+
 test('a coverage part about tokens that cannot be trusted is dropped, so the browser asks no token route', async () => {
   for (const tokens of [{wire: 'ready'}, {wire: {status: 'Ready!'}, mirror: 'ready'}, {wire: 'ready', mirror: 'ready', extra: 1}, 'ready',
     {wire: {status: 'ready', note: 'free text here'}, mirror: 'ready'}]) {
@@ -443,6 +456,61 @@ test('a table still being counted gives notReady with how far it has come, and i
   assert.equal(reads, 2);
 });
 
+test('during the wait a table still being counted asks for, a kept copy is not shown in its place', async () => {
+  let clock = now, counting = false;
+  const progress = {status: 'building', complete_through_slot: 4000, tip_slot: 5000, swept_tokens: 3, registry_count: 2};
+  const {client} = browser(path => counting && path !== '/coverage'
+    ? reply({generation, coverage: coverage(), data: null, progress, error: {code: 'not_ready'}}, 503, {'retry-after': '10'})
+    : archive()(path), {storage: memoryStorage(), clock: () => clock});
+  assert.equal((await client.tokenRecord('lp_mvmnt_764612')).data.token.token_id, 'lp_mvmnt_764612');
+  counting = true;
+  assert.deepEqual(await client.tokenRecord('lp_mvmnt_764612'), {notReady: {through: 4000, tip: 5000}});
+  clock += 5_000;
+  assert.deepEqual(await client.tokenRecord('lp_mvmnt_764612'), {notReady: {through: 4000, tip: 5000}});
+});
+
+test('a coverage copy that is stale or from the stored snapshot is trusted for a minute only', async () => {
+  for (const change of [c => { c.stale = true; }, null]) {
+    let clock = now, coverageReads = 0, cloudUp = true;
+    const serve = path => {
+      if (path === '/coverage') { coverageReads++; if (!cloudUp) return Promise.reject(Error('offline fixture'));
+        const c = coverage(); if (change) change(c); return reply({generation, coverage: c, data: null}); }
+      return archive()(path);
+    };
+    // Without a change, the copy is the stored snapshot's: the cloud is down and Blobs answers coverage.
+    const asked = [];
+    const snapshot = async () => reply({generation, coverage: coverage(), data: null});
+    const handle = createHistoryFunction({adapter: {readJSON: async () => null}, snapshot, clock: () => clock, edgeCache: true,
+      fetchImpl: async url => serve(url.slice(CLOUD.length))});
+    const client = createHistoryClient('mainnet', {now: () => clock, fetchImpl: async path => { asked.push(path); return handle(new Request('https://explorer.example' + path)); }});
+    if (!change) cloudUp = false;
+    assert.equal(await client.tokenRoutesAvailable(), true);
+    assert.equal(await client.tokenRoutesAvailable(), true);
+    assert.equal(coverageReads, 1, 'within the minute');
+    clock += 61_000;
+    await client.tokenRoutesAvailable();
+    assert.equal(coverageReads, 2, change ? 'stale' : 'blobs');
+  }
+  // A fresh copy from the archive itself settles it for the visit.
+  let clock = now;
+  const {client, asked} = browser(archive(), {clock: () => clock});
+  await client.tokenRoutesAvailable(); clock += 3_600_000; await client.tokenRoutesAvailable();
+  assert.deepEqual(asked, ['/coverage']);
+});
+
+test('names kept for the visit stop at 5,000; the oldest are read again', async () => {
+  const meta = token_id => ({token_id, symbol: 'T', name: 'Token', decimals: 6, read_at_slot: 4990});
+  const {client, asked} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(), data: null})
+    : reply(envelope(new URL('https://x.invalid' + path).searchParams.get('ids').split(',').map(meta))));
+  const ids = Array.from({length: 5001}, (_, n) => 't' + String(n).padStart(5, '0'));
+  for (let at = 0; at < ids.length; at += 1000) assert.equal((await client.tokenMeta(ids.slice(at, at + 1000))).data.length, Math.min(1000, ids.length - at));
+  const reads = asked.length;
+  assert.equal((await client.tokenMeta([ids[5000]])).data.length, 1);
+  assert.equal(asked.length, reads, 'the newest is still kept');
+  assert.equal((await client.tokenMeta([ids[0]])).data.length, 1);
+  assert.deepEqual(asked.slice(reads), ['/tokens/meta?ids=' + ids[0]], 'the oldest was let go');
+});
+
 test('an outage, a wrong shape or a missing token is null, never an error the page has to catch', async () => {
   const withCoverage = answer => path => path === '/coverage' ? reply({generation, coverage: coverage(), data: null}) : answer();
   for (const serve of [withCoverage(() => reply({error: 'Archive busy'}, 503)), withCoverage(() => reply(envelope([{token_id: 1}]))),
@@ -496,9 +564,11 @@ test('names of tokens are read 25 at a time and kept for the visit', async () =>
 test('first pages and records are kept for a later outage; later pages, searches and names are not', async () => {
   const storage = memoryStorage();
   let up = true;
-  const {client} = browser(path => up ? archive()(path) : Promise.reject(Error('offline fixture')), {storage});
+  const table = answers();
+  table['/tokens/receivers?cursor=' + innerCursor([2, 'xeris_usdc'])] = envelope([registry('zz_token', {receivers_confirmed: 1})], {cursor: null, truncated: false});
+  const {client} = browser(path => up ? archive(table)(path) : Promise.reject(Error('offline fixture')), {storage});
   const first = await client.tokensByReceivers();
-  await client.tokensByReceivers(first.next).catch(() => {});
+  assert.deepEqual((await client.tokensByReceivers(first.next)).data.map(row => row.token_id), ['zz_token']);
   await client.tokenRecord('lp_mvmnt_764612');
   await client.tokenSearch('MVMNT');
   await client.tokenMeta(['xeris_usdc']);
