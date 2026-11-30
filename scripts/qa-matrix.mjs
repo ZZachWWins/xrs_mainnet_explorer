@@ -579,7 +579,10 @@ function installAudit() {
       };
       if (typed) {
         judge(parseColour(cs.webkitTextFillColor || cs.color), cs, typed, '');
-        if (el.localName === 'select' && widthOf(typed, cs) > room + 1) add('clipped', 'fail', `select|${pathOf(el)}`, el, {kind: 'cut', text: tidy(typed), hiddenPx: Math.round(widthOf(typed, cs) - room)});
+        // A menu whose own text is fully transparent draws its words elsewhere (the header's short type label
+        // sits over it on phones), so there is nothing of its own to cut off.
+        const unseen = /^(?:rgba?\([^)]*[,/]\s*0(?:\.0+)?%?\s*\)|transparent)$/.test(cs.webkitTextFillColor || cs.color);
+        if (el.localName === 'select' && !unseen && widthOf(typed, cs) > room + 1) add('clipped', 'fail', `select|${pathOf(el)}`, el, {kind: 'cut', text: tidy(typed), hiddenPx: Math.round(widthOf(typed, cs) - room)});
       } else if (el.placeholder) {
         const hint = getComputedStyle(el, '::placeholder'), colour = parseColour(hint.webkitTextFillColor || hint.color);
         judge(colour && [colour[0], colour[1], colour[2], colour[3] * Number(hint.opacity || 1)], hint, el.placeholder, '::placeholder');
