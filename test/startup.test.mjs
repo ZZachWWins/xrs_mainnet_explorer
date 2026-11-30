@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 import {startExplorer, startupViewName, switchLink} from '../src/bootstrap.mjs';
-import {startExperience} from '../src/experience.mjs';
+import {startExperience, fallbackKit} from '../src/experience.mjs';
 import {NETWORKS} from '../src/network.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -544,4 +544,22 @@ test('values in the reader\'s currency appear when the money modules arrive afte
   views.resolve({createMoneyViews: () => ({useMoney: () => money, Fiat, XrsWithFiat: () => null})});
   await clock.advance(0);
   assert.equal(kit.Fiat({raw: '1'}).type, Fiat);
+});
+
+test('the kit draws "No price" from the money views once they arrive, and nothing before', async () => {
+  const clock = fakeClock(), money = {start() {}, refresh: async () => {}, subscribe() {}, unitPrice: () => null};
+  const views = deferred();
+  const experience = startExperience({api: {accountPrice: async () => null}, network: 'mainnet', document: null,
+    importModule: async path => path === './money.mjs' ? {createMoney: () => money} : path === './money-views.mjs' ? views.promise : null,
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout});
+  const React = fakeReact(), kit = experience.kit(React);
+  await clock.advance(0);
+  assert.equal(typeof kit.NoPrice, 'function');
+  const before = kit.NoPrice({reason: 'not-found'});
+  assert.equal(before.type({reason: 'not-found'}), null, 'until the money views arrive it draws nothing');
+  const NoPrice = ({reason}) => `no price: ${reason}`;
+  views.resolve({createMoneyViews: () => ({useMoney: () => money, Fiat: () => null, XrsWithFiat: () => null, NoPrice})});
+  await clock.advance(0);
+  assert.equal(kit.NoPrice({reason: 'too-small'}).type, NoPrice);
+  assert.equal(fallbackKit().NoPrice({reason: 'closed'}), null);
 });

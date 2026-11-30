@@ -262,6 +262,38 @@ test('a token id never carries a directory name, even one shaped like a named ad
   assert.equal(textOf(tag(TREASURY)), 'Treasury · Named by Xeris', 'the same id read as a wallet keeps its name');
 });
 
+test('the site\'s tag sources are the validators and the first page of pools, never the token registry', async () => {
+  const calls = [];
+  const api = {
+    validators: async options => { calls.push(['validators', options]); return [{address: VALIDATOR}]; },
+    page: async (kind, options) => { calls.push(['page', kind, options]); return {rows: [{pool_id: POOL}], next: 'p_next', total: 300}; },
+    pools: async () => { calls.push(['pools']); throw new Error('the whole list is never read for a tag'); },
+    tokens: async () => { calls.push(['tokens']); throw new Error('the token registry is never read for a tag'); },
+  };
+  const experience = startExperience({api, network: 'mainnet', document: null,
+    importModule: async path => path === './labels.mjs' ? labelsModule : null, deadlineMs: 20});
+  await experience.ready;
+  for (let turn = 0; turn < 5; turn++) await settle();
+  // One quiet read of the first page of pools (no cursor), and no read of tokens or of every pool.
+  assert.deepEqual(calls.filter(([name]) => name !== 'validators'), [['page', 'pools', {optional: true}]]);
+  assert.deepEqual(experience.labels.label(POOL, 'contract'), {name: 'Liquidity pool', kind: 'pool'});
+  // An api without page() (an older one) still gives only its first page through pools(); tokens stay unread.
+  const older = [];
+  const old = startExperience({api: {validators: async () => [], pools: async options => { older.push(['pools', options]); return [{pool_id: POOL}]; },
+    tokens: async () => { older.push(['tokens']); return []; }}, network: 'testnet', document: null,
+  importModule: async path => path === './labels.mjs' ? labelsModule : null, deadlineMs: 20});
+  await old.ready;
+  for (let turn = 0; turn < 5; turn++) await settle();
+  assert.deepEqual(older, [['pools', {optional: true}]]);
+  // In the source too: the object handed to createLabels has no tokens member.
+  const {readFile} = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/experience.mjs', import.meta.url), 'utf8');
+  const sources = source.match(/const tagSources = \{([\s\S]*?)\};\n/);
+  assert.ok(sources, 'experience.mjs names its tag sources in one object');
+  assert.deepEqual([...sources[1].matchAll(/(?:^|,)\s*(\w+):/g)].map(match => match[1]), ['validators', 'pools']);
+  assert.doesNotMatch(sources[1], /tokens/);
+});
+
 test('the token id in an instruction and in a transaction sentence asks for a token tag', async () => {
   const {readFile} = await import('node:fs/promises');
   const views = await readFile(new URL('../src/history-views.mjs', import.meta.url), 'utf8');
