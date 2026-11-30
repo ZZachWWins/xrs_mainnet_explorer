@@ -3,6 +3,7 @@
 // page translator that keeps a compiled UI in the reader's language.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {LANGUAGES, LANGUAGE_CODES, DEFAULT_LANGUAGE, languageByCode, matchLanguage, localeFor} from '../src/languages.mjs';
 import {validateCatalog, createTranslator, createI18n, normalizeSource, isTranslatable, TRANSLATED_ATTRIBUTES} from '../src/i18n.mjs';
 
@@ -786,4 +787,54 @@ test('a page full of rows is handled in one pass, and odd nodes never throw', as
   assert.doesNotThrow(() => i18n.observe({nodeType: 1, get childNodes() { throw new Error('broken node'); }, getAttribute: () => null}));
   const long = dom.el('p', null, 'word '.repeat(700)); root.append(long); dom.deliver();
   assert.equal(long.textContent, 'word '.repeat(700)); assert.ok(!i18n.harvest().some(entry => entry.startsWith('word word')));
+});
+
+// ---- the hand-written patterns of scripts/strings.config.json for the token pages ----
+const STRINGS_CONFIG = JSON.parse(readFileSync(new URL('../scripts/strings.config.json', import.meta.url), 'utf8'));
+const configPattern = start => STRINGS_CONFIG.patterns.find(pattern => pattern.match.startsWith(start));
+
+test('the token pages\' label-and-number patterns hold only numbers, amounts of XRS, wXRS or xUSDC, or money: never chain text', () => {
+  const cases = [
+    ['^Page: ', 'Page: 1,204', ['Page: MVMNT']],
+    ['^Pools: ', 'Pools: 66', ['Pools: wXRS / xUSDC']],
+    ['^Tokens: ', 'Tokens: 5,000', ['Tokens: PEPE']],
+    ['^Lifetime tokens created: ', 'Lifetime tokens created: 1.000.000', ['Lifetime tokens created: many']],
+    ['^Tokens with this symbol: ', 'Tokens with this symbol: 3', ['Tokens with this symbol: PEPE', 'Tokens with this symbol: 3 PEPE']],
+    ['^Figures read at block ', 'Figures read at block 207,128', ['Figures read at block xeris_usdc']],
+    ['^Wallets holding it: ', 'Wallets holding it: 1 204', ['Wallets holding it: MVMNT holders']],
+    ['^Trades during the launch: ', 'Trades during the launch: 12', ['Trades during the launch: lp_mvmnt']],
+    ['^Raised so far: ', 'Raised so far: 321,212.5 XRS', ['Raised so far: 5 MVMNT', 'Raised so far: lots XRS']],
+    ['^Goal before it moves to a pool: ', 'Goal before it moves to a pool: — XRS', ['Goal before it moves to a pool: 10 PEPE']],
+    // Only the pool's wXRS or xUSDC side is ever written here, never the token's own symbol.
+    ['^In the pool: ', 'In the pool: 1,204 xUSDC', ['In the pool: 1,204 MVMNT', 'In the pool: 1,204 XRS', 'In the pool: PEPE wXRS']],
+  ];
+  for (const [start, fits, refused] of cases) {
+    const pattern = configPattern(start);
+    assert.ok(pattern, `a pattern for ${start}`);
+    const regex = new RegExp(pattern.match, 'u');
+    assert.match(pattern.example, regex, `${start} example`);
+    assert.match(fits, regex, `${start} reads a number in any of the readers' styles`);
+    for (const text of refused) assert.doesNotMatch(text, regex, `${start} never takes ${text}`);
+    // Every capture is a figure, a dash, or one of the network's own tickers.
+    for (const capture of pattern.match.matchAll(/\((?!\?)([^()]*)\)/g)) {
+      assert.ok([String.raw`\d[\d.,’' ]*`, String.raw`\d[\d.,’' ]*|—`, 'wXRS|xUSDC'].includes(capture[1]), `${start} captures ${capture[1]}`);
+    }
+  }
+  // "About $3.20" is a money figure written by money.mjs after a fixed prefix.
+  assert.match('About $3.20', new RegExp(configPattern('^About ').match, 'u'));
+});
+
+test('no pattern captures a pair of token symbols, and the token page\'s tab and pool titles are not patterns', () => {
+  for (const pattern of STRINGS_CONFIG.patterns) {
+    assert.doesNotMatch(pattern.match, /\\S\+ \/ \\S\+/, `${pattern.match} would capture a pair of symbols`);
+    assert.doesNotMatch(pattern.match, /pool \(/, `${pattern.match} would capture a pool's ID`);
+  }
+  const ignored = new Map(STRINGS_CONFIG.ignoreDynamic.map(entry => [entry.text, entry.note]));
+  assert.match(ignored.get('Token · ${} · ${}'), /part by part in <title>/);
+  assert.match(ignored.get('Estimated from the pool ${}.'), /chain text/);
+  assert.match(ignored.get('Estimated from the pool ${} and the XRS / xUSDC pool'), /slot template/);
+  // The tab title is joined parts: translated one part at a time, so the symbol stays as it is.
+  const {translate} = createTranslator(validateCatalog({code: 'es', strings: {Token: 'Token (es)', 'Xeris Mainnet Beta Explorer': 'Explorador de Xeris Mainnet Beta'},
+    patterns: STRINGS_CONFIG.patterns.filter(pattern => pattern.match.startsWith('^Token ')).map(({match, replace}) => ({match, replace: replace.replace('Token', 'Ficha')}))}, 'es'));
+  assert.equal(translate('Token · MVMNT · Xeris Mainnet Beta Explorer', {joined: true}), 'Token (es) · MVMNT · Explorador de Xeris Mainnet Beta');
 });
