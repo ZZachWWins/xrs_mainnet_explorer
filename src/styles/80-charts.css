@@ -97,7 +97,7 @@ html[data-theme="light"]{
 .chart-tip-label{min-width:0;color:var(--x-text-dim);overflow-wrap:anywhere}
 .chart-key-line{flex:none;display:inline-block;width:12px;height:2px;border-radius:1px;background:var(--chart-ink);transform:translateY(-4px)}
 .chart-key-box{flex:none;display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--chart-ink)}
-.chart-key-dot{flex:none;display:block;overflow:visible}
+.chart-key-mark{flex:none;display:block;overflow:visible}
 
 .chart-legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:12px 0 0;padding:0;list-style:none}
 .chart-legend-item{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--x-text-body);font:500 14px/1.4 Inter,system-ui,sans-serif}

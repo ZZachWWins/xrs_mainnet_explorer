@@ -172,7 +172,7 @@ test('a ready Mainnet snapshot renders every section, top to bottom', () => {
   const titles = all(tree, node => ['h2'].includes(node.type)).map(words);
   assert.deepEqual(titles, ['Block time', 'Blocks by validator', 'Transactions per day', 'Validators', 'Supply and value']);
   const time = section(tree, 'Block time');
-  assert.match(words(time), /Blocks are arriving every 3\.8 seconds on average\. The longest wait was 10 seconds\. 11 waits were longer than 6 seconds and are marked with a dot\./);
+  assert.match(words(time), /Blocks are arriving every 3\.8 seconds on average\. The longest wait was 10 seconds\. 11 waits were longer than 6 seconds and are marked on the line\./);
   assert.equal(all(time, cls('chart-line-path')).length, 1);
   assert.equal(all(time, cls('chart-ref-line')).length, 1, 'the average is a labelled line');
   assert.equal(all(all(time, cls('chart-svg'))[0], cls('chart-marker')).length, 11, 'each long wait is marked');
@@ -410,8 +410,8 @@ const PATTERNS = [
   [`^Showing ${N} blocks, from (.+) to (.+)$`, 'Showing 100 blocks, from 4:54 PM to 5:00 PM'],
   ['^Blocks are arriving every (.+) on average\\.$', 'Blocks are arriving every 3.8 seconds on average.'],
   ['^The longest wait was (.+)\\.$', 'The longest wait was 10 seconds.'],
-  [`^${N} waits were longer than (.+) and are marked with a dot\\.$`, '11 waits were longer than 6 seconds and are marked with a dot.'],
-  ['^1 wait was longer than (.+) and is marked with a dot\\.$', '1 wait was longer than 6 seconds and is marked with a dot.'],
+  [`^${N} waits were longer than (.+) and are marked on the line\\.$`, '11 waits were longer than 6 seconds and are marked on the line.'],
+  ['^1 wait was longer than (.+) and is marked on the line\\.$', '1 wait was longer than 6 seconds and is marked on the line.'],
   [`^${N} waits were longer than (.+)\\.$`, '56 waits were longer than 6 seconds.'],
   [`^${N} of ${N} validators produced blocks in this range\\.$`, '2 of 3 validators produced blocks in this range.'],
   ['^(.+) produced none\\.$', '6Y4e…y6XH produced none.'],

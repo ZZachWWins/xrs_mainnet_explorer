@@ -311,8 +311,8 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
       h('span', null, `Blocks are arriving every ${words(blockTime.average)} on average.`), ' ',
       finite(blockTime.longest) ? h('span', null, `The longest wait was ${words(blockTime.longest)}.`) : null, ' ',
       !long ? null : h('span', null, !marked ? `${count(long)} waits were longer than ${words(threshold)}.`
-        : long === 1 ? `1 wait was longer than ${words(threshold)} and is marked with a dot.`
-        : `${count(long)} waits were longer than ${words(threshold)} and are marked with a dot.`)) : null;
+        : long === 1 ? `1 wait was longer than ${words(threshold)} and is marked on the line.`
+        : `${count(long)} waits were longer than ${words(threshold)} and are marked on the line.`)) : null;
     const table = {caption: 'Seconds between blocks, newest first', total: blocks.list.length,
       columns: [{key: 'slot', label: 'Block', format: row => blockLink(row.slot)},
         {key: 'time', label: 'Time', format: row => dateTime(row.time)},
@@ -332,7 +332,7 @@ export function createNetworkViews(React, Link, useNavigate, {api, history = nul
             ...(block.skipped > 0 ? [{value: count(block.skipped), label: 'Missed turns before it'}] : [])];
         }}),
       points.length ? h(C.Legend, {items: [{label: 'Seconds between blocks', series: 0, kind: 'line'},
-        ...(marked ? [{label: 'Much longer than usual', series: 0, kind: 'dot'}] : [])]}) : null);
+        ...(marked ? [{label: 'Much longer than usual', series: 0, kind: 'mark'}] : [])]}) : null);
   }
 
   // ---- 5. Blocks by validator ---------------------------------------------------

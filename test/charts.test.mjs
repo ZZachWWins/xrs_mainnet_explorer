@@ -438,11 +438,28 @@ test('chart styles: colors only from tokens defined for both themes, site corner
 
 test('a legend item can be keyed with the marker it names, beside a line key', () => {
   const {kit, render} = harness();
-  const tree = render(kit.Legend, {kind: 'line', items: [{label: 'Seconds between blocks', series: 0}, {label: 'Much longer than usual', series: 0, kind: 'dot'}]});
+  const tree = render(kit.Legend, {kind: 'line', items: [{label: 'Seconds between blocks', series: 0}, {label: 'Much longer than usual', series: 0, kind: 'mark'}]});
   assert.equal(nodes(tree, cls('chart-key-line')).length, 1);
-  const dot = one(tree, cls('chart-key-dot'));
-  assert.equal(dot.type, 'svg');
-  assert.equal(one(dot, node => node.type === 'circle').props.className, 'chart-marker chart-s1');
+  const key = one(tree, cls('chart-key-mark'));
+  assert.equal(key.type, 'svg');
+  const mark = one(key, node => node.type === 'rect');
+  assert.equal(mark.props.className, 'chart-marker chart-s1');
+  // The same small square as on the line, never a round dot.
+  assert.deepEqual([mark.props.x, mark.props.y, mark.props.width, mark.props.height, mark.props.rx], [2, 2, 8, 8, 2]);
+});
+
+test('no chart draws a round dot: a marked point is a small square and a sparkline is its line alone', () => {
+  const {kit, render} = harness();
+  const round = node => node.type === 'circle';
+  const line = render(kit.LineChart, {points: [{x: 0, y: 3}, {x: 1, y: 12, emphasis: true}, {x: 2, y: 4}], width: 400});
+  assert.equal(nodes(line, round).length, 0);
+  assert.deepEqual(nodes(line, cls('chart-marker')).map(node => [node.type, node.props.width, node.props.rx]), [['rect', 8, 2]]);
+  const spark = render(kit.Sparkline, {values: [3, 4, 3, 5], width: 120});
+  assert.equal(nodes(spark, round).length, 0); assert.equal(nodes(spark, cls('chart-marker')).length, 0);
+  assert.equal(nodes(spark, cls('chart-spark-line')).length, 1);
+  // The page's own drawings hold no circles either.
+  for (const file of ['../src/charts.mjs', '../src/network-views.mjs', '../src/wallet-views.mjs'])
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /h\('circle'|"circle"/, file);
 });
 
 test('the chosen point stays on its block as new ones arrive, and is dropped when that block leaves', () => {

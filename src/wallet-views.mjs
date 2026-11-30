@@ -342,7 +342,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
       layout.path ? h('path', {className: 'chart-line-path chart-s1 wallet-step', d: layout.path}) : null,
       at >= 0 ? h('g', {className: 'chart-cursor'},
         h('line', {className: 'chart-crosshair', x1: px(layout.xs[at]), x2: px(layout.xs[at]), y1: layout.plot.top, y2: layout.plot.bottom}),
-        h('circle', {className: 'chart-marker is-active chart-s1', cx: px(layout.xs[at]), cy: px(layout.ys[at]), r: 4})) : null]});
+        charts.pointMark(layout.xs[at], layout.ys[at], {className: 'chart-marker is-active chart-s1'})) : null]});
   }
   const balanceTable = insights => ({caption: 'Balance after each transfer, newest first', total: insights.balance.points.length,
     columns: [{key: 'time', label: 'Time', format: row => row.signature ? formatDateTime(row.time) : say('Start of this range')},

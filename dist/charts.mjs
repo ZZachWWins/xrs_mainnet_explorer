@@ -396,7 +396,18 @@ export function barLayout(bars, {width = FALLBACK_WIDTH, height = 200, yAxis = '
   return {plot, width, height, data, slot, barWidth, bars: shapes, yTicks: values.map((value, index) => ({value, y: y(value), text: yTexts[index]}))};
 }
 
-/** A sparkline's line inside width × height, with room for its end dot. */
+/** Half the side of the square that marks one point on a line. */
+export const POINT_MARK = 4;
+/**
+ * The mark for one point on a line: a small square with soft corners, ringed in the surface
+ * color so it reads on top of the line. The explorer draws no round dots anywhere.
+ */
+export function pointMark(h, x, y, props = {}) {
+  const at = value => Math.round((value - POINT_MARK) * 10) / 10;
+  return h('rect', {x: at(x), y: at(y), width: POINT_MARK * 2, height: POINT_MARK * 2, rx: 2, ...props});
+}
+
+/** A sparkline's line inside width × height. `end` is where its newest value sits. */
 export function sparkLayout(values, {width = 120, height = 36, pad = 6} = {}) {
   const data = (Array.isArray(values) ? values : []).map(value => finite(value) ? value : finite(value?.y) ? value.y : null).filter(value => value !== null);
   if (!data.length) return {path: '', end: null, data};
@@ -617,10 +628,10 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
         h('text', {className: 'chart-ref-label', x: plot.right, y: px(Math.max(plot.top + 10, layout.average.y - 6)), textAnchor: 'end'},
           say(`${averageLabel} ${layout.average.text}`))) : null,
       // A lone point has no line to sit on, so it is drawn as a marker.
-      ...(layout.data.length === 1 ? [0] : layout.markers).map(index => h('circle', {key: 'm' + index, className: 'chart-marker ' + slot, cx: px(layout.xs[index]), cy: px(layout.ys[index]), r: 4})),
+      ...(layout.data.length === 1 ? [0] : layout.markers).map(index => pointMark(h, layout.xs[index], layout.ys[index], {key: 'm' + index, className: 'chart-marker ' + slot})),
       at >= 0 ? h('g', {className: 'chart-cursor'},
         h('line', {className: 'chart-crosshair', x1: px(layout.xs[at]), x2: px(layout.xs[at]), y1: plot.top, y2: plot.bottom}),
-        h('circle', {className: 'chart-marker is-active ' + slot, cx: px(layout.xs[at]), cy: px(layout.ys[at]), r: 4})) : null,
+        pointMark(h, layout.xs[at], layout.ys[at], {className: 'chart-marker is-active ' + slot})) : null,
     ];
     return plotShell({ref, layout, height, className: 'chart-line', handlers, active: at, title, rows, x: at >= 0 ? layout.xs[at] : 0, svgChildren, hintId, hint: ARROWS_HINT});
   }
@@ -730,26 +741,26 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
     const layout = sparkLayout(values, {width, height});
     return h('div', {ref, className: 'chart-spark'},
       h('svg', {className: 'chart-svg', width: '100%', height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true', focusable: 'false'},
-        layout.path ? h('path', {className: 'chart-spark-line', d: layout.path}) : null,
-        layout.end ? h('circle', {className: 'chart-marker chart-s1', cx: px(layout.end[0]), cy: px(layout.end[1]), r: 4}) : null),
+        // The line alone: the figure above it already says where it ends. A lone value has no line, so it gets a mark.
+        layout.path ? h('path', {className: 'chart-spark-line', d: layout.path}) : layout.end ? pointMark(h, layout.end[0], layout.end[1], {className: 'chart-marker chart-s1'}) : null),
       h('span', {className: 'chart-sr'}, words(label)));
   }
 
   /**
    * A legend: a short stroke for a line, a small rectangle for bars and shares, then the name.
-   * @param {{label:string, series:number, value?:string, kind?:'line'|'box'|'dot'}[]} props.items An item's own `kind` overrides the legend's.
-   * @param {'line'|'box'|'dot'} [props.kind='box']
+   * @param {{label:string, series:number, value?:string, kind?:'line'|'box'|'mark'}[]} props.items An item's own `kind` overrides the legend's.
+   * @param {'line'|'box'|'mark'} [props.kind='box']
    */
-  // A dot keys a chart's marked points (the ringed markers of a line), next to the line's own stroke.
+  // A mark keys a chart's marked points (the ringed squares on a line), next to the line's own stroke.
   const keyClass = kind => kind === 'line' ? 'chart-key-line' : 'chart-key-box';
   function Legend({items = [], kind = 'box'} = {}) {
     const list = (Array.isArray(items) ? items : []).filter(item => item && item.label != null);
     if (!list.length) return null;
     return h('ul', {className: 'chart-legend'}, ...list.map((item, index) => h('li', {key: index, className: 'chart-legend-item'},
-      (item.kind || kind) === 'dot'
+      (item.kind || kind) === 'mark'
         // Drawn as the marker itself, ring and all, so the key looks exactly like the marks it names.
-        ? h('svg', {className: 'chart-key-dot', width: 12, height: 12, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false'},
-          h('circle', {className: 'chart-marker ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index)), cx: 6, cy: 6, r: 4}))
+        ? h('svg', {className: 'chart-key-mark', width: 12, height: 12, viewBox: '0 0 12 12', 'aria-hidden': 'true', focusable: 'false'},
+          pointMark(h, 6, 6, {className: 'chart-marker ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index))}))
         : h('span', {className: keyClass(item.kind || kind) + ' ' + (item.other ? 'chart-muted' : slotClass(item.series ?? index)), 'aria-hidden': 'true'}),
       h('span', {className: 'chart-legend-label'}, words(String(item.label))),
       item.value != null ? h('span', {className: 'chart-legend-value'}, String(item.value)) : null)));
@@ -839,7 +850,7 @@ export function createCharts(React, {t = text => text, locale = () => 'en-US', R
       h('div', {className: 'chart-frame-body', id: id + '-body'}, asTable ? tableView(table, id + '-table') : children));
   }
 
-  return Object.freeze({LineChart, LaneChart, BarChart, Sparkline, ShareBar, Legend, ChartFrame});
+  return Object.freeze({LineChart, LaneChart, BarChart, Sparkline, ShareBar, Legend, ChartFrame, pointMark: (x, y, props) => pointMark(h, x, y, props)});
 }
 
 /**
