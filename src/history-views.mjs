@@ -472,9 +472,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(typeof effect?.amount_raw!=='string')return{text:'—',raw:null};
     if(!NATIVE_EFFECTS.includes(effect.tx_type)){
       const units=TOKEN_KINDS.includes(effect.tx_type)&&token&&RAW_AMOUNT.test(effect.amount_raw)?effect.amount_raw:null;
-      // Raw units are grouped as everywhere else: "3,200,000 raw units".
-      const text=RAW_AMOUNT.test(effect.amount_raw)?(effect.amount_raw==='1'?'1 raw unit':`${groupDigits(effect.amount_raw)} raw units`):`${effect.amount_raw} raw units`;
-      return{text,raw:null,units,token:units?token:null};
+      return{text:`${effect.amount_raw} raw units`,raw:null,units,token:units?token:null};
     }
     const text=formatRawXrs(effect.amount_raw);
     return text?{text,raw:effect.amount_raw}:{text:'—',raw:null};

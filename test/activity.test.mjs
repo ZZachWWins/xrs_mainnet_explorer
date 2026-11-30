@@ -824,7 +824,7 @@ test('a result that names no token takes the transaction’s token only when eve
   try {
     const tree = await ui.ready();
     const cells = find(tree, n => n.type === 'td' && n.props['data-label'] === 'Amount').map(cell => text(cell).replace(/\s+/g, ' ').trim());
-    assert.deepEqual(cells, ['3,200,000 raw units'], 'one result of a transaction that moves two tokens is never written in either token');
+    assert.deepEqual(cells, ['3200000 raw units'], 'one result of a transaction that moves two tokens is never written in either token');
   } finally { ui.dispose(); }
 });
 
