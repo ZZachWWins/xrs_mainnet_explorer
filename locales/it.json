@@ -45,7 +45,6 @@
     "Amount": "Importo",
     "An amount counted in a token's smallest unit, before the decimal point is applied.": "Un importo contato nell’unità più piccola di un token, prima di applicare la virgola decimale.",
     "An asset created on Xeris, separate from the native coin XRS.": "Un asset creato su Xeris, distinto dalla moneta nativa XRS.",
-    "Analytics": "in cifre",
     "Any amount on the row is in raw units, the token's smallest unit, so the number can look much larger than the everyday amount. The token's page gives its name and decimals.": "Gli importi sulla riga sono in unità base, cioè l’unità più piccola del token: per questo il numero può sembrare molto più grande dell’importo a cui sei abituato. La pagina del token ne riporta nome e decimali.",
     "Any type": "Qualsiasi tipo",
     "Anyone can look up an address and see its balance and transactions. Knowing an address lets someone view it or send to it, not spend from it.": "Chiunque può cercare un indirizzo e vederne saldo e transazioni. Chi conosce un indirizzo può consultarlo o inviargli fondi, ma non spendere ciò che contiene.",
@@ -147,7 +146,7 @@
     "Copy transaction signature": "Copia firma della transazione",
     "Copy wallet address": "Copia indirizzo del wallet",
     "Coverage gaps": "Lacune nella copertura",
-    "Crypto": "Criptovalute",
+    "Crypto": "Cripto",
     "Currency": "Valuta",
     "Current TPS": "TPS attuali",
     "Czech Koruna": "Corona ceca",
@@ -186,7 +185,7 @@
     "Explorer sections": "Sezioni dell’explorer",
     "Failed": "Fallita",
     "Fee": "Commissione",
-    "Fee Tier": "Commissione",
+    "Fee Tier": "Livello commissione",
     "Filtered transaction pages": "Pagine delle transazioni filtrate",
     "First": "Inizio",
     "First activity": "Prima attività",
@@ -248,7 +247,6 @@
     "Language": "Lingua",
     "Last": "Fine",
     "Last verified blocks": "Ultimi blocchi verificati",
-    "Latest": "Ultime",
     "Latest activity": "Ultima attività",
     "Latest block": "Ultimo blocco",
     "Latest blocks": "Ultimi blocchi",
@@ -258,6 +256,7 @@
     "Light": "Chiaro",
     "Liquidity": "Liquidità",
     "Liquidity pool": "Pool di liquidità",
+    "Liquidity pools": "Pool di liquidità",
     "Listed Validators": "Validatori in elenco",
     "Live node": "Nodo live",
     "Live node updates are temporarily delayed. The most recent integrity-checked archive remains available while reconnection continues.": "Gli aggiornamenti dal nodo live sono temporaneamente in ritardo. L’archivio più recente, già verificato, resta disponibile mentre proviamo a ricollegarci.",
@@ -323,10 +322,12 @@
     "N/A": "N/D",
     "Native transfer": "Trasferimento XRS",
     "Network": "Rete",
+    "Network analytics": "Statistiche di rete",
     "Network chain binding failed": "Verifica della blockchain della rete non riuscita",
     "Network checkpoint mismatch; data display stopped": "Il checkpoint della rete non corrisponde; visualizzazione dei dati interrotta",
     "Network figures": "Dati della rete",
     "Network response binding failed": "Verifica della risposta della rete non riuscita",
+    "Network validators": "Validatori della rete",
     "Network verification is paused. Unverified updates will not be displayed.": "La verifica della rete è in pausa. Gli aggiornamenti non verificati non verranno mostrati.",
     "Network verification required": "Verifica della rete necessaria",
     "Network wallets": "Wallet della rete",
@@ -461,7 +462,7 @@
     "Retry wallets": "Ricarica wallet",
     "Romanian Leu": "Leu rumeno",
     "Russian": "Russo",
-    "SECURITY AUDITED": "AUDIT DI SICUREZZA",
+    "SECURITY AUDITED": "SOTTOPOSTO AD AUDIT",
     "SELF": "A SÉ",
     "SELF means the address sent to itself. A dash means it took part in the transaction without being the sender or the receiver.": "A SÉ significa che l’indirizzo ha inviato a se stesso. Un trattino significa che ha partecipato alla transazione senza essere né il mittente né il destinatario.",
     "Saudi Riyal": "Riyal saudita",
@@ -872,19 +873,19 @@
     },
     {
       "match": "^Auto · light until sunset, about (.+)$",
-      "replace": "Auto · chiaro fino al tramonto, ore $1 circa"
+      "replace": "Auto · chiaro fino al tramonto, verso le $1"
     },
     {
       "match": "^Auto · dark until sunrise, about (.+)$",
-      "replace": "Auto · scuro fino all’alba, ore $1 circa"
+      "replace": "Auto · scuro fino all’alba, verso le $1"
     },
     {
       "match": "^Auto · light until (.+)$",
-      "replace": "Auto · chiaro fino alle ore $1"
+      "replace": "Auto · chiaro fino alle $1"
     },
     {
       "match": "^Auto · dark until (.+)$",
-      "replace": "Auto · scuro fino alle ore $1"
+      "replace": "Auto · scuro fino alle $1"
     },
     {
       "match": "^Updated (\\d+)s ago$",
@@ -912,7 +913,7 @@
     },
     {
       "match": "^Last updated (.+)$",
-      "replace": "Ultimo aggiornamento: $1"
+      "replace": "Aggiornato $1"
     },
     {
       "match": "^XRS price (.+)$",
@@ -920,19 +921,19 @@
     },
     {
       "match": "^Showing (\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) received transactions$",
-      "replace": "Transazioni ricevute $1–$2 di $3"
+      "replace": "Transazioni ricevute: $1–$2 di $3"
     },
     {
       "match": "^Showing (\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) sent transactions$",
-      "replace": "Transazioni inviate $1–$2 di $3"
+      "replace": "Transazioni inviate: $1–$2 di $3"
     },
     {
       "match": "^Showing (\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) transactions$",
-      "replace": "Transazioni $1–$2 di $3"
+      "replace": "Transazioni: $1–$2 di $3"
     },
     {
       "match": "^Showing (\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) transactions$",
-      "replace": "Transazioni $1–$2"
+      "replace": "Transazioni: $1–$2"
     },
     {
       "match": "^Page (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
@@ -1075,10 +1076,6 @@
       "replace": ", una di $1 azioni in questa transazione"
     },
     {
-      "match": "^(.+), one of (\\d+) actions in this transaction$",
-      "replace": "$1, una di $2 azioni in questa transazione"
-    },
-    {
       "match": "^Validator · (.+)$",
       "replace": "Validatore · $1"
     },
@@ -1104,7 +1101,7 @@
     },
     {
       "match": "^Slot #(\\d[\\d.,’' ]*)$",
-      "replace": "Slot #$1"
+      "replace": "Slot n. $1"
     },
     {
       "match": "^Avg block time: (\\d[\\d.,’' ]*)ms$",
@@ -1120,7 +1117,7 @@
     },
     {
       "match": "^Proposal #(\\d+)$",
-      "replace": "Proposta #$1"
+      "replace": "Proposta n. $1"
     },
     {
       "match": "^Price \\((\\S+)\\)$",

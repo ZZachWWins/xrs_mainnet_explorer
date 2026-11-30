@@ -45,7 +45,6 @@
   "Amount": "Сумма",
   "An amount counted in a token's smallest unit, before the decimal point is applied.": "Сумма в самых мелких единицах токена, без десятичной запятой.",
   "An asset created on Xeris, separate from the native coin XRS.": "Актив, созданный в сети Xeris отдельно от нативной монеты XRS.",
-  "Analytics": "Аналитика",
   "Any amount on the row is in raw units, the token's smallest unit, so the number can look much larger than the everyday amount. The token's page gives its name and decimals.": "Сумма в строке указана в минимальных единицах — самых мелких единицах токена, — поэтому число может выглядеть намного больше привычной суммы. Название токена и число десятичных знаков есть на его странице.",
   "Any type": "Любой тип",
   "Anyone can look up an address and see its balance and transactions. Knowing an address lets someone view it or send to it, not spend from it.": "Любой может найти адрес и увидеть его баланс и транзакции. Зная адрес, можно только просматривать его и отправлять на него средства, но не тратить с него.",
@@ -181,7 +180,7 @@
   "Explore": "Разделы",
   "Explore the Xeris network": "Исследуйте сеть Xeris",
   "Explorer content": "Содержимое обозревателя",
-  "Explorer data is catching up": "Данные обозревателя догоняют сеть",
+  "Explorer data is catching up": "Обозреватель синхронизируется с сетью",
   "Explorer network": "Сеть обозревателя",
   "Explorer sections": "Разделы обозревателя",
   "Failed": "Не выполнена",
@@ -248,7 +247,6 @@
   "Language": "Язык",
   "Last": "Последняя",
   "Last verified blocks": "Последние проверенные блоки",
-  "Latest": "Последние",
   "Latest activity": "Последняя активность",
   "Latest block": "Последний блок",
   "Latest blocks": "Последние блоки",
@@ -258,6 +256,7 @@
   "Light": "Светлая",
   "Liquidity": "Ликвидность",
   "Liquidity pool": "Пул ликвидности",
+  "Liquidity pools": "Пулы ликвидности",
   "Listed Validators": "Валидаторов в списке",
   "Live node": "Активный узел",
   "Live node updates are temporarily delayed. The most recent integrity-checked archive remains available while reconnection continues.": "Обновления с активного узла временно задерживаются. Пока восстанавливается соединение, доступен последний архив, прошедший проверку целостности.",
@@ -291,8 +290,8 @@
   "Loading wallets…": "Загружаем кошельки…",
   "Loading…": "Загрузка…",
   "Locked": "Заблокировано",
-  "Look up any block, transaction, wallet or token on the Xeris network.": "Находите любой блок, транзакцию, кошелёк или токен в сети Xeris.",
-  "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Находите любой кошелёк, транзакцию или блок через поиск выше и следите за сетью в реальном времени.",
+  "Look up any block, transaction, wallet or token on the Xeris network.": "Найдите любой блок, транзакцию, кошелёк или токен в сети Xeris.",
+  "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Найдите любой кошелёк, транзакцию или блок через поиск выше и следите за сетью в реальном времени.",
   "Looking for a token, contract or pool? Choose its type first.": "Ищете токен, контракт или пул? Сначала выберите тип.",
   "Looks like a block hash — press Enter": "Похоже на хеш блока — нажмите Enter",
   "Looks like a contract or pool ID — press Enter": "Похоже на ID контракта или пула — нажмите Enter",
@@ -323,10 +322,12 @@
   "N/A": "Н/Д",
   "Native transfer": "Перевод XRS",
   "Network": "Сеть",
+  "Network analytics": "Аналитика сети",
   "Network chain binding failed": "Не удалось сверить блокчейн с выбранной сетью",
   "Network checkpoint mismatch; data display stopped": "Контрольная точка сети не совпала; показ данных остановлен",
   "Network figures": "Показатели сети",
   "Network response binding failed": "Не удалось сверить ответ с выбранной сетью",
+  "Network validators": "Валидаторы сети",
   "Network verification is paused. Unverified updates will not be displayed.": "Проверка сети приостановлена. Непроверенные обновления показаны не будут.",
   "Network verification required": "Требуется проверка сети",
   "Network wallets": "Кошельки сети",
@@ -388,7 +389,7 @@
   "Party A": "Сторона A",
   "Party B": "Сторона B",
   "Paste the wallet address, transaction signature or block number instead.": "Вставьте адрес кошелька, подпись транзакции или номер блока.",
-  "Pending": "Ожидает",
+  "Pending": "В обработке",
   "Peruvian Sol": "Перуанский соль",
   "Philippine Peso": "Филиппинское песо",
   "Please check for a typing mistake.": "Проверьте, нет ли опечатки.",
@@ -432,7 +433,7 @@
   "Received": "Входящие",
   "Received / sent": "Входящие / исходящие",
   "Received by this wallet": "Получено этим кошельком",
-  "Recent activity is on the overview.": "Недавняя активность есть в обзоре.",
+  "Recent activity is on the overview.": "Недавняя активность — в разделе «Обзор».",
   "Recent activity is updating.": "Недавняя активность обновляется.",
   "Recent blocks are updating.": "Недавние блоки обновляются.",
   "Recent network activity remains visible.": "Недавняя активность сети по-прежнему видна.",
@@ -461,7 +462,7 @@
   "Retry wallets": "Повторить загрузку",
   "Romanian Leu": "Румынский лей",
   "Russian": "Русский",
-  "SECURITY AUDITED": "АУДИТ БЕЗОПАСНОСТИ",
+  "SECURITY AUDITED": "АУДИТ ПРОЙДЕН",
   "SELF": "СЕБЕ",
   "SELF means the address sent to itself. A dash means it took part in the transaction without being the sender or the receiver.": "СЕБЕ означает, что адрес отправил средства самому себе. Прочерк означает, что адрес участвовал в транзакции, но не был ни отправителем, ни получателем.",
   "Saudi Riyal": "Саудовский риял",
@@ -475,13 +476,13 @@
   "Search wallets": "Поиск кошельков",
   "Security audit status": "Статус аудита безопасности",
   "Security audited. Built on the CertiK-audited Xeris L1 core.": "Аудит безопасности пройден. Работает на ядре Xeris L1, прошедшем аудит CertiK.",
-  "See details": "См. подробности",
+  "See details": "Подробнее",
   "Selected network": "Выбранная сеть",
   "Sender": "Отправитель",
   "Sent": "Исходящие",
   "Sent from this wallet": "Отправлено с этого кошелька",
   "Sent to itself": "Отправлено самому себе",
-  "Setting XRS aside as stake, as validators do.": "Блокировка XRS в качестве стейка, как это делают валидаторы.",
+  "Setting XRS aside as stake, as validators do.": "Размещение XRS в стейкинге, как это делают валидаторы.",
   "Several amounts, listed below": "Несколько сумм, список ниже",
   "Show": "Показать",
   "Show all transactions": "Показать все транзакции",
@@ -762,8 +763,8 @@
   "XRS has 9. A token with 0 decimals moves only in whole units.": "У XRS их 9. Токен с 0 десятичных знаков переводится только целыми единицами.",
   "XRS is what addresses hold and send, and what validators stake. Amounts can have up to 9 decimal places.": "XRS — это то, что адреса хранят и отправляют, а валидаторы держат в стейкинге. В суммах может быть до 9 знаков после запятой.",
   "XRS price": "Цена XRS",
-  "Xeris Explorer": "Xeris Explorer",
-  "Xeris Explorer overview": "Обзор Xeris Explorer",
+  "Xeris Explorer": "Обозреватель Xeris",
+  "Xeris Explorer overview": "Обозреватель Xeris: обзор",
   "Xeris Mainnet Beta Explorer": "Обозреватель Xeris Mainnet Beta",
   "Xeris Testnet Explorer": "Обозреватель Xeris Testnet",
   "Your most recent verified data will remain visible whenever it has been loaded before.": "Последние проверенные данные останутся на экране, если они уже были загружены раньше.",
@@ -794,7 +795,7 @@
   "of a token to": "токена на адрес",
   "of a token to itself": "токена самому себе",
   "of token": "токена",
-  "pending": "ожидает",
+  "pending": "в обработке",
   "received": "получил",
   "received XRS": "получил XRS",
   "received a post-quantum transfer": "получил постквантовый перевод",
@@ -872,11 +873,11 @@
   },
   {
    "match": "^Auto · light until sunset, about (.+)$",
-   "replace": "Авто · светлая до заката, примерно до $1"
+   "replace": "Авто · светлая до заката (около $1)"
   },
   {
    "match": "^Auto · dark until sunrise, about (.+)$",
-   "replace": "Авто · тёмная до восхода, примерно до $1"
+   "replace": "Авто · тёмная до восхода (около $1)"
   },
   {
    "match": "^Auto · light until (.+)$",
@@ -1028,7 +1029,7 @@
   },
   {
    "match": "^Only the newest (\\d[\\d.,’' ]*) are included\\.$",
-   "replace": "В файл вошли только самые новые: $1."
+   "replace": "В файл вошли только самые новые транзакции: $1."
   },
   {
    "match": "^Source: verified stored snapshot\\. (\\d+) minutes old\\.$",
@@ -1072,11 +1073,7 @@
   },
   {
    "match": "^, one of (\\d+) actions in this transaction$",
-   "replace": ", это одно из действий в этой транзакции (всего $1)"
-  },
-  {
-   "match": "^(.+), one of (\\d+) actions in this transaction$",
-   "replace": "$1, это одно из действий в этой транзакции (всего $2)"
+   "replace": ", одно из действий этой транзакции (всего: $1)"
   },
   {
    "match": "^Validator · (.+)$",
@@ -1096,7 +1093,7 @@
   },
   {
    "match": "^Processed at (.+)$",
-   "replace": "Обработан $1"
+   "replace": "Время обработки: $1"
   },
   {
    "match": "^Transactions \\((\\d[\\d.,’' ]*)\\)$",
