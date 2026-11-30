@@ -160,7 +160,7 @@ def repair_views(code):
         return text
     view('pv', 'mv', pools)
 
-    fallback = 'a.jsx(Ce,{path:"*",element:a.jsxs("main",{className:"history-view page-missing",children:[a.jsx("header",{className:"page-head",children:a.jsxs("div",{className:"page-head-text",children:[a.jsx("h1",{className:"page-title",children:"Page not found"}),a.jsx("p",{className:"page-lede",children:"This address does not lead to a page. Check it, or start again from the overview."})]})}),a.jsx(A,{to:"/",className:"history-primary-action",children:"Open the overview"})]})})'
+    fallback = 'a.jsx(Ce,{path:"*",element:a.jsxs("main",{className:"history-view page-missing",children:[a.jsx("header",{className:"page-head",children:a.jsxs("div",{className:"page-head-text",children:[a.jsx("h1",{className:"page-title",children:"Page not found"}),a.jsx("p",{className:"page-lede",children:"This link does not lead to a page. Check it, or start again from the overview."})]})}),a.jsx(A,{to:"/",className:"history-primary-action",children:"Open the overview"})]})})'
     code = one(code, 'a.jsx(Ce,{path:"/validators",element:a.jsx(mv,{})})]})', 'a.jsx(Ce,{path:"/validators",element:a.jsx(mv,{})}),' + fallback + ']})', 'unknown-route recovery')
     # Keep the skip/focus destination after Navigation, including routes whose
     # initial loading output is a div rather than a main landmark.
