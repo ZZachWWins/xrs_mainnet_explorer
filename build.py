@@ -134,6 +134,8 @@ def previous_files(dist):
 
 def build(dist=DIST):
     default_network = re.search(r"export const DEFAULT_NETWORK = '(mainnet|testnet)';", (ROOT / 'src/network.mjs').read_text()).group(1)
+    # The site's public address is set once, in src/link-preview.mjs; link previews need it absolute.
+    site_origin = re.search(r"export const SITE_ORIGIN = '(https://[a-z0-9.-]+)';", (ROOT / 'src/link-preview.mjs').read_text()).group(1)
     dist = Path(dist)
     owned = previous_files(dist)
     dist.mkdir(parents=True, exist_ok=True)
@@ -142,6 +144,10 @@ def build(dist=DIST):
         if logo.is_file():
             out.copy(logo, Path('logos') / logo.relative_to(VENDOR / 'logos'))
     out.copy(VENDOR / 'favicon.ico', 'favicon.ico')
+    # The picture a shared link shows (drawn by scripts/build-og-card.mjs), and a robots.txt
+    # that lets every crawler read every page.
+    out.copy(ROOT / 'static/og.png', 'og.png')
+    out.write_text('robots.txt', 'User-agent: *\nAllow: /\n')
     out.copy(VENDOR / 'assets/index-bamvo4ap.css', 'assets/explorer-ui.css')
     for filename in ('bootstrap.mjs', 'explorer.css') + CORE_MODULES:
         out.copy(ROOT / 'src' / filename, filename)
@@ -329,9 +335,26 @@ def build(dist=DIST):
     # The browser fetches the bundle (largest, so first) and the whole startup graph at once instead of
     # discovering it one import level at a time. Same-origin, so CSP script-src 'self' holds.
     preload = ''.join(f'<link rel="modulepreload" href="/{name}">' for name in ('assets/explorer-ui.js?boot=1',) + CORE_MODULES + tuple(optional))
+    # The head carries the link-preview defaults. The lines marked data-preview and the
+    # og:url placeholder are rewritten per page by netlify/edge-functions/link-preview.js
+    # (src/link-preview.mjs matches each whole line), so each stays alone on its line.
     out.write_text('index.html', '''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens.">
+<meta name="color-scheme" content="dark light">
+<title data-preview="title">Xeris Explorer</title>
+<meta name="description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens." data-preview="description">
+<meta name="theme-color" content="#010414">
+<meta property="og:site_name" content="Xeris Explorer">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Xeris Explorer" data-preview="og:title">
+<meta property="og:description" content="Look up any wallet, transaction, block or token on the Xeris network, and follow the network as it happens." data-preview="og:description">
+<!--preview:og:url-->
+<meta property="og:image" content="@SITE@/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Xeris Explorer. Look up any wallet, transaction, block or token on the Xeris network.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.ico">@PRELOAD@<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
 @THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script src="/startup-guard.js"></script><script type="module" src="/bootstrap.mjs"></script>
@@ -345,7 +368,7 @@ def build(dist=DIST):
 <div id="root" aria-busy="true"></div>
 <footer class="site-footer" id="site-footer"><div id="site-footer-content"></div>
 <div class="footer-network" id="footer-network"><span class="footer-network-label">Network</span><div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button></div></div></footer>
-<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@PRELOAD@', preload).replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
+<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@PRELOAD@', preload).replace('@SITE@', site_origin).replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
     manifest = {'format': 1, 'recovered_ui': True, 'default_network': default_network,
         'read_only': True, 'source_sha256': hashlib.sha256(original.encode()).hexdigest(),
         'patched_ui_sha256': hashlib.sha256(code.encode()).hexdigest(), 'asserted_ui_corrections': len(changes) + len(token_changes) + 1 + reliability_count,

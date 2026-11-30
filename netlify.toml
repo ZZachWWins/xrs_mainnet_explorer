@@ -9,6 +9,74 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+# Shared links show what they point to: link-preview writes each page's title and
+# description into the page head (src/link-preview.mjs). Page addresses only; never the
+# data proxy, functions, assets or catalogs. It passes anything unexpected through untouched.
+
+[[edge_functions]]
+  path = "/"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/transactions"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/history/blocks"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/balances"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/tokens"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/pools"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/contracts"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/validators"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/stats"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/account/*"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/tx/*"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/block/*"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/token/*"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/contract/*"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/validator/*"
+  function = "link-preview"
+
+[[edge_functions]]
+  path = "/watchlist"
+  function = "link-preview"
+
 [[redirects]]
   from = "/api/history/*"
   to = "/.netlify/functions/history/:splat"

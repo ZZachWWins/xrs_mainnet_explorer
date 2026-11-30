@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- The picture a shared link shows (static/og.png), drawn the way the site draws itself:
+     the dark navy surface, the header's logo and wordmark, and the site's typefaces and
+     colours from src/styles/00-tokens.css. scripts/build-og-card.mjs captures it at
+     1200 by 630 pixels. Edit this file and run that script to change the picture. -->
+<html lang="en"><head><meta charset="UTF-8">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=block" rel="stylesheet">
+<style>
+  :root{--x-bg:#010414;--x-bg-elevated:#0C1333;--x-border:#4E5BA6;--x-text:#F0F2F5;--x-text-body:#C5D0E6;--x-text-dim:#94A3B8;--x-accent:#8FA3FF;--x-brand:#0019A5}
+  html,body{margin:0;padding:0}
+  body{width:1200px;height:630px;overflow:hidden;background:var(--x-bg);color:var(--x-text);-webkit-font-smoothing:antialiased}
+  .card{position:relative;box-sizing:border-box;width:1200px;height:630px;padding:96px 104px;display:flex;flex-direction:column;justify-content:space-between;
+    background:radial-gradient(900px 520px at 100% 100%,rgba(0,25,165,.45),rgba(0,25,165,0) 70%),var(--x-bg)}
+  .wordmark{display:flex;align-items:center;gap:28px;font-family:'Plus Jakarta Sans',Inter,sans-serif;font-size:64px;font-weight:800;letter-spacing:-2.2px;line-height:1;white-space:nowrap}
+  .wordmark img{width:92px;height:92px;object-fit:contain}
+  .wordmark span span{color:var(--x-accent);font-weight:600}
+  .line{max-width:960px;margin:0;font-family:Inter,sans-serif;font-size:54px;font-weight:600;line-height:1.22;letter-spacing:-.8px;color:var(--x-text)}
+  .line span{color:var(--x-text-body);font-weight:500}
+</style></head>
+<body><main class="card">
+  <div class="wordmark"><img src="../vendor/logos/logodark.png" alt=""><span>XERIS <span>EXPLORER</span></span></div>
+  <p class="line">Look up any wallet, transaction, block or token <span>on the Xeris network</span></p>
+</main></body></html>

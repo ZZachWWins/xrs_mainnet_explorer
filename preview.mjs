@@ -5,11 +5,14 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {proxyResponse} from './src/proxy.mjs';
 import {createHistoryFunction} from './netlify/functions/history.mjs';
+import {previewFor, rewriteHead} from './src/link-preview.mjs';
 // Preview uses the same fixed public cloud history source. It has no deployed
 // Blobs context and never probes credentials; unavailable cloud data stays explicit.
 const historyPreview=createHistoryFunction({adapter:{readCurrent:async()=>null,readGeneration:async()=>null,readJSON:async()=>null}});
 const directory = fileURLToPath(new URL('./dist/', import.meta.url));
-const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.svg': 'image/svg+xml'};
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.svg': 'image/svg+xml', '.txt': 'text/plain'};
+// PORT lets a second preview run beside the usual one; anything that is not a valid port means the usual one.
+const port = /^[1-9][0-9]{0,4}$/.test(process.env.PORT || '') && Number(process.env.PORT) <= 65535 ? Number(process.env.PORT) : 8770;
 let active = 0;
 /**
  * Development only (off unless PREVIEW_CACHE_SECONDS is set): remembers successful
@@ -46,7 +49,7 @@ const upstream = createPreviewCache({seconds: cacheSeconds});
 const settled = async result => ({status: result.status, headers: Object.fromEntries(result.headers), body: Buffer.from(await result.arrayBuffer())});
 let ratesHandler, marketHistoryHandler, marketRecordHandler;
 const server = http.createServer(async (request, response) => {
-  const url = new URL(request.url, 'http://127.0.0.1:8770');
+  const url = new URL(request.url, `http://127.0.0.1:${port}`);
   try {
     if (url.pathname.startsWith('/api/history/')||url.pathname.startsWith('/.netlify/functions/history/')) {
       if(active>=20){response.writeHead(503,{'Cache-Control':'no-store'}).end();return;}
@@ -102,7 +105,12 @@ const server = http.createServer(async (request, response) => {
     if (!path.extname(relative)) relative = 'index.html';
     const full = path.resolve(directory, relative);
     if (!full.startsWith(directory)) { response.writeHead(403).end(); return; }
-    const data = await readFile(full);
+    let data = await readFile(full);
+    // Pages get the same per-address title and description the Edge Function writes when deployed.
+    if (relative === 'index.html') {
+      const preview = previewFor(url.href);
+      if (preview) data = Buffer.from(rewriteHead(data.toString('utf8'), preview, url.href));
+    }
     response.writeHead(200, {'Content-Type': types[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
     response.end(request.method === 'HEAD' ? undefined : data);
   } catch { response.writeHead(404, {'Cache-Control': 'no-store'}).end('Unavailable'); }
@@ -110,8 +118,5 @@ const server = http.createServer(async (request, response) => {
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
 // Listens only when run directly, so tests can import the cache.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  // PORT lets a second preview run beside the usual one.
-  const port = /^\d{2,5}$/.test(process.env.PORT || '') ? Number(process.env.PORT) : 8770;
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   server.listen(port, '127.0.0.1', () => console.log(`Explorer preview: http://127.0.0.1:${port}`));
-}

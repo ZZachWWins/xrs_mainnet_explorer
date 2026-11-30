@@ -24,6 +24,7 @@ This repository contains no signing keys, live journal, operator service secrets
 - **Help for terms.** Words such as block, slot and fee have a short definition next to them.
 - **Name tags.** Validators, pools, tokens and the system program are named from lists the node publishes. An ordinary wallet is never given a name or owner.
 - **Guided search.** The header search recognises the shape of what was typed (block number, address, signature, hash, pasted explorer link) and says where it will go. It never queries the network to guess.
+- **Link previews.** A link to any page, shared in a chat app or a social network or shown in search results, names what it points to ("Wallet 8TfDYQe6…Ar8Tj", "Block 186,363") with a one-line description and the explorer's card picture. See [Link previews](#link-previews).
 - **Footer.** Currency, language and appearance settings, the Mainnet/Testnet switch, the explorer's sections, and links to the DEX, the Launchpad and the company site. The top bar repeats the currency and language controls; the appearance choice is in the footer only.
 
 ## Where the code lives
@@ -46,6 +47,7 @@ This repository contains no signing keys, live journal, operator service secrets
 | Name tags | `src/labels.mjs` |
 | Header and search | `src/navigation.mjs` |
 | Footer and outside links | `src/footer.mjs`, `src/site-links.mjs` |
+| Link previews | `src/link-preview.mjs`, `netlify/edge-functions/link-preview.js`, `scripts/og-card.html`, `scripts/build-og-card.mjs`, `static/og.png` |
 | Loading, recovery and view reads | `src/view-loaders.mjs`, `src/connection-recovery.mjs` |
 
 The links to the DEX (`https://dex.xerisweb.com`), Launchpad (`https://launchpad.xerisweb.com`) and company site (`https://xerisweb.com`) are set only in `src/site-links.mjs`. Only https links to those hosts are rendered.
@@ -72,7 +74,8 @@ The supplied UI was a compiled Vite deployment without its editable React source
 4. Copies the optional experience layer. `src/experience.mjs` loads money, themes, languages, help, name tags and the footer one by one. The explorer works without any of them; a missing or failed module only removes its own feature.
 5. Concatenates `src/styles/*.css` in file-name order into `dist/experience.css`. `00-tokens.css` comes first, so both themes share one palette; `90-shape.css` must stay last. `src/explorer.css` is published as its own file.
 6. Copies `locales/*.json` (except `source.json`, which is a build input only).
-7. Writes `dist/index.html` and `dist/build-manifest.json`, which records SHA-256 hashes of the source UI, the patched UI and every built file.
+7. Publishes `static/og.png` as `/og.png` (the link-preview picture) and writes `/robots.txt`, which lets every crawler read every page.
+8. Writes `dist/index.html` and `dist/build-manifest.json`, which records SHA-256 hashes of the source UI, the patched UI and every built file.
 
 `dist/` is committed. Rebuild and commit it with every source change.
 
@@ -106,6 +109,8 @@ PREVIEW_CACHE_SECONDS=120 npm run dev
 ```
 
 Load one page at a time against the public node.
+
+The preview listens on port 8770. To run a second one beside it, set `PORT`, for example `PORT=8771 npm run dev`.
 
 ### Design rules
 
@@ -169,6 +174,31 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 | (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
 | `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
+
+One Edge Function, `netlify/edge-functions/link-preview.js`, is declared in `netlify.toml` for the page addresses only (see [Link previews](#link-previews)).
+
+## Link previews
+
+Crawlers from chat apps, social networks and search engines do not run the page's scripts, so they read only the head of `index.html`.
+
+- **Defaults.** `build.py` writes a full set of tags into every page: the title and description, `og:site_name`, `og:type`, `og:title`, `og:description`, `og:image` (`https://explorer.xerisweb.com/og.png`, 1200 by 630, with alt text), `twitter:card` (`summary_large_image`) and `theme-color`. The site's public address is the `SITE_ORIGIN` constant in `src/link-preview.mjs`; `build.py` reads it from there.
+- **Per page.** On Netlify, the Edge Function `link-preview` rewrites only the title, description, `og:title`, `og:description` and `og:url` for each page address, taken from the address alone: "Wallet 8TfDYQe6…Ar8Tj · Xeris Explorer" with "Balance, transactions and charts for this wallet on Xeris Mainnet Beta.", "Transaction …", "Block 186,363", "Token xeris_usdc", one line for each list page and the Network page, and "on Testnet" for `?network=testnet`. It never reads the node or the archive. An address that does not validate keeps the defaults. Any error, any answer that is not a 200 HTML page, and any page over 64 KB is passed on unchanged; it sets no cookie and changes no caching or security header. All the logic is in `src/link-preview.mjs` (`previewFor`, `rewriteHead`), which `test/link-preview.test.mjs` covers, and the local preview uses the same code, so `curl http://127.0.0.1:8770/account/<address> | head -30` shows the result.
+- **The picture.** `static/og.png` is drawn from `scripts/og-card.html` (the site's logo, colors and typefaces). To change it, edit that page, then run the following and rebuild:
+
+```bash
+NODE_PATH=$(npm root -g) node scripts/build-og-card.mjs
+python3 build.py
+```
+
+The script needs Playwright and the network (for the site's fonts), and writes nothing unless the fonts and logo loaded and everything fits.
+
+To check a preview after deploying:
+
+```bash
+curl -s https://explorer.xerisweb.com/block/186363 | grep -E 'og:|<title|description'
+```
+
+Then paste a page address into the **Sharing Debugger** that Facebook offers (it also refreshes Facebook's stored copy) and the **Card Validator** that X offers (X now shows the card itself only in the post composer). Chat apps keep their own copy of a preview for a while, so a changed preview can take time to show there.
 
 ## Data boundaries
 
