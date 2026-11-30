@@ -316,7 +316,15 @@ html #network-freshness:empty{display:none}
   /* Phones: the price and the network on one row, then Currency and Language side by
      side at full width. Appearance is in the footer. */
   .network-bar{row-gap:8px;padding:8px 16px 10px}
-  .network-identification{flex:1 1 100%;min-height:28px}
+  .network-identification{flex:1 1 100%;min-height:28px;gap:2px 29px;overflow:hidden;overflow:clip visible}
+  /* The line between the price and the network is drawn in the gap before the network.
+     When a long price or status puts the network on a row of its own, the line falls
+     outside the row and is cut off with it, so it is never left hanging after the price. */
+  .network-price{margin-inline-end:0;padding-inline-end:0;border-inline-end:0}
+  html #network-status{position:relative}
+  html #network-status::after{content:"";position:absolute;inset-block:3px;inset-inline-start:-15px;width:1px;background:var(--x-border-soft)}
+  /* While the explorer is connecting, its name has the first row to itself. */
+  @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{flex:1 1 100%}}
   /* The status line already says whether the data is live or late, in words and colour.
      The freshness note is left out here so the bar never changes height under a thumb. */
   html #network-freshness{display:none}
@@ -884,6 +892,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table tbody tr:last-child{border-bottom:0}
 #root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
 #root .home-table .home-col-count{text-align:right;padding-inline-end:28px}
+/* Where a block's date has to wrap, it breaks after the day and never leaves the time zone alone on a line. */
+#root .home-table tbody td:last-child{text-wrap:balance}
 /* The same count as a phrase, used where the column has no room (see the narrow layout). */
 .home-count-phrase{display:none}
 /* Links in a row are as tall as the row's 44px target. */
@@ -896,8 +906,14 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
 .home-activity .view-loading{box-sizing:border-box;min-height:413px}
 
-/* The activity rows belong to the shared recent-activity list; the panel only places them. */
+/* The activity rows belong to the shared recent-activity list. The panel places them and sets their type at
+   this page's sizes; six rows stand as tall as the six blocks beside them. */
 .home-activity>:not(.home-list-head){margin:4px 24px 24px}
+.home-activity .recent-activity{gap:7px}
+.home-activity .recent-signature{font-size:14px;line-height:20px}
+.home-activity .recent-value strong{font-size:15px;line-height:20px}
+.home-activity .recent-route,.home-activity .recent-value time,.home-activity .recent-value span{font-size:13px;line-height:18px}
+.home-activity .recent-empty{font-size:15px;line-height:1.5}
 
 /* 5. The three Xeris sites ------------------------------------------------------ */
 .home-next{margin:40px 0}
@@ -920,6 +936,9 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-table-wrap{padding-inline:16px}
   #root .home-table .data-table-header,#root .home-table tbody td{padding-inline:8px}
   #root .home-table .home-col-count{padding-inline-end:16px}
+  /* The narrower list keeps a transaction's value and age on one line by standing a little closer to its edge. */
+  .home-activity .home-list-head{padding-inline:16px}
+  .home-activity>:not(.home-list-head){margin-inline:16px}
 }
 @media(max-width:1023px){
   .home-lists{grid-template-columns:minmax(0,1fr)}
@@ -950,11 +969,16 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   #root .home-table .view-loading{min-height:401px}
   .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
   .home-activity>:not(.home-list-head){margin:4px 16px 16px}
+  /* The value and the time each take a line, so every row is the same height whatever its age reads. */
+  .home-activity .recent-meta{flex-direction:column;align-items:flex-end}
+  .home-activity .view-loading{min-height:521px}
   .home-next{margin:32px 0}
   .home-next-links{grid-template-columns:minmax(0,1fr);gap:12px}
 }
 @media(max-width:359px){
   .home-stat{padding-inline:12px}
+  /* On the narrowest phone the two addresses of a transaction take a line each. */
+  .home-activity .recent-route{white-space:normal}
 }
 @media(prefers-reduced-motion:reduce){
   .home-more,.home-arrow,.home-next-links a{transition:none}

@@ -127,7 +127,7 @@ function mount(overrides = {}) {
     networkLink: path => `${path}${path.includes('?') ? '&' : '?'}network=${overrides.network ?? 'mainnet'}`, location,
     links: 'links' in overrides ? overrides.links : SITE_LINKS, safeSiteLink: 'safeSiteLink' in overrides ? overrides.safeSiteLink : safeSiteLink,
     languages: overrides.languages ?? LANGUAGES,
-    now: () => Date.UTC(2026, 10, 30, 12)});
+    now: overrides.now ?? (() => Date.UTC(2026, 10, 30, 12))});
   return {...page, money, theme, i18n, location, dispose};
 }
 const choose = (select, value) => { select.value = value; select.dispatch('change'); };
@@ -301,6 +301,46 @@ test('language: a choice that changes nothing does not reload, and the menus go 
   assert.equal(byId(broken.body, 'site-footer-language').value, 'en');
 });
 
+test('language: walking a closed menu with the keyboard waits for Enter, or for leaving the menu, before it reloads', () => {
+  let time = Date.UTC(2026, 10, 30, 12);
+  const page = mount({now: () => time}), top = byId(page.body, 'quick-language'), foot = byId(page.body, 'site-footer-language');
+  const shown = () => byClass(field(page, 'language'), 'site-field-value')[0].textContent;
+  // A closed menu changes at every arrow press, straight after the key.
+  const step = (select, value, key = 'ArrowDown') => { select.dispatch('keydown', {key}); select.value = value; select.dispatch('change'); };
+  step(top, 'es'); step(top, 'ja');
+  assert.deepEqual([page.i18n.asked, page.location.reloads], [[], 0]);
+  assert.equal(shown(), '日本語');   // the field shows the choice that is waiting
+  top.dispatch('keydown', {key: 'Enter'});
+  assert.deepEqual([page.i18n.asked, page.location.reloads], [['ja'], 1]);
+  // Escape gives the choice up: the menus go back to the language in use and leaving changes nothing.
+  step(foot, 'es');
+  foot.dispatch('keydown', {key: 'Escape'});
+  assert.deepEqual([foot.value, top.value, shown()], ['ja', 'ja', '日本語']);
+  foot.dispatch('blur');
+  assert.deepEqual([page.i18n.asked, page.location.reloads], [['ja'], 1]);
+  // A typed letter steps too, and leaving the menu applies what it shows.
+  step(foot, 'es', 'e');
+  assert.equal(page.location.reloads, 1);
+  foot.dispatch('blur');
+  assert.deepEqual([page.i18n.asked, page.location.reloads], [['ja', 'es'], 2]);
+  foot.dispatch('blur');
+  assert.equal(page.location.reloads, 2);
+  // A key pressed a while ago (it opened the menu), or one held with Alt, is not a step: the pick applies at once.
+  top.dispatch('keydown', {key: 'ArrowDown'});
+  time += 5000;
+  choose(top, 'en');
+  assert.deepEqual([page.i18n.asked.at(-1), page.location.reloads], ['en', 3]);
+  top.dispatch('keydown', {key: 'ArrowDown', altKey: true});
+  choose(top, 'ja');
+  assert.deepEqual([page.i18n.asked.at(-1), page.location.reloads], ['ja', 4]);
+  top.dispatch('keydown', {key: 'Enter'});   // nothing is waiting
+  assert.equal(page.location.reloads, 4);
+  // Currency and appearance reload nothing, so they follow the arrow keys at once.
+  const currency = byId(page.body, 'quick-currency');
+  currency.dispatch('keydown', {key: 'ArrowDown'}); choose(currency, 'EUR');
+  assert.equal(page.money.currency(), 'EUR');
+});
+
 test('the language fields wait for the list of languages and stay hidden without one', async () => {
   const none = mount({languages: []});
   assert.equal(field(none, 'language').hidden, true);
@@ -349,7 +389,7 @@ test('the price note is said once, plainly, and nothing reads like a disclaimer'
   assert.equal(byId(page.body, byId(page.body, 'site-footer-currency').getAttribute('aria-describedby')).textContent, note);
   const whole = [...said, ...texts(page.quick())].join(' | ');
   assert.equal(whole.split('xUSDC').length - 1, 1);
-  assert.doesNotMatch(whole, /about these values|financial advice|not exact|estimate|disclaimer|at your own risk|no warranty/i);
+  assert.doesNotMatch(whole, /about these values|financial advice|not exact|estimate|disclaimer|at your own risk|no warranty|never asks|your keys/i);
   assert.equal(byTag(page.content(), 'h2').some(node => /values/i.test(node.textContent)), false);
   // On Testnet the footer says the same single line and adds nothing about values.
   const testnet = mount({network: 'testnet'});
@@ -360,7 +400,7 @@ test('the price note is said once, plainly, and nothing reads like a disclaimer'
 test('the bottom bar carries the year, the read-only line, the full audit sentence and a way back up', () => {
   const page = mount(), bottom = byClass(page.content(), 'site-footer-bottom')[0];
   assert.deepEqual(byClass(bottom, 'site-footer-legal')[0].children.map(node => node.textContent),
-    ['© 2026 Xeris Technologies LLC', 'Read-only explorer. It never asks for your wallet or keys.', 'Security audited. Built on the CertiK-audited Xeris L1 core.']);
+    ['© 2026 Xeris Technologies LLC', 'Read-only explorer', 'Security audited. Built on the CertiK-audited Xeris L1 core.']);
   assert.equal(byClass(bottom, 'site-footer-legal')[0].children[0].getAttribute('translate'), 'no');
   const top = byTag(bottom, 'button')[0];
   assert.equal(top.textContent, 'Back to top');
@@ -521,6 +561,11 @@ test('the footer and control styles take every colour from the palette and keep 
   assert.match(kit, /\.network-audit span\{display:none\}/);
   // The plain network row still has a style for the day the footer cannot load.
   assert.match(kit, /\.footer-network\{/);
+  // On a phone a language is named in full: its field may take more than half the row.
+  assert.match(kit, /\.quick-controls \.site-field\.is-language\{min-width:auto;max-width:\d+%\}/);
+  // A section link answers a tap anywhere on its row.
+  assert.match(footer, /\.site-footer-explore \.site-footer-links a::after\{content:"";position:absolute;inset:0\}/);
+  assert.match(footer, /\.site-footer-links li\{position:relative/);
   const module = readFileSync(new URL('../src/footer.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(module, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });

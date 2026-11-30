@@ -478,6 +478,10 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   const figure = /\.home-stat-value\{[^}]*font:700 (\d+)px\/(\d+)px/.exec(css), label = /\.home-stat-label\{[^}]*font:500 (\d+)px\/([\d.]+)/.exec(css);
   assert.ok(Number(figure[1]) >= 24 && Number(figure[2]) >= Number(figure[1]) * 1.3); assert.ok(Number(label[1]) >= 13 && Number(label[2]) >= 1.4);
   assert.match(css, /\.home-stat-value\{[^}]*font-variant-numeric:tabular-nums/);
+  // The shared transactions list is set at this page's sizes where it stands on the home page.
+  assert.match(css, /\.home-activity \.recent-signature\{font-size:14px;line-height:20px\}/);
+  assert.match(css, /\.home-activity \.recent-value strong\{font-size:15px;line-height:20px\}/);
+  assert.match(css, /\.home-activity \.recent-route,\.home-activity \.recent-value time,\.home-activity \.recent-value span\{font-size:13px;line-height:18px\}/);
   // Targets a finger can hit.
   for (const target of [/\.home-more\{[^}]*min-height:44px/, /#root \.home-table td a\{[^}]*min-height:44px/, /\.home-next-links a\{[^}]*min-height:(?:4[4-9]|[5-9]\d)px/])
     assert.match(css, target);

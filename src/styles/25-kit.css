@@ -136,7 +136,15 @@ html #network-freshness:empty{display:none}
   /* Phones: the price and the network on one row, then Currency and Language side by
      side at full width. Appearance is in the footer. */
   .network-bar{row-gap:8px;padding:8px 16px 10px}
-  .network-identification{flex:1 1 100%;min-height:28px}
+  .network-identification{flex:1 1 100%;min-height:28px;gap:2px 29px;overflow:hidden;overflow:clip visible}
+  /* The line between the price and the network is drawn in the gap before the network.
+     When a long price or status puts the network on a row of its own, the line falls
+     outside the row and is cut off with it, so it is never left hanging after the price. */
+  .network-price{margin-inline-end:0;padding-inline-end:0;border-inline-end:0}
+  html #network-status{position:relative}
+  html #network-status::after{content:"";position:absolute;inset-block:3px;inset-inline-start:-15px;width:1px;background:var(--x-border-soft)}
+  /* While the explorer is connecting, its name has the first row to itself. */
+  @supports selector(:has(a)){body:not(:has(.explorer-header)) .network-identification>strong{flex:1 1 100%}}
   /* The status line already says whether the data is live or late, in words and colour.
      The freshness note is left out here so the bar never changes height under a thumb. */
   html #network-freshness{display:none}
