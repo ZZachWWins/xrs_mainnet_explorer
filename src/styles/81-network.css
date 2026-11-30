@@ -22,7 +22,8 @@
 .home-stats.network-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 @supports(grid-template-rows:subgrid){.network-stats .home-stat{grid-row:span 4}}
 .network-stats .home-stat-value .network-num{font:inherit}
-.network-of{color:var(--x-text-dim);font:600 15px/1 Inter,system-ui,sans-serif;letter-spacing:0}
+/* A line of words in the row under a tile's second line, where other tiles draw their trend. */
+.network-stat-detail{display:block;color:var(--x-text-dim);font:400 14px/22px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-wrap:balance}
 .network-stat-trend{min-height:32px;margin:10px 0 0}
 .network-stats .chart-spark{max-width:220px}
 
@@ -75,8 +76,8 @@
 .network-money{display:inline-flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
 .network-money .fiat-secondary{color:var(--x-text-dim);font-size:13px}
 .network-meter-row{display:grid;grid-template-columns:minmax(72px,140px) 3.5em 3em;align-items:center;gap:12px}
-.network-meter{display:block;height:8px;overflow:hidden;border-radius:4px;background:var(--x-chart-grid)}
-.network-meter-fill{display:block;height:100%;border-radius:4px;background:var(--chart-ink)}
+.network-meter{display:block;height:8px;overflow:hidden;border-radius:var(--x-radius-small,4px);background:var(--x-chart-grid)}
+.network-meter-fill{display:block;height:100%;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
 .network-meter-row>.network-num{text-align:end}
 .network-meter-share{color:var(--x-text-dim);font-size:14px;text-align:end}
 .network-table .is-idle{color:var(--x-text-dim)}
@@ -94,7 +95,9 @@
 /* Narrower screens ------------------------------------------------------------- */
 /* Below a laptop's width the second line of a figure is too narrow for one line of words: it gets
    two, in every box, so the boxes of a row stay level. */
-@media(max-width:1023px){.network-stats .home-stat-sub{min-height:44px;white-space:normal;text-wrap:balance}}
+/* A tile's second line runs to two lines where it has to; it is never cut short. */
+.network-stats .home-stat-sub{white-space:normal;text-wrap:balance}
+@media(max-width:1023px){.network-stats .home-stat-sub{min-height:44px}}
 @media(max-width:899px){
   .network-figures-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   /* The validators table becomes one stacked row per validator, each value under its own label. */

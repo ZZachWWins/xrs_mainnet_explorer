@@ -998,3 +998,35 @@ test('US dollars show the plain dollar sign in every language', () => {
   // Other dollar currencies keep their own distinguishing symbol.
   assert.match(formatMoney(2_850_000n, 'CAD', {locale: 'en-US'}), /CA\$/);
 });
+
+test('a first price that could not be read is asked for again shortly, and only then', async () => {
+  const waits = [], timers = [];
+  const options = {setInterval: () => 1, clearInterval: () => {}, clearTimeout: () => {},
+    setTimeout: (run, ms) => { waits.push(ms); timers.push(run); return timers.length; }};
+  // The read fails twice, then answers.
+  const failing = harness({price: new Error('busy'), ...options});
+  failing.money.start(); await failing.money.refresh();
+  assert.equal(failing.money.unitPrice(), null); assert.deepEqual(waits, [2_000]);
+  timers.shift()(); await failing.money.refresh();
+  assert.deepEqual(waits, [2_000, 5_000], 'the second wait is longer');
+  failing.state.price = quote();
+  timers.shift()(); await failing.money.refresh();
+  assert.ok(failing.money.unitPrice()?.text, 'the price is on the page well before the next poll');
+  assert.equal(timers.length, 0, 'nothing more is waiting once a price is there');
+  failing.money.stop();
+
+  // A network with no price is not a failure: nothing is asked again early.
+  waits.length = 0;
+  const none = harness({price: null, ...options});
+  none.money.start(); await none.money.refresh();
+  assert.deepEqual(waits, []);
+  none.money.stop();
+
+  // A price that fails later keeps the one on screen and waits for the ordinary poll.
+  const later = harness(options);
+  later.money.start(); await later.money.refresh();
+  later.state.price = new Error('busy'); later.state.clock += 20_000;
+  await later.money.refresh();
+  assert.deepEqual(waits, []); assert.ok(later.money.unitPrice()?.text);
+  later.money.stop();
+});

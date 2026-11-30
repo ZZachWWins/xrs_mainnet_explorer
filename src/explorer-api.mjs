@@ -66,15 +66,20 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   // pinned slot is still available from its live endpoint.
   const checkpointPath = network === 'mainnet' ? '/identity/checkpoint'
     : `/v2/block/slot/${NETWORKS[network].checkpointSlot}`;
-  async function read(path, {identityCheck = false, reportError = true, timeoutMs} = {}) {
+  // `retain: false` is for reads that are news or nothing (the network page's block pages): the
+  // answer is not written to storage, and a failed read gives no kept copy and says nothing
+  // about how fresh the rest of the site is. A copy kept by an earlier version is removed.
+  const unkept = new Set();
+  async function read(path, {identityCheck = false, reportError = true, timeoutMs, retain = true} = {}) {
     const context = getContext();
-    const pendingKey = path + (timeoutMs === undefined ? '' : `|deadline:${timeoutMs}`);
+    const pendingKey = path + (timeoutMs === undefined ? '' : `|deadline:${timeoutMs}`) + (retain ? '' : '|unkept');
+    if (!retain && !unkept.has(path)) { unkept.add(path); try { cacheStorage?.removeItem?.(cacheKey(path)); } catch { /* Storage is optional. */ } }
     try {
       if (!identityCheck) await ready();
       if (bindingFailure) throw bindingFailure;
       const notBefore = retryNotBefore.get(path) || 0;
       if (notBefore > now()) {
-        const value = retained(path, notBefore - now());
+        const value = retain ? retained(path, notBefore - now()) : null;
         if (value) return value;
         throw retryFailures.get(path) || error(`${NETWORKS[network].name}: updates are temporarily delayed`,
           {code:'RATE_LIMITED', retryable:true, retryAfterMs:notBefore-now()});
@@ -124,8 +129,10 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             const observedAtMs = Number.isSafeInteger(headerTime) && headerTime > 0 && headerTime <= now() ? headerTime : now();
             stalePaths[state === 'stale' ? 'add' : 'delete'](path);
             retryNotBefore.delete(path); retryFailures.delete(path);
-            remember(path, result, observedAtMs);
-            try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
+            if (retain) {
+              remember(path, result, observedAtMs);
+              try { onFreshness({state, observedAtMs, path}); } catch { /* Presentation callbacks never invalidate verified data. */ }
+            }
             if (bindingFailure) throw bindingFailure;
             return result;
           } catch (cause) {
@@ -139,7 +146,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             if (failure.retryable && failure.retryAfterMs > 0) {
               retryNotBefore.set(path, now() + failure.retryAfterMs); retryFailures.set(path, failure);
             }
-            const previous = failure.retryable ? retained(path, failure.retryAfterMs) : null;
+            const previous = retain && failure.retryable ? retained(path, failure.retryAfterMs) : null;
             if (previous) return previous;
             throw failure;
           } finally { clearTimeout(timer); }
@@ -266,13 +273,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       if (!Array.isArray(response.data)) throw new Error('Invalid blocks response');
       return response.data.map(normalizeBlock);
     },
-    // A page of the node's newest blocks for the network page. It is a background read,
-    // so a failure stays quiet; `stale` says the answer is a kept copy, not a fresh one.
+    // A page of the node's newest blocks for the network page. It is a background read, so a
+    // failure stays quiet, and nothing of it is kept: an old page of blocks is of no use later.
+    // `stale` says the proxy itself answered with a copy it had kept.
     recentBlocks: async (page = 1, pageSize = 100) => {
       if (!Number.isInteger(page) || page < 1 || page > 10 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
         throw error('Invalid blocks page', {code: 'INVALID_REQUEST'});
       const path = `/v2/blocks?page=${page}&page_size=${pageSize}`;
-      const response = await read(path, {reportError: false});
+      const response = await read(path, {reportError: false, retain: false});
       if (!Array.isArray(response.data) || response.data.length > pageSize) throw error('Invalid blocks response', {code: 'INVALID_RESPONSE'});
       const total = response.pagination?.total;
       return {blocks: response.data.map(normalizeBlock), total: Number.isSafeInteger(total) && total >= 0 ? total : null, stale: stalePaths.has(path)};

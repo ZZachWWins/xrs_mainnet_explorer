@@ -58,7 +58,7 @@
 .wallet-party-track{flex:1 1 auto;min-width:40px;height:6px;border-radius:2px;background:var(--x-chart-grid);overflow:hidden}
 .wallet-party-bar{display:block;height:100%;border-radius:2px;background:var(--chart-ink)}
 .wallet-party-percent{flex:none;min-width:5ch;color:var(--x-text-body);font-weight:600;text-align:end}
-.wallet-party-count{flex:none;min-width:11ch;text-align:end;white-space:nowrap}
+.wallet-party-count{flex:none;min-width:11ch;font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap}
 .wallet-parties-empty{margin:10px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif}
 
 /* Activity by day: one hue from light to dark by the number of transactions; an empty
@@ -74,7 +74,7 @@
 .wallet-calendar-key{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:14px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
 .wallet-calendar-scale{display:inline-flex;gap:3px}
 .wallet-day-key{display:block;width:12px;height:12px;border-radius:3px;background:var(--day-ink)}
-.wallet-calendar-busiest{margin-inline-start:16px;color:var(--x-text-body)}
+.wallet-calendar-busiest{margin-inline-start:16px;color:var(--x-text-body);font-variant-numeric:tabular-nums}
 
 @media(max-width:899px){
   .wallet-parties-row{grid-template-columns:minmax(0,1fr)}

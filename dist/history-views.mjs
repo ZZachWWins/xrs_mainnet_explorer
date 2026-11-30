@@ -514,7 +514,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const fact=(label,value,note=null)=>h('div',null,h('dt',null,label),h('dd',null,value),note&&h('dd',{className:'activity-fact-note'},note));
     const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:['—',null];};
     const overview=summary&&result?h('dl',{className:'history-metrics activity-summary'},
-      fact('Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,result.mode==='archive'?'Full history':'Recent only'),
+      // The archive holds every transaction the wallet ever made, so its count is a lifetime count and says so.
+      fact(result.mode==='archive'&&result.total!==null?'Lifetime transactions':'Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,
+        result.mode!=='archive'?'Recent only':result.total===null?'Full history':mainnet?'On Xeris Mainnet Beta':'On Xeris Testnet'),
       fact('Received / sent',result.counts?`${numeric(result.counts.in)} / ${numeric(result.counts.out)}`:'—',result.counts?.self?`${numeric(result.counts.self)} to itself`:null),
       fact('First activity',...(result.first?edge(result.first):[result.total===0?'None':'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
       fact('Latest activity',...edge(result.latest))):null;

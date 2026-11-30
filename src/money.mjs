@@ -192,11 +192,15 @@ const MAX_TIMER_MS = 2_147_483_647;   // a longer delay makes a real timer fire 
  */
 export function createMoney({loadPrice, loadRates, storage = null, now = Date.now, locale = () => 'en-US', document: page = null,
   setInterval: every = globalThis.setInterval, clearInterval: cancel = globalThis.clearInterval, priceIntervalMs = 15_000,
-  ratesIntervalMs = 1_800_000, storageKey = 'xeris:explorer:currency', ratesRetryMs = 60_000, loadTimeoutMs = 30_000} = {}) {
+  ratesIntervalMs = 1_800_000, storageKey = 'xeris:explorer:currency', ratesRetryMs = 60_000, loadTimeoutMs = 30_000,
+  setTimeout: later = globalThis.setTimeout, clearTimeout: forget = globalThis.clearTimeout, firstPriceRetryMs = [2_000, 5_000]} = {}) {
   priceIntervalMs = Math.min(interval(priceIntervalMs, 15_000), MAX_TIMER_MS); ratesIntervalMs = Math.min(interval(ratesIntervalMs, 1_800_000), MAX_TIMER_MS);
   ratesRetryMs = Math.min(interval(ratesRetryMs, 60_000), ratesIntervalMs); loadTimeoutMs = interval(loadTimeoutMs, 30_000);
   const listeners = new Set();
   let currency = BASE_CURRENCY, price = null, priceFailed = false, rates = null, ratesFailed = false, timers = null, shown = '';
+  // A first price that could not be read is asked for again shortly, so the page is not left without one until the next poll.
+  const earlyWaits = (Array.isArray(firstPriceRetryMs) ? firstPriceRetryMs : []).filter(ms => Number.isFinite(ms) && ms > 0 && ms < priceIntervalMs).slice(0, 4);
+  let priceRejected = false, earlyTries = 0, earlyTimer = null;
 
   // The stored choice is honoured only when it is exactly a currency we offer.
   try {
@@ -230,6 +234,12 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     // A retained copy older than the price on screen is a failed refresh, not a newer price.
     if (quote?.stale && price && quote.observedAtMs < price.observedAtMs) quote = null;
     if (quote) { price = quote; priceFailed = false; } else if (price) priceFailed = true;
+    else if (priceRejected && timers && earlyTimer === null && earlyTries < earlyWaits.length && typeof later === 'function') {
+      try {
+        earlyTimer = later(() => { earlyTimer = null; if (timers && !price && !hidden()) void refreshPrice(); }, earlyWaits[earlyTries++]);
+        earlyTimer?.unref?.();
+      } catch { earlyTimer = null; }
+    }
     // While a price is out of date its "last updated … ago" wording keeps moving, so repaint.
     publish(priceStale());
   }
@@ -260,7 +270,9 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     load.due = ms => clock() - startedAt >= ms;
     return load;
   }
-  const refreshPrice = single(() => loadPrice(), applyPrice), refreshRates = single(() => loadRates(), applyRates);
+  // A network with no price answers null; only a read that failed is worth asking again early.
+  const refreshPrice = single(() => { priceRejected = false; return Promise.resolve(loadPrice()).catch(error => { priceRejected = true; throw error; }); }, applyPrice);
+  const refreshRates = single(() => loadRates(), applyRates);
   const refresh = () => Promise.all([refreshPrice(), refreshRates()]).then(() => {}, () => {});
 
   const hidden = () => { try { return page?.hidden === true; } catch { return false; } };
@@ -304,6 +316,7 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     if (!timers) return;
     cancelTimers();
     timers = null;
+    if (earlyTimer !== null) { try { forget?.(earlyTimer); } catch { /* nothing to cancel */ } earlyTimer = null; }
     try { page?.removeEventListener?.('visibilitychange', onVisibility); } catch { /* visibility is optional */ }
   }
 

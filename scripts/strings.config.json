@@ -73,6 +73,12 @@
     {"match": "^Reading the full history to filter it: (\\d[\\d.,’' ]*) transactions so far$", "example": "Reading the full history to filter it: 1,200 transactions so far", "replace": "Reading the full history to filter it: $1 transactions so far"},
     {"match": "^Loading the full history: (\\d[\\d.,’' ]*) transactions so far$", "example": "Loading the full history: 1,200 transactions so far", "replace": "Loading the full history: $1 transactions so far"},
     {"match": "^Reading block times: (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$", "example": "Reading block times: 1,040 of 3,120", "replace": "Reading block times: $1 of $2"},
+    {"match": "^(\\d[\\d.,’' ]*) received · (\\d[\\d.,’' ]*) sent$", "example": "3 received · 55 sent", "replace": "$1 received · $2 sent", "note": "a wallet's Charts view: how many of its transactions came in and went out"},
+    {"match": "^(\\d[\\d.,’' ]*) days$", "example": "6 days", "replace": "$1 days", "note": "any count but one; '1 day' and the range buttons '7 days', '30 days', '90 days' are strings of their own"},
+    {"match": "^Since (.*\\d.*)$", "example": "Since Nov 26, 2026", "replace": "Since $1", "note": "the date is written by Intl in the reader's locale"},
+    {"match": "^(\\d[\\d.,’' ]*) transfers$", "example": "2 transfers", "replace": "$1 transfers"},
+    {"match": "^Busiest day: (\\d[\\d.,’' ]*) transactions$", "example": "Busiest day: 26 transactions", "replace": "Busiest day: $1 transactions"},
+    {"match": "^These charts use the newest (\\d[\\d.,’' ]*) transactions\\.$", "example": "These charts use the newest 300 transactions.", "replace": "These charts use the newest $1 transactions."},
     {"match": "^Saved (\\d[\\d.,’' ]*) transactions as a CSV file\\.$", "example": "Saved 3,120 transactions as a CSV file.", "replace": "Saved $1 transactions as a CSV file."},
     {"match": "^Only the newest (\\d[\\d.,’' ]*) are included\\.$", "example": "Only the newest 5,000 are included.", "replace": "Only the newest $1 are included."},
     {"match": "^Source: verified stored snapshot\\. (\\d+) minutes old\\.$", "example": "Source: verified stored snapshot. 12 minutes old.", "replace": "Source: verified stored snapshot. $1 minutes old."},
@@ -94,7 +100,7 @@
     {"match": "^Transactions \\((\\d[\\d.,’' ]*)\\)$", "example": "Transactions (1,012)", "replace": "Transactions ($1)"},
     {"match": "^Slot #(\\d[\\d.,’' ]*)$", "example": "Slot #186,363", "replace": "Slot #$1"},
     {"match": "^Avg block time: (\\d[\\d.,’' ]*)ms$", "example": "Avg block time: 412ms", "replace": "Avg block time: $1ms"},
-    {"match": "^Blocks proposed: (\\d[\\d.,’' ]*)$", "example": "Blocks proposed: 1,204", "replace": "Blocks proposed: $1"},
+    {"match": "^Lifetime blocks proposed: (\\d[\\d.,’' ]*)$", "example": "Lifetime blocks proposed: 1,204", "replace": "Lifetime blocks proposed: $1"},
     {"match": "^Approvals: (\\d+) / (\\d+)$", "example": "Approvals: 2 / 3", "replace": "Approvals: $1 / $2"},
     {"match": "^Proposal #(\\d+)$", "example": "Proposal #2", "replace": "Proposal #$1"},
     {"match": "^Price \\((\\S+)\\)$", "example": "Price (xUSDC)", "replace": "Price ($1)"},
@@ -107,6 +113,9 @@
   ],
 
   "include": [
+    {"text": "7 days", "note": "src/wallet-views.mjs RANGES: a range button; a number and one small word does not read as text to the script", "keep": true},
+    {"text": "30 days", "keep": true},
+    {"text": "90 days", "keep": true},
     {"text": "Estimated from the XRS/xUSDC pool price.", "note": "src/money.mjs provenance(): the sentence is put together over several statements", "keep": true},
     {"text": "Estimated from the XRS/xUSDC pool price. It may be out of date.", "keep": true},
     {"text": "Auto · light", "note": "src/theme.mjs describe() when no switch time is known"},
@@ -179,6 +188,8 @@
   ],
 
   "ignoreDynamic": [
+    {"text": "H${}V${}", "note": "part of a drawing's path, not words"},
+    {"text": "${}V${}H${}Z", "note": "part of a drawing's path, not words"},
     {"text": "${} XRS", "note": "an amount and its ticker: chain data"},
     {"text": "${}.${} XRS", "note": "an amount and its ticker: chain data"},
     {"text": "${}s ago", "note": "part of 'Updated …', which has patterns"},

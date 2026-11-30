@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {NETWORKS} from '../src/network.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
 import {RANGES, telemetryBlock, mergeBlocks, newestRun, blockIntervals, blockTimeSummary, transactionRate, producerCounts,
-  validatorActivity, dailyBuckets, dailyTransactions, dayKey, readerTimeZone, backoffDelay, createTelemetry} from '../src/telemetry.mjs';
+  validatorActivity, dailyBuckets, dailyTransactions, dayKey, readerTimeZone, backoffDelay, createTelemetry,
+  plausibleTime, nextDayReads, readDayCounts, writeDayCounts} from '../src/telemetry.mjs';
 
 const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
 const row = (slot, time, extra = {}) => ({slot, hash: 'h' + slot, proposer: 'validatorA', tx_count: 0, poh_timestamp: time, ...extra});
@@ -37,9 +38,10 @@ function fakeDocument() {
     setHidden(value) { this.hidden = value; for (const fn of listeners) fn(); }};
 }
 // A synthetic chain: a block every 3 s, and a 10 s gap with one skipped number every 7th block.
-function fakeChain(clock, {count = 1200, readMs = 50} = {}) {
+// Its newest block is half an hour old, so blocks produced later in a test are never from the future.
+function fakeChain(clock, {count = 1200, readMs = 50, firstSlot = 0} = {}) {
   const blocks = [];
-  let slot = 0, time = clock.now() - count * 3500;
+  let slot = firstSlot, time = clock.now() - count * 4000 - 1_800_000;
   const produce = n => {
     for (let i = 0; i < n; i++) {
       const skip = blocks.length % 7 === 6;
@@ -485,7 +487,7 @@ test('transactions per day come from the archive, with missing times read from b
   const daily = store.snapshot().daily;
   assert.equal(history.calls.length, 3, 'paging stops at the first row older than 14 days');
   for (let i = 1; i < history.calls.length; i++) assert.ok(history.calls[i].at - history.calls[i - 1].at >= 400);
-  assert.deepEqual(asked, [], 'a time the pool already holds is not read again');
+  assert.deepEqual(asked, [], 'a time the pool or the live blocks already hold is not read again');
   assert.equal(daily.status, 'ready');
   assert.equal(daily.days.length, 14);
   assert.equal(daily.timeZone, 'UTC');
@@ -495,11 +497,15 @@ test('transactions per day come from the archive, with missing times read from b
   assert.equal(daily.days.at(-2).count, 1);
   assert.equal(daily.days.at(-3).count, 1);
   assert.equal(daily.days.at(-4).count, 1);
-  // Refreshed at most every five minutes.
+  assert.equal(daily.days.at(-1).ongoing, true, 'today is not over');
+  assert.ok(daily.days.slice(0, -1).every(day => day.ongoing === false));
+  // Refreshed at most every five minutes, and then only down to the first day already counted in full.
   await clock.advance(200_000);
   assert.equal(history.calls.length, 3);
   await clock.advance(100_000);
-  assert.equal(history.calls.length, 6);
+  assert.equal(history.calls.length, 4, 'the second walk stops at the first row of a finished day');
+  assert.deepEqual(asked, []);
+  assert.equal(store.snapshot().daily.total, daily.total);
   store.stop();
 });
 
@@ -514,8 +520,8 @@ test('transactions per day: unknown times make it partial, a blocked archive mak
   store.start();
   await clock.advance(2000);
   const daily = store.snapshot().daily;
-  assert.deepEqual(resolved, [tipSlot, tipSlot - 10, tipSlot - 20], 'unknown times are asked for newest first');
-  // Both blocks are in the live list, so their times are known after all.
+  // Both blocks and the archive's last block are inside the live list, whose times are already held.
+  assert.deepEqual(resolved, [], 'nothing is read for blocks the live list covers');
   assert.equal(daily.status, 'ready');
   assert.equal(daily.days.at(-1).count >= 2, true);
   store.stop();
@@ -660,4 +666,307 @@ test('an older page kept from an earlier moment is not joined across the hole; t
   assert.deepEqual(view.blocks.list.map(block => block.slot), chain.blocks.slice(-300).map(block => block.slot), 'no hole is joined over');
   assert.ok(view.blocks.list.every(block => block.seconds === null || block.seconds <= 10), 'no made-up long wait');
   store.stop();
+});
+
+// ---- reads that keep nothing ---------------------------------------------------
+
+test('a page of blocks is never written to storage, and a failed one neither returns a kept copy nor marks the site as delayed', async () => {
+  const kept = new Map(), writes = [], freshness = [];
+  const cacheStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => { writes.push(key); kept.set(key, value); }, removeItem: key => { kept.delete(key); }};
+  const reply = (value, init = {}) => new Response(JSON.stringify(value), {...init, headers: {'x-xeris-network': 'mainnet', 'x-xeris-chain-id': NETWORKS.mainnet.chainId}});
+  // A copy an earlier version of the explorer kept for this very page.
+  const old = 'xeris:explorer:verified:v1:mainnet:' + encodeURIComponent('/v2/blocks?page=2&page_size=100');
+  kept.set(old, JSON.stringify({version: 1, network: 'mainnet', path: '/v2/blocks?page=2&page_size=100', observedAtMs: T0 - 60_000,
+    value: {success: true, data: [{slot: 3, hash: 'old', proposer: 'p', poh_timestamp: T0 - 60_000}], pagination: {total: 1000}}}));
+  let down = false;
+  const api = createExplorerAPI('mainnet', {cacheStorage, now: () => T0, onFreshness: event => freshness.push(event), fetchImpl: async url => {
+    if (url.endsWith('/identity/checkpoint')) return reply({success: true, data: {slot: 27201, hash: NETWORKS.mainnet.checkpointHash}});
+    if (down) return reply({}, {status: 503});
+    return reply({success: true, data: [{slot: 9, hash: 'a', proposer: 'p', transaction_count: 2, poh_timestamp: T0}], pagination: {total: 1000}});
+  }});
+  for (const [page, size] of [[1, 20], [1, 100], [2, 100], [3, 99]]) assert.equal((await api.recentBlocks(page, size)).blocks[0].slot, 9);
+  assert.deepEqual(writes.filter(key => key.includes(encodeURIComponent('/v2/blocks'))), [], 'no page of blocks is kept');
+  assert.equal(kept.has(old), false, 'a copy kept by an earlier version is removed');
+  down = true; freshness.length = 0;
+  await assert.rejects(api.recentBlocks(2, 100), error => error.retryable === true);
+  await assert.rejects(api.recentBlocks(1, 20));
+  assert.deepEqual(freshness.filter(event => event.state === 'stale'), [], 'the rest of the site is not told its data is delayed');
+  // Other reads keep their copy as before.
+  down = false;
+  await api.blocks();
+  assert.ok(writes.some(key => key.includes(encodeURIComponent('/v2/blocks?page=1&page_size=10'))));
+});
+
+// ---- block times that cannot be right -------------------------------------------
+
+test('a block dated 1970 or in the future has no time, and nothing is measured to or from a block out of order', () => {
+  assert.equal(plausibleTime(T0, T0), T0);
+  assert.equal(plausibleTime(T0 + 119_000, T0), T0 + 119_000, 'a node clock a little ahead is still now');
+  assert.equal(plausibleTime(T0 + 121_000, T0), null);
+  assert.equal(plausibleTime(5_000_000, T0), null);
+  assert.equal(plausibleTime(NaN, T0), null);
+  assert.equal(plausibleTime(5_000_000), 5_000_000, 'without a clock only the shape is checked');
+  assert.equal(telemetryBlock(row(6, T0 + 86_400_000 * 365), {now: T0}).time, null);
+  assert.equal(telemetryBlock(row(6, 5), {now: T0}).time, null);
+  assert.equal(telemetryBlock(row(6, T0 - 1000), {now: T0}).time, T0 - 1000);
+  const merged = mergeBlocks([], [row(1, T0 - 9000), row(2, 5), row(3, T0 - 3000), row(4, T0 + 86_400_000 * 365), row(5, T0)], {now: T0});
+  assert.deepEqual(merged.map(block => block.time), [T0 - 9000, null, T0 - 3000, null, T0]);
+  // A block dated yesterday in the middle of today's: no interval to it, and none from it to the next block.
+  const list = mergeBlocks([], [row(1, T0), row(2, T0 + 3000), row(3, T0 - 86_400_000), row(4, T0 + 9000), row(5, T0 + 12_000)]);
+  assert.deepEqual(blockIntervals(list).map(item => item.seconds), [null, 3, null, null, 3]);
+  assert.equal(blockTimeSummary(blockIntervals(list)).longest, 3, 'no wait of a day is invented');
+});
+
+test('one block from next year in the node\'s answer does not stretch the block time or the rate', async () => {
+  const {clock, chain, store} = setup();
+  const bad = chain.blocks.at(-40);
+  bad.poh_timestamp = clock.now() + 365 * 86_400_000;
+  chain.blocks.at(-60).poh_timestamp = 0;
+  store.start();
+  await clock.advance(1000);
+  const view = store.snapshot();
+  assert.equal(view.blocks.list.find(block => block.slot === bad.slot).time, null);
+  assert.equal(view.blockTime.longest, 10);
+  assert.ok(view.blockTime.average < 5);
+  assert.ok(view.blocks.list.every(block => block.seconds === null || block.seconds <= 10));
+  const times = view.blocks.list.map(block => block.time).filter(Number.isFinite);
+  assert.ok(Math.max(...times) <= clock.now() && Math.min(...times) > clock.now() - 7_200_000);
+  store.stop();
+});
+
+// ---- older pages while the chain moves on ----------------------------------------
+
+test('older pages are chosen from where the held blocks end, so a chain that keeps producing costs no extra reads', async () => {
+  for (const range of [300, 1000]) {
+    const {clock, chain, store} = setup();
+    const live = chain.api.recentBlocks;
+    // The node is one block further on at every read of an older page.
+    chain.api.recentBlocks = async (page, size) => { if (page > 1) chain.produce(1); return live(page, size); };
+    store.start();
+    await clock.advance(1000);
+    store.setRange(range);
+    await clock.advance(30_000);
+    const older = blockCalls(chain.calls).filter(call => call.page > 1 || call.size < 20);
+    assert.ok(older.length <= Math.ceil(range / 100) + 2, `${range}: ${older.length} older reads: ${older.map(call => call.page + '/' + call.size).join(' ')}`);
+    const view = store.snapshot();
+    assert.equal(view.blocks.loadingOlder, false);
+    assert.ok(view.blocks.window >= range - 3, 'the range is filled: ' + view.blocks.window);
+    assert.deepEqual(view.blocks.list.map(block => block.slot), chain.blocks.slice(-view.blocks.window).map(block => block.slot), 'no hole and no repeat');
+    const before = blockCalls(chain.calls).filter(call => call.page > 1).length;
+    await clock.advance(20_000);
+    assert.equal(blockCalls(chain.calls).filter(call => call.page > 1).length, before, 'nothing older is asked for once the range is held');
+    store.stop();
+  }
+});
+
+// ---- the days of transactions ----------------------------------------------------
+
+const DAY = 86_400_000;
+const utcDays = (now, count = 14) => dailyBuckets([], {now, days: count, timeZone: 'UTC'}).days;
+
+test('today is still being counted; a finished day counted in full keeps its count', () => {
+  const now = T0, live = mergeBlocks([], [row(1000, now - 60_000, {tx_count: 2}), row(999, now - 63_000, {tx_count: 0})]);
+  const counted = dailyTransactions({rows: [{slot: 998, time: now - 3 * 3_600_000}, {slot: 500, time: now - DAY}], tip: {slot: 999, time: now - 63_000}, reachedEnd: true, blocks: live, now, timeZone: 'UTC'});
+  assert.equal(counted.days.at(-1).ongoing, true);
+  assert.equal(counted.days.at(-1).complete, true, 'nothing is missing from today so far');
+  assert.equal(counted.incompleteDays, 0);
+  assert.deepEqual(counted.days.slice(0, -1).map(day => day.ongoing), Array(13).fill(false));
+  // A day kept from an earlier visit: its count stands, whatever the rows read this time say.
+  const yesterday = counted.days.at(-2).date;
+  const kept = dailyTransactions({rows: [{slot: 998, time: now - 3 * 3_600_000}], tip: {slot: 999, time: now - 63_000}, reachedEnd: false, blocks: live, now, timeZone: 'UTC',
+    settled: new Map([[yesterday, 7], [counted.days.at(-1).date, 99], ['2020-01-01', 5]])});
+  assert.equal(kept.days.at(-2).count, 7);
+  assert.equal(kept.days.at(-2).complete, true);
+  assert.equal(kept.days.at(-1).count, 3, 'today is never taken from what was kept');
+  assert.equal(kept.days.at(-3).complete, false, 'a day that was not kept is still open when the walk stopped early');
+  // A row that can only belong to days already kept is not reported as missing.
+  const between = dailyTransactions({rows: [{slot: 700, time: null}], tip: {slot: 999, time: now - 63_000}, reachedEnd: true, blocks: live, now, timeZone: 'UTC',
+    marks: [[600, now - 2 * DAY], [800, now - DAY]], settled: new Map([[counted.days.at(-3).date, 4], [yesterday, 7]])});
+  assert.equal(between.unknownTimes, 0);
+  assert.equal(between.incompleteDays, 0);
+});
+
+test('the day planner reads a block time only where the day changes', () => {
+  const now = Date.UTC(2026, 10, 30, 12), days = utcDays(now);
+  // 700 blocks, one every two minutes, ending now: about a day's worth; transactions in every tenth.
+  const timeOf = slot => now - (1000 - slot) * 120_000;
+  const slots = Array.from({length: 70}, (_, i) => 300 + i * 10);
+  const known = new Map(), reads = [];
+  for (let round = 0; round < 40; round++) {
+    const picks = nextDayReads(slots, [...known], days, {round});
+    if (!picks.length) break;
+    for (const slot of picks) { reads.push(slot); known.set(slot, timeOf(slot)); }
+  }
+  // One midnight lies inside: both ends, then the two blocks on either side of it.
+  assert.ok(reads.length <= 5, reads.join(' '));
+  const midnight = days.at(-1).start, before = slots.filter(slot => timeOf(slot) < midnight).at(-1), after = slots.find(slot => timeOf(slot) >= midnight);
+  assert.ok(known.has(before) && known.has(after), 'the last block before midnight and the first after it are both read');
+  assert.deepEqual(nextDayReads(slots, [...known], days), [], 'then nothing is left to learn');
+  // Everything on one day: the two ends are enough.
+  const sameDay = Array.from({length: 50}, (_, i) => 950 + i);
+  assert.deepEqual(nextDayReads(sameDay, [], days), [999, 950]);
+  assert.deepEqual(nextDayReads(sameDay, [[999, timeOf(999)], [950, timeOf(950)]], days), []);
+  // Known times on both sides of the same day: no read at all. A block that cannot be read is passed over.
+  assert.deepEqual(nextDayReads([960, 970], [[950, timeOf(950)], [999, timeOf(999)]], days), []);
+  assert.deepEqual(nextDayReads([960, 970], [[999, timeOf(999)]], days, {skip: new Set([960])}), [970]);
+  assert.deepEqual(nextDayReads([960], [[999, timeOf(999)]], days, {skip: new Set([960])}), []);
+  // Older than the days shown on the upper side: nothing below it matters.
+  assert.deepEqual(nextDayReads([5, 6, 7], [[10, now - 30 * DAY]], days), []);
+  // An uneven pace (a long halt) still ends: every third round takes the middle block.
+  const halt = slot => slot < 500 ? now - 5 * DAY + slot * 1000 : now - (1000 - slot) * 1000;
+  const learned = new Map(), asked = [];
+  for (let round = 0; round < 60; round++) {
+    const picks = nextDayReads(Array.from({length: 999}, (_, i) => i + 1), [...learned], days, {round});
+    if (!picks.length) break;
+    for (const slot of picks) { asked.push(slot); learned.set(slot, halt(slot)); }
+  }
+  assert.ok(asked.length <= 30, 'reads: ' + asked.length);
+  assert.deepEqual(nextDayReads('x', 'y', []), []);
+});
+
+// The real shape today: transactions over a week, rows without times, an archive behind the live blocks.
+function weekOfRows(clock, chain, {perDay = 16, daysBack = 6} = {}) {
+  const first = chain.blocks.at(-100).slot, tipSlot = first - 400;
+  // Block numbers below the live list run back in time at four seconds a block.
+  const timeOf = slot => chain.blocks.find(block => block.slot === slot)?.poh_timestamp ?? chain.blocks.at(-100).poh_timestamp - (first - slot) * 4000;
+  const rows = [];
+  for (let day = 0; day <= daysBack; day++) for (let i = 0; i < perDay; i++) {
+    const slot = tipSlot - 50 - day * 21_600 - i * 1000;
+    rows.push({signature: `d${day}i${i}`, slot});
+  }
+  rows.sort((a, b) => b.slot - a.slot);
+  return {rows, tipSlot, timeOf};
+}
+function fakeBlockTimes(clock, timeOf, {fail = () => false} = {}) {
+  const known = new Map(), asked = [];
+  return {asked, known, get: slot => known.get(slot) ?? null,
+    async resolve(slots, {active = () => true} = {}) {
+      for (const slot of slots) {
+        if (!active()) return;
+        asked.push(slot);
+        await new Promise(resolve => clock.setTimeout(resolve, 120));
+        if (!fail(slot)) known.set(slot, timeOf(slot));
+      }
+    }};
+}
+function fakeStorage() {
+  const kept = new Map();
+  return {kept, getItem: key => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); }, removeItem: key => { kept.delete(key); }};
+}
+
+test('rows without times: a few block times settle a week of transactions, and the next visit reads almost nothing', async () => {
+  const clock = fakeClock(), chain = fakeChain(clock, {firstSlot: 400_000}), storage = fakeStorage();
+  const {rows, tipSlot, timeOf} = weekOfRows(clock, chain);
+  const expected = new Map();
+  for (const item of rows) { const date = dayKey(timeOf(item.slot), 'UTC'); expected.set(date, (expected.get(date) || 0) + 1); }
+  const history = fakeHistory(clock, rows, {tipSlot});
+  const pool = fakeBlockTimes(clock, timeOf);
+  const options = {api: chain.api, history, blockTimes: pool, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, timeZone: 'UTC', storage, network: 'mainnet'};
+  const store = createTelemetry({...options, document: fakeDocument()});
+  store.start();
+  await clock.advance(20_000);
+  let daily = store.snapshot().daily;
+  assert.equal(rows.length, 112);
+  assert.ok(pool.asked.length <= 24, `${pool.asked.length} block times read for ${rows.length} transactions on ${expected.size} days`);
+  assert.equal(new Set(pool.asked).size, pool.asked.length, 'no block is asked for twice');
+  assert.equal(daily.unknownTimes, 0);
+  for (const day of daily.days.slice(0, -1)) assert.equal(day.count, expected.get(day.date) || 0, day.date);
+  // The archive ends 400 blocks below the live list: today may hold more, and the page says so.
+  assert.equal(daily.status, 'partial');
+  assert.equal(daily.incompleteDays, 1);
+  assert.equal(daily.days.at(-1).complete, false);
+  store.stop();
+  const saved = JSON.parse(storage.kept.get('xeris:explorer:day-counts:v1:mainnet'));
+  assert.equal(saved.timeZone, 'UTC');
+  assert.deepEqual(Object.keys(saved.days), daily.days.slice(0, -1).map(day => day.date), 'every finished day is kept, today is not');
+  assert.ok(Object.values(saved.days).every(day => Object.keys(day).join() === 'count,slot,time'));
+
+  // The next visit, with nothing else remembered: one page of the archive, and the block times around today only.
+  const later = fakeBlockTimes(clock, timeOf), again = fakeHistory(clock, rows, {tipSlot});
+  const second = createTelemetry({...options, history: again, blockTimes: later, document: fakeDocument()});
+  second.start();
+  await clock.advance(20_000);
+  daily = second.snapshot().daily;
+  assert.equal(again.calls.length, 1, 'the walk stops at the first row of a day already counted');
+  assert.ok(later.asked.length <= 3, 'block times read on the second visit: ' + later.asked.join(' '));
+  for (const day of daily.days.slice(0, -1)) assert.equal(day.count, expected.get(day.date) || 0, day.date);
+  assert.equal(daily.days.at(-1).count, store.snapshot().daily.days.at(-1).count);
+  second.stop();
+});
+
+test('rows that carry their time need no block read at all', async () => {
+  const clock = fakeClock(), chain = fakeChain(clock, {firstSlot: 400_000});
+  const {rows, tipSlot, timeOf} = weekOfRows(clock, chain);
+  const history = fakeHistory(clock, rows.map(item => ({...item, block_time_ms: timeOf(item.slot)})), {tipSlot});
+  const pool = fakeBlockTimes(clock, timeOf);
+  const store = createTelemetry({api: chain.api, history, blockTimes: pool, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document: fakeDocument(), timeZone: 'UTC'});
+  store.start();
+  await clock.advance(20_000);
+  assert.deepEqual(pool.asked, [], 'not even the archive\'s last block is read');
+  const liveTx = chain.blocks.slice(-100).reduce((sum, block) => sum + block.tx_count, 0);
+  assert.equal(store.snapshot().daily.total, rows.length + liveTx);
+  assert.equal(store.snapshot().daily.unknownTimes, 0);
+  store.stop();
+});
+
+test('block times for the daily chart are capped, a block that cannot be read is not asked for again, and nothing is read while hidden', async () => {
+  const clock = fakeClock(), chain = fakeChain(clock, {firstSlot: 400_000}), page = fakeDocument();
+  const {rows, tipSlot, timeOf} = weekOfRows(clock, chain, {perDay: 60, daysBack: 12});
+  const history = fakeHistory(clock, rows, {tipSlot});
+  // No block time can be read at all.
+  const pool = fakeBlockTimes(clock, timeOf, {fail: () => true});
+  const store = createTelemetry({api: chain.api, history, blockTimes: pool, now: clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document: page, timeZone: 'UTC'});
+  store.start();
+  await clock.advance(30_000);
+  assert.ok(pool.asked.length <= 40, 'one pass reads at most forty: ' + pool.asked.length);
+  const first = pool.asked.length;
+  let daily = store.snapshot().daily;
+  assert.equal(daily.status, 'partial', 'what could not be placed is said, not guessed');
+  assert.ok(daily.unknownTimes > 0);
+  // Five minutes later the chart is refreshed; the blocks that failed are left alone.
+  await clock.advance(300_000);
+  assert.equal(pool.asked.filter((slot, index) => pool.asked.indexOf(slot) !== index).length, 0, 'no failed block is asked for again within half an hour');
+  assert.ok(pool.asked.length <= first + 40);
+  // Hidden: the walk in progress stops and nothing more is read until the page is shown again.
+  page.setHidden(true);
+  const quiet = pool.asked.length, pages = history.calls.length;
+  await clock.advance(900_000);
+  assert.equal(pool.asked.length, quiet);
+  assert.equal(history.calls.length, pages);
+  store.stop();
+});
+
+test('kept day counts are used only when every part of the record checks out', () => {
+  const now = Date.UTC(2026, 10, 30, 12), key = 'k', options = {timeZone: 'UTC', today: '2026-11-30', oldest: '2026-11-17', now};
+  const good = {version: 1, timeZone: 'UTC', days: {
+    '2026-11-28': {count: 3, slot: 100, time: Date.UTC(2026, 10, 28, 23)},
+    '2026-11-29': {count: 0, slot: 180, time: Date.UTC(2026, 10, 29, 22)},
+    '2026-11-10': {count: 9, slot: 5, time: Date.UTC(2026, 10, 10, 9)}}};
+  const read = value => { const storage = fakeStorage(); storage.kept.set(key, typeof value === 'string' ? value : JSON.stringify(value)); return {out: readDayCounts(storage, key, options), storage}; };
+  const ok = read(good);
+  assert.deepEqual([...ok.out], [['2026-11-28', {count: 3, slot: 100, time: Date.UTC(2026, 10, 28, 23)}], ['2026-11-29', {count: 0, slot: 180, time: Date.UTC(2026, 10, 29, 22)}]],
+    'days older than the days shown are left out');
+  const edit = change => { const copy = structuredClone(good); change(copy); return copy; };
+  const bad = [
+    'not json', '[]', JSON.stringify({...good, version: 2}), JSON.stringify({...good, timeZone: 'Asia/Tokyo'}), JSON.stringify({...good, extra: 1}),
+    edit(copy => { copy.days['2026-11-30'] = {count: 1, slot: 200, time: now}; }),                       // today is never kept
+    edit(copy => { copy.days['2026-13-45'] = {count: 1, slot: 1, time: null}; }),
+    edit(copy => { copy.days['2026-11-29'].count = -1; }), edit(copy => { copy.days['2026-11-29'].count = 1.5; }), edit(copy => { copy.days['2026-11-29'].count = '4'; }),
+    edit(copy => { copy.days['2026-11-29'].more = true; }), edit(copy => { delete copy.days['2026-11-29'].time; }),
+    edit(copy => { copy.days['2026-11-29'].slot = 50; }),                                                // block numbers run backwards
+    edit(copy => { copy.days['2026-11-29'].time = Date.UTC(2026, 10, 30, 1); }),                         // a block from after that day
+    edit(copy => { copy.days['2026-11-29'].time = now + 86_400_000; }), edit(copy => { copy.days['2026-11-29'].slot = null; }),
+    edit(copy => { copy.days['2026-11-28'].time = 12; }), 'x'.repeat(9000),
+  ];
+  for (const value of bad) {
+    const {out, storage} = read(value);
+    assert.equal(out.size, 0, JSON.stringify(value).slice(0, 80));
+    assert.equal(storage.kept.has(key), false, 'a record that does not check out is removed');
+  }
+  assert.equal(readDayCounts(null, key, options).size, 0);
+  assert.equal(readDayCounts({getItem() { throw new Error('blocked'); }}, key, options).size, 0);
+  const storage = fakeStorage();
+  writeDayCounts(storage, key, 'UTC', ok.out);
+  assert.deepEqual([...readDayCounts(storage, key, options)], [...ok.out]);
+  writeDayCounts({setItem() { throw new Error('full'); }}, key, 'UTC', ok.out);
 });

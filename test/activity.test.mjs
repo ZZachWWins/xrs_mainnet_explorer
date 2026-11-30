@@ -98,6 +98,39 @@ test('a rate-limited source is paced, backed off and retried until every row has
   assert.equal(starts.length, 30);
 });
 
+test('a busy source that says when to come back is asked again then, while the other blocks are read', async () => {
+  let clock = 5_000_000, done = false; const reads = [], timers = [], busyUntil = new Map([[3, clock + 10_000], [7, clock + 10_000]]);
+  const sleep = ms => new Promise(resolve => { timers.push({at: clock + ms, resolve}); });
+  const times = createBlockTimes({now: () => clock, sleep, minIntervalMs: 120, concurrency: 2, readers: [async slot => {
+    reads.push({slot, at: clock});
+    if ((busyUntil.get(slot) ?? 0) > clock) throw Object.assign(new Error('busy'), {code: 'UNAVAILABLE', retryAfterMs: busyUntil.get(slot) - clock});
+    return 1_795_000_000_000 + slot;
+  }]});
+  const slots = Array.from({length: 10}, (_, i) => i + 1), started = clock;
+  const work = times.resolve(slots).then(() => { done = true; });
+  while (!done) { await tick(); if (timers.length) { timers.sort((a, b) => a.at - b.at); const next = timers.shift(); clock = Math.max(clock, next.at); next.resolve(); } }
+  await work;
+  assert.ok(slots.every(slot => times.get(slot) === 1_795_000_000_000 + slot), 'every block has its time after one call');
+  // The two refused blocks were read twice each: once at the start and once after the wait they were given.
+  for (const slot of [3, 7]) {
+    const mine = reads.filter(read => read.slot === slot);
+    assert.equal(mine.length, 2); assert.ok(mine[1].at >= busyUntil.get(slot));
+  }
+  // The other eight did not wait for them.
+  assert.ok(reads.filter(read => ![3, 7].includes(read.slot)).every(read => read.at - started < 2_000));
+  assert.equal(reads.length, 12);
+});
+
+test('a block that could not be read is left alone for a while, unless the caller asks for it again', async () => {
+  let clock = 1_000, online = false, reads = 0;
+  const times = createBlockTimes({now: () => clock, sleep: async ms => { clock += ms; }, minIntervalMs: 0, attempts: 1, retryMs: 20_000,
+    readers: [async slot => { reads++; if (!online) throw Object.assign(new Error('down'), {code: 'UNAVAILABLE'}); return 1_795_000_000_000 + slot; }]});
+  await times.resolve([9]); assert.equal(reads, 1); assert.equal(times.get(9), null);
+  online = true;
+  await times.resolve([9]); assert.equal(reads, 1, 'not asked again so soon');
+  await times.resolve([9], {force: true}); assert.equal(reads, 2); assert.equal(times.get(9), 1_795_000_000_009);
+});
+
 test('a block no source has is not retried in a loop, and does not slow the rest', async () => {
   let clock = 0; const reads = [], pauses = [];
   const missing = Object.assign(new Error('not indexed'), {code: 'NOT_INDEXED'});

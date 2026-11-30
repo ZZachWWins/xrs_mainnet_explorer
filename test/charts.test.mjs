@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createCharts, linearScale, niceCountTicks, niceSecondsTicks, niceNumberTicks, timeTicks, nearestIndex, keyStep, linePath, areaPath, barPath,
-  thinLine, lineLayout, laneLayout, barLayout, sparkLayout, shareLayout, formatNumber, formatDuration, formatPercent, formatTimeTick, CHART_TEXT} from '../src/charts.mjs';
+  thinLine, lineLayout, laneLayout, barLayout, sparkLayout, shareLayout, formatNumber, formatDuration, formatPercent, formatTimeTick, seriesSlot, seriesClass, CHART_TEXT} from '../src/charts.mjs';
 
 const T0 = Date.UTC(2026, 10, 30, 17, 0, 0);
 const utc = () => 0;
@@ -345,8 +345,10 @@ test('the frame swaps the chart for a table of the same rows, newest 50 at most'
   assert.deepEqual(nodes(one(table, node => node.type === 'thead'), node => node.type === 'th').map(th => [text(th), th.props.scope]), [['Block', 'col'], ['Block time', 'col']]);
   const body = nodes(one(table, node => node.type === 'tbody'), node => node.type === 'tr');
   assert.equal(body.length, 50); assert.equal(text(body[0].children[0]), '1000'); assert.equal(body[0].children[0].props.scope, 'row');
-  assert.equal(text(one(tree, cls('chart-table-note'))), 'Showing the newest 50 rows. 70 older rows are left out.');
-  assert.deepEqual(nodes(one(tree, cls('chart-table-note')), cls('chart-num')).map(text), ['50', '70']);
+  // One sentence in one text, numbers included, so one pattern translates it.
+  assert.deepEqual(one(tree, cls('chart-table-note')).children, ['Showing the newest 50 of 120 rows; older rows are left out.']);
+  const thousands = render(kit.ChartFrame, {...props, table: {...props.table, total: 12_345}});
+  assert.equal(text(one(thousands, cls('chart-table-note'))), 'Showing the newest 50 of 12,345 rows; older rows are left out.');
   const small = render(kit.ChartFrame, {...props, table: {...props.table, rows: rows.slice(0, 3)}});
   assert.equal(nodes(small, cls('chart-table-note')).length, 0);
   assert.equal(nodes(render(kit.ChartFrame, {title: 'Plain', children: 'x'}), cls('chart-toggle')).length, 0);
@@ -359,10 +361,18 @@ test('every word goes through t(), and numbers are formatted in the given langua
   const frame = render(kit.ChartFrame, {title: 'Block time', ranges: [{key: 'a', label: 'Last 100 blocks'}], range: 'a', table: {caption: 'Rows', columns: [{key: 'a', label: 'Block'}], rows: []}});
   assert.equal(text(one(frame, cls('chart-toggle'))), '«Show table»');
   const line = render(kit.LineChart, {points: blockPoints(), width: 400, yAxis: 'seconds', average: 4.4, label: 'Block time'});
-  assert.match(text(one(line, cls('chart-ref-label'))), /^«Average» 4,4 Sek\.$/);
+  // The reference line's label and value are one text: "Average 4,4 Sek." is what a pattern sees.
+  assert.deepEqual(one(line, cls('chart-ref-label')).children, ['«Average 4,4 Sek.»']);
   assert.equal(one(line, cls('chart-plot')).props['aria-label'], '«Block time»');
-  for (const word of ['Block time', 'Last 100 blocks', 'Range', 'Show table', 'Average', CHART_TEXT[9]]) assert.ok(seen.has(word), word);
-  for (const word of seen) assert.ok(CHART_TEXT.includes(word) || ['Block time', 'Last 100 blocks', 'Rows', 'Block'].includes(word), word);
+  const hint = CHART_TEXT.find(value => value.startsWith('Use the left and right arrow keys'));
+  for (const word of ['Block time', 'Last 100 blocks', 'Range', 'Show table', 'Average 4,4 Sek.', hint]) assert.ok(seen.has(word), word);
+  for (const word of seen) assert.ok(CHART_TEXT.includes(word) || ['Block time', 'Last 100 blocks', 'Rows', 'Block', 'Average 4,4 Sek.'].includes(word), word);
+  // The table note in German digits, as one text handed to t().
+  const rows = Array.from({length: 1300}, (_, index) => ({key: index, a: String(index)}));
+  const table = render(kit.ChartFrame, {title: 'Block time', table: {caption: 'Rows', columns: [{key: 'a', label: 'Block'}], rows}});
+  one(table, cls('chart-toggle')).props.onClick();
+  assert.equal(text(one(render(kit.ChartFrame, {title: 'Block time', table: {caption: 'Rows', columns: [{key: 'a', label: 'Block'}], rows}}), cls('chart-table-note'))),
+    '«Showing the newest 50 of 1.300 rows; older rows are left out.»');
 });
 
 test('the width follows the container through a ResizeObserver', () => {
@@ -433,4 +443,89 @@ test('a legend item can be keyed with the marker it names, beside a line key', (
   const dot = one(tree, cls('chart-key-dot'));
   assert.equal(dot.type, 'svg');
   assert.equal(one(dot, node => node.type === 'circle').props.className, 'chart-marker chart-s1');
+});
+
+test('the chosen point stays on its block as new ones arrive, and is dropped when that block leaves', () => {
+  const {kit, render} = harness();
+  const block = index => ({key: 100 + index, x: T0 + index * 3000, y: 3 + index, slot: 100 + index});
+  const props = points => ({points, width: 400, yAxis: 'seconds', label: 'Block time', tooltip: point => [{value: String(point.slot), label: 'Block'}]});
+  let tree = render(kit.LineChart, props([0, 1, 2].map(block)));
+  one(tree, cls('chart-plot')).props.onKeyDown(key('End'));
+  tree = render(kit.LineChart, props([0, 1, 2].map(block)));
+  assert.equal(text(one(tree, cls('chart-tip-value'))), '102');
+  // A new block arrives and the oldest leaves: the tooltip is still block 102, now second to last.
+  tree = render(kit.LineChart, props([1, 2, 3].map(block)));
+  assert.equal(text(one(tree, cls('chart-tip-value'))), '102');
+  one(tree, cls('chart-plot')).props.onKeyDown(key('ArrowRight'));
+  tree = render(kit.LineChart, props([1, 2, 3].map(block)));
+  assert.equal(text(one(tree, cls('chart-tip-value'))), '103', 'the arrow keys go on from where the choice is now');
+  // The chosen block is gone from the chart: nothing is chosen, rather than whatever took its place.
+  tree = render(kit.LineChart, props([4, 5, 6].map(block)));
+  assert.equal(nodes(tree, cls('chart-tip')).length, 0);
+  assert.equal(nodes(tree, cls('chart-crosshair')).length, 0);
+
+  // The same in the lanes, where Enter opens the chosen block: it must be the block the reader chose.
+  const lanes = harness(), opened = [];
+  const event = index => ({key: 200 + index, x: T0 + index * 3000, lane: index % 2 ? 'b' : 'a', slot: 200 + index});
+  const laneProps = events => ({lanes: [{id: 'a', label: 'A'}, {id: 'b', label: 'B'}], events, width: 500, label: 'Blocks', onActivate: item => opened.push(item.slot)});
+  tree = lanes.render(lanes.kit.LaneChart, laneProps([0, 1, 2, 3].map(event)));
+  one(tree, cls('chart-plot')).props.onKeyDown(key('End'));
+  tree = lanes.render(lanes.kit.LaneChart, laneProps([2, 3, 4, 5].map(event)));
+  one(tree, cls('chart-plot')).props.onKeyDown(key('Enter'));
+  assert.deepEqual(opened, [203]);
+  // Points without a key are told apart by their time.
+  const plain = harness(), at = index => ({x: T0 + index * 3000, y: index});
+  tree = plain.render(plain.kit.LineChart, {points: [0, 1, 2].map(at), width: 400});
+  one(tree, cls('chart-plot')).props.onKeyDown(key('End'));
+  tree = plain.render(plain.kit.LineChart, {points: [1, 2, 3].map(at), width: 400});
+  assert.equal(Number(one(tree, cls('chart-crosshair')).props.x1), Math.round(lineLayout([1, 2, 3].map(at), {width: 400, offsetMs: utc}).xs[1] * 10) / 10);
+});
+
+test('a fifth series never borrows the first color: lanes, shares and keys past the colors are muted and named', () => {
+  assert.deepEqual([0, 1, 2, 3].map(index => seriesSlot(index, 4)), [0, 1, 2, 3]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(index => seriesSlot(index, 6)), [0, 1, 2, null, null, null]);
+  assert.deepEqual([0, 3, 4].map(index => seriesClass(index, 5)), ['chart-s1', 'chart-muted', 'chart-muted']);
+  assert.equal(seriesClass(3, 4), 'chart-s4'); assert.equal(seriesClass(-1, 4), 'chart-muted'); assert.equal(seriesSlot(1.5, 3), null);
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const lanes = ids.map(id => ({id, label: 'Validator ' + id.toUpperCase()}));
+  const events = ids.map((id, index) => ({x: T0 + index * 3000, lane: id}));
+  const layout = laneLayout(lanes, events, {width: 600, offsetMs: utc});
+  assert.deepEqual(layout.lanes.map(lane => lane.slot), [0, 1, 2, null, null]);
+  assert.deepEqual(layout.ticks.map(tick => tick.slot), [0, 1, 2, null, null]);
+  const {kit, render} = harness();
+  let tree = render(kit.LaneChart, {lanes, events, width: 600, label: 'Blocks by validator'});
+  assert.deepEqual(nodes(tree, cls('chart-lane-key')).map(node => node.props.className.split(' ')[1]), ['chart-s1', 'chart-s2', 'chart-s3', 'chart-muted', 'chart-muted']);
+  assert.deepEqual(nodes(tree, cls('chart-tick-mark')).map(node => node.props.className.split(' ')[1]), ['chart-s1', 'chart-s2', 'chart-s3', 'chart-muted', 'chart-muted']);
+  assert.deepEqual(nodes(tree, cls('chart-lane-label')).map(text), lanes.map(lane => lane.label), 'every lane keeps its name');
+  one(tree, cls('chart-plot')).props.onKeyDown(key('End'));
+  tree = render(kit.LaneChart, {lanes, events, width: 600, label: 'Blocks by validator'});
+  assert.equal(one(one(tree, cls('chart-tip')), cls('chart-key-line')).props.className, 'chart-key-line chart-muted');
+  // The share bar folds the same lanes the lane chart mutes, so a validator's color is the same in both.
+  const share = harness();
+  const bar = share.render(share.kit.ShareBar, {shares: ids.map((id, index) => ({key: id, label: 'Validator ' + id.toUpperCase(), value: [1, 2, 3, 40, 5][index]})), width: 500});
+  assert.deepEqual(nodes(bar, cls('chart-legend-item')).map(item => [text(one(item, cls('chart-legend-label'))), one(item, cls('chart-key-box')).props.className.split(' ')[1]]),
+    [['Validator A', 'chart-s1'], ['Validator B', 'chart-s2'], ['Validator C', 'chart-s3'], ['Other', 'chart-muted']]);
+  assert.equal(text(nodes(bar, cls('chart-legend-value')).at(-1)), '45');
+  // Four still get four colors.
+  assert.deepEqual(laneLayout(lanes.slice(0, 4), events, {width: 600}).lanes.map(lane => lane.slot), [0, 1, 2, 3]);
+});
+
+test('what a screen reader hears is whole: each hint sentence is its own text, and the spoken point is left as composed', () => {
+  const {kit, render} = harness({t: value => value === '39 blocks' ? '39 Blöcke' : value === 'Block' ? 'Blok' : value});
+  const props = {lanes: [{id: 'a', label: 'A'}], events: [{x: T0, lane: 'a', slot: 7}], width: 500, label: 'Blocks', onActivate() {}, tooltip: item => [{value: String(item.slot), label: 'Block'}]};
+  let tree = render(kit.LaneChart, props);
+  const hint = one(tree, node => node.props.id && /^chart-hint/.test(node.props.id));
+  assert.deepEqual(nodes(hint, node => node.type === 'span' && node !== hint).map(node => node.children),
+    [['Use the left and right arrow keys to move between points. Press Escape to clear.'], ['Press Enter to open the selected one.']]);
+  one(tree, cls('chart-plot')).props.onKeyDown(key('Home'));
+  tree = render(kit.LaneChart, props);
+  const live = one(tree, node => node.props['aria-live'] === 'polite');
+  assert.equal(live.props.translate, 'no');
+  assert.match(text(live), /, 7 Blok$/);
+  // A value with a word in it ("39 blocks") is translated in the tooltip and in what is spoken.
+  const share = render(kit.ShareBar, {shares: [{key: 'a', label: 'A', value: 39}, {key: 'b', label: 'B', value: 61}], width: 400, formatValue: value => value + ' blocks'});
+  one(share, cls('chart-plot')).props.onKeyDown(key('Home'));
+  const chosen = render(kit.ShareBar, {shares: [{key: 'a', label: 'A', value: 39}, {key: 'b', label: 'B', value: 61}], width: 400, formatValue: value => value + ' blocks'});
+  assert.deepEqual(nodes(chosen, cls('chart-tip-value')).map(text), ['39%', '39 Blöcke']);
+  assert.equal(text(one(chosen, node => node.props['aria-live'] === 'polite')), 'A, 39%, 39 Blöcke');
 });

@@ -59,14 +59,16 @@ const NETWORK_PAGE_WAIT_MS = 10_000;
 /**
  * A route whose page arrives later. `load()` resolves to the page component. Until then a
  * short loading line is shown; if loading fails, or the page throws while it renders, the
- * route shows `Fallback` (the compiled view) instead, so the explorer keeps working.
+ * route shows `Fallback` (the compiled view) instead, so the explorer keeps working. A failed
+ * load is not final: that visit to the page keeps the compiled view, and the next one tries again.
  */
 export function lazyRoute(React, load) {
   const h = React.createElement;
-  let settled = null, pending = null;
+  let page = null, pending = null;
+  // Resolves to whether the page is there. After a failure nothing is remembered, so the next call loads afresh.
   const begin = () => pending ??= Promise.resolve().then(load).then(
-    Page => { settled = typeof Page === 'function' ? {Page} : {failed: true}; },
-    () => { settled = {failed: true}; });
+    Page => { if (typeof Page === 'function') { page = Page; return true; } pending = null; return false; },
+    () => { pending = null; return false; });
   const Base = typeof React.Component === 'function' ? React.Component : null;
   // Catches a throw anywhere in the page and shows the compiled view in its place.
   const Guard = Base ? class NetworkGuard extends Base {
@@ -76,18 +78,20 @@ export function lazyRoute(React, load) {
     render() { return this.state.failed ? (this.props.Fallback ? h(this.props.Fallback) : null) : this.props.children; }
   } : null;
   function Route(props) {
+    // What this visit ended up with: the compiled view once its own load failed, whatever a later load does.
+    const [failed, setFailed] = React.useState(false);
     const [, repaint] = React.useState(0);
     React.useEffect(() => {
-      if (settled) return undefined;
+      if (page) return undefined;
       let alive = true;
-      begin().then(() => { if (alive) repaint(value => value + 1); });
+      begin().then(arrived => { if (!alive) return; if (!arrived) setFailed(true); repaint(value => value + 1); });
       return () => { alive = false; };
     }, []);
     const Fallback = props?.Fallback ?? null;
-    if (settled?.failed) return Fallback ? h(Fallback) : null;
-    if (!settled) return h('main', {className: 'network', 'aria-busy': 'true'},
+    if (failed) return Fallback ? h(Fallback) : null;
+    if (!page) return h('main', {className: 'network', 'aria-busy': 'true'},
       h('div', {className: 'view-loading', role: 'status'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), h('span', null, 'Loading the network page…')));
-    return Guard ? h(Guard, {Fallback}, h(settled.Page, props)) : h(settled.Page, props);
+    return Guard ? h(Guard, {Fallback}, h(page, props)) : h(page, props);
   }
   Route.preload = begin;
   Route.Guard = Guard;
@@ -320,7 +324,7 @@ if (network) {
   const loadNetworkModule = () => networkModule ??= withDeadline(importModule('./network-views.mjs'), NETWORK_PAGE_WAIT_MS, timers)
     .catch(error => { networkModule = null; throw error; });
   window.XerisExplorerNetwork = (React, Link, useNavigate) => lazyRoute(React, () => loadNetworkModule()
-    .then(({createNetworkViews}) => createNetworkViews(React, Link, useNavigate, {api, history: historyClient, blockTimes, kit: kitFor(React), network})));
+    .then(({createNetworkViews}) => createNetworkViews(React, Link, useNavigate, {api, history: historyClient, blockTimes, kit: kitFor(React), network, storage: timeStorage})));
   if (startupViewName(location.pathname) === 'statistics') void loadNetworkModule().catch(() => { /* the route shows the compiled view */ });
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);

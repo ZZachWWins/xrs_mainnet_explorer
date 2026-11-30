@@ -5,13 +5,18 @@
 // first time a reader opens the view, so no other page pays for it.
 import {walletInsights, xrsNumber, firstDayOfWeek} from './wallet-insights.mjs';
 import {createCharts, lineLayout, linearScale, niceNumberTicks, keyStep, barPath, formatNumber, formatPercent, formatTimeTick, textWidth, localOffset} from './charts.mjs';
-import {formatDateTime, formatUTC, isoTime} from './chain-time.mjs';
+import {formatDateTime, formatUTC} from './chain-time.mjs';
 import {formatRawXrs, shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
 
 /** The charts read at most this many of a wallet's newest transactions. */
 export const CHART_ROW_CAP = 1000;
-const DAY = 86_400_000, MAX_BARS = 92, TIME_RETRIES = 3, TIME_RETRY_MS = 2500, LATE_RETRIES = 8, LATE_RETRY_MS = 10_000;
+/**
+ * The limit when the transactions do not say when they happened. The time of each one then
+ * comes from its block, one read per block, so fewer of them are used.
+ */
+export const UNTIMED_ROW_CAP = 300;
+const DAY = 86_400_000, MAX_BARS = 92, TIME_RETRIES = 3, TIME_RETRY_MS = 2500, LATE_RETRIES = 4, LATE_RETRY_MS = 12_000;
 // The calendar always shows the same span, three months, so a young wallet is neither two lonely
 // columns nor a wide grid of empty days.
 const CALENDAR_DAYS = 91;
@@ -23,6 +28,19 @@ const unsigned = raw => typeof raw === 'string' && raw.startsWith('-') ? raw.sli
 const negative = raw => typeof raw === 'string' && raw.startsWith('-');
 const isZero = raw => typeof raw !== 'string' || /^-?0+$/.test(raw);
 const plotted = raw => xrsNumber(unsigned(raw)) ?? 0;
+const timed = row => row.timestamp !== null && row.timestamp !== undefined;
+// How many block times may still be missing when the charts are first drawn: a few, never most.
+const enoughMissing = total => Math.min(10, Math.floor(total * 0.05));
+
+/**
+ * How many of a wallet's newest transactions the charts use, decided from the first page of
+ * its history: CHART_ROW_CAP when the rows carry their own time, UNTIMED_ROW_CAP when most
+ * of them do not (a few newer rows from the live node may carry one while the rest do not).
+ */
+export function chartRowCap(rows) {
+  const list = Array.isArray(rows) ? rows.filter(row => row && typeof row === 'object') : [];
+  return list.length && list.filter(row => !timed(row)).length * 2 > list.length ? UNTIMED_ROW_CAP : CHART_ROW_CAP;
+}
 
 /** The range a wallet opens on: all of it while it is under 30 days old, otherwise the last 30 days. */
 export function defaultRange(firstTime, now) {
@@ -173,16 +191,20 @@ export function calendarStep(key, active, cells) {
   return found < 0 ? at : found;
 }
 
-/** Every English string this view can show, for the page translator's catalog. */
+/**
+ * Every fixed English string this view can show, for the page translator's catalog. A phrase
+ * with a number or a date in it ("6 days", "Since Nov 26, 2026") is one text on the page and is
+ * answered by a pattern in the catalog; only its form for exactly one is listed here.
+ */
 export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '90 days', 'All', 'Transactions', 'Active for', 'Days active', 'Longest streak',
-  'day', 'days', 'Since', 'received', 'sent', 'Balance', 'XRS balance after each transfer.', 'Change', 'Balance over time',
+  '1 day', 'Balance', 'XRS balance after each transfer.', 'Change', 'Balance over time',
   'Balance after each transfer, newest first', 'Time', 'Change (XRS)', 'Balance (XRS)', 'Start of this range',
   'XRS in and out', 'Received above the line and sent below it, for each day.', 'Each bar covers more than one day.', 'Received', 'Sent', 'Net',
-  'transaction', 'transactions', 'XRS received and sent for each day', 'XRS received and sent for each day, newest first', 'Day', 'Received (XRS)', 'Sent (XRS)', 'Net (XRS)',
-  'Received from', 'Sent to', 'transfer', 'transfers', 'Others', 'Nothing received in this range.', 'Nothing sent in this range.',
-  'Activity by day', 'Transactions on each day over the last three months.', 'Transactions on each day', 'Transactions on each active day, newest first', 'Fewer', 'More', 'Busiest day',
+  '1 transaction', 'XRS received and sent for each day', 'XRS received and sent for each day, newest first', 'Day', 'Received (XRS)', 'Sent (XRS)', 'Net (XRS)',
+  'Received from', 'Sent to', '1 transfer', 'Others', 'Nothing received in this range.', 'Nothing sent in this range.',
+  'Activity by day', 'Transactions on each day over the last three months.', 'Transactions on each day', 'Transactions on each active day, newest first', 'Fewer', 'More', 'Busiest day: 1 transaction',
   'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Use the arrow keys to move between days. Press Escape to clear.',
-  'Loading the full history…', 'These charts use the newest 1,000 transactions.', 'This wallet has no transactions',
+  'Loading the full history…', 'Loading the full history: 1 transaction so far', 'This wallet has no transactions',
   'Charts need this wallet’s full history, which is still updating.', 'Charts could not be loaded', 'The network could not be reached.', 'Try again',
   '1 has a block number but no time yet.', 'No transactions in this range.']);
 
@@ -206,7 +228,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
   const charts = createCharts(React, {t: say, locale: lang, ResizeObserver: Observer, now, timeZone});
   const fiat = (raw, props = {}) => typeof K.Fiat === 'function' ? h(K.Fiat, {raw: unsigned(raw), ...props}) : null;
   const tag = address => typeof K.NameTag === 'function' ? h(K.NameTag, {address}) : null;
-  // Numbers are their own elements and are never handed to the page translator.
+  // A figure that stands alone is its own element and is never handed to the page translator.
   const figure = (text, props = {}) => h('span', {translate: 'no', ...props, className: 'wallet-num' + (props.className ? ' ' + props.className : '')}, text);
   const whole = value => Number.isSafeInteger(value) ? localCount(value) : '—';
   // The exact amount, every digit, written the reader's way.
@@ -216,7 +238,11 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
   const dated = (ms, options) => attempt(() => new Intl.DateTimeFormat(lang(), {...options, ...(timeZone ? {timeZone} : {})}).format(new Date(ms)), '—');
   const dayName = ms => dated(ms, {year: 'numeric', month: 'short', day: 'numeric'});
   const shortDay = ms => formatTimeTick(ms, DAY, {locale: lang(), timeZone});
-  const plural = (value, one, many) => value === 1 ? one : many;
+  // A count and its word are one sentence in one text, so each language can order and inflect
+  // it as it needs. Exactly one is a string of its own; any other count is written into the plural.
+  const daysText = value => !Number.isSafeInteger(value) ? '—' : value === 1 ? say('1 day') : say(`${whole(value)} days`);
+  const transfersText = value => value === 1 ? say('1 transfer') : say(`${whole(value)} transfers`);
+  const transactionsText = value => value === 1 ? say('1 transaction') : say(`${whole(value)} transactions`);
   // A share too small to round to a tenth of a percent is still more than nothing.
   const shareText = party => party.share < 0.001 && !isZero(party.totalRaw) ? '<' + formatPercent(0.001, {locale: lang(), digits: 1})
     : formatPercent(party.share, {locale: lang(), digits: party.share > 0 && party.share < 0.1 ? 1 : 0});
@@ -252,18 +278,19 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     return [ref, Math.round(clamp(measured ?? 640, 220, 4000))];
   }
 
-  // One tooltip: the value leads, its name follows. Hidden from screen readers, which
-  // hear the same rows from the live region beside it.
+  // One tooltip: the value leads, its name follows. A row that is a whole phrase ("26 transactions")
+  // is one text. Hidden from screen readers, which hear the same rows from the live region beside it.
   function tooltip(title, rows, x, width) {
     const toLeft = x > width / 2;
     return h('div', {className: 'chart-tip' + (toLeft ? ' is-left' : ''), 'aria-hidden': 'true', style: toLeft ? {right: Math.round(width - x + 12) + 'px'} : {left: Math.round(x + 12) + 'px'}},
       title ? h('div', {className: 'chart-tip-title'}, title) : null,
       ...rows.map((row, index) => h('div', {key: index, className: 'chart-tip-row'},
         Number.isInteger(row.series) ? h('span', {className: 'chart-key-box chart-s' + (row.series + 1), 'aria-hidden': 'true'}) : null,
-        h('strong', {className: 'chart-tip-value', translate: 'no'}, row.value), row.extra || null,
-        row.label ? h('span', {className: 'chart-tip-label'}, say(row.label)) : null)));
+        ...(row.phrase ? [h('strong', {className: 'chart-tip-value'}, row.phrase)] : [
+          h('strong', {className: 'chart-tip-value', translate: 'no'}, row.value), row.extra || null,
+          row.label ? h('span', {className: 'chart-tip-label'}, say(row.label)) : null]))));
   }
-  const spoken = (title, rows) => [title, ...rows.map(row => row.label ? row.value + ' ' + say(row.label) : row.value)].filter(Boolean).join(', ');
+  const spoken = (title, rows) => [title, ...rows.map(row => row.phrase || (row.label ? row.value + ' ' + say(row.label) : row.value))].filter(Boolean).join(', ');
 
   // Pointer and keyboard for one plot: it is a single tab stop, the pointer or the keys
   // choose a mark, Escape and leaving the plot clear it.
@@ -284,7 +311,8 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
   function shell({holder, className, events, layout, active, title, rows, x, children, hintId, hint, after = null}) {
     return h('div', {ref: holder, className: 'chart ' + className},
       h('div', {className: 'chart-plot' + (active >= 0 ? ' has-active' : ''), ...events},
-        h('svg', {className: 'chart-svg', width: '100%', height: layout.height, viewBox: `0 0 ${layout.width} ${layout.height}`, 'aria-hidden': 'true', focusable: 'false'}, ...children),
+        // A drawing holds figures and dates only, each written for the reader already.
+        h('svg', {className: 'chart-svg', width: '100%', height: layout.height, viewBox: `0 0 ${layout.width} ${layout.height}`, 'aria-hidden': 'true', focusable: 'false', translate: 'no'}, ...children),
         active >= 0 ? tooltip(title, rows, x, layout.width) : null,
         h('span', {className: 'chart-sr', 'aria-live': 'polite'}, active >= 0 ? spoken(title, rows) : '')),
       h('span', {id: hintId, className: 'chart-sr'}, say(hint)), after);
@@ -333,7 +361,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
       {value: exact(group.inRaw), extra: fiat(group.inRaw, {className: 'fiat-secondary'}), label: 'Received', series: 0},
       {value: exact(group.outRaw), extra: fiat(group.outRaw, {className: 'fiat-secondary'}), label: 'Sent', series: 1},
       {value: signed(group.netRaw), label: 'Net'},
-      {value: whole(group.count), label: plural(group.count, 'transaction', 'transactions')}];
+      {phrase: transactionsText(group.count)}];
     const events = handlers({count: groups.length, active: at, setActive, label: 'XRS received and sent for each day', hintId, width: layout.width,
       indexAt: x => clamp(Math.floor((x - layout.plot.left) / layout.slot), 0, groups.length - 1), step: (key, current) => keyStep(key, current, groups.length)});
     return shell({holder, className: 'chart-bars wallet-flow', events, layout, active: at, title: group ? groupName(group) : '', rows,
@@ -368,7 +396,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         h('div', {className: 'wallet-party-share'},
           h('span', {className: 'wallet-party-track', 'aria-hidden': 'true'}, h('span', {className: 'wallet-party-bar chart-s' + (series + 1), style: {width: clamp(party.share * 100, isZero(party.totalRaw) ? 0 : 1.5, 100) + '%'}})),
           figure(shareText(party), {className: 'wallet-party-percent'}),
-          h('span', {className: 'wallet-party-count'}, figure(whole(party.transfers)), ' ', h('span', null, say(plural(party.transfers, 'transfer', 'transfers')))))))));
+          h('span', {className: 'wallet-party-count'}, transfersText(party.transfers)))))));
   }
 
   /* ---- Activity by day -------------------------------------------------------- */
@@ -379,7 +407,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     const {cells} = layout, at = active < cells.length ? active : -1, cell = cells[at];
     const noon = day => attempt(() => Date.parse(day + 'T12:00:00Z'), 0);
     const utcDay = (day, options) => attempt(() => new Intl.DateTimeFormat(lang(), {...options, timeZone: 'UTC'}).format(new Date(noon(day))), day);
-    const rows = cell ? [{value: whole(cell.count), label: plural(cell.count, 'transaction', 'transactions')}] : [];
+    const rows = cell ? [{phrase: transactionsText(cell.count)}] : [];
     const title = cell ? utcDay(cell.day, {weekday: 'short', year: 'numeric', month: 'short', day: 'numeric'}) : '';
     const reach = layout.size + layout.gap;
     const events = handlers({count: cells.length, active: at, setActive, label: 'Transactions on each day', hintId, width: layout.width,
@@ -391,7 +419,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     const drawing = {width: Math.max(layout.width, 1), height: layout.height};
     return h('div', {ref: holder, className: 'chart wallet-calendar'},
       h('div', {className: 'chart-plot wallet-calendar-plot' + (at >= 0 ? ' has-active' : ''), style: {width: drawing.width + 'px', maxWidth: '100%'}, ...events},
-        h('svg', {className: 'chart-svg', width: drawing.width, height: drawing.height, viewBox: `0 0 ${drawing.width} ${drawing.height}`, 'aria-hidden': 'true', focusable: 'false'},
+        h('svg', {className: 'chart-svg', width: drawing.width, height: drawing.height, viewBox: `0 0 ${drawing.width} ${drawing.height}`, 'aria-hidden': 'true', focusable: 'false', translate: 'no'},
           ...layout.months.map(month => h('text', {key: 'm' + month.day, className: 'chart-tick', x: month.x, y: 12}, utcDay(month.day, {month: 'short'}))),
           ...weekdays.map(day => h('text', {key: 'w' + day.row, className: 'chart-tick', x: 0, y: layout.top + day.row * reach + layout.size / 2, dy: '0.32em'}, day.text)),
           ...cells.map((item, index) => h('rect', {key: item.day, className: 'wallet-day is-level-' + item.level + (index === at ? ' is-active' : ''),
@@ -403,8 +431,8 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         h('span', null, say('Fewer')),
         h('span', {className: 'wallet-calendar-scale', 'aria-hidden': 'true'}, ...[0, 1, 2, 3, 4].map(level => h('span', {key: level, className: 'wallet-day-key is-level-' + level}))),
         h('span', null, say('More')),
-        layout.max > 0 ? h('span', {className: 'wallet-calendar-busiest'}, h('span', null, say('Busiest day')), ' ', figure(whole(layout.max)), ' ',
-          h('span', null, say(plural(layout.max, 'transaction', 'transactions')))) : null));
+        layout.max > 0 ? h('span', {className: 'wallet-calendar-busiest'},
+          layout.max === 1 ? say('Busiest day: 1 transaction') : say(`Busiest day: ${whole(layout.max)} transactions`)) : null));
   }
   const calendarTable = calendar => {
     const days = (Array.isArray(calendar?.weeks) ? calendar.weeks : []).flat().filter(day => day && day.inRange === true && day.count > 0).reverse();
@@ -417,7 +445,6 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
   /* ---- The view --------------------------------------------------------------- */
 
   const fact = (label, value, note = null) => h('div', null, h('dt', null, say(label)), h('dd', null, value), note && h('dd', {className: 'activity-fact-note'}, note));
-  const daysText = value => [figure(whole(value)), ' ', h('span', {key: 'unit'}, say(plural(value, 'day', 'days')))];
 
   function WalletCharts({address}) {
     const [retry, setRetry] = React.useState(0);
@@ -426,31 +453,45 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     const [choice, setChoice] = React.useState({key: null, range: null});
     const key = address + ':' + retry, current = data.key === key ? data : {status: 'loading', key};
 
-    // The wallet's whole history (newest thousand at most), then the time of every block it touches.
+    // The wallet's history, as far as the row limit goes, then the time of every block it touches.
     React.useEffect(() => {
       let active = true, timer = null;
       setProgress({step: 'rows', loaded: 0});
       (async () => {
-        const result = await collect(feedFor(address), {cap: CHART_ROW_CAP, active: () => active, onProgress: loaded => { if (active) setProgress({step: 'rows', loaded}); }});
+        // The first page says which history this is and whether its rows say when they happened.
+        // The feed keeps it, so the walk below does not read it a second time.
+        const feed = feedFor(address), first = await feed.page(0);
+        if (!active) return;
+        // Recent rows from the live node are not a history, so nothing more is read for them.
+        if (first?.mode !== 'archive') {
+          setData({status: 'ready', key, rows: [], capped: false, mode: 'live', slots: 0, cap: CHART_ROW_CAP});
+          setProgress({step: 'done'});
+          return;
+        }
+        const cap = chartRowCap(first.rows);
+        const result = await collect(feed, {cap, active: () => active, onProgress: loaded => { if (active) setProgress({step: 'rows', loaded}); }});
         if (!active || result.cancelled) return;
-        for (const row of result.rows) if (row.timestamp !== null && row.timestamp !== undefined) attempt(() => times.remember(row.slot, row.timestamp));
+        for (const row of result.rows) if (row && timed(row)) attempt(() => times.remember(row.slot, row.timestamp));
         const slots = [...new Set(result.rows.map(row => row.slot).filter(slot => Number.isSafeInteger(slot)))];
         const known = () => slots.filter(slot => times.get(slot) !== null).length;
-        setData({status: 'ready', key, rows: result.rows, capped: result.capped === true, mode: result.mode, slots: slots.length});
+        setData({status: 'ready', key, rows: result.rows, capped: result.capped === true, mode: result.mode, slots: slots.length, cap});
         let attempts = 0;
         const read = () => {
           setProgress({step: 'times', known: known(), total: slots.length});
-          return times.resolve(slots, {active: () => active, onProgress: () => { if (active) { setProgress({step: 'times', known: known(), total: slots.length}); setStamp(value => value + 1); } }}).then(() => {
+          // The first read waits for a busy source itself; a later one asks again for what is still missing.
+          return times.resolve(slots, {active: () => active, force: attempts > 0, onProgress: () => { if (active) { setProgress({step: 'times', known: known(), total: slots.length}); setStamp(value => value + 1); } }}).then(() => {
             if (!active) return;
             setStamp(value => value + 1);
-            // A block time that could not be read is tried again a few times before the charts go ahead without it,
-            // and then quietly now and then: when it arrives the charts are drawn again with it.
-            if (known() < slots.length && ++attempts < TIME_RETRIES) { timer = wait(read, TIME_RETRY_MS * attempts); return; }
+            // The charts are drawn as soon as nearly every block time is known. When many are missing the read is
+            // tried again first. The few still missing are read quietly now and then, and the charts are drawn
+            // again when one arrives.
+            const missing = slots.length - known();
+            if (missing > enoughMissing(slots.length) && ++attempts < TIME_RETRIES) { timer = wait(read, TIME_RETRY_MS * attempts); return; }
             setProgress({step: 'done'});
-            if (known() < slots.length && attempts < TIME_RETRIES + LATE_RETRIES) timer = wait(() => { attempts++; late(); }, LATE_RETRY_MS);
+            if (missing > 0 && attempts < TIME_RETRIES + LATE_RETRIES) timer = wait(() => { attempts++; late(); }, LATE_RETRY_MS);
           });
         };
-        const late = () => times.resolve(slots, {active: () => active}).then(() => {
+        const late = () => times.resolve(slots, {active: () => active, force: true}).then(() => {
           if (!active) return;
           setStamp(value => value + 1);
           if (known() < slots.length && attempts < TIME_RETRIES + LATE_RETRIES) timer = wait(() => { attempts++; late(); }, LATE_RETRY_MS);
@@ -487,8 +528,9 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
       h('h3', null, say('Charts could not be loaded')), h('p', null, say('The network could not be reached.')),
       h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, say('Try again'))));
     if (!settled) return h('div', {className: 'wallet-charts', 'aria-busy': true}, h('p', {className: 'wallet-charts-progress', role: 'status', 'aria-live': 'polite'}, spinner(),
-      h('span', null, !ready ? (progress.loaded ? `Loading the full history: ${whole(progress.loaded)} transactions so far` : say('Loading the full history…'))
-        : `Reading block times: ${whole(progress.known ?? 0)} of ${whole(progress.total ?? current.slots)}`)));
+      h('span', null, ready ? say(`Reading block times: ${whole(progress.known ?? 0)} of ${whole(progress.total ?? current.slots)}`)
+        : !progress.loaded ? say('Loading the full history…')
+        : progress.loaded === 1 ? say('Loading the full history: 1 transaction so far') : say(`Loading the full history: ${whole(progress.loaded)} transactions so far`))));
     // Recent rows from the live node are not a history: charts drawn from them would mislead.
     if (current.mode !== 'archive') return h('div', {className: 'wallet-charts'}, h('section', {className: 'history-state', role: 'status'},
       h('p', null, say('Charts need this wallet’s full history, which is still updating.')),
@@ -496,8 +538,8 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
     if (!current.rows.length) return h('div', {className: 'wallet-charts'}, h('section', {className: 'history-state'}, h('h3', null, say('This wallet has no transactions'))));
 
     const {counts, activity} = insights, groups = bucketDays(insights.daily), moved = groups.some(group => !isZero(group.inRaw) || !isZero(group.outRaw));
-    const notes = [current.capped ? say('These charts use the newest 1,000 transactions.') : null,
-      counts.undated === 1 ? say('1 has a block number but no time yet.') : counts.undated > 1 ? `${whole(counts.undated)} have a block number but no time yet.` : null].filter(Boolean);
+    const notes = [current.capped ? say(`These charts use the newest ${whole(current.cap)} transactions.`) : null,
+      counts.undated === 1 ? say('1 has a block number but no time yet.') : counts.undated > 1 ? say(`${whole(counts.undated)} have a block number but no time yet.`) : null].filter(Boolean);
     return h('div', {className: 'wallet-charts'},
       h('div', {className: 'wallet-charts-bar'},
         h('div', {className: 'activity-filter-group', role: 'group', 'aria-label': say('Range')},
@@ -506,9 +548,11 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
             onClick: () => setChoice({key, range: value})}, say(label))))),
         notes.length ? h('p', {className: 'wallet-charts-note', role: 'status'}, ...notes.flatMap((text, index) => [index ? ' ' : null, h('span', {key: index}, text)])) : null),
       h('dl', {className: 'history-metrics activity-summary wallet-figures'},
-        fact('Transactions', figure(whole(counts.transactions)), [figure(whole(counts.received)), ' ', h('span', {key: 'r'}, say('received')), ' · ', figure(whole(counts.sent)), ' ', h('span', {key: 's'}, say('sent'))]),
-        fact('Active for', activity.firstTime === null ? '—' : daysText(activity.activeForDays),
-          activity.firstTime === null ? null : [h('span', {key: 'since'}, say('Since')), ' ', h('time', {key: 'when', dateTime: isoTime(activity.firstTime), title: formatUTC(activity.firstTime), translate: 'no'}, dayName(activity.firstTime))]),
+        fact('Transactions', figure(whole(counts.transactions)), say(`${whole(counts.received)} received · ${whole(counts.sent)} sent`)),
+        // How long the wallet has been active is only known from its whole history.
+        current.capped ? null : fact('Active for', activity.firstTime === null ? '—' : daysText(activity.activeForDays),
+          // The word and the date are one text; the exact time is in the title, the same for every reader.
+          activity.firstTime === null ? null : h('span', {title: formatUTC(activity.firstTime)}, say(`Since ${dayName(activity.firstTime)}`))),
         fact('Days active', figure(whole(activity.activeDays))),
         fact('Longest streak', daysText(activity.longestRun.days), activity.longestRun.days > 1
           ? figure(`${shortDay(attempt(() => Date.parse(activity.longestRun.first + 'T12:00:00Z'), 0))} – ${shortDay(attempt(() => Date.parse(activity.longestRun.last + 'T12:00:00Z'), 0))}`) : null)),

@@ -236,7 +236,9 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     // The wallet's transactions carry no help marks at all: not on the summary, the filter or any column heading.
     assert.deepEqual(helpMarks(tree), []);
     assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Transaction', 'Block', 'Time', 'Type', 'From', 'Direction', 'To', 'Amount', 'Outcome']);
-    assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Transactions', 'Received / sent', 'First activity', 'Latest activity']);
+    // The archive holds the wallet's whole history, so its count is a lifetime count and says which network it is for.
+    assert.deepEqual(find(tree, node => node.type === 'dt').map(clean), ['Lifetime transactions', 'Received / sent', 'First activity', 'Latest activity']);
+    assert.equal(clean(find(tree, withClass('activity-fact-note'))[0]), 'On Xeris Mainnet Beta');
     // One sentence-case heading, nothing stacked above it, and no note about values.
     assert.deepEqual(headings(tree, 'h2'), ['Transactions']);
     assertCalm(tree);
@@ -357,7 +359,7 @@ test('a wallet with nothing to list says so once, with no filter or download bes
     assert.equal(find(tree, withClass('activity-actions')).length, 0); assert.equal(find(tree, node => node.type === 'button').length, 0);
     assert.equal(clean(find(tree, withClass('activity-range'))[0]), '');
     assert.equal(clean(find(tree, withClass('activity-source'))[0]), 'Full history through block 1,000.');
-    assert.match(text(tree), /Transactions\s+0\s+Full history/); assert.match(text(tree), /First activity\s+None/);
+    assert.match(text(tree), /Lifetime transactions\s+0\s+On Xeris Mainnet Beta/); assert.match(text(tree), /First activity\s+None/);
     assertCalm(tree);
   } finally { none.dispose(); }
   // When only the live node answers, the heading claims no more than "recent".
