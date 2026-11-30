@@ -7,6 +7,10 @@ import {timestampMs, formatDateTime, formatUTC, relativeAge, createBlockTimes, s
 import {activityFromArchive, activityFromLive, mergeActivity, createActivityFeed} from '../src/activity.mjs';
 import {createHistoryViews} from '../src/history-views.mjs';
 import {transactionStatus} from '../src/view-loaders.mjs';
+import {createExplorerAPI} from '../src/explorer-api.mjs';
+import {NETWORKS} from '../src/network.mjs';
+import {fallbackKit} from '../src/experience.mjs';
+import {describeActivity} from '../src/plain.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async (turns = 12) => { for (let i = 0; i < turns; i++) await tick(); };
@@ -630,4 +634,141 @@ test('counts and block numbers use the same separators as the amounts beside the
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), client, {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
   try { assert.match(text(await ui.ready()), /Full history through block 1,000\./); }
   finally { ui.dispose(); Number.prototype.toLocaleString = original; }
+});
+
+// Token amounts in the lists: the row carries the token's exact units, the page reads each token's symbol once.
+test('a token row carries its exact units and token; a live row carries none and never reads amount_xrs', () => {
+  const token = activityFromArchive(archived(6, 15, {type: 'token_transfer', amount: '500'}), WALLET);
+  assert.deepEqual([token.units, token.token, token.native, token.amountRaw], [null, null, false, null], 'a token step with no token ID is not a token amount');
+  const tx = archived(9, 15, {type: 'token_transfer', amount: '12500000000'});
+  tx.instructions[0].decoded.token_id = 'lp_mvmnt_764612';
+  const moved = activityFromArchive(tx, WALLET);
+  assert.deepEqual([moved.units, moved.token, moved.amount, moved.native, moved.amountRaw], ['12500000000', 'lp_mvmnt_764612', '12500000000 raw units', false, null]);
+  for (const [type, amount] of [['native_transfer', '5'], ['stake', '5'], ['token_transfer', 'lots'], ['token_transfer', '18446744073709551616']]) {
+    const other = archived(10, 15, {type, amount}); other.instructions[0].decoded.token_id = 'lp_mvmnt_764612';
+    assert.equal(activityFromArchive(other).units, null, `${type}/${amount}`);
+  }
+  // The node's summary names no token: its amount_xrs is not the token's units and is never shown.
+  for (const tx_type of ['token_transfer', 'received:token_mint', 'sent:token_burn']) {
+    const live = activityFromLive(liveRow(11, 20, {tx_type, amount: 5_000_000_000, amount_xrs: 5}), WALLET);
+    assert.deepEqual([live.units, live.token, live.amount, live.native, live.amountRaw], [null, null, '—', false, null], tx_type);
+  }
+});
+
+test('a page of 25 token rows reads each token once, writes whole tokens and names a copy by its ID', async () => {
+  const tokens = {lp_mvmnt_764612: {symbol: 'MVMNT', decimals: 9}, fake_xrs: {symbol: 'XRS', decimals: 9}, xeris_usdc: {symbol: 'xUSDC', decimals: 6}};
+  const ids = [...Object.keys(tokens), 'gone_token'].sort();
+  const reads = [];
+  const node = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => {
+    const path = url.slice('/networks/mainnet'.length), headers = {'x-xeris-network': 'mainnet', 'x-xeris-chain-id': NETWORKS.mainnet.chainId};
+    if (path === '/identity/checkpoint') return new Response(JSON.stringify({success: true, data: {slot: 27201, hash: NETWORKS.mainnet.checkpointHash}}), {headers});
+    reads.push(path);
+    const after = new URL(path, 'https://node.invalid').searchParams.get('after') ?? '';
+    const id = ids.find(value => value > after && Object.hasOwn(tokens, value));
+    return new Response(JSON.stringify({success: true, data: id ? [{token_id: id, name: 'Name ' + id, ...tokens[id]}] : [], next_after: null}), {headers});
+  }});
+  const unit = {lp_mvmnt_764612: '12500000000', fake_xrs: '100000000000', xeris_usdc: '3200000', gone_token: '1000000'};
+  const records = Array.from({length: 25}, (_, i) => {
+    const token = ids[i % ids.length], tx = archived(i + 1, 990 - i, {type: 'token_transfer', amount: unit[token]});
+    tx.instructions[0].decoded.token_id = token;
+    return tx;
+  });
+  const api = {...liveApi([]), block: async () => null, tokenMeta: (...args) => node.tokenMeta(...args)};
+  const client = {...archiveClient(records), record: async () => { throw Error('none'); }};
+  const ui = mount(React => {
+    const kit = {...fallbackKit(), Fiat: ({prefix = '', usdMicros, raw, className}) => React.createElement('span', {className: 'fiat ' + className}, `${prefix}$${usdMicros ?? raw}`)};
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api, kit, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const tree = await ui.ready(), rows = find(tree, n => n.type === 'tr').slice(1);
+    assert.equal(rows.length, 25);
+    // One exact read per token on the page that is not known yet: never one per row, never the whole list.
+    assert.equal(reads.length, 4); assert.ok(reads.every(path => path.startsWith('/v2/tokens?limit=1&after=')), reads.join(' '));
+    const amount = index => text(find(rows[index], n => n.props?.['data-label'] === 'Amount')[0]).replace(/\s+/g, ' ').trim();
+    const byToken = token => amount(ids.indexOf(token));
+    assert.equal(byToken('lp_mvmnt_764612'), '−12.5 MVMNT');
+    assert.equal(byToken('fake_xrs'), '−100 XRS fake_xrs', 'a user token called XRS is followed by its ID');
+    assert.equal(byToken('xeris_usdc'), '−3.2 xUSDC About $3200000', 'xUSDC carries its value line');
+    assert.equal(byToken('gone_token'), '1,000,000 raw units gone_token', 'a token that cannot be read stays in raw units with its ID');
+    // The symbol links to the token, with the ID in its title and accessible name.
+    const symbol = find(rows[ids.indexOf('lp_mvmnt_764612')], n => n.type === 'Link' && n.props.className === 'token-amount-symbol')[0];
+    assert.deepEqual([symbol.props.to, symbol.props.title, symbol.props['aria-label'], symbol.props.translate], ['/token/lp_mvmnt_764612', 'lp_mvmnt_764612', 'MVMNT lp_mvmnt_764612', 'no']);
+    // Drawing the page again reads nothing more.
+    await ui.ready(); assert.equal(reads.length, 4);
+  } finally { ui.dispose(); }
+});
+
+test('a token amount is signed only when it changed the wallet’s own balance that way', async () => {
+  const step = (n, decoded) => ({signature: signature(n), slot: 990 - n, signer: decoded.from || WALLET, status: 'confirmed', wire_base64: 'AA==',
+    instructions: [{index: 0, decoded: {token_id: 'lp_mvmnt_764612', amount_raw: '12500000000', ...decoded}}]});
+  const records = [step(1, {type: 'token_mint', to: OTHER}), step(2, {type: 'token_mint', from: OTHER, to: WALLET}), step(3, {type: 'token_burn', from: WALLET}),
+    step(4, {type: 'token_transfer', from: OTHER, to: WALLET})];
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async ids => new Map(ids.map(id => [id, {token_id: id, symbol: 'MVMNT', name: 'M', decimals: 9}]))};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient(records), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const rows = find(await ui.ready(), n => n.type === 'tr').slice(1);
+    const amounts = rows.map(row => text(find(row, n => n.props?.['data-label'] === 'Amount')[0]).replace(/\s+/g, ' ').trim());
+    assert.deepEqual(amounts, ['12.5 MVMNT', '+12.5 MVMNT', '−12.5 MVMNT', '+12.5 MVMNT'], 'issuing tokens to another wallet takes nothing from the issuer');
+  } finally { ui.dispose(); }
+});
+
+test('the downloaded file adds each token amount in whole tokens, with one read per token', async () => {
+  const records = Array.from({length: 30}, (_, i) => {
+    const tx = archived(i + 1, 990 - i, {type: 'token_transfer', amount: '12500000000'});
+    tx.instructions[0].decoded.token_id = i % 2 ? 'lp_mvmnt_764612' : 'fake_xrs';
+    return tx;
+  });
+  const asked = [], blobs = [];
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async ids => { asked.push([...ids]); return new Map(ids.map(id => [id, {token_id: id, symbol: id === 'fake_xrs' ? 'XRS' : 'MVMNT', name: 'N', decimals: 9}])); }};
+  const original = {document: globalThis.document, create: URL.createObjectURL, revoke: URL.revokeObjectURL};
+  globalThis.document = {createElement: () => ({click() {}, remove() {}}), body: {appendChild() {}}};
+  URL.createObjectURL = blob => { blobs.push(blob); return 'blob:test/' + blobs.length; };
+  URL.revokeObjectURL = () => {};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient(records), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const tree = await ui.ready();
+    assert.deepEqual(asked, [['fake_xrs', 'lp_mvmnt_764612']]);
+    await find(tree, n => n.type === 'button' && /Download CSV/.test(text(n)))[0].props.onClick();
+    await ui.ready();
+    assert.deepEqual(asked, [['fake_xrs', 'lp_mvmnt_764612']], 'the tokens already read for the page are not read again');
+    const lines = (await blobs[0].text()).replace(/^﻿/, '').trimEnd().split('\r\n');
+    assert.equal(lines.length, 31);
+    assert.match(lines[0], /,"token","token_symbol","token_decimals","amount_tokens"$/);
+    assert.match(lines[1], /,"12500000000","raw units","","","Confirmed","fake_xrs","XRS","9","12.5"$/);
+    assert.match(lines[2], /,"lp_mvmnt_764612","MVMNT","9","12.5"$/);
+  } finally {
+    ui.dispose(); await settle();
+    if (original.document === undefined) delete globalThis.document; else globalThis.document = original.document;
+    URL.createObjectURL = original.create; URL.revokeObjectURL = original.revoke;
+  }
+});
+
+test('a transaction page says "transferred 100 XRS fake_xrs" in its sentence and writes its results in whole tokens', async () => {
+  const tx = archived(1, 990, {type: 'token_transfer', amount: '100000000000'});
+  tx.instructions[0].decoded.token_id = 'fake_xrs';
+  tx.effects = [{tx_type: 'token_transfer', from: WALLET, to: OTHER, amount_raw: '100000000000'}, {tx_type: 'token_transfer', from: OTHER, to: THIRD, amount_raw: '1'}];
+  const asked = [];
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async ids => { asked.push(...ids); return new Map(ids.map(id => [id, {token_id: id, symbol: 'XRS', name: 'XRS', decimals: 9}])); }};
+  const client = {...archiveClient([tx]), record: async () => ({data: tx, coverage})};
+  const ui = mount(React => {
+    const kit = {...fallbackKit(), describeActivity};
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/history/transaction/' + tx.signature, search: ''}), client, {api, kit, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View, {kind: 'transaction'});
+  });
+  try {
+    const tree = await ui.ready(), headline = find(tree, n => n.props?.className === 'tx-headline')[0];
+    assert.equal(text(headline).replace(/\s+/g, ' ').trim(), 'AAAAAA…AAAAAA transferred 100 XRS fake_xrs to BBBBBB…BBBBBB');
+    assert.ok(find(headline, n => n.type === 'Link' && n.props.to === '/token/fake_xrs').length >= 1, 'the symbol links to the token');
+    assert.deepEqual(asked, ['fake_xrs'], 'one read for the one token the transaction moves');
+    // The results name no token; the transaction's one token is theirs, so they read as whole tokens too.
+    const cells = find(tree, n => n.type === 'td' && n.props['data-label'] === 'Amount').map(cell => text(cell).replace(/\s+/g, ' ').trim());
+    assert.deepEqual(cells, ['100 XRS fake_xrs', '<0.0001 XRS fake_xrs']);
+  } finally { ui.dispose(); }
 });
