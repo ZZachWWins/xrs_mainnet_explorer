@@ -104,11 +104,48 @@ to the watermark; a block stored or removed below it without a reorganisation (a
 backfill into a copied index) rebuilds the summary the same way. A failure in the summary code never fails a refresh: it is rolled back, marked
 unavailable, and rebuilt from nothing by the next refresh.
 
-`Index` accepts an index with exactly the original five tables, or those plus the four
-summary tables; anything else is still refused. Only `Index(path, daily=True)`, which the
-cloud refresh uses, creates the summary tables, so the offline commands here leave a file
-without them as it is. The earlier code refuses an index the cloud service has opened. CLOUD-OPERATIONS.txt has the redeploy steps, the reverse-proxy line, and
-the command that removes the summary before going back to the earlier code.
+## First recorded activity
+
+`GET /history/accounts[?cursor=...]` pages through every address with the slot of its
+earliest indexed appearance (an address row of a transaction, or a block's proposer; the
+system address `111…1` is left out), 100 rows a page, ordered by that slot and then
+address. The answer shape is unchanged: `basis: "earliest_indexed_activity"`, `data` rows
+`{address, first_seen_slot, first_seen_timestamp_ms}`, `truncated`, `cursor`,
+`snapshot_tip`, `generation` and `coverage`. It is earliest indexed activity, never wallet
+creation or a balance.
+
+The rows are no longer worked out on each request. `cloud_archive.py` keeps them in the
+derived table `account_first` (one row per address) with the metadata key
+`accounts_state`, inside each refresh's transaction, in the same way and with the same
+step sizes as the daily summary: behind a `through_slot` watermark, at most 20,000 blocks
+(and 3 seconds) per refresh. A reorganisation removes the rows first seen above the
+common ancestor and recounts the replaced blocks. Each refresh compares the number of
+blocks and of transaction address rows up to the watermark with the numbers it counted;
+rows stored or removed below it without a reorganisation (an offline import into a copied
+index) rebuild the table from nothing. A request only reads one indexed page of the table.
+Until the watermark reaches the tip, the route answers 503 with `error.code: "not_ready"`,
+`Retry-After`, and progress in `accounts` (`status`, `complete_through_slot`, `tip_slot`),
+without reading the table. A failure in this code never fails a refresh: it is rolled back,
+marked unavailable and rebuilt by the next refresh.
+
+## Serving
+
+The loopback server answers each request on its own thread with its own read-only SQLite
+snapshot, at most 8 at once (`MAX_REQUESTS`). A connection beyond that is answered at once
+with 503 and `Retry-After: 2`, so one slow request can no longer hold up the others or the
+network-identity checkpoint. Every 503 carries `Retry-After`. Each connection still has 3
+seconds to send its request and take its answer, and every route keeps its own limits.
+
+## Table check
+
+`Index` accepts an index with exactly the original five tables, those plus the four
+summary tables (as written by the service before `account_first` existed), or those plus
+`account_first`; anything else is still refused. Only `Index(path, daily=True)`, which the
+cloud refresh uses, creates the summary and first-recorded tables (and an index on
+`addresses(signature)`), so the offline commands here leave a file without them as it is.
+The earlier code refuses an index the cloud service has opened. CLOUD-OPERATIONS.txt has
+the redeploy steps, the reverse-proxy line, and the command that removes the kept tables
+before going back to the earlier code.
 
 ## Local commands
 
