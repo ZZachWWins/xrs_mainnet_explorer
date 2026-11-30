@@ -5,7 +5,7 @@
 // The network's own tokens and the reserved words are written out here, so the marks
 // and the copy warnings work even in a build without the data file. The owner's list
 // reaches the browser inside this module (OWNER_LIST below); there is no separate read.
-import {fold} from './token-fold.mjs';
+import {fold, FOLD_MAP} from './token-fold.mjs';
 
 const NETWORKS = Object.freeze(['mainnet', 'testnet']);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -40,7 +40,10 @@ const RESERVED_FOLDED = RESERVED.map(word => [fold(word), RESERVED_FOR[word]]).s
 
 /** The words of the Xeris marks; a name, symbol or description containing one is called out. */
 export const MARK_WORDS = Object.freeze(['verifiedbyxeris', 'checkedbyxeris', 'madebythexerisnetwork', 'namedbyxeris', 'xerislist']);
-const MARK_FOLDED = MARK_WORDS.map(fold);
+// Folding drops spaces before it joins letter pairs, so the last letter of the word in front can join a mark
+// word's first letter ("Dev verified" gives "dewerified"); each such joined form is looked for too.
+const MARK_FOLDED = MARK_WORDS.map(fold).flatMap(word => [word,
+  ...FOLD_MAP.sequences.filter(([from]) => from[1] === word[0]).map(([, to]) => to + word.slice(1))]);
 
 /** The reserved word a folded text equals, starts with or ends with, longest first; null when none. */
 function reservedHit(folded) {

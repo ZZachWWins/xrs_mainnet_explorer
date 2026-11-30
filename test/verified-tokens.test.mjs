@@ -110,6 +110,10 @@ test('a name, symbol or description using the words of a Xeris mark is called ou
   assert.equal(uses({name: 'On the Xeris list'}), true);
   assert.equal(uses({name: 'Named by Xeris'}), true);
   assert.equal(uses({description: 'Proudly made by the Xeris network.'}), true);
+  // A word in front whose last letter joins the mark word's first letter when folded.
+  for (const name of ['Dev verified by Xeris', 'Dev Verified by Xeris', 'Dev, verified by Xeris!', 'Dev - Verified by Xeris',
+    'Partner named by Xeris']) assert.equal(uses({name}), true, name);
+  assert.equal(uses({description: 'Our dev verified by Xeris'}), true);
   assert.equal(uses({}), false);
   assert.equal(uses({name: 'Xeris MoVeMeNT', description: 'A launch'}), false);
   assert.equal(uses({name: null, symbol: undefined, description: 12}), false);
