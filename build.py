@@ -33,8 +33,14 @@ def build():
                      'languages.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs', 'footer.mjs'):
         if (ROOT / 'src' / filename).exists():
             shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
+    # Translation catalogs are published; the English source list is a build input only.
     if (ROOT / 'locales').is_dir():
-        shutil.copytree(ROOT / 'locales', DIST / 'locales', dirs_exist_ok=True)
+        (DIST / 'locales').mkdir(exist_ok=True)
+        for stale in (DIST / 'locales').glob('*.json'):
+            stale.unlink()
+        for catalog in sorted((ROOT / 'locales').glob('*.json')):
+            if catalog.name != 'source.json':
+                shutil.copyfile(catalog, DIST / 'locales' / catalog.name)
     # Maintained component styles live in src/styles and are concatenated in name
     # order: tokens first, so both themes read one palette.
     styles = sorted((ROOT / 'src/styles').glob('*.css'))
