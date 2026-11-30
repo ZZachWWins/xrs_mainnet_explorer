@@ -610,18 +610,38 @@ class CloudArchive:
             coverage['verified_at_ms'] = generation['verified_at_ms'] if generation else None
             coverage['stale'] = self.failed or not generation or not 0 <= self.now() * 1000 - generation['verified_at_ms'] <= MAX_ANCHOR_AGE * 1000
             result = {'generation': generation['id'] if generation else None, 'coverage': coverage}
+            def timed(rows):
+                # Read-time annotation only: stored signed records are never rewritten.
+                # A transaction's time is its block's time, so every list can show it
+                # without one extra block lookup per row.
+                slots = sorted({row['slot'] for row in rows if type(row.get('slot')) is int})
+                stamps = {}
+                for start in range(0, len(slots), 500):
+                    part = slots[start:start + 500]
+                    for found in index.db.execute(
+                            "SELECT slot,json_extract(data,'$.poh_timestamp') AS stamp FROM blocks WHERE slot IN (%s)"
+                            % ','.join('?' * len(part)), part):
+                        stamps[found['slot']] = found['stamp']
+                for row in rows:
+                    stamp = stamps.get(row.get('slot'))
+                    row['block_time_ms'] = stamp if type(stamp) is int and 0 < stamp < 2**53 else None
+                return rows
             if kind == 'coverage':
                 result['data'] = coverage
             elif kind == 'accounts':
                 result.update(self.accounts(index, coverage, limit, cursor))
             elif kind in ('block', 'transaction'):
                 result['data'] = index.block(identifier) if kind == 'block' else index.transaction(identifier)
+                if kind == 'transaction' and result['data'] is not None:
+                    timed([result['data']])
             elif kind in ('blocks', 'transactions', 'address'):
                 self.validate_cursor(index, 'transactions' if kind == 'address' else kind,
                                      identifier if kind == 'address' else None, cursor)
                 result.update(index._page('transactions' if kind == 'address' else kind, limit, cursor,
                                           identifier if kind == 'address' else None, coverage))
                 result['coverage'] = coverage
+                if kind != 'blocks':
+                    timed(result['data'])
             elif kind == 'search':
                 require(type(identifier) is str and re.fullmatch(r'(?:[1-9][0-9]{0,15}|[a-f0-9]{64}|[1-9A-HJ-NP-Za-km-z]{32,88})', identifier),
                         'invalid search identifier')
@@ -630,9 +650,10 @@ class CloudArchive:
                 if block is not None:
                     result.update(type='block', data=block)
                 elif transaction is not None:
-                    result.update(type='transaction', data=transaction)
+                    result.update(type='transaction', data=timed([transaction])[0])
                 elif index.db.execute('SELECT 1 FROM addresses WHERE address=? LIMIT 1', (identifier,)).fetchone():
                     page = index._page('transactions', limit, None, identifier, coverage)
+                    timed(page['data'])
                     result.update(type='address', data={'address': identifier, 'transactions': page['data'],
                                   'cursor': page['cursor'], 'page': 1, 'page_size': limit,
                                   'snapshot_tip': page['snapshot_tip']})

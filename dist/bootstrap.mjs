@@ -4,6 +4,7 @@ import * as views from './view-loaders.mjs';
 import {createNavigation} from './navigation.mjs';
 import {createHistoryClient} from './history-client.mjs';
 import {createHistoryViews} from './history-views.mjs';
+import {createBlockTimes} from './chain-time.mjs';
 import {createConnectionRecovery, createFreshnessState} from './connection-recovery.mjs';
 
 const status = document.getElementById('network-status');
@@ -151,7 +152,16 @@ if (network) {
     root.replaceChildren(panel); finishStartup();
     return true;
   };
-  window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient);
+  // One slot -> time cache for every view. The archive holds every block; the live
+  // node answers for blocks newer than the archive tip.
+  let timeStorage = null;
+  try { timeStorage = globalThis.localStorage; } catch { /* private mode: session cache only */ }
+  const blockTimes = createBlockTimes({storage: timeStorage, storageKey: 'xeris:explorer:block-times:v1:' + network, readers: [
+    async slot => network === 'mainnet' ? (await historyClient.record('block', slot)).data.poh_timestamp : null,
+    async slot => { const block = await api.block(slot, {optional: true}); return block?.slot === slot ? block.poh_timestamp : null; },
+  ]});
+  window.XerisExplorerBlockTimes = blockTimes;
+  window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes});
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {

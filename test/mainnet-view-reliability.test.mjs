@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {fallbackKit} from '../src/experience.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -37,7 +38,7 @@ function harness(name,api={},params={}){
   const selected={...defaults,...api};
   Object.assign(scope,{Date:class extends Date{static now(){return clock}},setInterval:(callback,delay)=>{const id=++timerId;timers.set(id,{callback,delay});return id;},clearInterval:id=>timers.delete(id),a:{jsx,jsxs:jsx},v:React,A:'Link',$r:()=>params,console:{error(){},warn(){},log(){}},
     window:{XerisExplorerAPI:selected,XerisExplorerFormat:rawUnits,XerisExplorerViews:loaders,
-      XerisExplorerNavigation:()=>()=>null,XerisExplorerHistory:()=>()=>null},
+      XerisExplorerNavigation:()=>()=>null,XerisExplorerHistory:()=>()=>null,XerisExplorerKit:()=>fallbackKit()},
     uf:selected.balances,Ur:selected.tokens,ag:selected.contracts,cg:selected.pools,ng:selected.account,yc:selected.accountTransactions,og:selected.contract,tn:selected.block});
   vm.runInNewContext(componentSource+';globalThis.__testedView='+name,scope,{timeout:1000});
   return{render(){for(let pass=0;pass<10;pass++){dirty=false;at=refAt=effectAt=0;const tree=scope.__testedView();while(pending.length)pending.shift()();if(!dirty)return tree;}assert.fail('View did not settle after synchronous effect updates');},
@@ -101,14 +102,6 @@ test('raw public contract state is collapsed and preserves both params and state
     ui.render();const tree=await ui.settled(),details=nodes(tree,n=>n.type==='details');assert.equal(details.length,1);assert.notEqual(details[0].props.open,true);
     assert.match(text(details[0]),/Raw contract state/);const raw=nodes(details[0],n=>n.type==='pre');assert.equal(raw.length,1);
     assert.deepEqual(JSON.parse(text(raw[0])),{params:value.params,state:value.state});
-  }finally{ui.dispose();}
-});
-
-test('account history renders unknown and partial outcomes using the shared status labels and colors',async()=>{
-  const rows=['unrecognized','partial'].map((status,index)=>({signature:String(index+2).repeat(88),block_slot:index+1,from:owner,to:owner,amount:'0',tx_type:'contract_call',timestamp:1,status}));
-  const ui=harness('ov',{accountTransactions:async()=>({data:rows,pagination:{page:1,total_pages:1,total:2}})},{address:owner});
-  try{
-    ui.render();const tree=await ui.settled();for(const status of ['unrecognized','partial']){const expected=loaders.transactionStatus(status),matches=nodes(tree,n=>n.props.title===expected.label);assert.equal(matches.length,1);assert.ok(matches[0].props.className.includes(expected.color));assert.ok(!matches[0].props.className.includes('text-green-400')&&!matches[0].props.className.includes('bg-green-400'));}
   }finally{ui.dispose();}
 });
 

@@ -120,7 +120,7 @@ test('ready view renders honest coverage, records, paging, and never stale recor
 });
 test('view fallback is explicit; Testnet returns its existing component without archive reads',async()=>{
   const Fallback=()=>null;let calls=0;const ui=viewHarness({network:'mainnet',readiness:async()=>{calls++;return{ready:false};}});
-  ui.render({kind:'transactions',Fallback});await tick();const tree=ui.render({kind:'transactions',Fallback});assert.match(textOf(tree),/Recent network activity remains visible/);assert.ok(findNodes(tree,n=>n.type===Fallback).length);
+  ui.location.pathname='/block/1';ui.render({kind:'block',Fallback});await tick();const tree=ui.render({kind:'block',Fallback});assert.match(textOf(tree),/Recent network activity remains visible/);assert.ok(findNodes(tree,n=>n.type===Fallback).length);
   const testnet=viewHarness({network:'testnet',readiness:async()=>{throw Error('must not call');}});assert.equal(testnet.render({Fallback}).type,Fallback);assert.equal(calls,1);
 });
 test('unpublished Mainnet searches resolve built live fallbacks and preserve the account balance route',async()=>{
@@ -140,15 +140,14 @@ test('unpublished Mainnet searches resolve built live fallbacks and preserve the
   assert.equal(manifestReads,2);
   const address='H'.repeat(44);assert.equal(searchDestination(address,'auto',{history:true}),'/account/'+address);
   const account=routes.find(v=>v.props.path==='/account/:address');assert.equal(account.props.element.type,'ov');assert.deepEqual(account.props.element.props,{});
-  const linkExpression=source.match(/window\.XerisExplorerAPI\.network==="mainnet"&&a\.jsx\(A,\{to:`\/history\/address\/\$\{e\}`,className:"[^"]+",children:"Address history"\}\)/)?.[0];assert.ok(linkExpression);
-  const renderLink=Function('window','a','A','e','return '+linkExpression);
-  assert.equal(renderLink({XerisExplorerAPI:{network:'testnet'}},{jsx},'Link',address),false);
-  const link=renderLink({XerisExplorerAPI:{network:'mainnet'}},{jsx},'Link',address);assert.equal(link.props.to,'/history/address/'+address);assert.equal(link.props.children,'Address history');
+  // The wallet page embeds the complete activity panel instead of linking away to it.
+  const wallet=source.slice(source.indexOf('function ov('),source.indexOf('function iv('));
+  assert.equal(wallet.split('a.jsx(XerisHistoryRoute.AccountActivity,{address:e})').length,2);assert.doesNotMatch(wallet,/Address history|Oldest listed activity|N\/A/);
 });
 test('history loading names the view and reuses the accessible existing loading circle',()=>{
-  const ui=viewHarness({network:'mainnet',readiness:()=>new Promise(()=>{})},'/history/address/'+'H'.repeat(44));
-  const tree=ui.render({kind:'address'}),loading=findNodes(tree,n=>n.props.className==='view-loading')[0];
-  assert.equal(loading.props.role,'status');assert.equal(loading.props['aria-live'],'polite');assert.match(textOf(loading),/Loading address history/);
+  const ui=viewHarness({network:'mainnet',readiness:()=>new Promise(()=>{})},'/history/block/7');
+  const tree=ui.render({kind:'block'}),loading=findNodes(tree,n=>n.props.className==='view-loading')[0];
+  assert.equal(loading.props.role,'status');assert.equal(loading.props['aria-live'],'polite');assert.match(textOf(loading),/Loading block details/);
   const circle=findNodes(loading,n=>n.props.className==='loading-circle')[0];assert.equal(circle.props['aria-hidden'],'true');
 });
 test('history page cache retains recent pages but evicts older data beyond 20 entries',async()=>{

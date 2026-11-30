@@ -1,0 +1,326 @@
+// Synthetic public data only. Covers the shared block-time handling and the
+// complete wallet/network transaction feed (archive + newer live rows).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {timestampMs, formatDateTime, formatUTC, relativeAge, createBlockTimes, setTimeLocale} from '../src/chain-time.mjs';
+import {activityFromArchive, activityFromLive, mergeActivity, createActivityFeed} from '../src/activity.mjs';
+import {createHistoryViews} from '../src/history-views.mjs';
+import {transactionStatus} from '../src/view-loaders.mjs';
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const settle = async (turns = 12) => { for (let i = 0; i < turns; i++) await tick(); };
+const WALLET = 'A'.repeat(44), OTHER = 'B'.repeat(44), THIRD = 'C'.repeat(44);
+const signature = n => String(n).padStart(4, '0') + 'S'.repeat(84);
+const coverage = {chain_id: 'xeris-mainnet-v4', indexed_from: 1, tip: {slot: 1000, hash: 'b'.repeat(64)}, counts: {blocks: 1000, transactions: 130}, gaps: []};
+const archived = (n, slot, {from = WALLET, to = OTHER, amount = '1000000000', type = 'native_transfer', status = 'confirmed', ...extra} = {}) => ({
+  signature: signature(n), slot, signer: from, status, wire_base64: 'AA==',
+  instructions: [{index: 0, decoded: type === 'contract_call' ? {type, contract_id: 'pool-1', method: 'swap'} : {type, from, to, amount_raw: amount}}], ...extra});
+const liveRow = (n, slot, extra = {}) => ({signature: signature(n), block_slot: slot, from: WALLET, to: OTHER, amount: 2_000_000_000, status: 'confirmed', tx_type: 'native_transfer', ...extra});
+
+test('block time accepts milliseconds or seconds and rejects everything that is not a time', () => {
+  assert.equal(timestampMs(1795996637186), 1795996637186);
+  assert.equal(timestampMs(1795996637), 1795996637000);
+  assert.equal(timestampMs('1795996637186'), 1795996637186);
+  for (const bad of [0, -1, NaN, Infinity, null, undefined, {}, '', 'soon', 9e15]) assert.equal(timestampMs(bad), null);
+});
+
+test('a transaction time always carries its date and a named zone, never a bare clock time', () => {
+  const at = Date.UTC(2026, 10, 29, 23, 57, 43);
+  assert.equal(formatDateTime(at, {timeZone: 'America/New_York'}), 'Nov 29, 2026, 6:57:43 PM EST');
+  assert.equal(formatDateTime(at, {timeZone: 'UTC'}), 'Nov 29, 2026, 11:57:43 PM UTC');
+  // The same instant is a different calendar day in Tokyo; the date must say so.
+  assert.match(formatDateTime(at, {timeZone: 'Asia/Tokyo'}), /^Nov 30, 2026, 8:57:43 AM /);
+  assert.equal(formatUTC(at), '2026-11-29 23:57:43 UTC');
+  assert.equal(formatDateTime(null), '—'); assert.equal(formatUTC('never'), '—');
+});
+
+test('relative age is exact about units and never reports a future block as old', () => {
+  const now = Date.UTC(2026, 10, 30, 12, 0, 0), ago = ms => relativeAge(now - ms, now);
+  assert.equal(ago(2_000), 'just now'); assert.equal(ago(42_000), '42 secs ago'); assert.equal(ago(60_000), '1 min ago');
+  assert.equal(ago(59 * 60_000), '59 mins ago'); assert.equal(ago(2 * 3_600_000 + 5 * 60_000), '2 hrs 5 min ago');
+  assert.equal(ago(23 * 3_600_000), '23 hrs ago'); assert.equal(ago(26 * 3_600_000), '1 day 2 hrs ago');
+  assert.equal(ago(12 * 86_400_000), '12 days ago'); assert.equal(ago(70 * 86_400_000), '2 months ago'); assert.equal(ago(800 * 86_400_000), '2 years ago');
+  assert.equal(relativeAge(now + 30_000, now), 'just now'); assert.equal(relativeAge(now + 3_600_000, now), '—');
+});
+
+test('dates and ages follow the reader language with correct plural forms, English unchanged', () => {
+  const now = Date.UTC(2026, 10, 30, 12, 0, 0), at = now - 5 * 60_000;
+  assert.equal(relativeAge(at, now), '5 mins ago'); assert.equal(relativeAge(at, now, 'en-GB'), '5 mins ago');
+  assert.match(relativeAge(at, now, 'es-ES'), /^hace 5\smin/); assert.match(relativeAge(now - 3 * 3_600_000, now, 'de-DE'), /^vor 3\sStd/);
+  assert.notEqual(relativeAge(now - 86_400_000, now, 'ru-RU'), relativeAge(now - 5 * 86_400_000, now, 'ru-RU'));
+  assert.equal(relativeAge(now - 1000, now, 'ja-JP'), new Intl.RelativeTimeFormat('ja-JP', {numeric: 'auto', style: 'short'}).format(0, 'second'));
+  assert.match(formatDateTime(at, {timeZone: 'UTC', locale: 'es-ES'}), /30\snov\.?\s2026/); assert.equal(relativeAge(at, now, 'not a locale!!'), '5 mins ago');
+  setTimeLocale(() => 'fr-FR');
+  try { assert.match(relativeAge(at, now), /^il y a 5\smin/); assert.match(formatDateTime(at, {timeZone: 'UTC'}), /30 nov\. 2026/); }
+  finally { setTimeLocale('en-US'); }
+  setTimeLocale(() => { throw new Error('broken'); }); assert.equal(relativeAge(at, now), '5 mins ago'); setTimeLocale('en-US');
+});
+
+const fast = {minIntervalMs: 0, sleep: async () => {}};
+test('block times resolve every slot once, in bounded parallel, from the first source that knows', async () => {
+  let inflight = 0, maximum = 0; const archive = [], live = [];
+  const times = createBlockTimes({...fast, concurrency: 4, readers: [
+    async slot => { archive.push(slot); maximum = Math.max(maximum, ++inflight); await tick(); inflight--; if (slot > 30) throw Error('newer than archive'); return 1_795_000_000_000 + slot; },
+    async slot => { live.push(slot); return 1_796_000_000_000 + slot; }]});
+  const slots = Array.from({length: 40}, (_, i) => i + 1);
+  let progress = 0;
+  await times.resolve([...slots, ...slots, 0, -3, 1.5, 'x'], {onProgress: () => progress++});
+  assert.ok(maximum > 1 && maximum <= 4); assert.equal(archive.length, 40); assert.deepEqual(live, slots.slice(30));
+  assert.equal(times.get(7), 1_795_000_000_007); assert.equal(times.get(35), 1_796_000_000_035); assert.ok(progress >= 1);
+  await times.resolve(slots); assert.equal(archive.length, 40);
+});
+
+test('a failed block-time read is retried later instead of being remembered as missing', async () => {
+  let clock = 0, online = false, reads = 0;
+  const times = createBlockTimes({now: () => clock, retryMs: 20_000, readers: [async slot => { reads++; if (!online) throw Error('offline'); return 1_795_000_000_000 + slot; }]});
+  assert.equal(await times.load(5), null);
+  online = true; assert.equal(await times.load(5), null); assert.equal(reads, 1);
+  clock = 20_001; assert.equal(await times.load(5), 1_795_000_000_005); assert.equal(reads, 2);
+  const cancelled = createBlockTimes({...fast, readers: [async () => assert.fail('must not read after navigation')]});
+  await cancelled.resolve([1, 2, 3], {active: () => false});
+});
+
+test('a rate-limited source is paced, backed off and retried until every row has its time', async () => {
+  // Virtual clock: a sleeper wakes only when time has really advanced to its deadline.
+  let clock = 1_000_000, limited = 6, done = false; const starts = [], pauses = [], timers = [];
+  const sleep = ms => new Promise(resolve => { pauses.push(ms); timers.push({at: clock + ms, resolve}); });
+  const times = createBlockTimes({now: () => clock, sleep, minIntervalMs: 120, backoffMs: 1500, concurrency: 2, readers: [
+    async slot => { starts.push(clock); if (slot % 4 === 0 && limited-- > 0) throw Object.assign(new Error('429'), {code: 'UNAVAILABLE'}); return 1_795_000_000_000 + slot; }]});
+  const slots = Array.from({length: 24}, (_, i) => i + 1);
+  const work = times.resolve(slots).then(() => { done = true; });
+  while (!done) { await tick(); if (timers.length) { timers.sort((a, b) => a.at - b.at); const next = timers.shift(); clock = Math.max(clock, next.at); next.resolve(); } }
+  await work;
+  assert.ok(slots.every(slot => times.get(slot) === 1_795_000_000_000 + slot));
+  // Requests never start closer together than the pace, and a refusal pauses the whole pool.
+  const ordered = [...starts].sort((a, b) => a - b);
+  assert.ok(ordered.every((at, i) => i === 0 || at - ordered[i - 1] >= 120)); assert.ok(pauses.some(ms => ms >= 1500));
+  assert.equal(starts.length, 30);
+});
+
+test('a block no source has is not retried in a loop, and does not slow the rest', async () => {
+  let clock = 0; const reads = [], pauses = [];
+  const missing = Object.assign(new Error('not indexed'), {code: 'NOT_INDEXED'});
+  const times = createBlockTimes({now: () => clock, sleep: async ms => { pauses.push(ms); clock += ms; }, minIntervalMs: 0, readers: [
+    async slot => { reads.push(slot); if (slot === 2) throw missing; return 1_795_000_000_000 + slot; }, async () => null]});
+  await times.resolve([1, 2, 3]);
+  assert.deepEqual(reads.sort(), [1, 2, 3]); assert.equal(times.get(2), null); assert.equal(times.get(3), 1_795_000_000_003); assert.deepEqual(pauses, []);
+});
+
+test('settled block times are remembered between visits; recent or corrupt entries are not trusted', async () => {
+  const values = new Map(), storage = {getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key)};
+  const nowMs = Date.UTC(2026, 10, 30), old = nowMs - 86_400_000, recent = nowMs - 60_000; let reads = 0;
+  const reader = async slot => { reads++; return slot === 2 ? recent : old + slot; };
+  await createBlockTimes({...fast, now: () => nowMs, storage, storageKey: 'k', readers: [reader]}).resolve([1, 2, 3]);
+  assert.deepEqual(JSON.parse(values.get('k')), {1: old + 1, 3: old + 3});
+  const again = createBlockTimes({...fast, now: () => nowMs, storage, storageKey: 'k', readers: [reader]});
+  assert.equal(again.get(1), old + 1); assert.equal(again.get(2), null);
+  await again.resolve([1, 2, 3]); assert.equal(reads, 4);
+  values.set('k', '{"1":"not a time","x":5,"-4":1795000000000}'); assert.equal(createBlockTimes({storage, storageKey: 'k'}).get(1), null);
+  values.set('k', 'not json'); createBlockTimes({storage, storageKey: 'k'}); assert.equal(values.has('k'), false);
+});
+
+test('archive records become wallet rows with the right direction, counterparty and exact amount', () => {
+  const out = activityFromArchive(archived(1, 10, {amount: '19581200000000'}), WALLET);
+  assert.deepEqual([out.direction, out.from, out.to, out.amount, out.native, out.type], ['out', WALLET, OTHER, '19,581.2 XRS', true, 'Native transfer']);
+  assert.equal(activityFromArchive(archived(2, 11, {from: OTHER, to: WALLET}), WALLET).direction, 'in');
+  assert.equal(activityFromArchive(archived(3, 12, {to: WALLET}), WALLET).direction, 'self');
+  assert.equal(activityFromArchive(archived(4, 13), null).direction, null);
+  const call = activityFromArchive(archived(5, 14, {type: 'contract_call'}), WALLET);
+  assert.deepEqual([call.direction, call.to, call.toKind, call.amount, call.native], ['out', 'pool-1', 'contract', '—', false]);
+  const token = activityFromArchive(archived(6, 15, {type: 'token_transfer', amount: '500'}), WALLET);
+  assert.equal(token.amount, '500 raw units'); assert.equal(token.native, false);
+  // The row shows this wallet's own transfer even when it is not the first instruction.
+  const multi = archived(7, 16, {from: OTHER, to: THIRD});
+  multi.instructions.push({index: 1, decoded: {type: 'native_transfer', from: OTHER, to: WALLET, amount_raw: '7000000000'}});
+  const row = activityFromArchive(multi, WALLET);
+  assert.deepEqual([row.direction, row.amount, row.type], ['in', '7 XRS', 'Native transfer +1']);
+  assert.equal(activityFromArchive(archived(8, 17, {block_time_ms: 1795996637186}), WALLET).timestamp, 1795996637186);
+});
+
+test('live node rows keep their reported direction and never label an unknown amount as XRS', () => {
+  assert.deepEqual((({direction, amount, type}) => [direction, amount, type])(activityFromLive(liveRow(1, 5), WALLET)), ['out', '2 XRS', 'Native transfer']);
+  assert.equal(activityFromLive(liveRow(2, 5, {from: OTHER, to: WALLET}), WALLET).direction, 'in');
+  assert.equal(activityFromLive(liveRow(3, 5, {from: '', to: '', tx_type: 'received:native_transfer'}), WALLET).direction, 'in');
+  assert.equal(activityFromLive(liveRow(4, 5, {from: '', to: '', tx_type: 'sent'}), WALLET).direction, 'out');
+  const call = activityFromLive(liveRow(5, 5, {tx_type: 'contract_call'}), WALLET);
+  assert.equal(call.amount, '—'); assert.equal(call.native, false);
+  assert.equal(activityFromLive(liveRow(6, 5, {amount: 1.5}), WALLET).amount, '—');
+  assert.equal(activityFromLive(liveRow(7, 5, {amount: '28853886037905200'}), WALLET).amount, '28,853,886.0379052 XRS');
+  assert.equal(activityFromLive(liveRow(8, 5, {timestamp: 1795996637}), WALLET).timestamp, 1795996637000);
+});
+
+test('merged activity is newest first and an archived record wins over its live summary', () => {
+  const a = activityFromArchive(archived(1, 10), WALLET), b = activityFromArchive(archived(2, 30), WALLET);
+  const merged = mergeActivity([b, a], [activityFromLive(liveRow(3, 40), WALLET), activityFromLive(liveRow(2, 30), WALLET)]);
+  assert.deepEqual(merged.map(row => [row.signature, row.source]), [[signature(3), 'live'], [signature(2), 'archive'], [signature(1), 'archive']]);
+});
+
+function archiveClient(records, {tip = 1000, pageSize = 100, onPage = () => {}} = {}) {
+  return {network: 'mainnet', readiness: async () => ({ready: true, coverage}),
+    page: async (kind, cursor, address) => {
+      onPage(kind, cursor, address);
+      const start = cursor ? Number(cursor) : 0, data = records.slice(start, start + pageSize);
+      return {data, cursor: start + pageSize < records.length ? String(start + pageSize) : null, coverage, snapshot_tip: {slot: tip, hash: 'b'.repeat(64)}};
+    }};
+}
+const liveApi = (rows, calls = []) => ({
+  accountTransactions: async (address, page, size) => { calls.push(['account', address, page, size]); return {data: rows.slice((page - 1) * size, page * size), pagination: {total: rows.length, page, page_size: size, total_pages: Math.max(1, Math.ceil(rows.length / size))}}; },
+  transactions: async (page, size) => { calls.push(['all', page, size]); return {data: rows.slice((page - 1) * size, page * size), pagination: {total: rows.length, page, page_size: size, total_pages: Math.max(1, Math.ceil(rows.length / size))}}; }});
+
+test('a wallet shows its complete archived history, walking archive pages only as the reader pages', async () => {
+  const records = Array.from({length: 130}, (_, i) => archived(i + 1, 900 - i, i % 10 === 0 ? {from: OTHER, to: WALLET} : {})), pages = [];
+  const feed = createActivityFeed({api: liveApi([]), history: archiveClient(records, {onPage: (...args) => pages.push(args)}), address: WALLET, pageSize: 25});
+  const first = await feed.page(0);
+  assert.deepEqual([first.mode, first.rows.length, first.complete, first.hasNext, first.total, first.tip], ['archive', 25, false, true, null, 1000]);
+  assert.equal(first.rows[0].signature, signature(1)); assert.equal(first.latest.signature, signature(1)); assert.equal(first.first, null);
+  assert.deepEqual(pages, [['address', null, WALLET]]);
+  await feed.page(2); assert.equal(pages.length, 1);
+  const fourth = await feed.page(3); assert.equal(pages.length, 2); assert.equal(fourth.rows.length, 25);
+  const last = await feed.page(5);
+  assert.deepEqual([last.rows.length, last.complete, last.hasNext, last.total, last.pageCount], [5, true, false, 130, 6]);
+  assert.equal(last.first.signature, signature(130)); assert.deepEqual(last.counts, {in: 13, out: 117, self: 0});
+  assert.equal(new Set((await Promise.all([0, 1, 2, 3, 4, 5].map(n => feed.page(n)))).flatMap(page => page.rows.map(row => row.signature))).size, 130);
+});
+
+test('live transactions newer than the archive tip are added once and nothing older is duplicated', async () => {
+  const records = [archived(1, 990), archived(2, 950)];
+  const live = [liveRow(9, 1010), liveRow(8, 1004), liveRow(1, 990), liveRow(2, 950)];
+  const page = await createActivityFeed({api: liveApi(live), history: archiveClient(records), address: WALLET}).page(0);
+  assert.deepEqual(page.rows.map(row => [row.slot, row.source]), [[1010, 'live'], [1004, 'live'], [990, 'archive'], [950, 'archive']]);
+  assert.deepEqual([page.total, page.complete, page.pendingArchive, page.gap], [4, true, 2, false]);
+});
+
+test('a lagging archive is caught up across live pages, and an unbridged hole is reported, not hidden', async () => {
+  const live = Array.from({length: 45}, (_, i) => liveRow(500 + i, 2000 - i));
+  const caught = await createActivityFeed({api: liveApi([...live, liveRow(1, 990)]), history: archiveClient([archived(1, 990)]), address: WALLET}).page(0);
+  assert.deepEqual([caught.total, caught.pendingArchive, caught.gap], [46, 45, false]);
+  const endless = Array.from({length: 400}, (_, i) => liveRow(1000 + i, 9000 - i));
+  const behind = await createActivityFeed({api: liveApi(endless), history: archiveClient([archived(1, 990)]), address: WALLET}).page(0);
+  assert.equal(behind.gap, true); assert.equal(behind.pendingArchive, 200);
+});
+
+test('the whole-network list reads the archive total and never asks for a wallet route', async () => {
+  const calls = [], pages = [];
+  const feed = createActivityFeed({api: liveApi([liveRow(9, 1001)], calls), history: archiveClient([archived(1, 990), archived(2, 980)], {onPage: (...args) => pages.push(args)})});
+  const page = await feed.page(0);
+  assert.deepEqual(pages, [['transactions', null, null]]); assert.ok(calls.every(call => call[0] === 'all'));
+  assert.deepEqual([page.rows.length, page.rows[0].direction, page.counts], [3, null, null]);
+});
+
+test('an address with no archived activity is an honest empty answer, with any live rows still shown', async () => {
+  const missing = Object.assign(new Error('none'), {code: 'NOT_INDEXED', coverage});
+  const history = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), page: async () => { throw missing; }};
+  const empty = await createActivityFeed({api: liveApi([]), history, address: WALLET}).page(0);
+  assert.deepEqual([empty.mode, empty.rows.length, empty.total, empty.complete], ['archive', 0, 0, true]);
+  const fresh = await createActivityFeed({api: liveApi([liveRow(1, 1001)]), history, address: WALLET}).page(0);
+  assert.deepEqual([fresh.mode, fresh.rows.length, fresh.total], ['archive', 1, 1]);
+});
+
+test('an unavailable archive falls back to the live node and says so; Testnet never contacts the archive', async () => {
+  const rows = Array.from({length: 30}, (_, i) => liveRow(i + 1, 100 - i));
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('archive rows must not be requested')};
+  const page = await createActivityFeed({api: liveApi(rows), history: down, address: WALLET, pageSize: 25}).page(0);
+  assert.deepEqual([page.mode, page.reason, page.rows.length, page.total, page.pageCount, page.hasNext, page.complete], ['live', 'UNAVAILABLE', 25, 30, 2, true, false]);
+  const broken = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), page: async () => { throw Object.assign(new Error('x'), {code: 'INVALID_ARCHIVE'}); }};
+  assert.equal((await createActivityFeed({api: liveApi(rows), history: broken, address: WALLET}).page(0)).mode, 'live');
+  const testnet = {network: 'testnet', readiness: async () => assert.fail('no archive on Testnet'), page: async () => assert.fail('no archive on Testnet')};
+  const recent = await createActivityFeed({api: liveApi(rows.slice(0, 3)), history: testnet}).page(0);
+  assert.deepEqual([recent.mode, recent.reason, recent.rows.length, recent.complete], ['live', 'disabled', 3, true]);
+  await assert.rejects(createActivityFeed({api: {accountTransactions: async () => { throw Error('offline'); }}, history: down, address: WALLET}).page(0));
+});
+
+test('refresh surfaces only transactions that are actually new', async () => {
+  const live = [liveRow(1, 990)], feed = createActivityFeed({api: liveApi(live), history: archiveClient([archived(1, 990)]), address: WALLET});
+  assert.equal((await feed.page(0)).rows.length, 1);
+  assert.equal(await feed.refresh(), false);
+  live.unshift(liveRow(2, 1005));
+  assert.equal(await feed.refresh(), true); assert.equal(await feed.refresh(), false);
+  const page = await feed.page(0);
+  assert.deepEqual(page.rows.map(row => row.slot), [1005, 990]); assert.equal(page.total, 2);
+});
+
+// Minimal recursive renderer: expands function components with per-instance hook state.
+function mount(build) {
+  const stores = new Map(), cleanups = new Map(); let renders = 0;
+  function expand(node, path) {
+    if (Array.isArray(node)) return node.map((child, i) => expand(child, path + '/' + i));
+    if (!node || typeof node !== 'object') return node;
+    if (typeof node.type === 'function') {
+      const id = path + '<' + (node.props.key ?? node.type.name) + '>', store = stores.get(id) || {state: [], memo: [], effects: []};
+      stores.set(id, store); let s = 0, m = 0, e = 0;
+      current = {
+        useState(initial) { const n = s++; if (!(n in store.state)) store.state[n] = typeof initial === 'function' ? initial() : initial; return [store.state[n], v => { store.state[n] = typeof v === 'function' ? v(store.state[n]) : v; }]; },
+        useMemo(fn, deps) { const n = m++, old = store.memo[n]; if (!old || deps.some((v, i) => v !== old.deps[i])) store.memo[n] = {deps, value: fn()}; return store.memo[n].value; },
+        useRef(initial) { const n = m++; return (store.memo[n] ||= {current: initial}); },
+        useEffect(fn, deps) { const n = e++, old = store.effects[n]; if (!old || deps.some((v, i) => v !== old.deps[i])) { old?.cleanup?.(); store.effects[n] = {deps, cleanup: fn()}; cleanups.set(id + n, () => store.effects[n]?.cleanup?.()); } },
+      };
+      return expand(node.type({...node.props, children: node.children}), id);
+    }
+    return {...node, children: (node.children || []).map((child, i) => expand(child, path + '/' + i))};
+  }
+  let current = null;
+  const React = {Fragment: 'fragment', createElement: (type, props, ...children) => ({type, props: props || {}, children: children.flat(Infinity).filter(v => v !== false && v != null)}),
+    useState: v => current.useState(v), useMemo: (f, d) => current.useMemo(f, d), useRef: v => current.useRef(v), useEffect: (f, d) => current.useEffect(f, d)};
+  const root = build(React);
+  return {render: () => { renders++; return expand(root(), 'root'); }, dispose: () => { for (const stop of cleanups.values()) stop(); },
+    async ready() { let tree; for (let i = 0; i < 6; i++) { tree = this.render(); await settle(); } return this.render(); }};
+}
+const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : node && typeof node === 'object' ? (node.children || []).map(text).join(' ') : '';
+const find = (node, predicate) => node && typeof node === 'object' ? [...(predicate(node) ? [node] : []), ...(node.children || []).flatMap(child => find(child, predicate))] : [];
+
+test('the wallet page lists every transaction with its date and time, direction and outcome', async () => {
+  const records = [archived(1, 990), archived(2, 950, {from: OTHER, to: WALLET, amount: '5000000000', status: 'partial'}), archived(3, 900, {status: 'unrecognized', block_time_ms: Date.UTC(2026, 10, 20, 8, 0, 0)})];
+  const blockReads = [];
+  const api = {...liveApi([liveRow(9, 1004)]), block: async slot => { blockReads.push(slot); return {slot, poh_timestamp: Date.UTC(2026, 10, 29, 12, 0, 0) + slot * 1000}; }};
+  const client = {...archiveClient(records), record: async (kind, slot) => { if (slot > 1000) throw Error('newer than archive'); return {data: {slot, poh_timestamp: Date.UTC(2026, 10, 28, 12, 0, 0) + slot * 1000}}; }};
+  const blockTimes = createBlockTimes({...fast, readers: [async slot => (await client.record('block', slot)).data.poh_timestamp, async slot => (await api.block(slot)).poh_timestamp]});
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api, blockTimes}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    const tree = await ui.ready(), rows = find(tree, n => n.type === 'tr').slice(1);
+    assert.equal(rows.length, 4); assert.match(text(tree), /Showing 1–4 of 4 transactions/); assert.match(text(tree), /Complete history from the verified archive through block 1,000, plus 1 newer from the live node/);
+    // Every row has a real <time> with a full date; none is left as N/A or a bare clock time.
+    const times = rows.map(row => find(row, n => n.type === 'time')[0]);
+    assert.ok(times.every(Boolean)); assert.ok(times.every(node => /^2026-11-(20|28|29)T/.test(node.props.dateTime) && / UTC$/.test(node.props.title)));
+    assert.ok(times.every(node => /\b2026\b/.test(text(node)))); assert.doesNotMatch(text(tree), /N\/A/);
+    // The archive answered for archived blocks; only the newer live block asked the node. The pre-timed row cost nothing.
+    assert.deepEqual(blockReads, [1004]); assert.equal(times[3].props.dateTime, '2026-11-20T08:00:00.000Z');
+    assert.deepEqual(rows.map(row => text(find(row, n => String(n.props.className).startsWith('activity-direction '))[0])), ['OUT', 'OUT', 'IN', 'OUT']);
+    assert.match(text(rows[2]), /\+5 XRS/); assert.match(text(rows[0]), /−2 XRS/);
+    for (const [row, status] of [[rows[2], 'partial'], [rows[3], 'unrecognized']]) {
+      const badge = find(row, n => String(n.props.className).startsWith('history-outcome'))[0];
+      assert.equal(text(badge), transactionStatus(status).label); assert.ok(!badge.props.className.includes('is-positive'));
+    }
+    assert.match(text(tree), /Received \/ sent\s+1 \/ 3/); assert.match(text(tree), /First activity\s+Nov 20, 2026/);
+  } finally { ui.dispose(); }
+});
+
+test('when the archive is down the wallet still lists live rows and labels the list as recent only', async () => {
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => assert.fail('no archive rows'), record: async () => { throw Error('down'); }};
+  const api = {...liveApi([liveRow(1, 50), liveRow(2, 40)]), block: async slot => ({slot, poh_timestamp: Date.UTC(2026, 10, 29, 12, 0, 0)})};
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api, blockTimes: createBlockTimes({...fast, readers: [async slot => (await api.block(slot)).poh_timestamp]})}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    const tree = await ui.ready();
+    assert.equal(find(tree, n => n.type === 'tr').length, 3); assert.match(text(tree), /shows only the recent transactions kept by the live node/); assert.match(text(tree), /Recent only/);
+    assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Load full history').length, 1);
+  } finally { ui.dispose(); }
+});
+
+test('a wallet whose sources are both unreachable shows an error with retry, never an empty history', async () => {
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { throw Error('down'); }, record: async () => { throw Error('down'); }};
+  const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api: {accountTransactions: async () => { throw Error('offline'); }, block: async () => null}}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
+  try {
+    const tree = await ui.ready();
+    assert.match(text(tree), /Transactions could not be loaded/); assert.doesNotMatch(text(tree), /No transactions found/);
+    assert.equal(find(tree, n => n.type === 'button' && text(n) === 'Try again').length, 1);
+  } finally { ui.dispose(); }
+});
+
+test('built explorer times every list and embeds the complete activity panel in the wallet page', async () => {
+  const bundle = await readFile(new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(bundle, /poh_timestamp\)\.toLocaleTimeString|timestamp\)\.toLocaleTimeString/);
+  assert.match(bundle, /a\.jsx\(XerisHistoryRoute\.AccountActivity,\{address:e\}\)/); assert.match(bundle, /a\.jsx\(XerisHistoryRoute\.RecentActivity,\{\}\)/);
+  for (const file of ['activity.mjs', 'chain-time.mjs']) assert.ok((await readFile(new URL('../dist/' + file, import.meta.url), 'utf8')).length > 0);
+  const manifest = JSON.parse(await readFile(new URL('../dist/build-manifest.json', import.meta.url), 'utf8'));
+  assert.ok(manifest.files['activity.mjs'] && manifest.files['chain-time.mjs']);
+});

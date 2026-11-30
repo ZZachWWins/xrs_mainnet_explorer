@@ -6,6 +6,7 @@ not included in the supplied deployment. The static UI build needs no downloads;
 the Netlify history Function uses the pinned SDK dependency.
 """
 import hashlib
+import importlib
 import json
 import re
 from pathlib import Path
@@ -24,8 +25,25 @@ def build():
     shutil.copytree(VENDOR / 'logos', DIST / 'logos', dirs_exist_ok=True)
     shutil.copyfile(VENDOR / 'favicon.ico', DIST / 'favicon.ico')
     shutil.copyfile(VENDOR / 'assets/index-bamvo4ap.css', DIST / 'assets/explorer-ui.css')
-    for filename in ('accounts.mjs', 'network.mjs', 'explorer-api.mjs', 'bootstrap.mjs', 'explorer.css', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs', 'history-views.mjs', 'connection-recovery.mjs'):
+    for filename in ('accounts.mjs', 'network.mjs', 'explorer-api.mjs', 'bootstrap.mjs', 'explorer.css', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs', 'history-views.mjs', 'connection-recovery.mjs', 'activity.mjs', 'chain-time.mjs'):
         shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
+    # Experience modules are optional at runtime; publish the ones that exist.
+    shutil.copyfile(ROOT / 'src/experience.mjs', DIST / 'experience.mjs')
+    for filename in ('currencies.mjs', 'site-links.mjs', 'money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs',
+                     'languages.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs', 'footer.mjs'):
+        if (ROOT / 'src' / filename).exists():
+            shutil.copyfile(ROOT / 'src' / filename, DIST / filename)
+    if (ROOT / 'locales').is_dir():
+        shutil.copytree(ROOT / 'locales', DIST / 'locales', dirs_exist_ok=True)
+    # Maintained component styles live in src/styles and are concatenated in name
+    # order: tokens first, so both themes read one palette.
+    styles = sorted((ROOT / 'src/styles').glob('*.css'))
+    (DIST / 'experience.css').write_text('\n'.join(path.read_text() for path in styles))
+    # The theme is decided before first paint by a render-blocking same-origin script
+    # (the site's CSP allows no inline script).
+    theme_core = ROOT / 'src/theme-core.js'
+    if theme_core.exists():
+        shutil.copyfile(theme_core, DIST / 'theme-core.js')
     original = (VENDOR / 'assets/index-xu2oldtt.js').read_text()
     start, end = original.index(',vc=new Map;'), original.index('function hs(e)')
     aliases = {'stats': 'sf', 'blocks': 'eg', 'block': 'tn', 'transactions': 'of',
@@ -100,14 +118,43 @@ def build():
         token_ui = token_ui.replace(before, after)
     code = code[:token_start] + token_ui + code[token_end:]
     code, reliability_count = repair_views(code)
-    # Keep the live account balance view; Mainnet gets a separate archive link.
+    # The wallet page keeps its live balance; its transaction list is the maintained
+    # activity panel (complete archive history plus newer live rows, every row timed).
     account_start, account_end = code.index('function ov('), code.index('function iv(')
     account_ui = code[account_start:account_end]
-    history_heading = 'a.jsxs("h2",{className:"text-lg mb-6 flex items-center gap-2 text-white",children:[a.jsx(gc,{size:18,className:"text-brand-vibrant"}),"Transaction History"]})'
-    history_link = 'window.XerisExplorerAPI.network==="mainnet"&&a.jsx(A,{to:`/history/address/${e}`,className:"inline-block mb-6 text-brand-vibrant hover:underline",children:"Address history"})'
-    if account_ui.count(history_heading) != 1: raise RuntimeError('Account history link boundary changed')
-    account_ui = account_ui.replace(history_heading, history_heading + ',' + history_link)
+    section_start = 'a.jsx("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12",children:a.jsxs("div",{className:"glass-card flex items-center justify-between"'
+    section_end = 'a.jsx("div",{className:"mb-8"})]})}'
+    if account_ui.count(section_start) != 1 or account_ui.count(section_end) != 1: raise RuntimeError('Account activity boundary changed')
+    left, right = account_ui.index(section_start), account_ui.index(section_end)
+    if '"Transaction History"' not in account_ui[left:right]: raise RuntimeError('Account activity boundary changed')
+    account_ui = account_ui[:left] + 'a.jsx(XerisHistoryRoute.AccountActivity,{address:e}),' + account_ui[right:]
+    for before, after in [
+        ('children:"Indexed Transactions"', 'children:"Transactions on live node"'),
+        ('historyError:()=>{l([]);', 'enrich:false,historyError:()=>{l([]);'),
+    ]:
+        if account_ui.count(before) != 1: raise RuntimeError('Account summary boundary changed: ' + before)
+        account_ui = account_ui.replace(before, after)
     code = code[:account_start] + account_ui + code[account_end:]
+    # Dashboard activity reads the same complete, timed feed as the transaction pages.
+    recent_start = 'a.jsx("div",{className:"space-y-3",children:activityStatus==="loading"?'
+    recent_end = '"No recent activity in the retained window."})})'
+    if code.count(recent_start) != 1 or code.count(recent_end) != 1: raise RuntimeError('Recent activity boundary changed')
+    left = code.index(recent_start); right = code.index(recent_end, left) + len(recent_end)
+    code = code[:left] + 'a.jsx(XerisHistoryRoute.RecentActivity,{})' + code[right:]
+    recent_link = 'className:"text-brand-vibrant text-[10px] font-bold uppercase hover:underline",children:"Recent transactions"'
+    if code.count(recent_link) != 1: raise RuntimeError('Recent activity link changed')
+    code = code.replace(recent_link, recent_link.replace('Recent transactions', 'All transactions'))
+    # A block time is always shown with its date; a bare clock time hides the day.
+    for before, after in [
+        ('children:new Date(b.poh_timestamp).toLocaleTimeString()',
+         'title:window.XerisExplorerViews.formatUTC(b.poh_timestamp),children:[a.jsx("span",{className:"block text-white",children:window.XerisExplorerViews.relativeAge(b.poh_timestamp)}),window.XerisExplorerViews.formatDateTime(b.poh_timestamp)]'),
+        ('children:o.timestamp?new Date(o.timestamp).toLocaleTimeString():"—"',
+         'title:window.XerisExplorerViews.formatUTC(o.timestamp),children:o.timestamp?[a.jsx("span",{className:"block text-white",children:window.XerisExplorerViews.relativeAge(o.timestamp)}),window.XerisExplorerViews.formatDateTime(o.timestamp)]:"—"'),
+        ('children:["Processed at ",new Date(t.poh_timestamp).toLocaleString()]', 'children:["Processed at ",window.XerisExplorerViews.formatDateTime(t.poh_timestamp)," · ",window.XerisExplorerViews.relativeAge(t.poh_timestamp)]'),
+        ('value:t!=null&&t.poh_timestamp?new Date(t.poh_timestamp).toLocaleString():"N/A"', 'value:t!=null&&t.poh_timestamp?window.XerisExplorerViews.formatDateTime(t.poh_timestamp)+" · "+window.XerisExplorerViews.relativeAge(t.poh_timestamp):"—"'),
+    ]:
+        if code.count(before) != 1: raise RuntimeError('Block time presentation boundary changed: ' + before)
+        code = code.replace(before, after)
     # Readable archive views wrap only Mainnet history routes; Testnet keeps the
     # recovered components. Every transform asserts its original boundary.
     routes = {
@@ -124,23 +171,31 @@ def build():
     anchor = 'a.jsxs(Wh,{children:['
     if code.count(anchor) != 1: raise RuntimeError('Archive router boundary changed')
     code = code.replace(anchor, anchor + extra + ',')
-    code = code.replace('function hv(){', 'const XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
+    code = code.replace('function hv(){', 'const XerisKit=window.XerisExplorerKit(v),XerisHistoryRoute=window.XerisExplorerHistory(v,A,Dr);function hv(){', 1)
+    # Final asserted view patches live in their own modules and see the fully patched bundle: ui_money (values in the
+    # reader's currency) and ui_home (dashboard). Each returns (code, asserted_count).
+    for name in ('ui_money', 'ui_home'):
+        if (ROOT / f'{name}.py').exists():
+            code, extra = importlib.import_module(name).apply(code)
+            reliability_count += extra
     (DIST / 'assets/explorer-ui.js').write_text(code)
     (DIST / 'index.html').write_text('''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Xeris Explorer</title><meta name="description" content="Explore Xeris blocks, transactions, tokens, pools and validators. Choose a network explicitly at the top of every page.">
+<meta name="color-scheme" content="dark light"><title>Xeris Explorer</title><meta name="description" content="Explore Xeris blocks, transactions, tokens, pools and validators. Choose a network explicitly at the top of every page.">
 <link rel="icon" href="/favicon.ico"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><script type="module" src="/bootstrap.mjs"></script>
+@THEME@<link rel="stylesheet" href="/assets/explorer-ui.css"><link rel="stylesheet" href="/explorer.css"><link rel="stylesheet" href="/experience.css"><script type="module" src="/bootstrap.mjs"></script>
 </head><body class="bg-brand-navy text-text-body antialiased">
 <a id="skip-to-content" class="skip-to-content" href="#startup-loader">Skip to explorer content</a>
-<header class="network-bar"><div class="network-identification"><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness">Session --:--:--</span></div>
+<header class="network-bar"><div class="network-identification"><span class="network-price" id="network-price" hidden></span><strong>XERIS NETWORK EXPLORER</strong><span id="network-status" role="status">Connecting…</span><span id="network-freshness"></span></div>
 <div class="network-audit" aria-label="Security audit status"><strong>SECURITY AUDITED</strong><span>Built on the CertiK-audited Xeris L1 core.</span></div>
-<div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button></div></header>
+<div class="quick-controls" id="quick-controls"></div></header>
 <div class="data-notice" id="data-notice" role="status" hidden></div>
 <main class="startup-loader" id="startup-loader" tabindex="-1" role="status" aria-live="polite"><span class="loading-ring" aria-hidden="true"></span><h1 id="loading-title">Loading the explorer…</h1><p id="loading-detail">Preparing the latest verified data.</p><p class="loading-patience">This may take a moment…</p></main>
 <div id="root" aria-busy="true"></div>
-<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
+<footer class="site-footer" id="site-footer"><div id="site-footer-content"></div>
+<div class="footer-network" id="footer-network"><span class="footer-network-label">Network</span><div class="network-choice" id="network-selector" role="group" aria-label="Explorer network"><button type="button" data-network="mainnet" aria-pressed="@MAINNET@">Mainnet Beta</button><button type="button" data-network="testnet" aria-pressed="@TESTNET@">Testnet</button></div></div></footer>
+<noscript><style>.startup-loader{display:none}</style>This explorer needs JavaScript to verify and display the selected network.</noscript></body></html>'''.replace('@THEME@', '<script src="/theme-core.js"></script>' if theme_core.exists() else '').replace('@TESTNET@', str(default_network == 'testnet').lower()).replace('@MAINNET@', str(default_network == 'mainnet').lower()))
     manifest = {'format': 1, 'recovered_ui': True, 'default_network': default_network,
         'read_only': True, 'source_sha256': hashlib.sha256(original.encode()).hexdigest(),
         'patched_ui_sha256': hashlib.sha256(code.encode()).hexdigest(), 'asserted_ui_corrections': len(changes) + len(token_changes) + 1 + reliability_count,

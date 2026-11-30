@@ -1,0 +1,21 @@
+/* Estimated values (src/money.mjs, src/money-views.mjs). An estimate must never
+   outweigh the on-chain amount beside it, so the secondary form is smaller and
+   dimmer. Numerals are tabular so a live price update cannot make a column jump.
+   Colours come only from the design tokens, so both themes stay in step.
+   Nothing here moves, so there is no motion to reduce. */
+.fiat{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap}
+
+/* After the XRS amount on one line; drops under it, as one piece, when the line is full. */
+.fiat-secondary{display:inline-block;margin-inline-start:.25em;vertical-align:baseline;
+  font-family:Inter,system-ui,sans-serif;font-size:max(.8125em,12px);font-weight:400;line-height:1.35;letter-spacing:0;
+  color:var(--x-text-dim)}
+
+.xrs-with-fiat{display:inline}
+.xrs-with-fiat>.xrs-amount{white-space:nowrap}
+/* Add "stacked" where the estimate should always sit under the amount (cards, detail rows). */
+.xrs-with-fiat.stacked>.fiat-secondary{display:block;margin-inline-start:0;margin-block-start:.125em}
+
+/* A value worked out from an older price or rate. The tooltip says how old; the
+   dotted line is the cue for readers who cannot hover. */
+.fiat[data-stale="true"]{text-decoration:underline dotted;text-decoration-color:var(--x-warning);
+  text-decoration-thickness:1px;text-underline-offset:.2em;cursor:help}

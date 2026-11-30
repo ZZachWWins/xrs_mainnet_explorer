@@ -1,0 +1,16 @@
+/* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
+   small corners; only true circles (icons, dots, spinners) are round. This file loads
+   last so it also corrects the original compiled interface. */
+:root{--x-radius:6px;--x-radius-small:4px}
+.name-tag{border-radius:var(--x-radius-small)}
+#root .rounded-full.py-2.px-4,#root .rounded-full.px-3.py-1,#root .rounded-full.py-1\.5{border-radius:var(--x-radius)}
+#root .h-1\.5.rounded-full,#root .h-full.rounded-full{border-radius:2px}
+/* A status is said in words and color. No dot, and no box around a one-word label. */
+.history-outcome,.history-status{display:inline;min-height:0;padding:0;border:0;border-radius:0;background:none;font:600 13px/1.4 Inter,system-ui,sans-serif;white-space:nowrap}
+.history-outcome::before,.history-status::before{content:none}
+.history-outcome.is-positive,.history-status.is-confirmed{color:var(--x-positive)}
+.history-outcome.is-negative{color:var(--x-negative);border:0;background:none}
+.history-outcome.is-pending,.history-status.is-delayed{color:var(--x-warning)}
+.history-outcome.is-neutral{color:var(--x-text-dim)}
+/* No decorative dots: the network line is plain text. */
+#network-status::before{content:none}

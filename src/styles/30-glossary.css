@@ -1,0 +1,47 @@
+/* Glossary help: a small round "?" beside a term and the note it opens
+   (src/glossary.mjs). Every colour is a design token, so both themes follow.
+   Rules are scoped under .glossary-hint so that page rules written for plain
+   "button" or "span" (for example ".history-view button") cannot restyle them. */
+.glossary-term{display:inline}
+/* Negative block margins keep the 20px circle from stretching a header or label line. */
+.glossary-hint{display:inline-flex;vertical-align:middle;margin-block:-3px;margin-inline:4px 0;line-height:1}
+.glossary-hint .glossary-button{position:relative;display:inline-grid;place-items:center;box-sizing:border-box;
+  width:20px;height:20px;min-width:0;min-height:0;margin:0;padding:0;
+  border:1px solid var(--x-border);border-radius:50%;background:transparent;color:var(--x-text-dim);box-shadow:none;
+  font:600 12px/1 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none;white-space:nowrap;
+  cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.glossary-hint .glossary-mark{font:inherit;color:inherit}
+/* The circle stays 20px. An unseen pad around it takes the press: 28px for a mouse,
+   44px wherever a finger may be used. */
+.glossary-hint .glossary-button::after{content:"";position:absolute;top:50%;left:50%;width:28px;height:28px;transform:translate(-50%,-50%);border-radius:50%}
+@media(any-pointer:coarse){.glossary-hint .glossary-button::after{width:44px;height:44px}}
+.glossary-hint .glossary-button:hover,.glossary-hint .glossary-button[aria-expanded="true"]{border-color:var(--x-accent);background:var(--x-bg-hover);color:var(--x-text)}
+.glossary-hint .glossary-button:active{transform:none}
+.glossary-hint .glossary-button:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+
+/* The note. The script places it beside its button and keeps it inside the viewport;
+   it stays hidden for the instant before it has been placed. Text styles are reset
+   because the note sits inside table headers and uppercase labels. It scrolls only
+   when it is taller than the screen, and never holds the page's own scrolling back. */
+.glossary-hint .glossary-popover{position:fixed;inset:0 auto auto 0;z-index:1000;display:block;box-sizing:border-box;
+  width:max-content;max-width:min(320px,calc(100vw - 24px));height:auto;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);
+  margin:0;padding:12px 14px;overflow:auto;
+  border:1px solid var(--x-border);border-radius:12px;background:var(--x-bg-elevated);color:var(--x-text-body);box-shadow:var(--x-shadow);
+  font:400 14px/1.5 Inter,system-ui,sans-serif;letter-spacing:normal;text-align:start;text-transform:none;text-indent:0;
+  white-space:normal;overflow-wrap:break-word;word-break:normal;cursor:auto;visibility:hidden}
+.glossary-hint .glossary-popover::backdrop{background:transparent}
+.glossary-hint .glossary-popover.is-placed,.glossary-hint .glossary-popover.is-sheet{visibility:visible;animation:glossary-arrive .14s ease-out}
+/* If the page cannot be measured, the note sits at the bottom of the screen, where it always fits. */
+.glossary-hint .glossary-popover.is-sheet{inset:auto 12px 12px 12px;width:auto;max-width:320px;margin:0 auto}
+.glossary-hint .glossary-popover-term,.glossary-hint .glossary-popover-short,.glossary-hint .glossary-popover-long{display:block;
+  min-height:0;max-width:none;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:inherit}
+.glossary-hint .glossary-popover-term{margin-bottom:4px;color:var(--x-text);font:700 15px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
+.glossary-hint .glossary-popover-short{color:var(--x-text);font-weight:500}
+.glossary-hint .glossary-popover-long{margin-top:6px}
+@keyframes glossary-arrive{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  .glossary-hint .glossary-button{transition:none}
+  .glossary-hint .glossary-popover.is-placed,.glossary-hint .glossary-popover.is-sheet{animation:none}
+}
+@media print{.glossary-hint{display:none}}

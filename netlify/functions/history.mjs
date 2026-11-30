@@ -8,6 +8,8 @@ const MAX_BYTES=4_194_304, ID=/^[A-Za-z0-9_-]{1,128}$/, BASE58=/^[1-9A-HJ-NP-Za-
 const HASH=/^[a-f0-9]{64}$/, CURSOR=/^[A-Za-z0-9_-]{1,1024}$/;
 class RequestError extends Error {constructor(status,message){super(message);this.status=status;}}
 class BindingError extends Error {}
+// The archive host refused a burst. The wait it asked for is passed on, bounded.
+class BusyError extends Error {constructor(seconds){super('Cloud history busy');this.retryAfter=seconds;}}
 const need=(ok,message)=>{if(!ok)throw new RequestError(400,message);};
 function base58Size(id,expected){
   if(!BASE58.test(id)||id.length<expected||id.length>Math.ceil(expected*1.366))return false;
@@ -97,6 +99,11 @@ export function createHistoryFunction({adapter=createHistoryBlobAdapter({chainId
       const result=await fetchImpl(CLOUD+path,{method:'GET',headers:{accept:'application/json','cache-control':'no-cache'},credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal});
       const network=result.headers.get('x-xeris-network'),chain=result.headers.get('x-xeris-chain-id');
       if(network&&network!=='mainnet'||chain&&chain!==CHAIN){if(result.body)void result.body.cancel().catch(()=>{});throw new BindingError('Cloud history network mismatch');}
+      if(result.status===429||result.status===503){
+        if(result.body)void result.body.cancel().catch(()=>{});
+        const asked=result.headers.get('retry-after')||'';
+        throw new BusyError(/^\d{1,3}$/.test(asked)?Math.min(30,Math.max(1,Number(asked))):2);
+      }
       if(!['application/json','application/json; charset=utf-8'].includes((result.headers.get('content-type')||'').toLowerCase())||network!=='mainnet'||chain!==CHAIN||![200,404,410].includes(result.status)){
         if(result.body)void result.body.cancel().catch(()=>{});throw new Error('Cloud history unavailable');
       }
@@ -129,11 +136,16 @@ export function createHistoryFunction({adapter=createHistoryBlobAdapter({chainId
         // A continuation never changes data source. Explicit wrong-chain evidence
         // also fails closed, rather than being hidden behind a snapshot.
         if(error instanceof BindingError||selected.continuation)throw error;
-        return await blobs(selected);
+        if(!(error instanceof BusyError))return await blobs(selected);
+        // A stored snapshot can still answer; if it cannot, tell the browser when to retry.
+        const stored=await blobs(selected).catch(()=>null);
+        if(stored&&stored.status!==503)return stored;
+        throw error;
       }
     }catch(error){
       const status=error instanceof RequestError?error.status:503;
-      return response(status,{generation:null,coverage:null,error:{code:status===503?'archive_unavailable':'invalid_request',message:status===503?'Historical archive is temporarily unavailable.':error.message}},status===405?{allow:'GET'}:{});
+      return response(status,{generation:null,coverage:null,error:{code:status===503?'archive_unavailable':'invalid_request',message:status===503?'Historical archive is temporarily unavailable.':error.message}},
+        status===405?{allow:'GET'}:error instanceof BusyError?{'retry-after':String(error.retryAfter)}:{});
     }
   };
 }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createBlockTimes} from '../src/chain-time.mjs';
 import {loadAccountView, enrichTransactionTimes, loadTransactionsView, dashboardLoader} from '../src/view-loaders.mjs';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => {resolve=a;reject=b;}); return {promise,resolve,reject}; };
@@ -28,12 +29,22 @@ test('responses arriving after navigation cannot update the next account', async
     {account:v=>seen.push(v),history:v=>seen.push(v),accountError:assert.fail,historyError:assert.fail});
   cancel();a.resolve({address:'old',balance:'99'});h.resolve({data:[]});await tick();assert.deepEqual(seen,[]);
 });
-test('timestamp enrichment makes at most three sequential optional reads', async () => {
+test('timestamp enrichment times every row with bounded, cached optional reads', async () => {
   let inflight=0,maximum=0;const calls=[];
-  const rows=Array.from({length:20},(_,i)=>({signature:String(i),block_slot:i}));
-  const result=await enrichTransactionTimes({block:async(slot,options)=>{calls.push([slot,options]);maximum=Math.max(maximum,++inflight);await tick();inflight--;return {slot,poh_timestamp:1234567890000};}},rows);
-  assert.equal(maximum,1);assert.equal(calls.length,3);assert.deepEqual(calls[0][1],{optional:true});
-  assert.equal(result[0].timestamp,1234567890000);assert.equal(result[19].timestamp,undefined);
+  const rows=Array.from({length:20},(_,i)=>({signature:String(i),block_slot:i+1}));
+  const api={block:async(slot,options)=>{calls.push([slot,options]);maximum=Math.max(maximum,++inflight);await tick();inflight--;return {slot,poh_timestamp:1795000000000+slot};}};
+  const times=createBlockTimes({concurrency:4,minIntervalMs:0,sleep:async()=>{},readers:[async slot=>(await api.block(slot,{optional:true})).poh_timestamp]});
+  const result=await enrichTransactionTimes(api,rows,()=>true,times);
+  assert.ok(maximum>1&&maximum<=4);assert.equal(calls.length,20);assert.deepEqual(calls[0][1],{optional:true});
+  assert.deepEqual(result.map(row=>row.timestamp),rows.map(row=>1795000000000+row.block_slot));
+  // A block's time never changes: the same rows cost no further reads.
+  await enrichTransactionTimes(api,rows,()=>true,times);assert.equal(calls.length,20);
+});
+test('a block whose time cannot be read leaves its row intact and untimed', async () => {
+  const rows=[{signature:'a',block_slot:1},{signature:'b',block_slot:2},{signature:'c',block_slot:2,timestamp:5_000_000_000_000}];
+  const api={block:async slot=>{if(slot===1)throw Error('offline');return {slot,poh_timestamp:1795000000000};}};
+  const result=await enrichTransactionTimes(api,rows,()=>true,createBlockTimes({minIntervalMs:0,sleep:async()=>{},readers:[async slot=>(await api.block(slot)).poh_timestamp]}));
+  assert.equal(result.length,3);assert.equal(result[0].timestamp,undefined);assert.equal(result[1].timestamp,1795000000000);assert.equal(result[2].timestamp,5_000_000_000_000);
 });
 test('an obsolete transaction page cannot replace the current page', async () => {
   const pending=deferred(),seen=[];

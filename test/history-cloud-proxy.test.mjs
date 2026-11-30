@@ -120,3 +120,21 @@ test('browser pagination validates its original snapshot when current coverage a
     const invalid=createHistoryClient('mainnet',{fetchImpl:async()=>response({...body,snapshot_tip})});await assert.rejects(invalid.page('blocks'),e=>e.code==='INVALID_ARCHIVE');
   }
 });
+
+test('a rate-limited archive host is reported as a bounded retry, or answered from the stored snapshot',async()=>{
+  const busy=headers=>async()=>new Response('<html>429 Too Many Requests</html>',{status:429,headers:{'content-type':'text/html',...headers}});
+  const empty={readCurrent:async()=>null,readGeneration:async()=>null,readJSON:async()=>null};
+  for(const [headers,expected] of [[{},'2'],[{'retry-after':'7'},'7'],[{'retry-after':'9000'},'2'],[{'retry-after':'120'},'30'],[{'retry-after':'soon'},'2']]){
+    const result=await createHistoryFunction({adapter:empty,fetchImpl:busy(headers),clock:()=>now})(new Request('https://explorer.example/api/history/block/101'));
+    assert.equal(result.status,503);assert.equal(result.headers.get('retry-after'),expected);assert.equal(result.headers.get('x-xeris-network'),'mainnet');
+    assert.equal((await result.json()).error.code,'archive_unavailable');
+  }
+  // The browser client waits as asked instead of hammering the same record.
+  let reads=0,clock=now;
+  const handler=createHistoryFunction({adapter:empty,fetchImpl:async()=>{reads++;return busy({'retry-after':'5'})();},clock:()=>now});
+  const client=createHistoryClient('mainnet',{cacheStorage:null,now:()=>clock,fetchImpl:path=>handler(new Request('https://explorer.example'+path))});
+  await assert.rejects(client.record('block',101),{code:'UNAVAILABLE',retryAfterMs:5000});await assert.rejects(client.record('block',101),{code:'UNAVAILABLE'});assert.equal(reads,1);
+  clock+=5001;await assert.rejects(client.record('block',101));assert.equal(reads,2);
+  const stored=await createHistoryFunction({adapter:fixture().adapter,fetchImpl:busy({}),clock:()=>now})(new Request('https://explorer.example/api/history/block/101'));
+  assert.equal(stored.status,200);assert.equal(stored.headers.get('retry-after'),null);assert.equal((await stored.json()).coverage.source,'blobs');
+});
