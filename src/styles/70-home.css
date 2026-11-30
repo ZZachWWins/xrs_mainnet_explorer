@@ -153,11 +153,10 @@
 }
 @media(max-width:639px){
   /* A Japanese, Chinese or Korean label is often one long word with no space to break at ("累計トランザクション").
-     In a phone's half-width box it is set a size smaller so the word fits on its line whole, and its "?" may
-     take the next line rather than cut the word. */
+     In a phone's half-width box it is set a size smaller; where it still does not fit beside its "?", it takes a
+     second line by the language's own line-breaking rules, and the "?" stays beside its last characters, never
+     alone on a line. */
   :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label{font-size:13px}
-  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label.has-hint{padding-inline-end:0}
-  :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label .glossary-hint{margin-inline-end:0}
   #root .home-welcome{margin-bottom:24px}
   .home-lede{font-size:17px}
   .home-stats{--home-gap:12px}

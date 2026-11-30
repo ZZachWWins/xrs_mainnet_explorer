@@ -536,6 +536,9 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   assert.match(css, /\.home-stat-label\{hyphens:auto;hyphenate-limit-chars:14 6 6\}/);
   // Japanese, Chinese and Korean break between phrases, never with keep-all (which would stop all breaking).
   assert.match(css, /word-break:auto-phrase/); assert.doesNotMatch(css, /keep-all/);
+  // A label's "?" keeps its reserved room on the label's last line in every language, so it is never left alone on a line.
+  assert.match(css, /\.home-stat-label\.has-hint\{padding-inline-end:24px\}/); assert.match(css, /\.home-stat-label \.glossary-hint\{margin-inline-end:-24px\}/);
+  assert.doesNotMatch(css, /home-stat-label(?:\.has-hint)?(?: \.glossary-hint)?\{(?:padding|margin)-inline-end:0\}/);
   // The line under a figure wraps instead of being cut with an ellipsis.
   assert.match(css, /\.home-stat-sub\{[^}]*white-space:normal/);
   // The shared transactions list is drawn like the blocks beside it: ruled rows, no box around each row.
