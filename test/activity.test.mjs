@@ -719,6 +719,22 @@ test('a symbol two tokens on one page share is followed by each token’s ID; a 
   } finally { ui.dispose(); }
 });
 
+test('a figure cut to 4 decimals keeps the full figure in its title', async () => {
+  const tx = archived(1, 990, {type: 'token_transfer', from: OTHER, to: WALLET, amount: '1234567'});
+  tx.instructions[0].decoded.token_id = 'six_places';
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async wanted => new Map(wanted.map(id => [id, {token_id: id, symbol: 'SIX', name: 'Six', decimals: 6}]))};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient([tx]), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const cell = find(find(await ui.ready(), n => n.type === 'tr')[1], n => n.props?.['data-label'] === 'Amount')[0];
+    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+1.2345 SIX');
+    const figure = find(cell, n => typeof n.props?.title === 'string' && text(n).includes('1.2345'));
+    assert.equal(figure.length, 1); assert.equal(figure[0].props.title, '1.234567');
+  } finally { ui.dispose(); }
+});
+
 test('a token amount is signed only when it changed the wallet’s own balance that way', async () => {
   const step = (n, decoded) => ({signature: signature(n), slot: 990 - n, signer: decoded.from || WALLET, status: 'confirmed', wire_base64: 'AA==',
     instructions: [{index: 0, decoded: {token_id: 'lp_mvmnt_764612', amount_raw: '12500000000', ...decoded}}]});
