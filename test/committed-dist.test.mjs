@@ -1,0 +1,63 @@
+// The committed dist/ must be exactly what build.py writes. Most tests read the committed
+// dist/, and Netlify publishes what build.py writes; if the two differ, the site would
+// publish files no test has run against. Netlify runs this suite before it builds.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {dirname, join} from 'node:path';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+/** Every file under directory, as paths relative to it with "/" between parts. Names that start with a dot (a build's half-written files) are left out. */
+export function filesUnder(directory, prefix = '') {
+  const found = [];
+  for (const entry of readdirSync(join(directory, prefix), {withFileTypes: true})) {
+    if (entry.name.startsWith('.')) continue;
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) found.push(...filesUnder(directory, relative));
+    else if (entry.isFile()) found.push(relative);
+  }
+  return found.sort();
+}
+
+/** The differences between a fresh build and the committed one, each as one line naming the file. */
+export function differences(fresh, committed) {
+  const built = filesUnder(fresh), kept = filesUnder(committed), lines = [];
+  for (const name of built) if (!kept.includes(name)) lines.push(`dist/${name} is missing`);
+  for (const name of kept) if (!built.includes(name)) lines.push(`dist/${name} is not written by build.py (delete it)`);
+  for (const name of built) if (kept.includes(name) && !readFileSync(join(fresh, name)).equals(readFileSync(join(committed, name)))) lines.push(`dist/${name} differs`);
+  return lines;
+}
+
+test('the comparison names every file that is missing, extra or different', () => {
+  const a = mkdtempSync(join(tmpdir(), 'xeris-dist-a-')), b = mkdtempSync(join(tmpdir(), 'xeris-dist-b-'));
+  const write = (dir, name, text) => { mkdirSync(dirname(join(dir, name)), {recursive: true}); writeFileSync(join(dir, name), text); };
+  try {
+    write(a, 'same.txt', 'x'); write(b, 'same.txt', 'x'); write(a, 'sub/changed.js', '1'); write(b, 'sub/changed.js', '2');
+    write(a, 'new.css', ''); write(b, 'old.css', ''); write(b, '.half.tmp', '');
+    assert.deepEqual(differences(a, b), ['dist/new.css is missing', 'dist/old.css is not written by build.py (delete it)', 'dist/sub/changed.js differs']);
+    assert.deepEqual(differences(a, a), []);
+  } finally { rmSync(a, {recursive: true, force: true}); rmSync(b, {recursive: true, force: true}); }
+});
+
+test('the committed dist/ is exactly what build.py writes', () => {
+  const out = mkdtempSync(join(tmpdir(), 'xeris-dist-'));
+  try {
+    const run = spawnSync('python3', ['-B', join(ROOT, 'build.py'), '--out', out], {encoding: 'utf8'});
+    assert.equal(run.status, 0, run.stderr);
+    const lines = differences(out, join(ROOT, 'dist'));
+    assert.deepEqual(lines, [], `dist/ is stale: run python3 build.py and commit dist/.\n${lines.join('\n')}`);
+  } finally { rmSync(out, {recursive: true, force: true}); }
+});
+
+test('the Netlify build runs the test suite before it builds, so a failing test keeps the previous deploy', () => {
+  const build = readFileSync(join(ROOT, 'netlify.toml'), 'utf8').replace(/^\s*#.*$/gm, '').split(/^\[build\]\s*$/m)[1].split(/^\[/m)[0];
+  assert.match(build, /^\s*command = "npm test && python3 build\.py"\s*$/m);
+  assert.match(build, /^\s*publish = "dist"\s*$/m);
+  const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts;
+  assert.match(scripts.test, /^node --test /, 'npm test needs nothing but Node');
+  assert.ok(existsSync(join(ROOT, 'package-lock.json')), 'Netlify installs the pinned dependency from the lock file');
+});

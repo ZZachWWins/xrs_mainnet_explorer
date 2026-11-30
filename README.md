@@ -94,7 +94,7 @@ python3 build.py
 npm test
 ```
 
-`npm test` runs `node --test test/*.test.mjs`. Tests use synthetic public responses only and never contact a node.
+`npm test` runs `node --test test/*.test.mjs services/history-index/*.test.mjs`. Tests use synthetic public responses only and never contact a node or need the network. `test/committed-dist.test.mjs` builds into a temporary folder and compares it, file by file, with the committed `dist/`; if it names a file, run `python3 build.py` and commit `dist/`. Netlify runs the same suite before every build (see [Deployment](#deployment)).
 
 Preview:
 
@@ -163,7 +163,7 @@ NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs --network testnet --lang ja 
 
 ## Deployment
 
-Netlify imports this repository with the committed `netlify.toml`: build `python3 build.py`, publish `dist`, functions `netlify/functions`, Node 24. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
+Netlify imports this repository with the committed `netlify.toml`: build `npm test && python3 build.py`, publish `dist`, functions `netlify/functions`, Node 24. The test suite runs first, in about ten seconds, with nothing but the build image's Node and Python 3 and the dependency Netlify installs; if any test fails, the build fails and the previous deploy stays live. The deploy log shows the failing test. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
 
 | Route | Function | Purpose |
 | --- | --- | --- |
