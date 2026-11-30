@@ -7,7 +7,9 @@ import {decimalString, validateRates} from '../../src/rates.mjs';
 
 const UPSTREAM = 'https://api.frankfurter.dev/v2/rates?base=' + BASE_CURRENCY, SOURCE = 'frankfurter.dev';
 const PATHS = ['/api/rates', '/.netlify/functions/rates'];
-const MAX_BYTES = 524_288, MAX_ROWS = 400, DAY_MS = 86_400_000, MAX_LAG_DAYS = 14;
+const MAX_BYTES = 524_288, MAX_ROWS = 400, DAY_MS = 86_400_000, MAX_LAG_DAYS = 14, MAX_AGE_DAYS = 7;
+// After a failed refresh the source is left alone for a while, longer if it asked.
+const PAUSE_MS = 60_000, MAX_PAUSE_MS = 300_000;
 class RequestError extends Error { constructor(status) { super('Unsupported rates request'); this.status = status; } }
 const day = ms => new Date(ms).toISOString().slice(0, 10);
 
@@ -21,7 +23,7 @@ function check(request) {
 }
 function respond(status, body, extra = {}) {
   return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json; charset=utf-8',
-    'x-content-type-options': 'nosniff', 'cache-control': status === 200 ? 'public, max-age=900' : 'no-store', ...extra}});
+    'x-content-type-options': 'nosniff', 'cache-control': status === 200 && !body.stale ? 'public, max-age=900' : 'no-store', ...extra}});
 }
 async function readJSON(result, signal) {
   if (!result.body || Number(result.headers.get('content-length') || 0) > MAX_BYTES) throw new Error('Invalid rates response size');
@@ -76,7 +78,10 @@ function normalize(rows, codes, observed) {
   const asOf = [...newest.values()].reduce((latest, entry) => entry.date > latest ? entry.date : latest, '');
   const earliest = day(Date.parse(asOf) - MAX_LAG_DAYS * DAY_MS), rates = {};
   for (const code of codes) { const entry = newest.get(code); if (entry && entry.date >= earliest) rates[code] = entry.rate; }
-  const document = {base: BASE_CURRENCY, as_of: asOf, rates, observed_at_ms: observed, source: SOURCE, stale: false};
+  // Weekends and holidays leave a few days between publications; a table older than
+  // a week means the source has stopped, so it is not presented as current.
+  const document = {base: BASE_CURRENCY, as_of: asOf, rates, observed_at_ms: observed, source: SOURCE,
+    stale: asOf < day(observed - MAX_AGE_DAYS * DAY_MS)};
   validateRates(document, codes);
   return Object.freeze(document);
 }
@@ -89,14 +94,16 @@ export function createRatesFunction({fetchImpl = fetch, clock = Date.now, timeou
   if ([timeoutMs, freshMs, maxStaleMs].some(ms => !Number.isFinite(ms) || ms < 0)) throw new TypeError('Invalid rates timing');
   const listed = UPSTREAM + '&quotes=' + wanted.join(',');
   // Kept for the life of this function instance: the last good document, and one shared refresh.
-  let remembered = null, pending = null, filtered = true;
+  let remembered = null, pending = null, filtered = true, pausedUntil = 0;
 
   async function upstream(url, signal) {
     const result = await fetchImpl(url, {method: 'GET', headers: {accept: 'application/json'}, credentials: 'omit', redirect: 'error', cache: 'no-store', signal});
     const type = (result.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (result.status !== 200 || type !== 'application/json') {
       if (result.body) void result.body.cancel().catch(() => {});
-      throw Object.assign(new Error('Rates source unavailable'), {status: result.status});
+      const asked = result.headers.get('retry-after') || '';
+      throw Object.assign(new Error('Rates source unavailable'), {status: result.status,
+        retryAfterMs: /^\d{1,6}$/.test(asked) ? Number(asked) * 1000 : 0});
     }
     return readJSON(result, signal);
   }
@@ -127,14 +134,22 @@ export function createRatesFunction({fetchImpl = fetch, clock = Date.now, timeou
       const age = remembered ? clock() - remembered.observed_at_ms : NaN;
       if (age >= 0 && age < freshMs) return respond(200, remembered);
       try {
+        // A clock that steps backwards cannot stretch the pause.
+        const left = pausedUntil - clock();
+        if (left > 0 && left <= MAX_PAUSE_MS) throw new Error('Rates source paused');
         // Requests that arrive together wait for the same upstream answer.
-        return respond(200, await (pending ||= refresh().then(document => remembered = document).finally(() => { pending = null; })));
+        return respond(200, await (pending ||= refresh().then(document => remembered = document, error => {
+          pausedUntil = clock() + Math.min(MAX_PAUSE_MS, Math.max(PAUSE_MS, error?.retryAfterMs || 0));
+          throw error;
+        }).finally(() => { pending = null; })));
       } catch {
         // Yesterday's reference rate, labelled as such, is more useful than none.
         if (remembered && clock() - remembered.observed_at_ms < maxStaleMs) return respond(200, {...remembered, stale: true});
       }
     } catch { /* answered below */ }
-    return respond(503, {error: {code: 'rates_unavailable'}});
+    let wait = 0;
+    try { wait = Math.ceil((pausedUntil - clock()) / 1000); } catch { /* no clock: no hint */ }
+    return respond(503, {error: {code: 'rates_unavailable'}}, wait > 0 && wait <= MAX_PAUSE_MS / 1000 ? {'retry-after': String(wait)} : {});
   };
 }
 export default createRatesFunction();

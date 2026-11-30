@@ -11,21 +11,36 @@ const historyPreview=createHistoryFunction({adapter:{readCurrent:async()=>null,r
 const directory = fileURLToPath(new URL('./dist/', import.meta.url));
 const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.svg': 'image/svg+xml'};
 let active = 0;
-// Development only (off unless PREVIEW_CACHE_SECONDS is set): remembers successful
-// upstream reads briefly so repeated local page loads do not burst the public node.
-const cacheSeconds = Math.max(0, Math.min(3600, Number(process.env.PREVIEW_CACHE_SECONDS) || 0)), remembered = new Map(), inflight = new Map();
-async function upstream(key, read, seconds = cacheSeconds) {
-  if (!cacheSeconds) return read();
-  const hit = remembered.get(key);
-  if (hit && hit.until > Date.now()) return hit.value;
-  if (inflight.has(key)) return inflight.get(key);
-  const task = read().then(value => {
-    if (value.status === 200) { remembered.set(key, {value, until: Date.now() + seconds * 1000}); if (remembered.size > 5000) remembered.delete(remembered.keys().next().value); }
-    return value;
-  }).finally(() => inflight.delete(key));
-  inflight.set(key, task);
-  return task;
+/**
+ * Development only (off unless PREVIEW_CACHE_SECONDS is set): remembers successful
+ * upstream reads briefly so repeated local page loads do not burst the public node.
+ * A remembered answer carries the time it was read, so the page shows its real age.
+ * The network identity checkpoint is always read live, and the cache is bounded.
+ */
+export function createPreviewCache({seconds = 0, clock = Date.now, maxEntries = 200, maxBytes = 32 * 1024 * 1024} = {}) {
+  const remembered = new Map(), inflight = new Map(); let bytes = 0;
+  const drop = key => { const entry = remembered.get(key); if (entry) { bytes -= entry.value.body.length; remembered.delete(key); } };
+  return async function upstream(key, read, ttl = seconds) {
+    if (!seconds || !ttl || key.includes('/identity/checkpoint')) return read();
+    const hit = remembered.get(key);
+    if (hit && hit.until > clock()) return {...hit.value, headers: {...hit.value.headers, 'x-xeris-observed-at': String(hit.observedAt)}};
+    if (hit) drop(key);
+    if (inflight.has(key)) return inflight.get(key);
+    const task = read().then(value => {
+      if (value.status === 200 && value.body.length <= maxBytes / 4) {
+        drop(key); const now = clock();
+        remembered.set(key, {value, until: now + ttl * 1000, observedAt: now}); bytes += value.body.length;
+        // Oldest first, until both bounds hold.
+        while (remembered.size > maxEntries || bytes > maxBytes) drop(remembered.keys().next().value);
+      }
+      return value;
+    }).finally(() => inflight.delete(key));
+    inflight.set(key, task);
+    return task;
+  };
 }
+const cacheSeconds = Math.max(0, Math.min(3600, Number(process.env.PREVIEW_CACHE_SECONDS) || 0));
+const upstream = createPreviewCache({seconds: cacheSeconds});
 const settled = async result => ({status: result.status, headers: Object.fromEntries(result.headers), body: Buffer.from(await result.arrayBuffer())});
 let ratesHandler;
 const server = http.createServer(async (request, response) => {
@@ -77,4 +92,6 @@ const server = http.createServer(async (request, response) => {
 });
 server.requestTimeout = 15_000;
 server.headersTimeout = 10_000;
-server.listen(8770, '127.0.0.1', () => console.log('Explorer preview: http://127.0.0.1:8770'));
+// Listens only when run directly, so tests can import the cache.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  server.listen(8770, '127.0.0.1', () => console.log('Explorer preview: http://127.0.0.1:8770'));
