@@ -33,6 +33,8 @@
 /* From / To: the address, with the name tag of a known address under it. */
 .activity-party-stack{display:inline-flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;max-width:100%;vertical-align:middle}
 .activity-party-stack>.name-tag,.history-identifier-stack>.name-tag{margin-left:0}
+/* A directory name can be 32 letters long: in a table or a sentence it is cut short with an ellipsis (its title holds all of it), so a row never outgrows its card. A block box, so the ellipsis shows. */
+table .name-tag,.tx-party .name-tag,.wallet-party-address .name-tag{display:inline-block;max-width:16ch;overflow:hidden;text-overflow:ellipsis}
 .history-view .activity-party.is-self{font-family:Inter,system-ui,sans-serif;font-size:13px;color:var(--x-text-dim)}
 .history-identifier-stack{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%}
 .history-identifier-stack>.history-identifier-row{max-width:100%}

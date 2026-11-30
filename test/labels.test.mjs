@@ -216,7 +216,7 @@ async function pageKit(names, {translate = text => text} = {}) {
   await experience.ready;
   for (let turn = 0; turn < 5; turn++) await settle();
   const React = fakeReact(), kit = experience.kit(React);
-  return address => expand(React.createElement(kit.NameTag, {address}));
+  return (address, type) => expand(React.createElement(kit.NameTag, type === undefined ? {address} : {address, type}));
 }
 
 test('a name tag shows the owner\'s name as text, says who named it, and is never translated', async () => {
@@ -226,14 +226,18 @@ test('a name tag shows the owner\'s name as text, says who named it, and is neve
   const treasury = tag(TREASURY);
   assert.equal(treasury.type, 'span'); assert.equal(treasury.props.className, 'name-tag is-treasury is-named');
   assert.equal(treasury.props.title, `Treasury · Von Xeris benannt · ${hostile} · ${TREASURY}`);
-  assert.equal(textOf(treasury), 'Treasury');
+  // Who named it is also said inside the tag, out of sight, for touch screens and screen readers that never show a title.
+  assert.equal(textOf(treasury), 'Treasury · Von Xeris benannt');
+  const hidden = treasury.children.at(-1);
+  assert.equal(hidden.props.className, 'site-visually-hidden'); assert.deepEqual(hidden.children, [' · Von Xeris benannt']);
   const name = treasury.children[0];
   assert.equal(name.type, 'span'); assert.equal(name.props.translate, 'no'); assert.deepEqual(name.children, ['Treasury']);
   assert.equal(Object.keys(treasury.props).some(key => /dangerously|html/i.test(key)), false, 'the text is never handed over as markup');
   assert.equal(tag(EXCHANGE).props.title, `Example Exchange · Von Xeris benannt · ${EXCHANGE}`);
   // Beside a validator's own tag: the chain's word stays translatable, the owner's name does not.
   const joined = tag(VALIDATOR);
-  assert.equal(textOf(joined), 'Validator\u00A0·\u00A0Xeris Foundation'); assert.equal(joined.props.className, 'name-tag is-validator is-named');
+  assert.equal(textOf(joined), 'Validator\u00A0·\u00A0Xeris Foundation · Von Xeris benannt'); assert.equal(joined.props.className, 'name-tag is-validator is-named');
+  assert.equal(joined.children.at(-1).props.className, 'site-visually-hidden');
   assert.equal(joined.children[0], 'Validator'); assert.equal(joined.children[2].props.translate, 'no');
   assert.equal(joined.props.title, `Validator · Xeris Foundation · Von Xeris benannt · ${VALIDATOR}`);
   // A wallet nobody named has no tag, and the chain's own tags keep their old title.
@@ -241,4 +245,36 @@ test('a name tag shows the owner\'s name as text, says who named it, and is neve
   const plain = await pageKit(directory());
   assert.equal(plain(TREASURY), null);
   assert.deepEqual(plain(VALIDATOR).props, {className: 'name-tag is-validator', title: `Validator · ${VALIDATOR}`});
+  // A tag the chain gives is not marked as the owner's.
+  assert.equal(textOf(plain(VALIDATOR)), 'Validator');
+});
+
+test('a token id never carries a directory name, even one shaped like a named address', async () => {
+  const labels = createLabels({api: {...chain, tokens: async () => [{token_id: TREASURY, symbol: 'xFAKE'}]}, fetch: server(() => response(GOOD)).fetch});
+  await labels.load();
+  assert.equal(labels.label(TREASURY).name, 'Treasury');
+  assert.deepEqual(labels.label(TREASURY, 'token'), {name: 'xFAKE', kind: 'token'});
+  assert.equal(labels.label(EXCHANGE, 'token'), null);
+  // The kit's tag, given a token id the directory also names: no tag at all (the page reads no token
+  // registry for tags), so never the owner's name or "Named by Xeris" beside a token.
+  const tag = await pageKit(GOOD);
+  assert.equal(tag(TREASURY, 'token'), null); assert.equal(tag(EXCHANGE, 'token'), null);
+  assert.equal(textOf(tag(TREASURY)), 'Treasury · Named by Xeris', 'the same id read as a wallet keeps its name');
+});
+
+test('the token id in an instruction and in a transaction sentence asks for a token tag', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const views = await readFile(new URL('../src/history-views.mjs', import.meta.url), 'utf8');
+  assert.match(views, /h\(K\.NameTag,\{address:decoded\.token_id,type:'token'\}\)/);
+  assert.match(views, /h\(K\.NameTag,\{address:id,type:part\.type==='token'\?'token':null\}\)/);
+});
+
+test('a long name is cut short inside a table or a sentence, and shown whole on the record itself', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const css = await readFile(new URL('../src/styles/50-views.css', import.meta.url), 'utf8');
+  const rule = css.match(/^table \.name-tag,\.tx-party \.name-tag,\.wallet-party-address \.name-tag\{([^}]*)\}/m);
+  assert.ok(rule, 'tables, sentences and the party list cap a name tag');
+  assert.match(rule[1], /display:inline-block/); assert.match(rule[1], /max-width:16ch/);
+  assert.match(rule[1], /overflow:hidden/); assert.match(rule[1], /text-overflow:ellipsis/);
+  assert.doesNotMatch(css, /wallet-identity[^{]*\.name-tag\{[^}]*max-width:\d/, 'the record header keeps the whole name');
 });
