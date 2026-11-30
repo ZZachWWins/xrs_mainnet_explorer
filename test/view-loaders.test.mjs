@@ -4,6 +4,10 @@ import {createBlockTimes} from '../src/chain-time.mjs';
 import {loadAccountView, enrichTransactionTimes, loadTransactionsView, dashboardLoader} from '../src/view-loaders.mjs';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => {resolve=a;reject=b;}); return {promise,resolve,reject}; };
+// dashboardLoader catches every callback's throw inside Promise.allSettled, so an assert.fail
+// guard there could never fail its test. Guards record their calls instead, and each test
+// asserts that none happened.
+const guards = () => { const unexpected = []; return {unexpected, never: name => value => { unexpected.push([name, value?.message ?? value]); }}; };
 
 test('account balance renders while slow history remains pending', async () => {
   const history = deferred(), seen = [];
@@ -52,24 +56,24 @@ test('an obsolete transaction page cannot replace the current page', async () =>
   cancel();pending.resolve({data:[]});await tick();assert.deepEqual(seen,[]);
 });
 test('dashboard refreshes do not overlap or erase other sections on a partial failure', async () => {
-  const blocks=deferred();let count=0;const seen=[];
+  const blocks=deferred();let count=0;const seen=[];const {unexpected,never}=guards();
   const loader=dashboardLoader({blocks:()=>{count++;return blocks.promise},stats:async()=>{throw Error('offline')},transactions:async()=>({data:[]})},
-    {blocks:r=>seen.push(r),blocksError:assert.fail,stats:assert.fail,statsError:e=>seen.push(e.message),transactions:r=>seen.push(r),transactionsError:assert.fail});
+    {blocks:r=>seen.push(r),blocksError:never('blocksError'),stats:never('stats'),statsError:e=>seen.push(e.message),transactions:r=>seen.push(r),transactionsError:never('transactionsError')});
   const one=loader.refresh();await loader.refresh();assert.equal(count,1);blocks.resolve([{slot:1}]);await one;
-  assert.ok(seen.includes('offline'));assert.ok(seen.some(v=>Array.isArray(v)&&v[0]?.slot===1));loader.dispose();
+  assert.deepEqual(unexpected,[]);assert.ok(seen.includes('offline'));assert.ok(seen.some(v=>Array.isArray(v)&&v[0]?.slot===1));loader.dispose();
 });
 test('a block-time lookup that has not answered never holds the next dashboard refresh', async t => {
-  const held = deferred(); let count = 0; const seen = [];
+  const held = deferred(); let count = 0; const seen = []; const {unexpected, never} = guards();
   // The shared pool, without pacing, so nothing here waits in real time.
   globalThis.XerisExplorerBlockTimes = createBlockTimes({minIntervalMs: 0, sleep: async () => {}, readers: [async slot => (await held.promise).slot === slot ? (await held.promise).poh_timestamp : null]});
   t.after(() => { delete globalThis.XerisExplorerBlockTimes; });
   const loader = dashboardLoader({blocks: async () => { count++; return []; }, stats: async () => ({}),
     transactions: async () => ({data: [{signature: 'a', block_slot: 7}]})},
-    {blocks() {}, blocksError: assert.fail, stats() {}, statsError: assert.fail, transactions: rows => seen.push(rows[0].timestamp ?? null), transactionsError: assert.fail});
+    {blocks() {}, blocksError: never('blocksError'), stats() {}, statsError: never('statsError'), transactions: rows => seen.push(rows[0].timestamp ?? null), transactionsError: never('transactionsError')});
   await loader.refresh(); await loader.refresh();
   assert.equal(count, 2); assert.deepEqual(seen, [null, null]);
   held.resolve({slot: 7, poh_timestamp: 1_799_000_000_000});
   for (let i = 0; i < 6; i++) await tick();
   // Only the newest lookup may complete the rows; the older one is superseded.
-  assert.deepEqual(seen, [null, null, 1_799_000_000_000]); loader.dispose();
+  assert.deepEqual(seen, [null, null, 1_799_000_000_000]); assert.deepEqual(unexpected, []); loader.dispose();
 });
