@@ -421,7 +421,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),
-    // Spelled once, the way the Function shares it: one leading "$" and outer spaces dropped, NFKC.
+    // Spelled once, the way the Function shares it: searchText's form (NFKC, outer white space and one leading "$" dropped).
     tokenSearch:query=>{const text=tokenSearchText(query,{loose:true});
       return text===null?Promise.resolve(null):tokenRead('tokens/search','/tokens/search?'+new URLSearchParams({q:text}));},
     // Names, symbols and decimals of up to 25 tokens a read; answers are kept for the visit.

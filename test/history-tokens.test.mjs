@@ -333,8 +333,12 @@ test('a token record with its registry fields at the top of data is passed on in
   assert.deepEqual(result.body.data, record());
 });
 
-test('the search text rule: one leading $ and outer spaces go only in the browser, then NFKC, 1 to 64 letters or digits', () => {
+test('the search text rule: loose (the browser) turns text into its searched form, NFKC first, then outer white space and one leading $ dropped; strict (the Function) takes only text already in that form', () => {
   assert.equal(tokenSearchText('$MVMNT', {loose: true}), 'MVMNT');
+  // NFKC runs before the "$" is dropped: a full-width dollar becomes "$" and goes too.
+  assert.equal(tokenSearchText('\uFF04PEPE', {loose: true}), 'PEPE');
+  assert.equal(tokenSearchText(' $ PEPE ', {loose: true}), 'PEPE');
+  assert.equal(tokenSearchText('\uFF04PEPE'), null);
   assert.equal(tokenSearchText('  ＸＲＳ  ', {loose: true}), 'XRS');
   assert.equal(tokenSearchText('ﾍﾟﾍﾟ', {loose: true}), 'ペペ');
   // Not loose (the Function): only text already in its searched form, never changed.

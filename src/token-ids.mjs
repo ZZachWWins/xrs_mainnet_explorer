@@ -55,7 +55,7 @@ export function sortsBefore(a, b) {
 }
 
 // The name-search rule, the one written down in services/history-index/token_search.json (the
-// archive follows the same steps), and the only copy of it on the site: NFKC; white space removed
+// archive must follow the same steps), and the only copy of it on the site: NFKC; white space removed
 // from both ends, then one leading "$" and the white space after it; then 1 to 64 characters,
 // each a letter or digit of any script, a space, "_" or "-", or a mark of kind Mn or Mc (the
 // vowel signs and points of Hindi, Thai, Hebrew and other scripts, which NFKC leaves separate)
