@@ -39,7 +39,7 @@ def repair_views(code):
 
     def details(text, call, variable, label):
         old = f'v.useEffect(()=>{{{call}(e).then({variable}=>{{n({variable}),l(!1)}}).catch({variable}=>{{console.error({variable}),o("Failed to fetch {label} details"),l(!1)}})}},[e])'
-        new = f'v.useEffect(()=>{{let alive=true;n(null);l(true);o(null);{call}(e).then(value=>{{if(alive){{n(value);l(false);if(!value)o("No matching {label} record was found.")}}}}).catch(()=>{{if(alive){{o("We could not refresh this {label} yet. Try again.");l(false)}}}});return()=>{{alive=false}}}},[e])'
+        new = f'v.useEffect(()=>{{let alive=true;n(null);l(true);o(null);{call}(e).then(value=>{{if(alive){{n(value);l(false);if(!value)o("No matching {label} record was found.")}}}}).catch(error=>{{if(alive){{o(error&&error.retryable!==true&&(error.code==="RECORD_UNAVAILABLE"||error.code==="RECORD_MISMATCH"||error.status===404)?"No matching {label} record was found.":"We could not refresh this {label} yet. Try again.");l(false)}}}});return()=>{{alive=false}}}},[e])'
         text = one(text, old, new, label + ' route lifetime')
         if label != 'contract':
             text = one(text, 'a.jsx("div",{className:"flex justify-center items-center min-h-[50vh]",children:a.jsx("div",{className:"animate-spin rounded-full h-12 w-12 border-b-2 border-brand-vibrant"})})', loading('Loading ' + label + ' details…'), label + ' loading message')

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {searchDestination} from '../src/navigation.mjs';
+import {fittingHint, searchDestination} from '../src/navigation.mjs';
 test('search routes exact identifiers without a remote discovery request',()=>{
   assert.equal(searchDestination(' 027201 '),'/block/27201');
   assert.equal(searchDestination('xeris_usdc'),'/token/xeris_usdc');
@@ -454,6 +454,8 @@ test('on a narrow screen the field shows a hint short enough to fit, and still s
   const full='Search by wallet address, transaction or block number';
   try {
     assert.deepEqual(shown(query=>({matches:query==='(max-width: 520px)'})),['Search the network',full]);
+    // The narrowest phones have room for one word.
+    assert.deepEqual(shown(query=>({matches:/max-width: (380|520)px/.test(query)})),['Search',full]);
     assert.deepEqual(shown(()=>({matches:false})),[full,full]);
     // A browser without the question, or one that throws, keeps the full hint.
     assert.deepEqual(shown(undefined),[full,full]);
@@ -474,7 +476,7 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
     const queries=[];
     assert.deepEqual(run(query=>{queries.push(query);return{matches:true};},'27201'),[1,1]);
     // The header also asks once whether the screen is narrow; the keyboard question is the pointer one.
-    assert.deepEqual(queries.filter(query=>query!=='(max-width: 520px)'),['(pointer: coarse)']);
+    assert.deepEqual(queries.filter(query=>!/^\(max-width: \d+px\)$/.test(query)),['(pointer: coarse)']);
     // A search that opens nothing leaves the reader in the field with the explanation.
     assert.deepEqual(run(()=>({matches:true}),'not this'),[0,0]);
     assert.deepEqual(run(()=>({matches:false}),'27201'),[0,1]);
@@ -533,4 +535,21 @@ test('header styles take every colour from the shared palette',async()=>{
   assert.doesNotMatch(css,/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(/i);
   for(const [,name] of css.matchAll(/var\((--[a-z0-9-]+)/g))assert.match(name,/^--(?:x|header)-/);
   for(const hook of ['.explorer-header','.explorer-wordmark','.explorer-search','.explorer-search-assist','.explorer-navigation','.explorer-menu','prefers-reduced-motion'])assert.ok(css.includes(hook),hook);
+});
+
+test('the search hint is the longest wording that fits the field, whatever the language', () => {
+  // Widths are of the full sentence, the short phrase and the single word, as drawn in the reader's language.
+  assert.equal(fittingHint([390, 150, 52], 419), 0);
+  assert.equal(fittingHint([468, 160, 52], 419), 1, 'a longer language steps down to the short phrase');
+  assert.equal(fittingHint([468, 189, 60], 172), 2, 'and to one word when the phrase does not fit either');
+  assert.equal(fittingHint([468, 189, 200], 172), 2, 'the last hint is used even if nothing fits');
+  assert.equal(fittingHint([419, 150, 52], 419), 0, 'an exact fit fits');
+  // Nothing measurable: the full hint, and the screen width decides elsewhere.
+  for (const [widths, room] of [[[], 400], [null, 400], [[390, 150, 52], 0], [[390, 150, 52], NaN], [[NaN, NaN, NaN], 400]])
+    assert.ok([0, 2].includes(fittingHint(widths, room)));
+  // The header keeps the three wordings beside the field, unseen, so the page translator can reword them.
+  const tree = navigationHarness().render();
+  const copies = one(tree, node => node.props.className === 'explorer-search-hints');
+  assert.equal(copies.props.hidden, true); assert.equal(copies.props['aria-hidden'], 'true');
+  assert.deepEqual(copies.children.map(text), ['Search by wallet address, transaction or block number', 'Search the network', 'Search']);
 });

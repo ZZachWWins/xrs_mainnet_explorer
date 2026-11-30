@@ -352,3 +352,16 @@ test('a page path that starts with two slashes never becomes a link to another h
   }
   assert.equal(networkLink('/', 'testnet', 'https://explorer.example//x'), '/?network=testnet');
 });
+
+test('a quiet transaction lookup tells its caller the node does not hold the record without reporting a page failure', async () => {
+  const reported = [], signature = '5'.repeat(88);
+  const answer = body => new Response(JSON.stringify(body), {headers: {'Content-Type': 'application/json', 'X-Xeris-Network': 'mainnet', 'X-Xeris-Chain-Id': NETWORKS.mainnet.chainId}});
+  const api = createExplorerAPI('mainnet', {onError: (...args) => reported.push(args),
+    fetchImpl: async url => String(url).includes('/v2/tx/') ? answer({success: false, error: 'Transaction not found'})
+      : answer({success: true, data: {slot: NETWORKS.mainnet.checkpointSlot, hash: NETWORKS.mainnet.checkpointHash}})});
+  await assert.rejects(api.transaction(signature, {optional: true}), error => error.code === 'RECORD_UNAVAILABLE' && error.retryable !== true);
+  assert.deepEqual(reported, [], 'an expected miss is not shown to the reader as a failure');
+  // The ordinary lookup still reports it, as the live view relies on.
+  await assert.rejects(api.transaction(signature), {code: 'RECORD_UNAVAILABLE'});
+  assert.equal(reported.length, 1);
+});

@@ -154,14 +154,14 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | Route | Function | Purpose |
 | --- | --- | --- |
 | `/networks/<network>/…` | `explorer.mjs` | Read-only proxy to the selected network's node |
-| `/api/rates` | `rates.mjs` | Exchange rates from one fixed public source |
-| `/api/history/…` | `history.mjs` | Mainnet history archive |
+| `/.netlify/functions/rates` (also `/api/rates`) | `rates.mjs` | Exchange rates from one fixed public source |
+| `/.netlify/functions/history/…` (also `/api/history/…`) | `history.mjs` | Mainnet history archive |
 | `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads use same-origin `/api/history/…`; exchange rates use same-origin `/api/rates`. The site's Content Security Policy allows connections to its own origin only.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; the shorter `/api/…` addresses are rewrite rules in `netlify.toml` and are not relied on. The site's Content Security Policy allows connections to its own origin only.
 
 The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Responses have `Cache-Control: no-store` and an explicit network header. Failed reads never fall back to another chain or fabricate an empty successful response.
 

@@ -63,7 +63,9 @@ function sentence(verb, said, note = null, translate = null) {
   if (note) laid.push(note);
   for (const part of laid) {
     const last = parts[parts.length - 1];
-    if (part.type === 'text' && last?.type === 'text') { last.value += part.value; if (part.translated) last.translated = true; } else parts.push(part);
+    // Words that came from a translation are final; words that did not stay reachable for the page's own
+    // translator. The two are never joined into one run.
+    if (part.type === 'text' && last?.type === 'text' && (last.translated === true) === (part.translated === true)) last.value += part.value; else parts.push(part);
   }
   return {verb, headline: parts.map(partText).join(''), parts};
 }

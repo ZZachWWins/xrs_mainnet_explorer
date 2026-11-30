@@ -273,6 +273,16 @@ test('a normal start shows the explorer and reports the node as live', async t =
   assert.equal(ui.window.XerisExplorerStarted, true);
 });
 
+test('an address that names no network starts on Mainnet', async t => {
+  const ui = page(t, {path: '/', bundle: renderingBundle()}); if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  assert.ok(mounted(ui));
+  assert.equal(ui.text('network-status'), 'Mainnet Beta · Live');
+  assert.equal(ui.document.title, 'Xeris Mainnet Beta Explorer');
+  const pressed = Object.fromEntries(ui.id('network-selector').querySelectorAll('button').map(button => [button.dataset.network, button.getAttribute('aria-pressed')]));
+  assert.deepEqual(pressed, {mainnet: 'true', testnet: 'false'});
+});
+
 test('one core module that fails or never answers ends in a message with a working Refresh', async t => {
   for (const mode of ['fails', 'stalls']) {
     const ui = page(t, {core: specifier => specifier === './history-views.mjs'
@@ -403,8 +413,8 @@ test('the startup guard shows a Refresh message when bootstrap.mjs fails or neve
     assert.equal(document.getElementById('startup-loader').hidden, true);
     document.getElementById('root').querySelector('button').dispatch('click');
     assert.equal(reloads.length, 1);
-    const testnet = document.getElementById('network-selector').querySelectorAll('button')[0];
-    testnet.dispatch('click', {currentTarget: testnet});
+    const mainnet = document.getElementById('network-selector').querySelectorAll('button')[0];
+    mainnet.dispatch('click', {currentTarget: mainnet});
     assert.deepEqual(assigned, ['/tokens?network=mainnet']);
   }
 });

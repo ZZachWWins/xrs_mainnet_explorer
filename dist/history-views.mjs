@@ -36,6 +36,11 @@ export function adjacentArchivedSlots(slot,coverage) {
     nextState:next!==null?'available':slot===coverage.tip.slot?'boundary':'unavailable'};
 }
 
+/** True when the live node answered that it does not hold a record, as opposed to not answering. */
+export function notHeld(error) {
+  return error?.retryable!==true&&(['RECORD_UNAVAILABLE','RECORD_MISMATCH','INVALID_IDENTIFIER','NOT_FOUND'].includes(error?.code)||error?.status===404);
+}
+
 export function loadHistoryRoute(client, {kind, id, cursor}, emit) {
   let active=true;
   Promise.resolve().then(()=>client.readiness()).then(async gate=>{
@@ -291,7 +296,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // An XRS amount with its value after it; anything else as it is.
   const amountNode=value=>value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},value.text),' ',fiat(value.raw,{className:'fiat-secondary'})):value.text;
 
-  const DIRECTIONS={in:['IN','Received by this wallet'],out:['OUT','Sent from this wallet'],self:['SELF','Sent to itself']};
+  const DIRECTIONS={in:['In','Received by this wallet'],out:['Out','Sent from this wallet'],self:['Self','Sent to itself']};
   function Party({value,kind='address',wallet=null}) {
     if(!value)return h('span',{className:'activity-party is-empty'},'—');
     if(value===wallet)return h('span',{className:'activity-party is-self',title:value},'This wallet');
@@ -579,6 +584,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         h('td',{'data-label':'Validation'},effect.validation==='wire_fields_match'?'Verified':'Not reported'))))));
   }
 
+  // The link to the live node's own copy is offered for blocks, which the node keeps. It keeps a
+  // transaction only briefly, so a transaction's link would nearly always lead back to this record.
   function RecordActions({value,livePath}) {
     return h('div',{className:'history-record-actions'},livePath&&link(livePath+'?source=live','Open live node view',{className:'history-quiet-link'}),
       h(CopyButton,{value:JSON.stringify(value,null,2),label:'Copy raw record'}));
@@ -672,12 +679,31 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   function HistoryRoute({kind='blocks',Fallback=null}) {
     const location=useLocation(),key=kind+':'+location.pathname;
     const id=location.pathname.split('/').filter(Boolean).at(-1);
-    const live=Fallback&&new URLSearchParams(location.search).get('source')==='live';
+    const wantsLive=Boolean(Fallback)&&new URLSearchParams(location.search).get('source')==='live';
     const [pages,setPages]=React.useState({key,stack:[null]}),[stored,setState]=React.useState({status:'loading'}),[retry,setRetry]=React.useState(0);
     const cache=React.useRef(new Map()),[feedCoverage,setFeedCoverage]=React.useState(null);
     const isActivity=kind==='transactions'||kind==='address';
     const stack=pages.key===key?pages.stack:[null],cursor=stack.at(-1),cacheKey=key+':'+(cursor||'first');
     const state=stored.key===cacheKey?stored:{status:'loading'};
+    // One record can be on the live node, in the archive, or in both: the node keeps only its newest
+    // records and the archive runs a little behind it. So before either view gives up, the other source
+    // is asked, and a reader who opens a record gets it from whichever one has it.
+    const isRecord=kind==='transaction'||kind==='block'&&/^\d+$/.test(id);
+    const canAsk=Boolean(Fallback)&&mainnet&&isRecord&&typeof(kind==='transaction'?api?.transaction:api?.block)==='function';
+    const [asked,setAsked]=React.useState({key:null,held:null}),askKey=key+':'+retry;
+    // true: the node has it. false: the node answered that it does not. 'unknown': it could not be asked. null: asking.
+    const held=asked.key===askKey?asked.held:null;
+    const live=wantsLive&&!(canAsk&&held===false);
+    const missing=!live&&state.status==='error'&&state.error?.code==='NOT_INDEXED';
+    const asking=canAsk&&(wantsLive||missing);
+    React.useEffect(()=>{
+      if(!asking)return undefined;
+      let active=true;
+      const settle=value=>{if(active)setAsked({key:askKey,held:value});};
+      Promise.resolve().then(()=>kind==='transaction'?api.transaction(id,{optional:true}):api.block(Number(id),{optional:true}))
+        .then(value=>settle(Boolean(value)),error=>settle(notHeld(error)?false:'unknown'));
+      return()=>{active=false;};
+    },[askKey,asking]);
     React.useEffect(()=>{
       if(client.network!=='mainnet'||live||isActivity)return;
       if(cache.current.has(cacheKey)){
@@ -690,7 +716,12 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         setState(tagged);
       });
     },[key,cursor,live,retry]);
-    if(live)return h(Fallback);
+    if(live){
+      // While the node is being asked, the page waits rather than showing a view that may have nothing to show.
+      if(canAsk&&held===null)return h('main',{className:'history-view','aria-busy':true},
+        h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,`Loading ${(titles[kind]||titles.blocks).toLowerCase()}…`)));
+      return h(Fallback);
+    }
     if(isActivity&&(mainnet||api)){
       const heading=kind==='address'?`Activity for ${shortIdentifier(id)}`:'Transactions';
       return h('main',{className:'history-view'},
@@ -704,16 +735,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(client.network!=='mainnet')return Fallback?h(Fallback):h('main',{className:'history-view'},h('h1',null,'Historical archive'),h('p',null,'The archive covers Mainnet. Choose Mainnet to browse its full history.'));
     // From here on the page is a Mainnet archive page: the block list, one block or one transaction.
     const response=state.response,isList=kind!=='block'&&kind!=='transaction';
-    const livePath=kind==='transaction'?'/tx/'+id:kind==='block'&&/^\d+$/.test(id)?'/block/'+id:null;
+    const livePath=kind==='block'&&/^\d+$/.test(id)?'/block/'+id:null;
+    // Too new for the archive, but the live node has it: its view is shown until the archive catches up.
+    if(missing&&canAsk&&held===true)return h(Fallback);
+    const waiting=state.status==='loading'||missing&&canAsk&&held===null;
     if(state.status==='unavailable'&&Fallback)return h(React.Fragment,null,
       h('aside',{className:'history-fallback',role:'status'},h('strong',null,'History is updating. '),'Recent network activity remains visible.'),h(Fallback));
     const title=titles[kind]||titles.blocks;
     const trail=kind==='transaction'?[['Transactions','/transactions'],['Transaction']]:kind==='block'?[['Blocks','/history/blocks'],['Block']]:[['Blocks']];
     const pagination=response&&isList?Pagination({stack,response,onFirst:()=>setPages({key,stack:[null]}),onPrevious:()=>setPages({key,stack:stack.slice(0,-1)}),onNext:()=>setPages({key,stack:[...stack,response.cursor]})}):null;
-    return h('main',{className:'history-view','aria-busy':state.status==='loading'},
+    return h('main',{className:'history-view','aria-busy':waiting},
       breadcrumb(['Overview','/'],...trail),
       h('div',{className:'history-hero'},h('div',null,h('h1',null,title))),
-      state.status==='loading'?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,`Loading ${title.toLowerCase()}…`)):
+      waiting?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,`Loading ${title.toLowerCase()}…`)):
       state.status==='unavailable'?h('section',{className:'history-state',role:'status'},h('h2',null,'History is updating'),h('p',null,'Recent activity is on the overview.'),link('/','Open overview',{className:'history-primary-action'})):
       state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,state.error.code==='NOT_INDEXED'?'Not found':'History is updating'),
         h('p',null,state.error.code==='NOT_INDEXED'?'Check that the number, hash or signature is complete and that you are on the right network.':'Please try again in a moment.'),

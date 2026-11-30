@@ -38,8 +38,8 @@ export const GLOSSARY = Object.freeze({
     'The network charge for making a transaction.',
     'It appears on a transaction when the live node reports one.'),
   direction: entry('Direction',
-    'Shows whether the address you are viewing received (IN) or sent (OUT) in a transaction.',
-    'SELF means the address sent to itself. A dash means it took part in the transaction without being the sender or the receiver.'),
+    'Shows whether the address you are viewing received (In) or sent (Out) in a transaction.',
+    'Self means the address sent to itself. A dash means it took part in the transaction without being the sender or the receiver.'),
 
   // Transaction types
   'native-transfer': entry('Native transfer',

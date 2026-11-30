@@ -245,7 +245,7 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     assert.deepEqual(outcome.children, ['Confirmed']); assert.equal(outcome.props.className, 'history-outcome is-positive');
     // The direction label is the usual explorer word, with its meaning as a tooltip.
     const way = find(rows[0], withClass('activity-direction'))[0];
-    assert.deepEqual([way.children, way.props.title], [['OUT'], 'Sent from this wallet']);
+    assert.deepEqual([way.children, way.props.title], [['Out'], 'Sent from this wallet']);
   } finally { ui.dispose(); }
 });
 
@@ -302,7 +302,7 @@ test('Received and Sent read the whole history first, then filter and page it', 
     tree = await ui.ready();
     assert.equal(pages.length, 2, 'the remaining archive page was read for the filter');
     assert.equal(bodyRows(tree).length, 13); assert.match(text(tree), /Showing 1–13 of 13 received transactions/);
-    assert.ok(bodyRows(tree).every(row => text(find(row, withClass('activity-direction'))[0]) === 'IN'));
+    assert.ok(bodyRows(tree).every(row => text(find(row, withClass('activity-direction'))[0]) === 'In'));
     assert.deepEqual(pressed(), [['All 130', false], ['Received 13', true], ['Sent 117', false]]);
     assert.equal(find(tree, withClass('activity-scope')).length, 0, 'a complete history needs no caveat');
     assert.equal(clean(find(tree, withClass('activity-source'))[0]), 'Full history through block 1,000.');
@@ -441,7 +441,9 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.deepEqual(headings(tree, 'h1'), ['Transaction details']);
     assert.deepEqual(find(tree, withClass('history-hero'))[0].children.map(clean), ['Transaction details']);
     assert.doesNotMatch(text(tree), /Verified archive|Verified blocks|Verified transactions/);
-    assert.deepEqual(find(tree, node => node.type === 'Link' && /source=live/.test(node.props.to)).map(node => [clean(node), node.props.className]), [['Open live node view', 'history-quiet-link']]);
+    // No link to the live node's copy: the node keeps a transaction only briefly, so the link would lead back here.
+    assert.deepEqual(find(tree, node => node.type === 'Link' && /source=live/.test(node.props.to)), []);
+    assert.doesNotMatch(text(tree), /live node view/i);
     // Each section has one sentence-case heading, and nothing is drawn for results the transaction does not have.
     assert.deepEqual(headings(tree, 'h2').slice(1), ['Native transfer', 'Instructions']);
     assert.doesNotMatch(text(tree), /Results|no separately verified results/);
