@@ -60,6 +60,20 @@ export async function startExperience({api, network, document = globalThis.docum
   attempt(() => theme?.start());
   attempt(() => { void labels?.load(); });
   attempt(() => { if (i18n && document?.body) i18n.observe(document.body); });
+  // The XRS price sits at the very top of every page and follows the chosen currency.
+  attempt(() => {
+    const slot = document?.getElementById?.('network-price');
+    if (!slot || !money) return;
+    const label = document.createElement('span'), value = document.createElement('strong');
+    label.textContent = 'XRS'; label.setAttribute('translate', 'no'); value.setAttribute('translate', 'no');
+    slot.replaceChildren(label, value);
+    const paint = () => {
+      const price = attempt(() => money.unitPrice());
+      slot.hidden = !price?.text;
+      if (price?.text) { value.textContent = price.text; slot.title = price.title || ''; slot.setAttribute('aria-label', `XRS price ${price.text}`); }
+    };
+    money.subscribe(paint); paint();
+  });
   const parts = {money, labels, i18n, theme, moneyViews, glossary, plain}, kits = new WeakMap();
   const kit = React => {
     if (!kits.has(React)) kits.set(React, attempt(() => createKit(React, parts)) || fallbackKit());

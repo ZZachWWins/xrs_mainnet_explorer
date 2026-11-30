@@ -33,10 +33,10 @@ const age = milliseconds => milliseconds < 60_000 ? `${Math.max(0, Math.floor(mi
   : milliseconds < 3_600_000 ? `${Math.floor(milliseconds / 60_000)}m ago` : `${Math.floor(milliseconds / 3_600_000)}h ago`;
 const paintHealth = () => {
   if (!freshness) return;
-  const session = healthStartedAt ? duration(Date.now() - healthStartedAt) : '--:--:--';
+  // Readers need to know the data is current, not how long the tab has been open.
   freshness.textContent = healthState === 'delayed' && lastVerifiedAt
-    ? `Session ${session} · Updating · Last verified ${age(Date.now() - lastVerifiedAt)}`
-    : `Session ${session}${lastVerifiedAt ? ` · Updated ${age(Date.now() - lastVerifiedAt)}` : ''}`;
+    ? `Updating · Last verified ${age(Date.now() - lastVerifiedAt)}`
+    : lastVerifiedAt ? `Updated ${age(Date.now() - lastVerifiedAt)}` : '';
 };
 const setHealth = (state, observedAtMs = lastVerifiedAt) => {
   healthState = state;

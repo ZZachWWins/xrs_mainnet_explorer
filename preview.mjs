@@ -14,13 +14,13 @@ let active = 0;
 // Development only (off unless PREVIEW_CACHE_SECONDS is set): remembers successful
 // upstream reads briefly so repeated local page loads do not burst the public node.
 const cacheSeconds = Math.max(0, Math.min(3600, Number(process.env.PREVIEW_CACHE_SECONDS) || 0)), remembered = new Map(), inflight = new Map();
-async function upstream(key, read) {
+async function upstream(key, read, seconds = cacheSeconds) {
   if (!cacheSeconds) return read();
   const hit = remembered.get(key);
   if (hit && hit.until > Date.now()) return hit.value;
   if (inflight.has(key)) return inflight.get(key);
   const task = read().then(value => {
-    if (value.status === 200) { remembered.set(key, {value, until: Date.now() + cacheSeconds * 1000}); if (remembered.size > 5000) remembered.delete(remembered.keys().next().value); }
+    if (value.status === 200) { remembered.set(key, {value, until: Date.now() + seconds * 1000}); if (remembered.size > 5000) remembered.delete(remembered.keys().next().value); }
     return value;
   }).finally(() => inflight.delete(key));
   inflight.set(key, task);
@@ -56,7 +56,8 @@ const server = http.createServer(async (request, response) => {
         const init = {method: request.method, headers: {'Content-Type': 'application/json'}};
         if (request.method !== 'GET' && request.method !== 'HEAD') init.body = Buffer.concat(chunks);
         const read = async () => settled(await proxyResponse(new Request(url, init)));
-        const result = request.method === 'GET' ? await upstream('live:' + url.pathname + url.search, read) : await read();
+        // The market feed is only valid for seconds, so it is held for a few seconds at most.
+        const result = request.method === 'GET' ? await upstream('live:' + url.pathname + url.search, read, url.pathname.includes('/market/') ? Math.min(5, cacheSeconds) : cacheSeconds) : await read();
         response.writeHead(result.status, result.headers);
         response.end(result.body);
       } finally { active--; }
