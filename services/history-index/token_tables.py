@@ -937,18 +937,28 @@ def read_node(index, fetch, clock=time.monotonic):
         return reads < NODE_READS and clock() < deadline and rows < STAGED_ROWS
 
     share = EXACT_READS
+
+    def exact_get(path):
+        # The exact reads never take more than their own share: a read it cannot afford
+        # (an exact token's wider read, say) waits for the next refresh, still queued.
+        nonlocal share
+        if share <= 0:
+            raise TimeoutError
+        share -= 1
+        return get(path)
+
     for kind, ident in db.execute('SELECT kind,id FROM token_queue ORDER BY rowid LIMIT ?', (EXACT_READS,)).fetchall():
-        if not room():
+        if not room() or share <= 0:
             break
-        before = reads
+        before = share
         try:
             if kind == 'token':
                 # Only a row past the ID, or the end of the list, says the token is absent;
                 # anything else, a list route the node says is missing included, leaves it queued.
-                staged.append({'read': 'token', 'id': ident, 'row': exact_token(get, ident)})
+                staged.append({'read': 'token', 'id': ident, 'row': exact_token(exact_get, ident)})
             else:
                 try:
-                    value = get('/v2/contract/' + quote(ident, safe=''))
+                    value = exact_get('/v2/contract/' + quote(ident, safe=''))
                 except NodeMissing:
                     value = None
                 staged.append({'read': 'contract', 'id': ident, 'value': value})
@@ -958,7 +968,8 @@ def read_node(index, fetch, clock=time.monotonic):
         except Exception:
             staged.append({'read': 'failed', 'kind': kind, 'id': ident})
         finally:
-            share -= max(1, reads - before)
+            if share == before:
+                share -= 1
     # The sweep: unused exact reads pass to it, shared out in the same proportions.
     extra = max(0, share)
     for name, count in SWEEP_READS.items():

@@ -924,6 +924,30 @@ class MirrorTests(unittest.TestCase):
             self.assertFalse(self.rows('SELECT 1 FROM token_absent'))
             self.assertEqual(self.rows("SELECT kind,id FROM token_queue WHERE id='xeris_usdc'"), [('token', 'xeris_usdc')])
 
+    def test_exact_reads_never_take_the_other_shares_reads(self):
+        for n in range(1000):
+            self.node.token('r%04d' % n, 'R', 'Plain')
+        ids = ['t%02d' % n for n in range(12)]
+        with history.atomic(self.index.db):
+            for ident in ids:
+                # A row made of the cursor's padding comes first, so each token costs two reads.
+                self.node.token(ident[:-1] + chr(ord(ident[-1]) - 1) + '\U0010ffff' * 33, 'P', 'Padding')
+                self.node.token(ident, 'T', 'Token')
+                tokens.queue(self.index.db, 'token', ident, 1)
+        staged = tokens.read_node(self.index, self.node)
+        exact = [c for c in self.node.calls if '%F4%8F%BF%BF' in c]
+        self.assertEqual(len(exact), tokens.EXACT_READS)
+        self.assertEqual([s['id'] for s in staged if s['read'] == 'token'], ids[:6])
+        self.assertFalse([s for s in staged if s['read'] == 'failed'])
+        lists = [c.split('?')[0] for c in self.node.calls if '%F4%8F%BF%BF' not in c]
+        self.assertEqual(lists.count('/v2/tokens'), tokens.SWEEP_READS['tokens'])
+        self.assertIn('/v2/pools', lists)
+        self.assertIn('/v2/contracts', lists)
+        # The tokens left are still queued for the next refresh.
+        with history.atomic(self.index.db):
+            tokens.update_token_mirror(self.index, staged)
+        self.assertEqual(self.rows("SELECT id FROM token_queue WHERE kind='token' ORDER BY id"), [(i,) for i in ids[6:]])
+
     def test_the_sweep_goes_on_past_ids_written_with_any_characters(self):
         for n in range(250):
             self.node.token('p%03d' % n, 'P', 'Plain')
