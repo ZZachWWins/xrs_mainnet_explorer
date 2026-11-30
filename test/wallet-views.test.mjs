@@ -1,0 +1,508 @@
+// Synthetic public data only. Covers the Charts view of a wallet (src/wallet-views.mjs)
+// and the List / Charts switch on the wallet page (src/history-views.mjs). No network:
+// the feed, the block times, the clock and the timers are all stand-ins.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, CHART_ROW_CAP, WALLET_CHART_TEXT} from '../src/wallet-views.mjs';
+import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
+import {createBlockTimes} from '../src/chain-time.mjs';
+import {walletInsights} from '../src/wallet-insights.mjs';
+
+const DAY = 86_400_000, NOW = Date.UTC(2026, 10, 30, 12, 0, 0);
+const WALLET = 'W' + 'a'.repeat(43), SENDER = 'S' + 'b'.repeat(43), FRIEND = 'F' + 'c'.repeat(43), SHOP = 'H' + 'd'.repeat(43);
+const xrs = whole => String(BigInt(Math.round(whole * 1000)) * 1_000_000n);
+const signature = n => String(n).padStart(4, '0') + 'x'.repeat(84);
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+// Drawings are written to a tenth of a pixel.
+const px = value => Math.round(value * 10) / 10;
+/** A row as the activity feed hands it to a view. */
+function row(n, slot, way, amount, {other = way === 'in' ? SENDER : FRIEND, status = 'confirmed', kind = 'native_transfer'} = {}) {
+  return {signature: signature(n), slot, source: 'archive', signer: way === 'in' ? other : WALLET, timestamp: null, type: 'Native transfer', kind,
+    from: way === 'in' ? other : WALLET, to: way === 'in' ? WALLET : other, toKind: 'address', token: null, amount: amount + ' XRS', native: true,
+    amountRaw: xrs(amount), status, direction: way};
+}
+// Five transfers on four days: 100 in and 10 out, 5 out the next day, a day off, then 20 out and 1 in. 66 XRS are left.
+const HISTORY = [row(5, 50, 'in', 1), row(4, 40, 'out', 20, {other: SHOP}), row(3, 30, 'out', 5), row(2, 20, 'out', 10), row(1, 10, 'in', 100)];
+const TIMES = new Map([[10, NOW - 4 * DAY], [20, NOW - 4 * DAY + 3_600_000], [30, NOW - 3 * DAY], [40, NOW - DAY], [50, NOW - 3_600_000]]);
+const BALANCE = xrs(66);
+
+// Minimal recursive renderer: expands function components with per-instance hook state.
+function mount(build) {
+  const stores = new Map(), cleanups = new Map(), FRAGMENT = 'fragment';
+  let current = null;
+  const flat = value => Array.isArray(value) ? value.flatMap(flat) : value === false || value === true || value == null ? [] : [value];
+  function expand(node, path) {
+    if (Array.isArray(node)) return flat(node.map((child, i) => expand(child, path + '/' + i)));
+    if (!node || typeof node !== 'object') return node;
+    if (typeof node.type === 'function') {
+      const id = path + '<' + (node.props.key ?? node.type.name) + '>', store = stores.get(id) || {state: [], memo: [], effects: []};
+      stores.set(id, store); let s = 0, m = 0, e = 0;
+      current = {
+        useState(initial) { const n = s++; if (!(n in store.state)) store.state[n] = typeof initial === 'function' ? initial() : initial; return [store.state[n], v => { store.state[n] = typeof v === 'function' ? v(store.state[n]) : v; }]; },
+        useMemo(fn, deps) { const n = m++, old = store.memo[n]; if (!old || deps.some((v, i) => v !== old.deps[i])) store.memo[n] = {deps, value: fn()}; return store.memo[n].value; },
+        useRef(initial) { const n = m++; return (store.memo[n] ||= {current: initial}); },
+        useEffect(fn, deps) { const n = e++, old = store.effects[n]; if (!old || deps.some((v, i) => v !== old.deps[i])) { old?.cleanup?.(); store.effects[n] = {deps, cleanup: fn()}; cleanups.set(id + n, () => store.effects[n]?.cleanup?.()); } },
+      };
+      return expand(node.type({...node.props, children: node.children.length === 1 ? node.children[0] : node.children}), id);
+    }
+    const children = flat(node.children.map((child, i) => expand(child, path + '/' + i)));
+    return node.type === FRAGMENT ? children : {...node, children};
+  }
+  const React = {Fragment: FRAGMENT, createElement: (type, props, ...children) => ({type, props: props || {}, children: flat(children)}),
+    useState: v => current.useState(v), useMemo: (f, d) => current.useMemo(f, d), useRef: v => current.useRef(v), useEffect: (f, d) => current.useEffect(f, d)};
+  const root = build(React), render = () => ({type: 'root', props: {}, children: flat([expand(root(), 'root')])});
+  return {React, render, dispose: () => { for (const stop of cleanups.values()) stop(); },
+    async ready(turns = 8) { for (let i = 0; i < turns; i++) { render(); await settle(); } return render(); }};
+}
+const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : node && typeof node === 'object' ? (node.children || []).map(text).join(' ') : '';
+const clean = node => text(node).replace(/\s+/g, ' ').trim();
+const find = (node, predicate) => node && typeof node === 'object' ? [...(predicate(node) ? [node] : []), ...(node.children || []).flatMap(child => find(child, predicate))] : [];
+const withClass = name => node => String(node.props?.className || '').split(' ').includes(name);
+const button = (tree, label) => find(tree, node => node.type === 'button' && clean(node) === label)[0];
+const titles = tree => find(tree, withClass('chart-title')).map(clean);
+
+/** The Charts view on stand-ins. Returns the mounted view and what it asked for. */
+function chartsView({rows = HISTORY, times = TIMES, account = {balance: BALANCE}, mode = 'archive', capped = false, feed = null, collect = null, api, reader = null} = {}) {
+  const asked = {feeds: [], accounts: [], timers: []};
+  const blockTimes = createBlockTimes({minIntervalMs: 0, sleep: async () => {}, retryMs: 0, readers: [reader || (async slot => times.get(slot) ?? null)]});
+  const ui = mount(React => {
+    const views = createWalletViews(React, {
+      kit: {t: value => value, Fiat: ({raw}) => React.createElement('span', {className: 'fiat', 'data-raw': raw}, 'value-of-' + raw),
+        NameTag: ({address}) => address === SHOP ? React.createElement('span', {className: 'name-tag'}, 'Shop') : null, i18n: {locale: () => 'en-US'}},
+      link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
+      feedFor: address => { asked.feeds.push(address); return feed || {page: async () => ({rows, mode, hasNext: false})}; },
+      collect: collect || (async (source, options) => ({...(await collectActivity(source, options)), capped})),
+      times: blockTimes, now: () => NOW, timeZone: 'UTC',
+      api: api === undefined ? {account: async address => { asked.accounts.push(address); if (account instanceof Error) throw account; return account; }} : api,
+      wait: (run, ms) => { asked.timers.push({run, ms}); return asked.timers.length; }, cancel: () => {}});
+    return () => React.createElement(views.WalletCharts, {address: WALLET});
+  });
+  return {...ui, asked, blockTimes};
+}
+
+/* ---- the pure parts ----------------------------------------------------------- */
+
+test('a wallet opens on all of its history while it is young, and on the last 30 days after that', () => {
+  assert.equal(defaultRange(NOW - 6 * DAY, NOW), 'all');
+  assert.equal(defaultRange(NOW - 30 * DAY, NOW), 30);
+  assert.equal(defaultRange(NOW - 400 * DAY, NOW), 30);
+  for (const first of [null, undefined, NaN, 'x']) assert.equal(defaultRange(first, NOW), 'all');
+});
+
+test('days are joined into at most the bars a screen can hold, with amounts added exactly', () => {
+  const day = (n, extra = {}) => ({day: `2026-01-${String(n).padStart(2, '0')}`, start: n * DAY, end: (n + 1) * DAY, count: 1, inRaw: '1', outRaw: '2', netRaw: '-1', ...extra});
+  const ten = Array.from({length: 10}, (_, i) => day(i + 1));
+  assert.equal(bucketDays(ten, 92).length, 10);
+  assert.deepEqual(bucketDays(ten, 92)[9], {start: 10 * DAY, end: 11 * DAY, firstDay: '2026-01-10', lastDay: '2026-01-10', days: 1, count: 1, inRaw: '1', outRaw: '2', netRaw: '-1'});
+  // Ten days in at most four bars: groups of three, counted back from the newest day, so the first group is the short one.
+  const four = bucketDays(ten, 4);
+  assert.deepEqual(four.map(group => group.days), [1, 3, 3, 3]);
+  assert.deepEqual([four.at(-1).firstDay, four.at(-1).lastDay, four.at(-1).count, four.at(-1).inRaw, four.at(-1).netRaw], ['2026-01-08', '2026-01-10', 3, '3', '-3']);
+  // Larger than a Number can hold exactly: still exact.
+  const huge = bucketDays([day(1, {inRaw: '9007199254740993'}), day(2, {inRaw: '9007199254740993'})], 1);
+  assert.equal(huge[0].inRaw, '18014398509481986');
+  // Odd input never throws.
+  for (const odd of [null, undefined, 5, 'x', [null, {}, {day: 5}]]) assert.deepEqual(bucketDays(odd), []);
+  assert.equal(bucketDays([day(1, {inRaw: 'not a number', count: 'x'})])[0].inRaw, '0');
+});
+
+test('the balance line is stepped: level to each transfer, then straight up or down, and level to now', () => {
+  const points = [{time: 0, balanceRaw: xrs(0), changeRaw: '0', signature: null}, {time: 40, balanceRaw: xrs(100), changeRaw: xrs(100), signature: 'a'},
+    {time: 70, balanceRaw: xrs(60), changeRaw: '-' + xrs(40), signature: 'b'}];
+  const layout = stepLayout(points, {start: 0, end: 100, width: 600, height: 240, formatY: String});
+  const {plot, xs, ys} = layout;
+  assert.equal(layout.data.length, 3);
+  assert.equal(layout.path, `M${px(xs[0])},${px(ys[0])}H${px(xs[1])}V${px(ys[1])}H${px(xs[2])}V${px(ys[2])}H${px(plot.right)}`);
+  assert.ok(layout.area.startsWith(layout.path) && layout.area.endsWith(`V${px(plot.bottom)}H${px(xs[0])}Z`));
+  // Never a diagonal: only horizontal and vertical moves after the start.
+  assert.doesNotMatch(layout.path.slice(1), /[LCQ]/);
+  assert.ok(ys[1] < ys[2] && ys[2] < ys[0], 'a larger balance is drawn higher');
+  // The pointer reads the balance that held at that moment, not the nearest transfer.
+  assert.equal(heldIndex(xs, xs[1] - 1), 0); assert.equal(heldIndex(xs, xs[1]), 1); assert.equal(heldIndex(xs, plot.right), 2); assert.equal(heldIndex(xs, -50), 0);
+  assert.equal(heldIndex([], 5), -1);
+  // Unreadable points are left out; nothing to draw is an empty path.
+  assert.equal(stepLayout([{time: 'x', balanceRaw: '1'}, {time: 5, balanceRaw: 'abc'}], {start: 0, end: 10}).path, '');
+  assert.equal(stepLayout(null, {}).path, '');
+});
+
+test('received and sent share one axis around a zero line', () => {
+  const groups = [{start: 0, inRaw: xrs(100), outRaw: xrs(0)}, {start: DAY, inRaw: xrs(0), outRaw: xrs(15)}, {start: 2 * DAY, inRaw: xrs(1), outRaw: xrs(20)}];
+  const layout = flowLayout(groups, {width: 600, height: 280, formatY: value => value + ' XRS', formatX: group => 'd' + group.start / DAY});
+  const {plot, zero, bars} = layout;
+  assert.ok(zero > plot.top && zero < plot.bottom, 'the zero line is inside the plot');
+  // The larger side ends on a tick; the smaller side only gets the room its longest bar needs.
+  assert.equal(layout.yTicks.at(-1).y, plot.top);
+  assert.ok(plot.bottom - zero < (zero - plot.top) / 2);
+  assert.ok(layout.yTicks.every(tick => tick.value >= 0), 'no tick is invented below a short side');
+  assert.equal(layout.yTicks.find(tick => tick.value === 0).y, zero);
+  assert.ok(bars[0].received && !bars[0].sent); assert.ok(!bars[1].received && bars[1].sent); assert.ok(bars[2].received && bars[2].sent);
+  // Received stands on the line; sent hangs from it.
+  assert.match(bars[0].received, new RegExp(`^M[\\d.]+,${px(zero)}V`)); assert.match(bars[1].sent, new RegExp(`^M[\\d.]+,${px(zero)}V`));
+  assert.deepEqual(bars.map(bar => bar.label), ['d0', 'd1', 'd2']);
+  // A wallet that only sends has its zero line at the top.
+  const sends = flowLayout([{start: 0, inRaw: '0', outRaw: xrs(50)}], {width: 600});
+  assert.equal(sends.zero, sends.plot.top);
+  // Nothing moved: still a sound, empty plot.
+  const still = flowLayout([{start: 0, inRaw: '0', outRaw: '0'}], {width: 600});
+  assert.equal(still.zero, still.plot.bottom); assert.deepEqual([still.bars[0].received, still.bars[0].sent], ['', '']);
+  // Many narrow bars: the newest always has a label and labels never crowd.
+  const many = flowLayout(Array.from({length: 90}, (_, i) => ({start: i * DAY, inRaw: xrs(1), outRaw: '0'})), {width: 400, formatX: () => 'x'});
+  assert.equal(many.bars.at(-1).label, 'x'); assert.ok(many.bars.filter(bar => bar.label !== null).length <= 8);
+  assert.deepEqual(flowLayout(null).bars, []);
+  assert.equal(hangingBarPath(0, 10, 0, 5), ''); assert.match(hangingBarPath(0, 10, 20, 30), /^M0,10V36A4,4 0 0 0 4,40H16A4,4 0 0 0 20,36V10Z$/);
+});
+
+test('the calendar keeps its shape, drops the oldest weeks on a narrow screen, and follows the arrow keys', () => {
+  const week = (n, counts) => counts.map((count, row) => ({day: `2026-${String(1 + Math.floor((n * 7 + row) / 28)).padStart(2, '0')}-${String(1 + (n * 7 + row) % 28).padStart(2, '0')}`, count: count ?? 0, inRange: count !== null}));
+  const calendar = {max: 8, weeks: [week(0, [0, 0, 0, 0, 0, 0, 0]), week(1, [1, 2, 0, 4, 0, 6, 8]), week(2, [3, 0, null, null, null, null, null])]};
+  const layout = calendarLayout(calendar, {width: 640});
+  assert.equal(layout.weeks, 3); assert.equal(layout.hidden, 0);
+  assert.equal(layout.cells.length, 16, 'days outside the range are not drawn');
+  assert.deepEqual(layout.cells.filter(cell => cell.column === 1).map(cell => cell.level), [1, 1, 0, 2, 0, 3, 4]);
+  assert.ok(layout.cells.every(cell => cell.size === layout.size && cell.size >= 12 && cell.size <= 24));
+  assert.ok(layout.months.length >= 1 && layout.months[0].x === layout.gutter);
+  // A phone shows the newest weeks only.
+  const narrow = calendarLayout({max: 1, weeks: Array.from({length: 26}, (_, n) => week(n % 4, [1, 0, 0, 0, 0, 0, 0]))}, {width: 240});
+  assert.ok(narrow.weeks < 26 && narrow.hidden === 26 - narrow.weeks && narrow.width <= 240);
+  // Left and right move by a week, up and down by a day; a move off the grid stays put.
+  const cells = layout.cells, at = (column, r) => cells.findIndex(cell => cell.column === column && cell.row === r);
+  assert.equal(calendarStep('ArrowLeft', at(1, 3), cells), at(0, 3)); assert.equal(calendarStep('ArrowRight', at(1, 0), cells), at(2, 0));
+  assert.equal(calendarStep('ArrowRight', at(1, 5), cells), at(1, 5), 'no day there');
+  assert.equal(calendarStep('ArrowDown', at(1, 0), cells), at(1, 1)); assert.equal(calendarStep('ArrowUp', at(1, 0), cells), at(1, 0));
+  assert.equal(calendarStep('ArrowLeft', -1, cells), cells.length - 1, 'the first key lands on the newest day');
+  assert.equal(calendarStep('Home', 5, cells), 0); assert.equal(calendarStep('End', 5, cells), cells.length - 1);
+  assert.equal(calendarStep('Escape', 5, cells), -1); assert.equal(calendarStep('Escape', -1, cells), null); assert.equal(calendarStep('a', 5, cells), null);
+  assert.equal(calendarStep('ArrowLeft', 0, []), null);
+  assert.deepEqual(calendarLayout(null).cells, []);
+});
+
+/* ---- the view ----------------------------------------------------------------- */
+
+test('while the history and block times are read the view says how far it is, then draws every chart', async () => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const ui = chartsView({reader: async slot => { await held; return TIMES.get(slot) ?? null; }});
+  try {
+    assert.match(clean(ui.render()), /^Loading the full history…$/);
+    await settle(); await settle();
+    const reading = ui.render();
+    assert.match(clean(reading), /^Reading block times: 0 of 5$/);
+    assert.equal(find(reading, withClass('wallet-charts'))[0].props['aria-busy'], true);
+    assert.deepEqual(titles(reading), [], 'no chart is drawn from a half-read history');
+    release();
+    const tree = await ui.ready();
+    assert.deepEqual(titles(tree), ['Balance', 'XRS in and out', 'Received from', 'Sent to', 'Activity by day']);
+    assert.deepEqual(ui.asked.feeds, [WALLET]); assert.deepEqual(ui.asked.accounts, [WALLET]);
+    assert.equal(ui.asked.timers.length, 0, 'nothing is left waiting once every block time is known');
+  } finally { ui.dispose(); }
+});
+
+test('the figures, the balance line and the lists match the wallet’s own transactions', async () => {
+  const ui = chartsView();
+  try {
+    const tree = await ui.ready();
+    // A young wallet opens on all of its history.
+    assert.equal(button(tree, 'All').props['aria-pressed'], true);
+    assert.deepEqual(find(tree, withClass('wallet-figures'))[0].children.map(clean),
+      ['Transactions 5 2 received · 3 sent', 'Active for 5 days Since Nov 26, 2026', 'Days active 4', 'Longest streak 2 days Nov 26 – Nov 27']);
+    // The balance box is there because the transfers account for the balance; its table ends on the current balance.
+    const expected = walletInsights({rows: HISTORY, times: slot => TIMES.get(slot), wallet: WALLET, balanceRaw: BALANCE, now: NOW, timeZone: 'UTC', range: 'all'});
+    assert.equal(expected.balance.status, 'ready'); assert.equal(expected.balance.points.at(-1).balanceRaw, BALANCE);
+    const balance = find(tree, withClass('wallet-balance'))[0];
+    assert.equal(find(balance, withClass('wallet-step')).length, 1);
+    // Received from: one sender, all of it. Sent to: two parties, the larger first, each linked to its wallet.
+    const lists = find(tree, withClass('wallet-parties'));
+    assert.deepEqual(lists.map(list => clean(find(list, withClass('chart-title'))[0])), ['Received from', 'Sent to']);
+    const sent = find(lists[1], withClass('wallet-party'));
+    assert.deepEqual(sent.map(item => find(item, node => node.type === 'Link')[0].props.to), ['/account/' + SHOP, '/account/' + FRIEND]);
+    assert.match(clean(sent[0]), /Shop 20 XRS value-of-20000000000 57% 1 transfer$/);
+    assert.match(clean(sent[1]), /15 XRS value-of-15000000000 43% 2 transfers$/);
+    assert.match(clean(find(lists[0], withClass('wallet-party'))[0]), /101 XRS value-of-101000000000 100% 2 transfers$/);
+    // The calendar covers three months whatever the range, so a young wallet still gets a whole grid.
+    assert.ok(find(tree, withClass('wallet-day')).length >= 84);
+    assert.match(clean(find(tree, withClass('wallet-calendar-key'))[0]), /^Fewer More Busiest day 2 transactions$/);
+    // Every number is its own element the page translator leaves alone; every word is a known string.
+    for (const figure of find(tree, withClass('wallet-num'))) assert.equal(figure.props.translate, 'no');
+    assert.doesNotMatch(clean(tree), /≈|telemetry|[A-Z]{4,}(?<!XRS)/);
+  } finally { ui.dispose(); }
+});
+
+test('a chart answers the pointer and the keyboard with the same rows, and offers its numbers as a table', async () => {
+  const ui = chartsView();
+  try {
+    let tree = await ui.ready();
+    const plot = name => find(find(tree, withClass(name))[0], withClass('chart-plot'))[0];
+    const tip = name => find(find(tree, withClass(name))[0], withClass('chart-tip')).map(clean)[0];
+    assert.equal(plot('wallet-flow').props.tabIndex, 0); assert.equal(plot('wallet-flow').props.role, 'group');
+    assert.equal(tip('wallet-flow'), undefined);
+    plot('wallet-flow').props.onKeyDown({key: 'ArrowLeft', preventDefault() {}});
+    tree = ui.render();
+    assert.equal(tip('wallet-flow'), 'Nov 30, 2026 1 XRS value-of-1000000000 Received 0 XRS value-of-0 Sent +1 XRS Net 1 transaction');
+    plot('wallet-flow').props.onKeyDown({key: 'ArrowLeft', preventDefault() {}});
+    tree = ui.render();
+    assert.equal(tip('wallet-flow'), 'Nov 29, 2026 0 XRS value-of-0 Received 20 XRS value-of-20000000000 Sent −20 XRS Net 1 transaction');
+    plot('wallet-flow').props.onKeyDown({key: 'Escape', preventDefault() {}});
+    tree = ui.render(); assert.equal(tip('wallet-flow'), undefined);
+    // The balance line: the last point is the current balance, with the change that produced it.
+    plot('wallet-balance').props.onKeyDown({key: 'End', preventDefault() {}});
+    tree = ui.render();
+    assert.match(tip('wallet-balance'), /^Nov 30, 2026.* 66 XRS value-of-66000000000 Balance \+1 XRS Change$/);
+    plot('wallet-balance').props.onBlur(); tree = ui.render(); assert.equal(tip('wallet-balance'), undefined);
+    // The calendar: the first key lands on today.
+    plot('wallet-calendar').props.onKeyDown({key: 'ArrowRight', preventDefault() {}});
+    tree = ui.render();
+    assert.equal(tip('wallet-calendar'), 'Mon, Nov 30, 2026 1 transaction');
+    // The same numbers as a table.
+    find(tree, node => node.type === 'button' && clean(node) === 'Show table')[0].props.onClick();
+    tree = ui.render();
+    const table = find(tree, node => node.type === 'table')[0];
+    assert.equal(clean(find(table, node => node.type === 'caption')[0]), 'Balance after each transfer, newest first');
+    assert.deepEqual(find(table, node => node.type === 'th' && node.props.scope === 'col').map(clean), ['Time', 'Change (XRS)', 'Balance (XRS)']);
+    const body = find(table, node => node.type === 'tr').slice(1).map(clean);
+    assert.match(body[0], /\+1 66$/); assert.match(body.at(-1), /^Start of this range — 0$/);
+  } finally { ui.dispose(); }
+});
+
+test('the range scopes the figures, the bars and the lists', async () => {
+  // One more transfer, twenty days ago: inside "All", outside "7 days".
+  const ui = chartsView({rows: [...HISTORY, row(0, 5, 'in', 3)], times: new Map([...TIMES, [5, NOW - 20 * DAY]]), account: {balance: xrs(69)}});
+  try {
+    let tree = await ui.ready();
+    assert.deepEqual(['7 days', '30 days', '90 days', 'All'].map(label => button(tree, label).props['aria-pressed']), [false, false, false, true]);
+    assert.equal(find(tree, withClass('chart-bar-slot')).length, 21, 'one bar slot per day since the first transaction');
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 6 3 received · 3 sent$/);
+    assert.match(clean(find(find(tree, withClass('wallet-parties'))[0], withClass('wallet-party'))[0]), /104 XRS .* 3 transfers$/);
+    button(tree, '7 days').props.onClick();
+    tree = await ui.ready(2);
+    assert.equal(button(tree, '7 days').props['aria-pressed'], true); assert.equal(button(tree, 'All').props['aria-pressed'], false);
+    assert.equal(find(tree, withClass('chart-bar-slot')).length, 7);
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 5 2 received · 3 sent$/);
+    assert.match(clean(find(find(tree, withClass('wallet-parties'))[0], withClass('wallet-party'))[0]), /101 XRS .* 2 transfers$/);
+    // "Active for" and the streak describe the wallet, not the range.
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[1]), /^Active for 21 days Since Nov 10, 2026$/);
+    // The balance line starts the range at the balance held then: 3 XRS from the older transfer.
+    assert.equal(titles(tree)[0], 'Balance');
+  } finally { ui.dispose(); }
+});
+
+test('the balance box is left out whenever the transfers cannot account for the balance', async () => {
+  // A validator earns rewards that no transaction shows.
+  for (const account of [{balance: BALANCE, is_validator: true}, {balance: BALANCE, blocks_proposed: 12}, {balance: null}, new Error('offline')]) {
+    const ui = chartsView({account});
+    try {
+      const tree = await ui.ready();
+      assert.deepEqual(titles(tree), ['XRS in and out', 'Received from', 'Sent to', 'Activity by day']);
+      assert.equal(find(tree, withClass('wallet-balance')).length, 0);
+      assert.doesNotMatch(clean(tree), /not available|unavailable|could not/i, 'no empty frame and no apology');
+    } finally { ui.dispose(); }
+  }
+  // An exact balance given as text (the node's own digits) is used as it is.
+  const exact = chartsView({account: {balance: '66000000000'}});
+  try { assert.equal(titles(await exact.ready())[0], 'Balance'); } finally { exact.dispose(); }
+});
+
+test('a block time that cannot be read is said in words, tried again later, and never guessed', async () => {
+  const known = new Map(TIMES); known.delete(30); known.delete(40);
+  const ui = chartsView({times: known});
+  try {
+    // The fast retries are stepped through by hand; then the charts go ahead without the two rows.
+    let tree = await ui.ready();
+    for (let turn = 0; turn < 4 && !titles(tree).length; turn++) { ui.asked.timers.shift()?.run(); tree = await ui.ready(); }
+    assert.equal(clean(find(tree, withClass('wallet-charts-note'))[0]), '2 have a block number but no time yet.');
+    assert.equal(find(tree, withClass('wallet-balance')).length, 0, 'a balance line with a transfer missing would be wrong');
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 3 2 received · 1 sent$/);
+    // A later quiet read finds them, and the charts are drawn again with everything.
+    known.set(30, TIMES.get(30)); known.set(40, TIMES.get(40));
+    assert.ok(ui.asked.timers.length >= 1, 'a later read is waiting');
+    ui.asked.timers.shift().run();
+    tree = await ui.ready();
+    assert.equal(find(tree, withClass('wallet-charts-note')).length, 0);
+    assert.equal(titles(tree)[0], 'Balance');
+    assert.match(clean(find(tree, withClass('wallet-figures'))[0].children[0]), /^Transactions 5 /);
+  } finally { ui.dispose(); }
+});
+
+test('an empty wallet, a capped history, a history that is not complete and a failed read each get one plain state', async () => {
+  const empty = chartsView({rows: []});
+  try {
+    const tree = await empty.ready();
+    assert.equal(clean(tree), 'This wallet has no transactions'); assert.deepEqual(titles(tree), []);
+  } finally { empty.dispose(); }
+
+  const capped = chartsView({capped: true});
+  try { assert.equal(clean(find(await capped.ready(), withClass('wallet-charts-note'))[0]), 'These charts use the newest 1,000 transactions.'); } finally { capped.dispose(); }
+  assert.equal(CHART_ROW_CAP, 1000);
+
+  // Recent rows from the live node are not a history: no chart is drawn from them.
+  const recent = chartsView({mode: 'live'});
+  try {
+    const tree = await recent.ready();
+    assert.equal(clean(tree), 'Charts need this wallet’s full history, which is still updating. Try again'); assert.deepEqual(titles(tree), []);
+  } finally { recent.dispose(); }
+
+  let reads = 0;
+  const failing = chartsView({collect: async (source, options) => { if (++reads === 1) throw new Error('offline'); return collectActivity(source, options); }});
+  try {
+    let tree = await failing.ready();
+    assert.equal(clean(tree), 'Charts could not be loaded The network could not be reached. Try again');
+    assert.equal(find(tree, node => node.props?.role === 'alert').length, 1);
+    button(tree, 'Try again').props.onClick();
+    tree = await failing.ready();
+    assert.equal(titles(tree)[0], 'Balance'); assert.equal(reads, 2);
+  } finally { failing.dispose(); }
+});
+
+test('the history is read through the shared collector with the row cap, and stops when the view is left', async () => {
+  const calls = [];
+  let finish;
+  const ui = chartsView({collect: (source, options) => { calls.push(options); return new Promise(resolve => { finish = () => resolve({rows: HISTORY, mode: 'archive', capped: false, cancelled: !options.active()}); }); }});
+  ui.render(); await settle();
+  assert.equal(calls.length, 1); assert.equal(calls[0].cap, CHART_ROW_CAP); assert.equal(calls[0].active(), true);
+  calls[0].onProgress(300);
+  assert.match(clean(ui.render()), /^Loading the full history: 300 transactions so far$/);
+  ui.dispose();
+  assert.equal(calls[0].active(), false, 'leaving the view stops the walk');
+  finish(); await settle();
+  assert.deepEqual(titles(ui.render()), []);
+});
+
+test('every word the view shows is in its list of strings for translation', async () => {
+  const ui = chartsView();
+  try {
+    const tree = await ui.ready();
+    const known = new Set(WALLET_CHART_TEXT);
+    // Words are in spans, headings, labels and buttons of their own; numbers, dates and addresses are marked translate="no".
+    const words = find(tree, node => ['h3', 'dt', 'button', 'caption', 'p'].includes(node.type) || (node.type === 'span' && node.props.translate !== 'no' && !/^(?:fiat|name-tag)$/.test(node.props.className || '')))
+      .filter(node => node.children.length === 1 && typeof node.children[0] === 'string').map(node => node.children[0]).filter(value => /[A-Za-z]{2}/.test(value));
+    const unknown = [...new Set(words)].filter(value => !known.has(value) && !['Show table', 'Show chart', 'List', 'Charts'].includes(value));
+    assert.deepEqual(unknown, []);
+    assert.equal(new Set(WALLET_CHART_TEXT).size, WALLET_CHART_TEXT.length);
+  } finally { ui.dispose(); }
+});
+
+/* ---- the switch on the wallet page -------------------------------------------- */
+
+const coverage = {chain_id: 'xeris-mainnet-v4', first_slot: 1, tip_slot: 1000, tip_hash: 'b'.repeat(64)};
+function walletPage({network = 'mainnet', search = '', importModule, transactions = 2} = {}) {
+  const imports = [];
+  const archived = n => ({signature: signature(n), slot: 100 + n, signer: WALLET, status: 'confirmed', wire_base64: 'AA==', block_time_ms: NOW - n * 3_600_000,
+    instructions: [{index: 0, program_id: '1'.repeat(32), decoded: {type: 'native_transfer', from: WALLET, to: FRIEND, amount_raw: xrs(1)}}]});
+  const records = Array.from({length: transactions}, (_, n) => archived(n + 1));
+  const client = {network, readiness: async () => ({ready: true, coverage}),
+    page: async () => ({data: records, cursor: null, coverage, snapshot_tip: {slot: 1000, hash: 'b'.repeat(64)}}), record: async () => { throw Object.assign(new Error('none'), {code: 'NOT_INDEXED'}); }};
+  const api = {accountTransactions: async () => ({data: [], pagination: {total: 0, page: 1, page_size: 25, total_pages: 1}}), block: async () => null, account: async () => ({balance: '0'})};
+  const location = {pathname: '/account/' + WALLET, search};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => location, client, {api, blockTimes: createBlockTimes({minIntervalMs: 0, sleep: async () => {}, readers: []}),
+      importModule: path => { imports.push(path); return importModule ? importModule(path) : import('../src/wallet-views.mjs'); }});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  return {...ui, imports, location};
+}
+const pressed = tree => find(tree, withClass('wallet-view-switch')).flatMap(group => find(group, node => node.type === 'button')).map(node => [clean(node), node.props['aria-pressed']]);
+function withBrowserAddress(href, run) {
+  const saved = {location: Object.getOwnPropertyDescriptor(globalThis, 'location'), history: Object.getOwnPropertyDescriptor(globalThis, 'history')};
+  const replaced = [];
+  Object.defineProperty(globalThis, 'location', {value: {href}, configurable: true, writable: true});
+  Object.defineProperty(globalThis, 'history', {value: {state: {idx: 3}, replaceState: (state, unused, url) => replaced.push([state, url])}, configurable: true, writable: true});
+  const restore = () => { for (const [name, descriptor] of Object.entries(saved)) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name]; } };
+  return Promise.resolve().then(() => run(replaced)).finally(restore);
+}
+
+test('a Mainnet wallet offers List and Charts; the charts are fetched only when first opened', async () => {
+  const page = walletPage();
+  try {
+    let tree = await page.ready();
+    assert.deepEqual(pressed(tree), [['List', true], ['Charts', false]]);
+    assert.equal(find(tree, withClass('wallet-view-switch'))[0].props.role, 'group');
+    assert.equal(find(tree, node => node.type === 'h2').map(clean)[0], 'Transactions');
+    assert.deepEqual(page.imports, [], 'the list never waits for the charts');
+    await withBrowserAddress('https://explorer.example/account/' + WALLET + '?network=mainnet', async replaced => {
+      button(tree, 'Charts').props.onClick();
+      tree = page.render();
+      assert.match(clean(tree), /Loading charts…/);
+      tree = await page.ready();
+      assert.deepEqual(pressed(tree), [['List', false], ['Charts', true]]);
+      assert.deepEqual(page.imports, ['./wallet-views.mjs']);
+      assert.equal(find(tree, withClass('wallet-charts')).length, 1);
+      // The choice is written into the address in place, keeping what was there.
+      assert.deepEqual(replaced, [[{idx: 3}, '/account/' + WALLET + '?network=mainnet&view=charts']]);
+      button(tree, 'List').props.onClick();
+      tree = await page.ready();
+      assert.deepEqual(pressed(tree), [['List', true], ['Charts', false]]);
+      assert.equal(find(tree, withClass('wallet-charts')).length, 0);
+      assert.equal(replaced.at(-1)[1], '/account/' + WALLET + '?network=mainnet');
+      // Opening the charts again does not fetch the module a second time.
+      button(tree, 'Charts').props.onClick(); await page.ready();
+      assert.deepEqual(page.imports, ['./wallet-views.mjs']);
+    });
+  } finally { page.dispose(); }
+});
+
+test('a link with ?view=charts opens the charts, and Testnet has no Charts view', async () => {
+  const linked = walletPage({search: '?network=mainnet&view=charts'});
+  try {
+    const tree = await linked.ready();
+    assert.deepEqual(pressed(tree), [['List', false], ['Charts', true]]); assert.deepEqual(linked.imports, ['./wallet-views.mjs']);
+  } finally { linked.dispose(); }
+  for (const search of ['?view=other', '?view=', '?views=charts', '']) {
+    const page = walletPage({search});
+    try { assert.deepEqual(pressed(await page.ready()), [['List', true], ['Charts', false]]); } finally { page.dispose(); }
+  }
+  // Testnet has no archive, so it has no Charts view, whatever the address asks for.
+  const testnet = walletPage({network: 'testnet', search: '?view=charts'});
+  try {
+    const tree = await testnet.ready();
+    assert.deepEqual(pressed(tree), []); assert.deepEqual(testnet.imports, []); assert.equal(find(tree, withClass('wallet-charts')).length, 0);
+  } finally { testnet.dispose(); }
+});
+
+test('a wallet with nothing to list is not offered charts', async () => {
+  const empty = walletPage({transactions: 0});
+  try {
+    const tree = await empty.ready();
+    assert.deepEqual(pressed(tree), []); assert.equal(find(tree, node => node.type === 'button').length, 0);
+    assert.match(clean(tree), /This wallet has no transactions/);
+  } finally { empty.dispose(); }
+  // A link straight to its charts still says the one plain thing.
+  const linked = walletPage({transactions: 0, search: '?view=charts'});
+  try {
+    const tree = await linked.ready();
+    assert.deepEqual(pressed(tree), [['List', false], ['Charts', true]]);
+    assert.match(clean(find(tree, withClass('wallet-charts'))[0]), /^This wallet has no transactions$/);
+  } finally { linked.dispose(); }
+});
+
+test('when the charts cannot be loaded the view says so plainly and the list keeps working', async () => {
+  let attempts = 0;
+  const page = walletPage({search: '?view=charts', importModule: async () => { if (++attempts < 3) throw new Error('offline'); return attempts === 3 ? {} : import('../src/wallet-views.mjs'); }});
+  try {
+    let tree = await page.ready();
+    assert.match(clean(tree), /Charts could not be loaded\. Try again$/);
+    assert.equal(find(tree, node => node.props?.role === 'alert').length, 1);
+    // A second failure, then a module that is not the charts: still the same plain state.
+    for (const expected of [2, 3]) { button(tree, 'Try again').props.onClick(); tree = await page.ready(); assert.equal(attempts, expected); assert.match(clean(tree), /Charts could not be loaded\./); }
+    // The list is untouched by any of it.
+    await withBrowserAddress('https://explorer.example/account/' + WALLET + '?view=charts', async () => {
+      button(tree, 'List').props.onClick();
+      tree = await page.ready();
+      assert.deepEqual(pressed(tree), [['List', true], ['Charts', false]]);
+      assert.equal(find(tree, node => node.type === 'tbody')[0].children.length, 2, 'the two transactions are listed');
+      // Back on the charts, another try reaches a module that works.
+      button(tree, 'Charts').props.onClick(); tree = await page.ready();
+      if (button(tree, 'Try again')) { button(tree, 'Try again').props.onClick(); tree = await page.ready(); }
+      assert.equal(attempts, 4); assert.equal(find(tree, withClass('wallet-charts')).length, 1);
+    });
+  } finally { page.dispose(); }
+});
+
+test('the charts stylesheet draws no pill, no stripe and no literal color', () => {
+  const css = readFileSync(new URL('../src/styles/82-wallet-charts.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/gi) || [], [], 'every color is a token');
+  for (const radius of css.matchAll(/border-radius:([^;}]+)/g)) assert.match(radius[1], /^(?:0|var\(--x-radius(?:-small|-card)?,\d+px\)|[0-3]px)$/, radius[1]);
+  assert.doesNotMatch(css, /box-shadow:[^;}]*inset/); assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end):\s*[2-9]/);
+  assert.doesNotMatch(css, /text-transform:\s*uppercase/);
+  const built = readFileSync(new URL('../dist/experience.css', import.meta.url), 'utf8');
+  for (const rule of ['.wallet-charts{', '.wallet-party{', '.wallet-day{']) assert.ok(built.includes(rule), 'missing from the built stylesheet: ' + rule);
+});

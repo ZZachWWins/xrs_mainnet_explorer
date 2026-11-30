@@ -231,7 +231,7 @@ test('the manifest lists exactly this build, and files only an earlier build wro
     const run = () => { const result = spawnSync('python3', ['-B', join(ROOT, 'build.py'), '--out', out], {encoding: 'utf8'}); assert.equal(result.status, 0, result.stderr); };
     run();
     const manifestPath = join(out, 'build-manifest.json'), manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    assert.deepEqual(manifest.patch_modules, ['ui_reliability', 'ui_money', 'ui_home', 'ui_text']);
+    assert.deepEqual(manifest.patch_modules, ['ui_reliability', 'ui_money', 'ui_home', 'ui_text', 'ui_numbers']);
     const listed = (dir, prefix = '') => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? listed(join(dir, name), prefix + name + '/') : [prefix + name]);
     assert.deepEqual(Object.keys(manifest.files).sort(), listed(out).filter(name => name !== 'build-manifest.json').sort());
     // A module an earlier build published but this source tree no longer has.

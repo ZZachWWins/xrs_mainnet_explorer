@@ -52,6 +52,48 @@ export function showStartupFailure({document, location}) {
   return panel;
 }
 
+// The Network page's own modules (its charts and live figures) are fetched only when the
+// page is opened, so no other page waits for them.
+const NETWORK_PAGE_WAIT_MS = 10_000;
+
+/**
+ * A route whose page arrives later. `load()` resolves to the page component. Until then a
+ * short loading line is shown; if loading fails, or the page throws while it renders, the
+ * route shows `Fallback` (the compiled view) instead, so the explorer keeps working.
+ */
+export function lazyRoute(React, load) {
+  const h = React.createElement;
+  let settled = null, pending = null;
+  const begin = () => pending ??= Promise.resolve().then(load).then(
+    Page => { settled = typeof Page === 'function' ? {Page} : {failed: true}; },
+    () => { settled = {failed: true}; });
+  const Base = typeof React.Component === 'function' ? React.Component : null;
+  // Catches a throw anywhere in the page and shows the compiled view in its place.
+  const Guard = Base ? class NetworkGuard extends Base {
+    constructor(props) { super(props); this.state = {failed: false}; }
+    static getDerivedStateFromError() { return {failed: true}; }
+    componentDidCatch() { /* the compiled view takes over */ }
+    render() { return this.state.failed ? (this.props.Fallback ? h(this.props.Fallback) : null) : this.props.children; }
+  } : null;
+  function Route(props) {
+    const [, repaint] = React.useState(0);
+    React.useEffect(() => {
+      if (settled) return undefined;
+      let alive = true;
+      begin().then(() => { if (alive) repaint(value => value + 1); });
+      return () => { alive = false; };
+    }, []);
+    const Fallback = props?.Fallback ?? null;
+    if (settled?.failed) return Fallback ? h(Fallback) : null;
+    if (!settled) return h('main', {className: 'network', 'aria-busy': 'true'},
+      h('div', {className: 'view-loading', role: 'status'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), h('span', null, 'Loading the network page…')));
+    return Guard ? h(Guard, {Fallback}, h(settled.Page, props)) : h(settled.Page, props);
+  }
+  Route.preload = begin;
+  Route.Guard = Guard;
+  return Route;
+}
+
 export async function startExplorer(env = {}) {
   const window = env.window ?? globalThis.window;
   const {document = window.document, location = window.location, history = window.history,
@@ -195,6 +237,8 @@ if (network) {
   const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context});
   window.XerisExplorerAPI = api;
   window.XerisExplorerFormat = rawUnits;
+  // A whole number in the reader's writing once the number writer is there; English grouping until then.
+  const count = value => { try { const numbers = window.XerisExplorerNumbers; return numbers?.localCount ? numbers.localCount(value) : value.toLocaleString('en-US'); } catch { return String(value); } };
   window.XerisExplorerUSD = compactUSD;
   window.XerisExplorerViews = views;
   window.XerisExplorerNavigation = (...args) => createNavigation(...args, {network});
@@ -215,9 +259,9 @@ if (network) {
     const heading = document.createElement('h1'); heading.textContent = 'Explorer data is catching up';
     const explanation = document.createElement('p'); explanation.textContent = 'Live node updates are temporarily delayed. The most recent integrity-checked archive remains available while reconnection continues.';
     const summary = document.createElement('dl'); summary.className = 'archive-summary';
-    for (const [label, value] of [['Verified through', coverage?.tip?.slot ? `Block ${coverage.tip.slot.toLocaleString()}` : '—'],
-      ['Indexed blocks', Number.isSafeInteger(coverage?.counts?.blocks) ? coverage.counts.blocks.toLocaleString() : '—'],
-      ['Indexed transactions', Number.isSafeInteger(coverage?.counts?.transactions) ? coverage.counts.transactions.toLocaleString() : '—']]) {
+    for (const [label, value] of [['Verified through', coverage?.tip?.slot ? `Block ${count(coverage.tip.slot)}` : '—'],
+      ['Indexed blocks', Number.isSafeInteger(coverage?.counts?.blocks) ? count(coverage.counts.blocks) : '—'],
+      ['Indexed transactions', Number.isSafeInteger(coverage?.counts?.transactions) ? count(coverage.counts.transactions) : '—']]) {
       const item = document.createElement('div'), term = document.createElement('dt'), detail = document.createElement('dd');
       term.textContent = label; detail.textContent = value; item.append(term, detail); summary.append(item);
     }
@@ -231,8 +275,8 @@ if (network) {
       const section = document.createElement('section'), title = document.createElement('h2'), list = document.createElement('ol');
       title.textContent = 'Last verified blocks'; list.className = 'archive-blocks';
       for (const block of recent) { const item = document.createElement('li'), link = document.createElement('a'), count = document.createElement('span');
-        link.href = networkLink(`/history/block/${block.slot}`, network, location.href); link.textContent = `Block ${block.slot.toLocaleString()}`;
-        count.textContent = `${block.transaction_count.toLocaleString()} transactions`; item.append(link, count); list.append(item); }
+        link.href = networkLink(`/history/block/${block.slot}`, network, location.href); link.textContent = `Block ${count(block.slot)}`;
+        count.textContent = `${count(block.transaction_count)} transactions`; item.append(link, count); list.append(item); }
       section.append(title, list); panel.append(section);
     }
     archiveMounted = true; connectionPanel = connectionButton = connectionMessage = null; fallbackPanel = panel;
@@ -264,11 +308,20 @@ if (network) {
   const plainKit = fallbackKit();
   const kitFor = React => experience ? experience.kit(React) : plainKit;
   window.XerisExplorerKit = kitFor;
+  // The compiled views draw their figures through this (see ui_numbers.py); without it they draw them as before.
+  window.XerisExplorerNumbers = experience?.numbers || null;
   const experienceReady = new Promise(resolve => {
     setTimeout(resolve, EXPERIENCE_WAIT_MS);
     Promise.resolve(experience?.ready).then(resolve, resolve);
   });
   window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes, kit: kitFor(React)});
+  // The Network page, loaded on first use (and at once when the visit starts on it).
+  let networkModule = null;
+  const loadNetworkModule = () => networkModule ??= withDeadline(importModule('./network-views.mjs'), NETWORK_PAGE_WAIT_MS, timers)
+    .catch(error => { networkModule = null; throw error; });
+  window.XerisExplorerNetwork = (React, Link, useNavigate) => lazyRoute(React, () => loadNetworkModule()
+    .then(({createNetworkViews}) => createNetworkViews(React, Link, useNavigate, {api, history: historyClient, blockTimes, kit: kitFor(React), network})));
+  if (startupViewName(location.pathname) === 'statistics') void loadNetworkModule().catch(() => { /* the route shows the compiled view */ });
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {

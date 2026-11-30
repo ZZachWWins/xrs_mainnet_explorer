@@ -2,6 +2,7 @@ import {transactionStatus} from './view-loaders.mjs';
 import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, createActivityFeed} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime, relativeAge, timestampMs, createBlockTimes} from './chain-time.mjs';
 import {fallbackKit} from './experience.mjs';
+import {localText, localCount} from './numbers.mjs';
 export {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount};
 
 const MAX_CACHED_PAGES=20;
@@ -160,7 +161,7 @@ function csvFileName(network,address,now=new Date()) {
   return`xeris-${network==='mainnet'?'mainnet':'testnet'}-${who}-transactions${day}.csv`;
 }
 
-export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null}={}) {
+export function createHistoryViews(React,Link,useLocation,client,{api=null,blockTimes=null,kit=null,importModule=path=>import(path)}={}) {
   const h=React.createElement;
   // The experience kit adds values in the reader's currency, glossary help and name tags.
   // Each piece renders nothing when its feature is missing, so every view reads the same without it.
@@ -178,8 +179,11 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   const titles={blocks:'Blocks',block:'Block details',transaction:'Transaction details'};
   const link=(to,text,props={})=>h(Link,{to,...props},text);
   const duration=value=>value==null?'—':value<60_000?'Less than a minute old':value<3_600_000?`${Math.floor(value/60_000)} minutes old`:value<86_400_000?`${Math.floor(value/3_600_000)} hours old`:`${Math.floor(value/86_400_000)} days old`;
-  // Same separators as the amounts beside them, so no number can be misread by a factor of 1,000.
-  const numeric=value=>Number.isSafeInteger(value)?value.toLocaleString('en-US'):'—';
+  // Counts and amounts are written by the same writer, in the reader's own grouping, so the two always
+  // use the same separators and no number can be misread by a factor of 1,000.
+  const numeric=value=>Number.isSafeInteger(value)?localCount(value):'—';
+  // An amount as the explorer writes it ("28,853,866.0369052 XRS"), drawn the reader's way.
+  const shown=text=>typeof text==='string'?localText(text):text;
   // Each sentence is its own element, so each can be translated on its own.
   const sentences=(...parts)=>parts.filter(Boolean).flatMap((text,index)=>[index?' ':null,h('span',{key:index},text)]).filter(Boolean);
   const spinner=()=>h('span',{className:'loading-circle','aria-hidden':'true'});
@@ -294,7 +298,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     return instructionValue(firstDecoded(tx));
   };
   // An XRS amount with its value after it; anything else as it is.
-  const amountNode=value=>value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},value.text),' ',fiat(value.raw,{className:'fiat-secondary'})):value.text;
+  const amountNode=value=>value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
 
   const DIRECTIONS={in:['In','Received by this wallet'],out:['Out','Sent from this wallet'],self:['Self','Sent to itself']};
   function Party({value,kind='address',wallet=null}) {
@@ -323,7 +327,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
           wallet&&h('td',{'data-label':'Direction',className:'activity-direction-cell'},way?h('span',{className:'activity-direction is-'+row.direction,title:way[1]},way[0]):h('span',{className:'activity-direction is-other',title:'This wallet took part in the transaction'},'—')),
           h('td',{'data-label':'To'},row.to?h(Party,{value:row.to,kind:row.toKind||'address',wallet}):row.token?h(Party,{value:row.token,kind:'token'}):h(Party,{value:''})),
           h('td',{'data-label':'Amount',className:'history-number activity-amount'+(sign==='+'?' is-in':sign==='−'?' is-out':'')},
-            h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},sign+row.amount),
+            h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},sign+shown(row.amount)),
               priced?fiat(row.amountRaw,{className:'activity-fiat'}):null)),
           h('td',{'data-label':'Outcome'},statusBadge(row.status)));
       }))));
@@ -343,7 +347,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
    * archive and adds newer live rows. A wallet can also be filtered by direction
    * and saved as a CSV file; both read the whole history first.
    */
-  function ActivityPanel({address=null,summary=false,onCoverage=null}) {
+  function ActivityPanel({address=null,summary=false,onCoverage=null,onCount=null}) {
     const [version,setVersion]=React.useState(0);
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
     const [view,setView]=React.useState({feed,index:0,retry:0}),[stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
@@ -361,6 +365,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return()=>{active=false;};
     },[feed,key]);
     const result=state.result||state.previous||null,rows=result?.rows||[];
+    // Whoever holds this panel may want to know whether there is anything to list (the wallet page offers charts only then).
+    React.useEffect(()=>{if(result&&onCount)attempt(()=>onCount(Number.isSafeInteger(result.total)?result.total:rows.length));},[result]);
     // The first page keeps itself current: new transactions appear without a reload,
     // and a wallet that fell back to the live node returns to full history by itself.
     React.useEffect(()=>{
@@ -607,7 +613,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(part.type==='token'&&id)return linked('/token/',id.length>28?shortIdentifier(id,10,8):id);
     if(part.type==='amount'){
       const priced=part.native===true&&typeof part.raw==='string';
-      return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,value),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
+      return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,shown(value)),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
     }
     if(part.type==='note')return h('span',{key:index,className:'tx-note'},value);
     // Words already laid out in the reader's language are final; the page translator leaves them alone.
@@ -668,7 +674,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   function Pagination({stack,response,onFirst,onPrevious,onNext}) {
     return h('nav',{className:'history-pagination','aria-label':'Archive pages'},h('div',{className:'history-pagination-controls'},
       h('button',{type:'button',disabled:stack.length===1,onClick:onFirst},'First'),h('button',{type:'button',disabled:stack.length===1,onClick:onPrevious},'Previous')),
-      h('span',null,`Page ${stack.length} · ${response.data.length.toLocaleString()} records`),
+      h('span',null,`Page ${numeric(stack.length)} · ${numeric(response.data.length)} records`),
       h('button',{type:'button',disabled:!response.cursor,onClick:onNext},'Next'));
   }
 
@@ -757,11 +763,64 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       // How much the archive covers follows the content of every page.
       Coverage({value:response?.coverage||state.error?.coverage,snapshot:isList?response?.snapshot_tip:null}));
   }
-  // Embedded in the wallet page: the complete transaction list for one address.
+  // The wallet's charts are their own module, fetched the first time a reader opens them, so
+  // the list never waits for them and keeps working when they cannot be loaded.
+  let walletCharts=null;
+  const loadWalletCharts=()=>walletCharts||(walletCharts=Promise.resolve().then(()=>importModule('./wallet-views.mjs')).then(module=>{
+    if(typeof module?.createWalletViews!=='function')throw new Error('The charts module is not usable');
+    return module.createWalletViews(React,{kit:K,link,collect:collectActivity,times,api,
+      feedFor:address=>createActivityFeed({api,history:client,address,pageSize:100})});
+  }).catch(error=>{walletCharts=null;throw error;}));
+  // A chart that fails while drawing takes only the charts with it, never the page.
+  const ChartsBoundary=typeof React.Component==='function'?class extends React.Component{
+    constructor(props){super(props);this.state={failed:false};}
+    static getDerivedStateFromError(){return{failed:true};}
+    render(){return this.state.failed?this.props.fallback:this.props.children;}
+  }:null;
+  function WalletChartsView({address}) {
+    const [state,setState]=React.useState({status:'loading'}),[turn,setTurn]=React.useState(0);
+    React.useEffect(()=>{
+      let active=true;setState({status:'loading'});
+      loadWalletCharts().then(views=>{if(active)setState({status:'ready',views});},()=>{if(active)setState({status:'error'});});
+      return()=>{active=false;};
+    },[turn]);
+    const failed=h('section',{className:'history-state',role:'alert'},h('p',null,'Charts could not be loaded.'),
+      h('button',{type:'button',onClick:()=>setTurn(value=>value+1)},'Try again'));
+    if(state.status==='error')return failed;
+    if(state.status!=='ready')return h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,'Loading charts…'));
+    const drawn=h(state.views.WalletCharts,{key:address,address});
+    return ChartsBoundary?h(ChartsBoundary,{key:address+':'+turn,fallback:failed},drawn):drawn;
+  }
+  // The chosen view is kept in the address, so a link or a reload opens the same one. The
+  // address is rewritten in place: nothing is loaded again, and Back still leaves the wallet.
+  function rememberView(view) {
+    attempt(()=>{
+      const page=globalThis.location,past=globalThis.history;
+      if(typeof page?.href!=='string'||typeof past?.replaceState!=='function')return null;
+      const url=new URL(page.href);
+      if(view==='charts')url.searchParams.set('view','charts');else url.searchParams.delete('view');
+      past.replaceState(past.state??null,'',url.pathname+url.search+url.hash);
+      return null;
+    });
+  }
+  const WALLET_VIEWS=[['list','List'],['charts','Charts']];
+  // Embedded in the wallet page: the complete transaction list for one address, and its charts.
+  // Charts need the wallet's whole history, which only the Mainnet archive holds.
   HistoryRoute.AccountActivity=function AccountActivity({address}) {
+    const location=useLocation();
+    const asked=()=>mainnet&&attempt(()=>new URLSearchParams(location?.search||'').get('view'))==='charts'?'charts':'list';
+    const [chosen,setChosen]=React.useState({address,view:asked()}),[listed,setListed]=React.useState({address,count:null});
+    const view=!mainnet?'list':chosen.address===address?chosen.view:asked();
+    const choose=next=>{if(next===view)return;setChosen({address,view:next});rememberView(next);};
+    // A wallet with nothing to list has nothing to chart, so the switch waits for the first transaction.
+    const offered=mainnet&&(view==='charts'||listed.address===address&&listed.count>0);
     return h('section',{className:'history-view activity-embedded','aria-label':'Transactions for this wallet'},
-      h('div',{className:'history-section-heading'},h('h2',null,'Transactions')),
-      h(ActivityPanel,{key:address,address,summary:true}));
+      h('div',{className:'history-section-heading'},h('h2',null,'Transactions'),
+        offered&&h('div',{className:'wallet-view-switch',role:'group','aria-label':'View'},
+          ...WALLET_VIEWS.map(([value,label])=>h('button',{key:value,type:'button',className:'wallet-view-choice',
+            'aria-pressed':view===value,onClick:()=>choose(value)},label)))),
+      view==='charts'?h(WalletChartsView,{key:address,address})
+        :h(ActivityPanel,{key:address,address,summary:true,onCount:count=>setListed(previous=>previous.address===address&&previous.count===count?previous:{address,count})}));
   };
   // Dashboard card: the newest transactions on the network, each with its time.
   HistoryRoute.RecentActivity=function RecentActivity({limit=6}) {
@@ -805,7 +864,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return h('li',{key:row.signature},
         h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature,6,4),{title:row.signature,className:'recent-signature',translate:'no'}),
           h('span',{className:'recent-route',translate:'no'},row.from?shortIdentifier(row.from,4,4):'—',' → ',row.to?shortIdentifier(row.to,4,4):'—')),
-        h('div',{className:'recent-value'},h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:row.amount),
+        h('div',{className:'recent-value'},h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),
           h('span',{className:'recent-meta'},priced?fiat(row.amountRaw,{compact:true,className:'recent-fiat'}):null,
             value!==null?h('time',{dateTime:isoTime(value),title:formatDateTime(value)+' · '+formatUTC(value)},relativeAge(value,now)):h('span',null,`Block ${numeric(row.slot)}`))));
     }));

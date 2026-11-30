@@ -1,0 +1,212 @@
+[
+ {
+  "label": "native amount",
+  "before": "return window.XerisExplorerFormat(text,9,9)+\" XRS\"}",
+  "after": "return (window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(text,9,9))??(window.XerisExplorerFormat(text,9,9)))+\" XRS\"}"
+ },
+ {
+  "label": "whole count helper",
+  "before": "function XerisMoneyCount(value){const text=window.XerisExplorerFormat(value,0,0);return text===\"—\"?String(value):text}",
+  "after": "function XerisMoneyCount(value){const text=window.XerisExplorerFormat(value,0,0);return text===\"—\"?String(value):(window.XerisExplorerNumbers?.text?.(text)??(text))}"
+ },
+ {
+  "label": "whole XRS amount",
+  "before": "a.jsx(\"span\",{className:\"money-stack-amount\",children:text+\" XRS\"})",
+  "after": "a.jsx(\"span\",{className:\"money-stack-amount\",children:(window.XerisExplorerNumbers?.text?.(text)??(text))+\" XRS\"})"
+ },
+ {
+  "label": "overview figure",
+  "before": "function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){",
+  "after": "function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){if(typeof value===\"string\")value=(window.XerisExplorerNumbers?.text?.(value)??(value));if(typeof title===\"string\")title=(window.XerisExplorerNumbers?.text?.(title)??(title));"
+ },
+ {
+  "label": "overview block number",
+  "before": "(E=b.slot)==null?void 0:E.toLocaleString()",
+  "after": "(E=b.slot)==null?void 0:(window.XerisExplorerNumbers?.count?.(E)??(E))"
+ },
+ {
+  "label": "overview transactions phrase",
+  "before": "`${XerisHomeCount(b.tx_count).toLocaleString(\"en-US\")} transactions`",
+  "after": "`${(window.XerisExplorerNumbers?.count?.(XerisHomeCount(b.tx_count))??(XerisHomeCount(b.tx_count)))} transactions`"
+ },
+ {
+  "label": "wallets count",
+  "before": "entries.length.toLocaleString()+\" wallets\"",
+  "after": "(window.XerisExplorerNumbers?.count?.(entries.length)??(entries.length))+\" wallets\""
+ },
+ {
+  "label": "wallets balance",
+  "before": "window.XerisExplorerFormat(raw,9,9),h(\"span\",{className:\"accounts-unit\"}",
+  "after": "(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(raw,9,9))??(window.XerisExplorerFormat(raw,9,9))),h(\"span\",{className:\"accounts-unit\"}"
+ },
+ {
+  "label": "wallets range",
+  "before": "`${(currentPage-1)*50+1}–${Math.min(currentPage*50,sorted.length)} of ${sorted.length} matching wallets`",
+  "after": "`${(window.XerisExplorerNumbers?.count?.((currentPage-1)*50+1)??((currentPage-1)*50+1))}–${(window.XerisExplorerNumbers?.count?.(Math.min(currentPage*50,sorted.length))??(Math.min(currentPage*50,sorted.length)))} of ${(window.XerisExplorerNumbers?.count?.(sorted.length)??(sorted.length))} matching wallets`"
+ },
+ {
+  "label": "wallets page",
+  "before": "`Page ${currentPage} of ${pages}`",
+  "after": "`Page ${(window.XerisExplorerNumbers?.count?.(currentPage)??(currentPage))} of ${(window.XerisExplorerNumbers?.count?.(pages)??(pages))}`"
+ },
+ {
+  "label": "transactions block number",
+  "before": "(u=o.block_slot)==null?void 0:u.toLocaleString()",
+  "after": "(u=o.block_slot)==null?void 0:(window.XerisExplorerNumbers?.count?.(u)??(u))"
+ },
+ {
+  "label": "transactions page",
+  "before": "[\"Page \",l.page,\" of \",l.total_pages]",
+  "after": "[\"Page \",(window.XerisExplorerNumbers?.count?.(l.page)??(l.page)),\" of \",(window.XerisExplorerNumbers?.count?.(l.total_pages)??(l.total_pages))]"
+ },
+ {
+  "label": "network rate",
+  "before": "e.tps_estimate.toFixed(1):\"—\"",
+  "after": "(window.XerisExplorerNumbers?.text?.(e.tps_estimate.toFixed(1))??(e.tps_estimate.toFixed(1))):\"—\""
+ },
+ {
+  "label": "network block time",
+  "before": "[\"Avg block time: \",e.avg_block_time_ms,\"ms\"]",
+  "after": "[\"Avg block time: \",(window.XerisExplorerNumbers?.count?.(e.avg_block_time_ms)??(e.avg_block_time_ms)),\"ms\"]"
+ },
+ {
+  "label": "network slot",
+  "before": "[\"Slot #\",e.current_slot.toLocaleString()]",
+  "after": "[\"Slot #\",(window.XerisExplorerNumbers?.count?.(e.current_slot)??(e.current_slot))]"
+ },
+ {
+  "label": "network circulating",
+  "before": "window.XerisExplorerFormat(e.circulating_supply,9,0)+\" XRS\"",
+  "after": "(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(e.circulating_supply,9,0))??(window.XerisExplorerFormat(e.circulating_supply,9,0)))+\" XRS\""
+ },
+ {
+  "label": "network total supply",
+  "before": "window.XerisExplorerFormat(e.total_supply,9,0)+\" XRS\"",
+  "after": "(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(e.total_supply,9,0))??(window.XerisExplorerFormat(e.total_supply,9,0)))+\" XRS\""
+ },
+ {
+  "label": "network validators",
+  "before": "children:validatorStatus===\"ready\"?n.length.toLocaleString():\"—\"})]})]})]}",
+  "after": "children:validatorStatus===\"ready\"?(window.XerisExplorerNumbers?.count?.(n.length)??(n.length)):\"—\"})]})]})]}"
+ },
+ {
+  "label": "network listed validators",
+  "before": "label:\"Listed Validators\",value:validatorStatus===\"ready\"?n.length.toString():\"—\"",
+  "after": "label:\"Listed Validators\",value:validatorStatus===\"ready\"?(window.XerisExplorerNumbers?.count?.(n.length)??(n.length)):\"—\""
+ },
+ {
+  "label": "network block time figure",
+  "before": "`${e.avg_block_time_ms}ms`",
+  "after": "`${(window.XerisExplorerNumbers?.count?.(e.avg_block_time_ms)??(e.avg_block_time_ms))}ms`"
+ },
+ {
+  "label": "network blocks proposed",
+  "before": "[\"Blocks proposed: \",o.blocks_proposed!=null?String(o.blocks_proposed):\"—\"]",
+  "after": "[\"Blocks proposed: \",o.blocks_proposed!=null?(window.XerisExplorerNumbers?.count?.(o.blocks_proposed)??(o.blocks_proposed)):\"—\"]"
+ },
+ {
+  "label": "block title",
+  "before": "children:\"Block \"+t.slot})",
+  "after": "children:\"Block \"+(window.XerisExplorerNumbers?.count?.(t.slot)??(t.slot))})"
+ },
+ {
+  "label": "block transaction count",
+  "before": "value:t.tx_count||((i=t.transactions)==null?void 0:i.length)||0",
+  "after": "value:(window.XerisExplorerNumbers?.count?.(t.tx_count||((i=t.transactions)==null?void 0:i.length)||0)??(t.tx_count||((i=t.transactions)==null?void 0:i.length)||0))"
+ },
+ {
+  "label": "block transactions heading",
+  "before": "\"Transactions (\",t.tx_count||((c=t.transactions)==null?void 0:c.length)||0,\")\"",
+  "after": "\"Transactions (\",(window.XerisExplorerNumbers?.count?.(t.tx_count||((c=t.transactions)==null?void 0:c.length)||0)??(t.tx_count||((c=t.transactions)==null?void 0:c.length)||0)),\")\""
+ },
+ {
+  "label": "transaction block number",
+  "before": "value:(t==null?void 0:t.block_slot)||\"Unknown\",link:",
+  "after": "value:(t==null?void 0:t.block_slot)!=null&&t.block_slot!==\"\"?(window.XerisExplorerNumbers?.count?.(t.block_slot)??(t.block_slot)):\"Unknown\",link:"
+ },
+ {
+  "label": "wallet balance",
+  "before": "window.XerisExplorerFormat(t.balance,9,9):\"—\"",
+  "after": "(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(t.balance,9,9))??(window.XerisExplorerFormat(t.balance,9,9))):\"—\""
+ },
+ {
+  "label": "raw units",
+  "before": "return text===\"—\"?\"—\":text+\" raw units\"}",
+  "after": "return text===\"—\"?\"—\":(window.XerisExplorerNumbers?.text?.(text)??(text))+\" raw units\"}"
+ },
+ {
+  "label": "contract fee",
+  "before": "(value/100).toFixed(2)+\"%\"",
+  "after": "(window.XerisExplorerNumbers?.text?.((value/100).toFixed(2))??((value/100).toFixed(2)))+\"%\""
+ },
+ {
+  "label": "pool price",
+  "before": "return whole.toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g,\",\")+(fraction?\".\"+fraction:\"\")}",
+  "after": "return (window.XerisExplorerNumbers?.text?.(whole.toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g,\",\")+(fraction?\".\"+fraction:\"\"))??(whole.toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g,\",\")+(fraction?\".\"+fraction:\"\")))}"
+ },
+ {
+  "label": "pool fee",
+  "before": "[(o.fee_bps/100).toFixed(2),\"%\"]",
+  "after": "[(window.XerisExplorerNumbers?.text?.((o.fee_bps/100).toFixed(2))??((o.fee_bps/100).toFixed(2))),\"%\"]"
+ },
+ {
+  "label": "pool liquidity",
+  "before": "return amount===\"—\"?\"—\":amount+(known?\"\":\" raw units\")}",
+  "after": "return amount===\"—\"?\"—\":(window.XerisExplorerNumbers?.text?.(amount)??(amount))+(known?\"\":\" raw units\")}"
+ },
+ {
+  "label": "token supply in the list",
+  "before": "window.XerisExplorerFormat(o.max_supply??o.supply,o.decimals,o.decimals)",
+  "after": "(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(o.max_supply??o.supply,o.decimals,o.decimals))??(window.XerisExplorerFormat(o.max_supply??o.supply,o.decimals,o.decimals)))"
+ },
+ {
+  "label": "token holder balance",
+  "before": "w=S=>window.XerisExplorerFormat(S,x,x)",
+  "after": "w=S=>(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(S,x,x))??(window.XerisExplorerFormat(S,x,x)))"
+ },
+ {
+  "label": "token supply",
+  "before": "window.XerisExplorerFormat(t.current_supply,x,x)",
+  "after": "(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(t.current_supply,x,x))??(window.XerisExplorerFormat(t.current_supply,x,x)))"
+ },
+ {
+  "label": "token holders count",
+  "before": "holdersStatus===\"ready\"?r.length.toLocaleString():\"—\"",
+  "after": "holdersStatus===\"ready\"?(window.XerisExplorerNumbers?.count?.(r.length)??(r.length)):\"—\""
+ },
+ {
+  "label": "token holders range",
+  "before": "(u-1)*m+1,\"–\",Math.min(u*m,r.length),\" of \",r.length.toLocaleString()",
+  "after": "(window.XerisExplorerNumbers?.count?.((u-1)*m+1)??((u-1)*m+1)),\"–\",(window.XerisExplorerNumbers?.count?.(Math.min(u*m,r.length))??(Math.min(u*m,r.length))),\" of \",(window.XerisExplorerNumbers?.count?.(r.length)??(r.length))"
+ },
+ {
+  "label": "timelock amount",
+  "before": "value:parseInt(((k=t.params)==null?void 0:k.amount)||0).toLocaleString()",
+  "after": "value:(window.XerisExplorerNumbers?.count?.(parseInt(((k=t.params)==null?void 0:k.amount)||0))??(parseInt(((k=t.params)==null?void 0:k.amount)||0)))"
+ },
+ {
+  "label": "escrow amount",
+  "before": "value:parseInt(((T=t.params)==null?void 0:T.amount)||0).toLocaleString()",
+  "after": "value:(window.XerisExplorerNumbers?.count?.(parseInt(((T=t.params)==null?void 0:T.amount)||0))??(parseInt(((T=t.params)==null?void 0:T.amount)||0)))"
+ },
+ {
+  "label": "vesting total",
+  "before": "value:I.toLocaleString()",
+  "after": "value:(window.XerisExplorerNumbers?.count?.(I)??(I))"
+ },
+ {
+  "label": "vesting claimed",
+  "before": "value:B.toLocaleString()",
+  "after": "value:(window.XerisExplorerNumbers?.count?.(B)??(B))"
+ },
+ {
+  "label": "vesting progress",
+  "before": "[X.toFixed(1),\"%\"]",
+  "after": "[(window.XerisExplorerNumbers?.text?.(X.toFixed(1))??(X.toFixed(1))),\"%\"]"
+ },
+ {
+  "label": "validator stake",
+  "before": "XerisMoneyAmount(o.stake,window.XerisExplorerFormat(o.stake,9,0),\"stacked\")",
+  "after": "XerisMoneyAmount(o.stake,(window.XerisExplorerNumbers?.text?.(window.XerisExplorerFormat(o.stake,9,0))??(window.XerisExplorerFormat(o.stake,9,0))),\"stacked\")"
+ }
+]

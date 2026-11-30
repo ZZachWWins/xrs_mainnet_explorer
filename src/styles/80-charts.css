@@ -1,0 +1,129 @@
+/* Charts on the Network page (src/charts.mjs). The series colors are a fixed order
+   starting from the brand blue, each checked for color-blind separation and for
+   contrast on its theme's card surface (light #FFFFFF, dark #0C1333). A color is
+   never the only clue: lanes and legends are named in text beside their key. Text
+   is always a text token; only marks wear a series color. Dark is the default,
+   as in 00-tokens.css. */
+:root,html[data-theme="dark"]{
+  --x-chart-1:#6D86F5;--x-chart-2:#E76624;--x-chart-3:#00A888;--x-chart-4:#D28E05;
+  --x-chart-on-1:#FFFFFF;--x-chart-on-2:#FFFFFF;--x-chart-on-3:#FFFFFF;--x-chart-on-4:#05070F;
+  --x-chart-surface:var(--x-bg-elevated);--x-chart-muted:var(--x-text-faint);--x-chart-on-muted:#05070F;
+  --x-chart-grid:#1C2550;--x-chart-axis:#3A4677;--x-chart-crosshair:var(--x-text-dim);--x-chart-ref:var(--x-text-dim);
+  --x-chart-tip-bg:var(--x-bg-hover);--x-chart-tip-edge:var(--x-border);--x-chart-empty:var(--x-chart-axis);
+}
+html[data-theme="light"]{
+  --x-chart-1:#2F55DB;--x-chart-2:#E0631F;--x-chart-3:#00A383;--x-chart-4:#B07D00;
+  --x-chart-on-1:#FFFFFF;--x-chart-on-2:#FFFFFF;--x-chart-on-3:#FFFFFF;--x-chart-on-4:#FFFFFF;
+  --x-chart-surface:var(--x-bg-elevated);--x-chart-muted:var(--x-border-strong);--x-chart-on-muted:#FFFFFF;
+  --x-chart-grid:#EBEFF8;--x-chart-axis:#C7D1EC;--x-chart-crosshair:var(--x-text-dim);--x-chart-ref:var(--x-text-dim);
+  --x-chart-tip-bg:var(--x-bg-elevated);--x-chart-tip-edge:var(--x-border);--x-chart-empty:var(--x-chart-axis);
+}
+
+/* The box around a chart: a content box, like the home page figures. */
+.chart-frame{box-sizing:border-box;min-width:0;margin:0 0 16px;padding:20px 24px 22px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);
+  background:var(--x-chart-surface);box-shadow:var(--x-shadow);color:var(--x-text-body)}
+.chart-frame-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 20px;margin:0 0 14px}
+.chart-frame-text{min-width:0;flex:1 1 260px}
+#root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
+#root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
+.chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}
+.chart-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+
+/* Range: ordinary buttons side by side; the chosen one is filled and ticked. */
+.chart-ranges{display:inline-flex;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.chart-frame .chart-range,.chart-frame .chart-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0 14px;
+  border:0;border-radius:0;background:transparent;color:var(--x-text-body);font:500 14px/1.2 Inter,system-ui,sans-serif;text-transform:none;white-space:nowrap;cursor:pointer;
+  transition:background-color .15s ease,color .15s ease}
+.chart-frame .chart-range+.chart-range{border-inline-start:1px solid var(--x-border-strong)}
+.chart-frame .chart-range:first-child{border-start-start-radius:calc(var(--x-radius,6px) - 1px);border-end-start-radius:calc(var(--x-radius,6px) - 1px)}
+.chart-frame .chart-range:last-child{border-start-end-radius:calc(var(--x-radius,6px) - 1px);border-end-end-radius:calc(var(--x-radius,6px) - 1px)}
+.chart-frame .chart-range:hover{background:var(--x-bg-hover);color:var(--x-text)}
+.chart-frame .chart-range[aria-pressed="true"]{background:var(--x-brand);color:var(--x-on-brand);font-weight:700;cursor:default}
+.chart-frame .chart-range[aria-pressed="true"]::before{content:"";flex:none;width:5px;height:10px;margin-block-start:-3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.chart-frame .chart-toggle{border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);color:var(--x-text);font-weight:600}
+.chart-frame .chart-toggle:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.chart-frame :is(.chart-range,.chart-toggle):focus-visible{position:relative;z-index:1;outline:3px solid var(--x-focus);outline-offset:2px}
+
+/* The plot. Text inside the drawing is real text at its real size: the drawing is
+   redrawn at the container's width, never stretched. */
+.chart{position:relative;min-width:0}
+.chart-plot{position:relative;touch-action:pan-y;-webkit-tap-highlight-color:transparent;border-radius:var(--x-radius-small,4px)}
+.chart-plot:focus{outline:0}
+.chart-plot:focus-visible{outline:3px solid var(--x-focus);outline-offset:4px}
+.chart-lanes.is-linked .chart-plot{cursor:pointer}
+.chart-svg{display:block;width:100%;overflow:visible}
+.chart-grid{stroke:var(--x-chart-grid);stroke-width:1;shape-rendering:crispEdges}
+.chart-baseline{stroke:var(--x-chart-axis);stroke-width:1;shape-rendering:crispEdges}
+.chart-tick{fill:var(--x-text-dim);font:400 12px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.chart-value{fill:var(--x-text-dim);font:500 11px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.chart-lane-label{fill:var(--x-text-body);font:500 13px Inter,system-ui,sans-serif}
+
+/* Marks: 2px lines, a faint wash under a single line, thin rounded ticks and bars. */
+.chart-s1{--chart-ink:var(--x-chart-1);--chart-on:var(--x-chart-on-1)}
+.chart-s2{--chart-ink:var(--x-chart-2);--chart-on:var(--x-chart-on-2)}
+.chart-s3{--chart-ink:var(--x-chart-3);--chart-on:var(--x-chart-on-3)}
+.chart-s4{--chart-ink:var(--x-chart-4);--chart-on:var(--x-chart-on-4)}
+.chart-muted{--chart-ink:var(--x-chart-muted);--chart-on:var(--x-chart-on-muted)}
+.chart-line-path{fill:none;stroke:var(--chart-ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart-area{fill:var(--chart-ink);fill-opacity:.1;stroke:none}
+.chart-spark-line{fill:none;stroke:var(--x-chart-muted);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart-marker{fill:var(--chart-ink);stroke:var(--x-chart-surface);stroke-width:2}
+.chart-ref-line{stroke:var(--x-chart-ref);stroke-width:1;shape-rendering:crispEdges}
+/* The average's label keeps a ring of card color, so it stays readable where the line crosses it. */
+.chart-ref-label{fill:var(--x-text-body);font:500 12px Inter,system-ui,sans-serif;paint-order:stroke;stroke:var(--x-chart-surface);stroke-width:4px;stroke-linejoin:round}
+.chart-ref-label .chart-num{font-weight:600;font-variant-numeric:tabular-nums}
+.chart-tick-mark,.chart-lane-key{fill:var(--chart-ink)}
+.chart-tick-mark.is-active{stroke:var(--x-chart-surface);stroke-width:2}
+.chart-crosshair{stroke:var(--x-chart-crosshair);stroke-width:1;shape-rendering:crispEdges;pointer-events:none}
+.chart-bar{fill:var(--chart-ink)}
+.chart-bar-empty{fill:var(--x-chart-empty)}
+.chart-hit{fill:transparent}
+.chart-bar-slot.is-active .chart-hit{fill:var(--x-chart-grid);fill-opacity:.6}
+
+/* One horizontal bar split into shares, with 2px of card between the parts. */
+.chart-share-bar{display:flex;gap:2px;height:28px}
+.chart-share-part{display:flex;align-items:center;min-width:0;padding:0 8px;border-radius:var(--x-radius-small,4px);background:var(--chart-ink)}
+/* The part being read is lifted by a ring of card color and its own ink. */
+.chart-share-part.is-active{box-shadow:0 0 0 2px var(--x-chart-surface),0 0 0 4px var(--chart-ink)}
+/* The share bar's tooltip opens above it, so it never covers the legend it explains. */
+.chart-share .chart-tip{top:auto;bottom:calc(100% + 8px)}
+.chart-share-text{color:var(--chart-on);font:600 13px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* The tooltip: the value is the strong part, the name after it is quieter. */
+.chart-tip{position:absolute;top:8px;z-index:2;box-sizing:border-box;min-width:120px;max-width:min(280px,70%);padding:8px 12px;border:1px solid var(--x-chart-tip-edge);
+  border-radius:var(--x-radius,6px);background:var(--x-chart-tip-bg);box-shadow:var(--x-shadow);color:var(--x-text-body);font:400 13px/1.45 Inter,system-ui,sans-serif;pointer-events:none}
+.chart-tip-title{margin:0 0 4px;color:var(--x-text-dim);font:500 12px/1.4 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.chart-tip-row{display:flex;align-items:baseline;gap:8px;min-width:0}
+.chart-tip-value{color:var(--x-text);font:600 14px/1.45 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chart-tip-label{min-width:0;color:var(--x-text-dim);overflow-wrap:anywhere}
+.chart-key-line{flex:none;display:inline-block;width:12px;height:2px;border-radius:1px;background:var(--chart-ink);transform:translateY(-4px)}
+.chart-key-box{flex:none;display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--chart-ink)}
+.chart-key-dot{flex:none;display:block;overflow:visible}
+
+.chart-legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin:12px 0 0;padding:0;list-style:none}
+.chart-legend-item{display:inline-flex;align-items:center;gap:8px;min-width:0;color:var(--x-text-body);font:500 14px/1.4 Inter,system-ui,sans-serif}
+.chart-legend-value{color:var(--x-text-dim);font-weight:400;font-variant-numeric:tabular-nums}
+
+.chart-spark{min-width:0}
+.chart-empty{display:flex;align-items:center;justify-content:center;box-sizing:border-box;border-radius:var(--x-radius-small,4px);background:var(--x-bg-inset)}
+.chart-empty p{margin:0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.chart-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+
+/* The table view of the same numbers. */
+.chart-table-wrap{max-width:100%;overflow-x:auto;border-radius:var(--x-radius-small,4px)}
+.chart-table-wrap:focus-visible{outline:3px solid var(--x-focus);outline-offset:2px}
+.chart-table{width:100%;border-collapse:collapse;color:var(--x-text-body);font:400 14px/1.45 Inter,system-ui,sans-serif}
+.chart-table caption{padding:0 0 8px;color:var(--x-text-dim);font:500 13px/1.4 Inter,system-ui,sans-serif;text-align:start;caption-side:top}
+#root .chart-table th,#root .chart-table td,.chart-table th,.chart-table td{padding:8px 12px;border-bottom:1px solid var(--x-border-soft);text-align:start;text-transform:none;letter-spacing:0;white-space:nowrap}
+#root .chart-table thead th,.chart-table thead th{color:var(--x-text-dim);font-weight:500}
+#root .chart-table tbody th,.chart-table tbody th{color:var(--x-text);font-weight:500}
+.chart-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums}
+.chart-table-note{margin:10px 0 0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+
+@media(max-width:640px){
+  .chart-frame{padding:16px 16px 18px}
+  .chart-frame-head{margin-bottom:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .chart-frame .chart-range,.chart-frame .chart-toggle{transition:none}
+}

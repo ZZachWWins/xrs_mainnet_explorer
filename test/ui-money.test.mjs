@@ -4,6 +4,7 @@
 // pieces leave markers, so each test can see exactly which raw amount a value was
 // asked for. A value is shown plainly, like the amount beside it: no "≈" and no
 // sentence about it, on any network and with or without a price.
+import {beforeNumberPatches} from './compiled-numbers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -14,7 +15,8 @@ import {fallbackKit} from '../src/experience.mjs';
 import {rawUnits, compactUSD} from '../src/network.mjs';
 import * as loaders from '../src/view-loaders.mjs';
 
-const bundle = readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8');
+// Read as these patches left it: the number writer's patches (ui_numbers.py, tested in ui-numbers.test.mjs) come after them.
+const bundle = beforeNumberPatches(readFileSync(process.env.XERIS_TEST_BUNDLE || new URL('../dist/assets/explorer-ui.js', import.meta.url), 'utf8'));
 const start = bundle.indexOf('function XerisNativeAmount('), end = bundle.indexOf('function hv(){', start);
 assert.ok(start >= 0 && end > start, 'build the explorer before running these tests');
 const componentSource = bundle.slice(start, end);
