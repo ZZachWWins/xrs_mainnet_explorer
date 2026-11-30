@@ -23,7 +23,7 @@ test('the reader\'s own choice decides, then the browser\'s first language; anyt
 
 test('the start-up module waits longer for a catalog than for the optional modules, and the fallback panel cannot hide the number writer', () => {
   assert.match(source, /const EXPERIENCE_WAIT_MS = 300, LANGUAGE_WAIT_MS = 1500;/);
-  assert.match(source, /readsEnglish\(\{storage: timeStorage, navigator: globalThis\.navigator\}\) \? EXPERIENCE_WAIT_MS : LANGUAGE_WAIT_MS/);
+  assert.match(source, /readsEnglish\(\{storage: timeStorage, navigator\}\) \? EXPERIENCE_WAIT_MS : LANGUAGE_WAIT_MS/);
   // The list of last verified blocks once declared a local named "count", which hid the function that writes numbers and threw.
   const fallback = source.slice(source.indexOf('const mountArchiveFallback'), source.indexOf('const tagApi'));
   assert.doesNotMatch(fallback, /(?:const|let|var)[^;]*\bcount\s*=/, 'nothing in the fallback panel redeclares count');

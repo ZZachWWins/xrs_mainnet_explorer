@@ -22,6 +22,19 @@ export function parseArchiveJSON(text) {
 // The direct Function route remains usable when a site's SPA rewrite shadows /api.
 const HISTORY_BASE='/.netlify/functions/history';
 const integer = value => Number.isSafeInteger(value) && value >= 0;
+// The archive refuses an identifier it could never hold (block 0, a block number with leading
+// zeros, an address or signature of the wrong length) as an invalid request. Those are "not
+// found" for a reader, so they are told apart here with the archive's own rules, before any
+// request, instead of reading as an outage.
+const BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/,BASE58_ALPHABET='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function base58Size(id,expected){
+  if(!BASE58.test(id)||id.length<expected||id.length>Math.ceil(expected*1.366))return false;
+  let value=0n;for(const char of id)value=value*58n+BigInt(BASE58_ALPHABET.indexOf(char));
+  return id.match(/^1*/)[0].length+(value===0n?0:Math.ceil(value.toString(16).length/2))===expected;
+}
+const holdable={block:id=>/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id))||HASH.test(id),
+  transaction:id=>base58Size(id,64),address:id=>base58Size(id,32)};
+const RECORD_PATH=/^\/(block|transaction|address)\/([^/?]+)/;
 const retryAfterMilliseconds=(value,clock)=>{if(typeof value!=='string'||value.length>128)return 0;
   const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-clock;
   // A reader would not wait longer than a minute; a larger value from upstream is not obeyed.
@@ -134,6 +147,8 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   async function read(path,{persist=true,check=null}={}) {
     if(network!=='mainnet') throw new HistoryError('DISABLED','Historical archive is available on Mainnet. Testnet remains selected.');
     if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily') throw new HistoryError('INVALID_REQUEST','Unsupported history request.');
+    const target=RECORD_PATH.exec(path);
+    if(target&&!holdable[target[1]](target[2]))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.');
     const notBefore=retryNotBefore.get(path)||0;
     if(notBefore>now()){
       const fallback=retained(path);if(fallback)return fallback;
@@ -160,6 +175,9 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       if(!response.ok){
         if(response.status===404&&body.coverage){validateCoverage(body);throw new HistoryError('NOT_INDEXED','No matching record in this archive generation.',body);}
         const retryAfterMs=response.status===429||response.status===503?retryAfterMilliseconds(response.headers.get('retry-after'),now()):0;
+        // Should the archive's rules ever be stricter than the check above, a refused record or
+        // address identifier is still "not found". A refused list cursor stays an error.
+        if(response.status===400&&target&&!path.includes('?'))throw new HistoryError('NOT_INDEXED','No matching record: the archive holds nothing under this identifier.',{status:400});
         throw new HistoryError(response.status===410?'EXPIRED':'UNAVAILABLE',response.status===410?'This archive page expired. Start again from the latest snapshot.':'Historical archive is not published or is temporarily unavailable.',{retryAfterMs,status:response.status});
       }
       // A checked answer only is kept, so a retained copy is never a malformed one.

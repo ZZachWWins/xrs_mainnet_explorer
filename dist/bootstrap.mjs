@@ -135,7 +135,7 @@ export async function startExplorer(env = {}) {
     importModule = specifier => import(specifier), experienceImport, fetchImpl, storage,
     setTimeout = window.setTimeout.bind(window), clearTimeout = window.clearTimeout.bind(window),
     setInterval = window.setInterval.bind(window), clearInterval = window.clearInterval.bind(window),
-    MutationObserver = window.MutationObserver} = env;
+    MutationObserver = window.MutationObserver, navigator = window.navigator ?? globalThis.navigator} = env;
   // Tells the classic startup guard in index.html that this module is running.
   window.XerisExplorerStarted = true;
   // Before anything reads the address: "//host/x" must never be handed back as a link.
@@ -360,7 +360,7 @@ if (network) {
   // An English page needs no catalog, so it waits only a moment for the optional modules. A reader of another
   // language waits a little longer for their catalog, so the page is not drawn in English and then drawn again.
   const experienceReady = new Promise(resolve => {
-    setTimeout(resolve, readsEnglish({storage: timeStorage, navigator: globalThis.navigator}) ? EXPERIENCE_WAIT_MS : LANGUAGE_WAIT_MS);
+    setTimeout(resolve, readsEnglish({storage: timeStorage, navigator}) ? EXPERIENCE_WAIT_MS : LANGUAGE_WAIT_MS);
     Promise.resolve(experience?.ready).then(() => Promise.resolve(experience?.i18n?.ready)).then(resolve, resolve);
   });
   window.XerisExplorerHistory = (React, Link, useLocation) => createHistoryViews(React, Link, useLocation, historyClient, {api, blockTimes, kit: kitFor(React)});
