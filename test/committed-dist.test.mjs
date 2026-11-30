@@ -53,9 +53,9 @@ test('the committed dist/ is exactly what build.py writes', () => {
   } finally { rmSync(out, {recursive: true, force: true}); }
 });
 
-test('the Netlify build runs the test suite before it builds, so a failing test keeps the previous deploy', () => {
+test('the Netlify build tests what it has just built, so a failing test keeps the previous deploy', () => {
   const build = readFileSync(join(ROOT, 'netlify.toml'), 'utf8').replace(/^\s*#.*$/gm, '').split(/^\[build\]\s*$/m)[1].split(/^\[/m)[0];
-  assert.match(build, /^\s*command = "npm test && python3 build\.py"\s*$/m);
+  assert.match(build, /^\s*command = "python3 build\.py && npm test"\s*$/m);
   assert.match(build, /^\s*publish = "dist"\s*$/m);
   const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts;
   assert.match(scripts.test, /^node --test /, 'npm test needs nothing but Node');

@@ -1,10 +1,10 @@
-# The test suite runs first and the build only if it passes. A failing test fails the
-# build, and Netlify then keeps the previous deploy live. The suite needs only Node and
-# Python 3 (both in the build image), the one dependency Netlify installs from
-# package-lock.json, no network and about ten seconds. It includes a check that the
-# committed dist/ is exactly what build.py writes, so what is published is what was tested.
+# The site is built first and the test suite then runs against that build. A failing test
+# fails the whole command, and Netlify then keeps the previous deploy live. The suite needs
+# only Node and Python 3 (both in the build image), the one dependency Netlify installs
+# from package-lock.json, no network and about ten seconds. Building first means the tests
+# check exactly what is about to be published, whatever state the committed dist/ is in.
 [build]
-  command = "npm test && python3 build.py"
+  command = "python3 build.py && npm test"
   publish = "dist"
 
 [build.environment]

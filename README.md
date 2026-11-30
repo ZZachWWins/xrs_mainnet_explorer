@@ -163,7 +163,7 @@ NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs --network testnet --lang ja 
 
 ## Deployment
 
-Netlify imports this repository with the committed `netlify.toml`: build `npm test && python3 build.py`, publish `dist`, functions `netlify/functions`, Node 24. The test suite runs first, in about ten seconds, with nothing but the build image's Node and Python 3 and the dependency Netlify installs; if any test fails, the build fails and the previous deploy stays live. The deploy log shows the failing test. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
+Netlify imports this repository with the committed `netlify.toml`: build `python3 build.py && npm test`, publish `dist`, functions `netlify/functions`, Node 24. The site is built and the test suite then runs against that build, in about ten seconds, with nothing but the build image's Node and Python 3 and the dependency Netlify installs; if any test fails, the build fails and the previous deploy stays live. The deploy log shows the failing test. Deploy the **repository**, including its Functions; uploading only `dist` leaves out the API proxy, the rates source and the history archive.
 
 | Route | Function | Purpose |
 | --- | --- | --- |
