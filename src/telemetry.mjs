@@ -470,7 +470,8 @@ export function backoffDelay(failures, error) {
  *
  * @typedef {object} Freshness   Present on every part that is read on its own.
  * @property {FeedStatus} status
- * @property {number|null} updatedAt   This browser's clock (ms) at the last good read; null before one.
+ * @property {number|null} updatedAt   This browser's clock (ms) at the last good read; null before one. For
+ *                                     the blocks it is when the node was read, which a shared answer puts seconds back.
  * @property {number|null} staleSince  Clock (ms) of the first failed read since the last good one; null while reads succeed.
  *                                     When set, the numbers shown are those of `updatedAt`.
  * @property {number|null} retryAt     When the next attempt after a failure is due (ms); null when not failing.
@@ -597,7 +598,12 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     const view = snapshot();
     for (const listener of [...listeners]) { try { listener(view); } catch { /* one view cannot stop the others */ } }
   }
-  function succeed(name) { feeds[name] = {status: 'ready', updatedAt: clock(), staleSince: null, retryAt: null, failures: 0}; }
+  // `at` is when the node was read for this answer, which a shared answer puts a few seconds back.
+  // A time ahead of this clock, or more than a minute behind it, is not believed.
+  function succeed(name, at) {
+    const current = clock(), updatedAt = Number.isSafeInteger(at) && at <= current && current - at <= 60_000 ? at : current;
+    feeds[name] = {status: 'ready', updatedAt, staleSince: null, retryAt: null, failures: 0};
+  }
   function fail(name, error) {
     const previous = feeds[name], failures = previous.failures + 1, at = clock() + backoffDelay(failures, error);
     feeds[name] = {status: previous.updatedAt === null ? 'unavailable' : previous.status, updatedAt: previous.updatedAt,
@@ -656,11 +662,11 @@ export function createTelemetry({api, history = null, blockTimes = null, now = D
     // Two reads join only when they share a block; otherwise blocks may be missing in between.
     const overlaps = top === null || !slots.length || Math.min(...slots) <= top;
     // More blocks arrived than twenty: the full first page is read next, through the usual spacing.
-    if (!overlaps && size === NEWEST) { succeed('blocks'); catchUpNext = true; due.blocks = clock(); return; }
+    if (!overlaps && size === NEWEST) { succeed('blocks', result.observedAtMs); catchUpNext = true; due.blocks = clock(); return; }
     // Still no shared block: what lies between is unknown, so only the new run is kept.
     blocks = newestRun(mergeBlocks(blocks, result.blocks, {now: clock()}));
     if (!overlaps) { olderDone = false; resetOlder(); }
-    succeed('blocks');
+    succeed('blocks', result.observedAtMs);
     due.blocks = clock() + POLL_MS;
     if (needsOlder() && due.older === null) due.older = clock();
   }

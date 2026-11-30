@@ -174,7 +174,7 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 
 Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; the shorter `/api/…` addresses are rewrite rules in `netlify.toml` and are not relied on. The site's Content Security Policy allows connections to its own origin only.
 
-The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Responses have `Cache-Control: no-store` and an explicit network header. Failed reads never fall back to another chain or fabricate an empty successful response.
+The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Every response tells the browser `Cache-Control: no-store` and carries an explicit network header; a few hot first-page reads may be shared by Netlify's CDN for a few seconds (see Operations). Failed reads never fall back to another chain or fabricate an empty successful response.
 
 Before loading the interface, each network must match its independently checked slot 27201 checkpoint. Mainnet's live node window has aged past that slot, so the same-origin `/networks/mainnet/identity/checkpoint` route reads only the fixed archived record shown below. The Function requires the upstream `X-Xeris-Network` and `X-Xeris-Chain-Id` headers, `coverage.chain_id`, and the exact pinned slot and hash before returning a minimal identity response. It never accepts a browser-selected archive source.
 
@@ -241,4 +241,28 @@ In the preview there is no Blobs store: the reader answers from the seed alone, 
 - **First recorded times on the wallets list.** The list shows a "First recorded" column, and offers it as a sort order, only when the archive service answers `/history/accounts`. A deployed service that does not answer that route (HTTP 503) leaves the column out; the list is then in address order. Redeploying the current `services/history-index` brings the column back.
 - **Daily summary.** The archive service keeps one row per UTC day (blocks, producers, transactions by outcome and kind, XRS moved, token transfers, active and new signers) and serves it at `/history/daily`; the browser reads it with `history.daily()`, which resolves to null until the service, its reverse proxy and the site all have the route. After redeploying the service it builds the summary over about ten refreshes; the steps, the proxy line and how to go back are in `services/history-index/CLOUD-OPERATIONS.txt`.
 - **Rate limits.** The public node rate-limits bursts with HTTP 429, and the archive answers a few reads in a burst with HTTP 503 and `Retry-After`. Block-time reads are paced, at most two at a time. A block whose source asked for a wait is read again after that wait while the other blocks carry on; other failures back off and are retried. Settled block times are remembered in the browser. Errors keep `Retry-After` from the node. When testing against the public node, load one page at a time and use `PREVIEW_CACHE_SECONDS` in the preview.
+- **Shared answers for the hottest reads.** Every open page polls the same few node reads, so `src/proxy.mjs` lets Netlify's CDN answer them for a few seconds and many visitors share one read of the node. Only a `GET` that answered 200 is shared, and only at these addresses (either network):
+
+  | Address | Shared for |
+  | --- | --- |
+  | `/v2/stats`, `/market/supply` (no query), `/v2/blocks` and `/v2/transactions` with `page=1` (and at most `page_size`) | 2 s |
+  | `/v2/validators` (no query), `/v2/pools` (at most `limit`) | 10 s |
+  | `/v2/tokens`, `/v2/contracts` (at most `limit`) | 30 s |
+
+  Detail lookups, any later page or `after=` cursor, `/identity/checkpoint`, `/rpc`, `/balances`, `/history/*` and every error are never shared. The browser is still told `Cache-Control: no-store, max-age=0`; the CDN's own instruction is `Netlify-CDN-Cache-Control: public, s-maxage=<seconds>` with `Netlify-Vary: query`, so each query string is its own entry, and nothing allows an expired copy to be served. The network is part of the address and `X-Xeris-Network` travels inside the stored answer, so Mainnet and Testnet never share an entry. The market feed is valid for 20 seconds after the node observed it, so it is shared only while it would still have 15 seconds left once its 2 seconds are up; otherwise it is passed on unshared, as before. Every 200 answer carries `X-Xeris-Observed-At`, the time in ms the function read the node, and the browser dates the answer by it ("Updated … ago", kept copies, the Network page's freshness line). It believes that time only when it is not ahead of its own clock and at most 60 seconds old, and otherwise uses its own clock.
+
+  To turn sharing off, set the environment variable `XERIS_EDGE_CACHE` to `off` in the site's settings (Site configuration → Environment variables, scope Functions) and trigger a new deploy; delete it, or set any other value, and redeploy to turn it back on. A deploy also clears everything the CDN holds. The local preview never sends the CDN instruction and keeps its own `PREVIEW_CACHE_SECONDS` cache.
+
+  To check it on the live site, run each command twice within two seconds:
+
+  ```bash
+  # 1. Shared: the second answer shows a hit in Cache-Status (and an Age) and the same X-Xeris-Observed-At.
+  curl -s -o /dev/null -D - 'https://explorer.xerisweb.com/networks/mainnet/v2/stats' | grep -iE '^(cache-status|age|cache-control|x-xeris-network|x-xeris-observed-at):'
+  # 2. Never shared: Cache-Status never shows a hit and X-Xeris-Observed-At changes on every answer.
+  curl -s -o /dev/null -D - 'https://explorer.xerisweb.com/networks/mainnet/v2/blocks?page=2&page_size=10' | grep -iE '^(cache-status|age|x-xeris-observed-at):'
+  # 3. Networks apart: each answer names its own network and has its own read time.
+  for n in mainnet testnet; do curl -s -o /dev/null -D - "https://explorer.xerisweb.com/networks/$n/v2/stats" | grep -iE '^(cache-status|x-xeris-network|x-xeris-observed-at):'; done
+  ```
+
+  The Network page's "Response time" tile times this browser's read of the newest blocks; while answers are shared it shows how quickly the explorer answers, which is often faster than the node itself.
 - **Exchange rates.** `netlify/functions/rates.mjs` asks one fixed source (`api.frankfurter.dev`, base USD) and returns a small checked document, cached for 15 minutes. After a failed refresh it waits before asking again. Callers cannot choose the source or pass anything to it.
