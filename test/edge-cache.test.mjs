@@ -61,7 +61,9 @@ test('detail lookups, later pages, other queries and every other route are never
     '/networks/mainnet/v2/contracts?limit=100&after=c1', '/networks/mainnet/v2/stats?page=1', '/networks/mainnet/v2/validators?limit=100',
     '/networks/mainnet/market/supply?limit=1', '/networks/mainnet/v2/tx/abc', '/networks/mainnet/v2/account/abc',
     '/networks/mainnet/v2/account/abc/transactions?page=1&page_size=20', '/networks/mainnet/v2/block/slot/5', '/networks/mainnet/v2/search?q=abc',
-    '/networks/mainnet/v2/token/xrs_native/holders?limit=100', '/networks/mainnet/v2/contract/abc',
+    '/networks/mainnet/v2/token/xrs_native/holders?limit=100&after=Gyn1xq', '/networks/mainnet/v2/token/xrs_native/holders?after=Gyn1xq',
+    '/networks/mainnet/v2/contract/abc?limit=1', '/networks/mainnet/v2/tokens?limit=2&after=xeris_usdb',
+    '/networks/mainnet/v2/tokens?after=xeris_usdb', '/networks/mainnet/v2/contracts?limit=1&after=c0',
     '/networks/mainnet/v2/contract/abc/quote?input_token=a&amount=5', '/networks/mainnet/contract/abc', '/networks/mainnet/balances',
     '/networks/mainnet/history/accounts', '/networks/testnet/v2/tokens?token_id=xeris_usdc', '/networks/testnet/v2/block/slot/27201',
   ];
@@ -83,6 +85,30 @@ test('detail lookups, later pages, other queries and every other route are never
   assert.equal(rpc.status, 200); notShared(rpc);
   for (const method of ['POST', 'HEAD', 'PUT']) assert.equal(sharedSeconds('/networks/mainnet/v2/stats', method), 0);
   for (const bad of ['/networks/other/v2/stats', '/v2/stats', 'http://[', '/networks/mainnet/v2/stats?page=1&page=1']) assert.equal(sharedSeconds(bad), 0, bad);
+});
+
+test('the new token reads are shared: one token, a contract, a first page of holders and a Testnet name search', async () => {
+  const rules = [
+    // One token, read as the first row after the ID just below it.
+    ['/networks/mainnet/v2/tokens?limit=1&after=xeris_usdbzzzz', 30, 'mainnet'],
+    ['/networks/mainnet/v2/tokens?after=xeris_usdbzzzz&limit=1', 30, 'mainnet'],
+    ['/networks/mainnet/v2/tokens?limit=1', 30, 'mainnet'],
+    // A pool's reserves or a launch's progress.
+    ['/networks/mainnet/v2/contract/xrs-xusdc-mainnet-v1', 10, 'mainnet'], ['/networks/testnet/v2/contract/mvmnt_764612', 10, 'testnet'],
+    // The first page of a token's holders.
+    ['/networks/mainnet/v2/token/xeris_usdc/holders?limit=25', 10, 'mainnet'], ['/networks/mainnet/v2/token/xeris_usdc/holders', 10, 'mainnet'],
+    // A Testnet name search, per searched text.
+    ['/networks/testnet/v2/tokens?q=PEPE', 60, 'testnet'], ['/networks/testnet/v2/tokens?q=%E3%83%9A%E3%83%9A', 60, 'testnet'],
+  ];
+  for (const [path, seconds, network] of rules) {
+    shared(await ask(path), seconds, network);
+    assert.equal(sharedSeconds(path), seconds, path);
+  }
+  // Only these: a later page, another limit with a cursor, or a search on Mainnet never is.
+  for (const path of ['/networks/mainnet/v2/tokens?q=PEPE', '/networks/mainnet/v2/tokens?limit=25&after=a',
+    '/networks/testnet/v2/tokens?q=PEPE&limit=25', '/networks/testnet/v2/tokens?token_id=lp_mvmnt_764612',
+    '/networks/mainnet/v2/token/xeris_usdc/holders?limit=25&after=Gyn1xq', '/networks/mainnet/v2/contract/abc/quote?input_token=a&amount=5'])
+    assert.equal(sharedSeconds(path), 0, path);
 });
 
 test('no answer other than a 200 carries the CDN instructions or a read time', async () => {
