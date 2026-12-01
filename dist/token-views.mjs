@@ -716,14 +716,15 @@ export function createTokenViews(React, tools = {}) {
   /**
    * One row of a token table. `variant`: null for the lists' own table (with Total supply), 'maker' for a maker's
    * tokens (the outcome of each launch in place of the supply) and 'search' for a search or the tokens sharing a
-   * symbol (the wallet that started each launch in place of the supply).
+   * symbol (the wallet that started each launch in place of the supply). `who` is the row's identity() when the table
+   * has already worked it out; `list` false leaves out the Xeris list cell.
    */
-  function TokenRow({row, entry = null, added = false, tipSlot, receivers = false, variant = null}) {
+  function TokenRow({row, entry = null, added = false, tipSlot, receivers = false, variant = null, who: known = null, list = true}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
     const readable = row ? !oddRow(row) : isTokenId(id);
     // An archive row (tipSlot given) earns its mark only with its read_at_slot, and not when that is old against the tip.
-    const who = row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null};
+    const who = known ?? (row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null});
     const decimals = row ? decimalsOf(row) : null, slot = row ? slotOf(row.created_slot) : null;
     const title = who.hidden ? null : who.symbol || who.name;
     const label = (title ? title + ' · ' : '') + id;
@@ -735,13 +736,13 @@ export function createTokenViews(React, tools = {}) {
         !who.hidden && who.name && who.name !== title ? h('span', {className: 'market-quiet', translate: 'no', dir: 'auto'}, who.name) : null,
         who.lookalike ? h('span', {className: 'market-not'}, notLine(who.lookalike)) : null),
       // Empty when the token is not on the list; a phone card then leaves the cell and its label out.
-      h('td', {'data-label': 'Xeris list', className: 'market-list-cell' + (who.mark ? '' : ' is-empty')}, who.mark ? MARK_TEXT[who.mark] : null),
+      list ? h('td', {'data-label': 'Xeris list', className: 'market-list-cell' + (who.mark ? '' : ' is-empty')}, who.mark ? MARK_TEXT[who.mark] : null) : null,
       h('td', {'data-label': 'ID'}, readable
         ? link(tokenPath(id), h('code', {className: 'market-id', translate: 'no', title: id}, middleId(id)), {className: 'market-id-link', 'aria-label': id})
         : h('code', {className: 'market-id is-odd', translate: 'no', title: JSON.stringify(id)}, id)),
       variant ? null : h('td', {'data-label': 'Total supply', className: 'is-numeric'}, row ? amount(row.current_supply, decimals, null, {zero: 'None yet'}) : figure('—')),
       h('td', {'data-label': 'Created'}, slot === null ? figure('—') : slot === 0 ? 'At the start of the chain' : h(React.Fragment ?? 'span', null,
-        link(`/block/${slot}`, `Block ${count(slot)}`), createdDate(row?.created_time_ms))),
+        link(`/block/${slot}`, `Block ${count(slot)}`, {className: 'market-block-link'}), createdDate(row?.created_time_ms))),
       variant === 'maker' ? launchCell(row?.launch) : null,
       variant === 'search' ? starterCell(row) : null,
       receivers ? h('td', {'data-label': 'Lifetime receiving wallets', className: 'is-numeric'},
@@ -786,17 +787,21 @@ export function createTokenViews(React, tools = {}) {
     search: ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-created', 'market-col-starter']};
   /**
    * A table of tokens. `receivers` adds the archive's "Lifetime receiving wallets" (its rows carry the count);
-   * `variant` ('maker' or 'search', see TokenRow) puts its own column in place of "Total supply".
+   * `variant` ('maker' or 'search', see TokenRow) puts its own column in place of "Total supply", and leaves out the
+   * Xeris list column when no row on the page is on the list. The lists' own table always keeps it, so tables stacked
+   * on one page line up.
    */
   function TokenTable({rows, caption = 'Tokens, 25 per page', added = false, receivers = false, variant = null}) {
-    const columns = variant ? VARIANT_COLUMNS[variant] : TOKEN_COLUMNS;
+    const whos = variant ? rows.map(item => item.row ? identity(item.row, item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot}) : null) : [];
+    const list = !variant || whos.some(who => who?.mark);
+    const columns = (variant ? VARIANT_COLUMNS[variant] : TOKEN_COLUMNS).filter(name => list || name !== 'market-col-list');
     return h('div', {className: 'history-table-wrap market-table-wrap'},
-      h('table', {className: 'history-table market-table market-tokens' + (variant ? ' is-' + variant : '') + (added ? ' has-added' : '') + (receivers ? ' has-receivers' : '')},
+      h('table', {className: 'history-table market-table market-tokens' + (variant ? ' is-' + variant : '') + (list ? '' : ' no-list') + (added ? ' has-added' : '') + (receivers ? ' has-receivers' : '')},
         h('caption', {className: 'sr-only'}, caption),
         h('colgroup', null, ...[...columns, ...(receivers ? ['market-col-receivers'] : []), ...(added ? ['market-col-added'] : [])].map(name => h('col', {key: name, className: name}))),
         h('thead', null, h('tr', null,
           h('th', {scope: 'col'}, 'Token'),
-          h('th', {scope: 'col'}, term('xeris-list', 'Xeris list')),
+          list ? h('th', {scope: 'col'}, term('xeris-list', 'Xeris list')) : null,
           h('th', {scope: 'col'}, term('token-id', 'ID')),
           variant ? null : h('th', {scope: 'col', className: 'is-numeric'}, term('total-supply', 'Total supply')),
           h('th', {scope: 'col'}, 'Created'),
@@ -804,8 +809,8 @@ export function createTokenViews(React, tools = {}) {
           variant === 'search' ? h('th', {scope: 'col'}, term('launch-starter', 'Started by')) : null,
           receivers ? h('th', {scope: 'col', className: 'is-numeric'}, term('receiving-wallets', 'Lifetime receiving wallets')) : null,
           added ? h('th', {scope: 'col'}, 'Added to the list') : null)),
-        h('tbody', null, ...rows.map(item => h(TokenRow, {key: item.row?.token_id ?? item.entry?.token_id, row: item.row, entry: item.entry, added,
-          receivers, variant, ...(item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot})})))));
+        h('tbody', null, ...rows.map((item, index) => h(TokenRow, {key: item.row?.token_id ?? item.entry?.token_id, row: item.row, entry: item.entry, added,
+          receivers, variant, list, who: whos[index] ?? null, ...(item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot})})))));
   }
 
   /**
@@ -1093,13 +1098,15 @@ export function createTokenViews(React, tools = {}) {
   /**
    * "Tokens with the symbol PEPE": every token whose symbol folds to the same text, oldest first, 25 per page, from the
    * archive at launch-day level. No token is moved up, the listed one included: the page is one stated order, which no
-   * number of copies can push a token out of. Without that archive it says name search is not available, and asks
-   * nothing more than whether the archive serves it; a later page the archive refuses keeps the way to the first.
+   * number of copies can push a token out of. The heading names the symbol in every state. Without that archive it
+   * says name search is not available, and asks nothing more than whether the archive serves it; while the archive
+   * counts, how far it has come; a first page it cannot give says the list is not available, and a later page it
+   * refuses keeps the way to the first.
    */
   function SymbolTokens({symbol, cursor}) {
-    // Not at launch-day level: no answer, and nothing is asked. At it, an answer the archive refuses or cannot give is
-    // {refused: true}, so a later page can say it could not be read.
-    const read = useArchive(async () => await launchDay() ? await history.tokensBySymbol(symbol, cursor) ?? {refused: true} : null,
+    // Not at launch-day level: {old: true}, and nothing is asked. At it, an answer the archive refuses or cannot give is
+    // {refused: true}, so the page can say the list or this page of it could not be read.
+    const read = useArchive(async () => await launchDay() ? await history.tokensBySymbol(symbol, cursor) ?? {refused: true} : {old: true},
       'symbol:' + symbol + ':' + (cursor ?? ''));
     useFocusAfter('market-symbol-title', read.status !== 'loading', cursor ?? '');
     const answer = read.status === 'ready' ? rowsOf(read.value) : null;
@@ -1107,12 +1114,19 @@ export function createTokenViews(React, tools = {}) {
     const heading = words => h('h2', {className: 'market-section-title', id: 'market-symbol-title', tabIndex: -1}, words);
     const section = (...children) => h('section', {className: 'market-section market-symbol', 'aria-labelledby': 'market-symbol-title'}, ...children);
     const lede = h('p', {className: 'market-section-lede'}, 'Oldest first. Only the ID tells them apart: get it from the project itself, then compare.');
+    const none = (words, ...lines) => h('section', {className: 'history-state', role: 'status'}, h('h3', null, words), ...lines);
     if (read.status === 'loading') return section(heading(title), lede, loading());
+    if (read.status === 'waiting') {
+      const progress = countedLine(read.value.notReady);
+      return section(heading(title), lede, none('Tokens are still being counted', progress ? h('p', null, progress) : null));
+    }
     if (!answer) {
       if (cursor !== null && read.value?.refused === true) return section(heading(title), lede,
-        h('section', {className: 'history-state', role: 'status'}, h('h3', null, 'This page of the list could not be read.')),
-        h(Pager, {label: 'Token pages', first: '/tokens?symbol=' + enc(symbol)}));
-      return section(heading('Name search is not available right now'), h('p', {className: 'market-section-lede'}, 'You can still open a token by its full ID.'));
+        none('This page of the list could not be read.'), h(Pager, {label: 'Token pages', first: '/tokens?symbol=' + enc(symbol)}));
+      // The archive answers token routes but not this list: it is not available. No archive, or one from before launch
+      // day: name search is not available at all.
+      if (read.value?.refused === true || (read.open && read.value?.old !== true)) return section(heading(title), none('This list is not available right now.'));
+      return section(heading(title), none('Name search is not available right now', h('p', null, 'You can still open a token by its full ID.')));
     }
     const shown = answer.data.filter(row => plain(row) && isShownId(row.token_id));
     if (!shown.length && cursor === null) {
@@ -1809,7 +1823,7 @@ export function createTokenViews(React, tools = {}) {
       tokenLine && tokenName ? h('li', {key: 'token'}, translated('Token: {token}', {token: tokenName})) : null,
       launch.creator ? h('li', {key: 'starter'}, translated('Started by wallet {wallet}', {wallet: h('span', {className: 'market-owner'}, walletLink(launch.creator), nameTag(launch.creator))})) : null,
       selfContract ? null : h('li', {key: 'contract'}, translated('Launch contract: {contract}', {contract: contractLink(launch.contractId)})),
-      launch.raised !== null ? h('li', {key: 'raised'}, `Raised so far: ${xrs('raised')} XRS`) : null,
+      launch.raised !== null ? h('li', {key: 'raised'}, launch.finished === true ? `Raised: ${xrs('raised')} XRS` : `Raised so far: ${xrs('raised')} XRS`) : null,
       launch.goal !== null ? h('li', {key: 'goal'}, `Goal before it moves to a pool: ${xrs('goal')} XRS`, hint('launch-goal')) : null,
       launch.left !== null && decimals !== null ? h('li', {key: 'left'}, translated('Left for sale: {amount}', {amount: amount(launch.left, decimals, units)})) : null,
       Number.isSafeInteger(launch.trades) ? h('li', {key: 'trades'}, `Trades during the launch: ${count(launch.trades)}`) : null,

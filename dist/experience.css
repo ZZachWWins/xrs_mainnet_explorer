@@ -1554,6 +1554,17 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .market-tokens.is-maker.has-receivers .market-col-launch,.market-tokens.is-search.has-receivers .market-col-starter{width:20%}
 .market-tokens.is-maker.has-receivers .market-col-receivers,.market-tokens.is-search.has-receivers .market-col-receivers{width:12%}
 .market-launch-cell,.market-starter-cell{overflow-wrap:anywhere}
+/* With no token of the page on the Xeris list, a maker's tokens and a search leave that column out: its room goes to
+   the ID and the date. */
+.market-tokens.is-maker.no-list .market-col-token,.market-tokens.is-search.no-list .market-col-token{width:26%}
+.market-tokens.is-maker.no-list .market-col-id,.market-tokens.is-search.no-list .market-col-id{width:22%}
+.market-tokens.is-maker.no-list .market-col-created,.market-tokens.is-search.no-list .market-col-created{width:26%}
+.market-tokens.is-maker.no-list .market-col-launch,.market-tokens.is-search.no-list .market-col-starter{width:26%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-token,.market-tokens.is-search.no-list.has-receivers .market-col-token{width:22%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-id,.market-tokens.is-search.no-list.has-receivers .market-col-id{width:20%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-created,.market-tokens.is-search.no-list.has-receivers .market-col-created{width:22%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-launch,.market-tokens.is-search.no-list.has-receivers .market-col-starter{width:22%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-receivers,.market-tokens.is-search.no-list.has-receivers .market-col-receivers{width:14%}
 /* How a search orders equal matches: a quiet line right above its table. */
 .market-quiet-line.market-order-line{margin:0 0 12px}
 /* Movements: the time, the kind, the amount, both sides and the result, the amount to the right. */
@@ -1699,7 +1710,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .market-activity-note{margin:0;color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif}
 .market-activity .market-counted{margin:2px 0 14px}
 /* The last 24 hours beside a price: the change in plain text, the count quiet under it. */
-.market-day-change{color:var(--x-text);font-weight:500}
+.market-day-change{color:var(--x-text);font-weight:400}
 .market-updated{margin-top:14px}
 /* Trades: when, what, what went in and out, the price after and the wallet that signed. The head cell is the phone
    card's first line only. */
@@ -1728,6 +1739,36 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
   .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}
+}
+@media(min-width:768px){
+  /* A maker's tokens and a search keep each ID and each block on one line, never broken inside. An ID longer than its
+     column ends in "…"; the whole ID is in its title and its name. */
+  .market-tokens.is-maker a.market-id-link,.market-tokens.is-search a.market-id-link{display:block;min-width:0}
+  .market-tokens.is-maker .market-id:not(.is-odd),.market-tokens.is-search .market-id:not(.is-odd){display:block;overflow:hidden;white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis}
+  .market-tokens.is-maker .market-block-link,.market-tokens.is-search .market-block-link{white-space:nowrap}
+}
+@media(min-width:768px) and (max-width:1023px){
+  /* A tablet: the ID and the date take the room; the date then wraps once, between the day and the time. */
+  .market-tokens.is-maker .market-col-token,.market-tokens.is-search .market-col-token{width:20%}
+  .market-tokens.is-maker .market-col-list,.market-tokens.is-search .market-col-list{width:14%}
+  .market-tokens.is-maker .market-col-id,.market-tokens.is-search .market-col-id{width:24%}
+  .market-tokens.is-maker .market-col-created,.market-tokens.is-search .market-col-created{width:20%}
+  .market-tokens.is-maker .market-col-launch,.market-tokens.is-search .market-col-starter{width:22%}
+  .market-tokens.is-maker.has-receivers .market-col-token,.market-tokens.is-search.has-receivers .market-col-token{width:17%}
+  .market-tokens.is-maker.has-receivers .market-col-list,.market-tokens.is-search.has-receivers .market-col-list{width:13%}
+  .market-tokens.is-maker.has-receivers .market-col-id,.market-tokens.is-search.has-receivers .market-col-id{width:23%}
+  .market-tokens.is-maker.has-receivers .market-col-created,.market-tokens.is-search.has-receivers .market-col-created{width:18%}
+  .market-tokens.is-maker.has-receivers .market-col-launch,.market-tokens.is-search.has-receivers .market-col-starter{width:17%}
+  .market-tokens.is-maker.has-receivers .market-col-receivers,.market-tokens.is-search.has-receivers .market-col-receivers{width:12%}
+  .market-tokens.is-maker.no-list .market-col-token,.market-tokens.is-search.no-list .market-col-token{width:22%}
+  .market-tokens.is-maker.no-list .market-col-id,.market-tokens.is-search.no-list .market-col-id{width:28%}
+  .market-tokens.is-maker.no-list .market-col-created,.market-tokens.is-search.no-list .market-col-created{width:24%}
+  .market-tokens.is-maker.no-list .market-col-launch,.market-tokens.is-search.no-list .market-col-starter{width:26%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-token,.market-tokens.is-search.no-list.has-receivers .market-col-token{width:19%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-id,.market-tokens.is-search.no-list.has-receivers .market-col-id{width:27%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-created,.market-tokens.is-search.no-list.has-receivers .market-col-created{width:20%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-launch,.market-tokens.is-search.no-list.has-receivers .market-col-starter{width:20%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-receivers,.market-tokens.is-search.no-list.has-receivers .market-col-receivers{width:14%}
 }
 @media(max-width:767px){
   .market-cards{grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:24px}
