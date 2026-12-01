@@ -21,5 +21,5 @@ test('the limited token listing notice keeps the explorer\'s own number form on 
     console.log(JSON.stringify({device: (64084).toLocaleString(), notice: notices[0]}));`);
   // The second process really writes numbers the German way, or this test would prove nothing.
   assert.equal(result.device, '64.084');
-  assert.match(result.notice, /from 64,084 registered tokens/);
+  assert.match(result.notice, /of 64,084 tokens/);
 });

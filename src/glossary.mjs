@@ -314,7 +314,7 @@ export const GLOSSARY = Object.freeze({
     'Every issue, send and burn of this token.',
     'Trades inside pools and buys during a launch are not listed here.'),
   'wallet-tokens': entry('Tokens of a wallet',
-    'Tokens this wallet has issued, sent, received or burned.',
+    'Tokens this wallet has received, sent or burned.',
     'Only moves that went through are counted. Tokens it got only by trading in a pool or buying in a launch are not listed yet.'),
 });
 
