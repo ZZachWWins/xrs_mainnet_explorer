@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletsViews, createWatchButton, balanceParts, walletRows, sortRows, rawDigits, WALLETS_TEXT, PAGE_SIZE} from '../src/wallets-views.mjs';
-import {createWatchlist, watchKey} from '../src/watchlist.mjs';
+import {createWatchlist, watchKey, createTokenWatchlist, tokenWatchKey, recordTokenSeen} from '../src/watchlist.mjs';
+import {createTokenWatchButton, signedTokens, TOKEN_WATCH_TEXT, TOKEN_CHANGE_TEMPLATE} from '../src/wallets-views.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {fallbackKit} from '../src/experience.mjs';
 
@@ -348,6 +349,144 @@ test('the Watch button: a real toggle with aria-pressed, an outline star, and no
   tree = render3(R3.createElement(Full, {address: A}));
   assert.equal(words(all(tree, cls('watch-toggle-note'))[0]), 'Your watchlist is full. Stop watching a wallet to add this one.');
   assert.equal(full.has(A), false);
+});
+
+/* ---- Tokens you follow ----------------------------------------------------------------- */
+
+const followed = (storage, clock = () => T0) => createTokenWatchlist({storage, now: clock});
+const tokenSection = tree => all(tree, cls('token-follow'))[0];
+const tokenRows = tree => all(all(tokenSection(tree), node => node.type === 'tbody')[0], node => node.type === 'tr');
+
+test('the watchlist shows no tokens part, and makes no change, until the reader follows a token', async () => {
+  const storage = memory(); createWatchlist({storage, now: () => T0}).add(A);
+  const ui = page({view: 'watchlist', storage});
+  const tree = await ui.settled();
+  assert.equal(tokenSection(tree), undefined);
+  assert.deepEqual(all(tree, cls('wallets-section-title')), [], 'no new heading over the wallets either');
+  assert.equal(storage.data.has(tokenWatchKey('mainnet')), false);
+  ui.unmount();
+});
+
+test('Tokens you follow: under the wallets, each with its symbol, supply as last seen, holders and the change since the last visit', async () => {
+  setNumberLocale('en-US');
+  let clock = T0;
+  const storage = memory(), tokens = followed(storage, () => clock);
+  tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000000000000000', holder_count: 3});
+  clock += 10;
+  tokens.add({token_id: 'fake_xrs_1', symbol: 'XRS', name: 'Totally XRS', decimals: 0, current_supply: '1000', holder_count: 1});
+  clock += 10;
+  tokens.add({token_id: 'odd_token', decimals: null});
+  // Later visits to the tokens' own pages: 500 MVMNT burned, 1,000 more fake XRS issued.
+  recordTokenSeen({storage, now: () => clock}, {token_id: 'lp_mvmnt_764612', current_supply: '999500000000000', holder_count: 4});
+  recordTokenSeen({storage, now: () => clock}, {token_id: 'fake_xrs_1', current_supply: '2000'});
+  const fetches = []; const saved = globalThis.fetch; globalThis.fetch = (...args) => { fetches.push(args); throw new Error('no network'); };
+  let ui;
+  try {
+    ui = page({view: 'watchlist', storage});
+    let tree = await ui.settled();
+    assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you follow']);
+    assert.equal(ui.reads(), 1, 'the tokens part reads nothing: only the wallets\' one balance read');
+    const section = tokenSection(tree);
+    assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'token-follow-title');
+    assert.equal(words(all(section, cls('wallets-section-lede'))[0]), 'What each token\'s own page showed when you last opened it, kept in this browser only.');
+    assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Token', 'Total supply', 'Holders', 'Stop watching']);
+    assert.deepEqual(all(section, node => node.props?.['data-term']).map(node => node.props['data-term']), ['total-supply', 'holders-count']);
+    const rows = tokenRows(tree);
+    assert.deepEqual(rows.map(row => all(row, node => node.type === 'Link')[0].props.to), ['/token/odd_token', '/token/fake_xrs_1', '/token/lp_mvmnt_764612']);
+    const [odd, fake, mvmnt] = rows;
+    // MVMNT: its symbol as chain text, whole tokens, the new holder count, and the burn since the last visit.
+    assert.equal(words(cell(mvmnt, 'Token')), 'MVMNT');
+    assert.equal(all(cell(mvmnt, 'Token'), node => node.type === 'bdi')[0].props.translate, 'no');
+    assert.equal(words(all(cell(mvmnt, 'Total supply'), cls('wallets-amount'))[0]), '999,500');
+    assert.equal(words(all(cell(mvmnt, 'Total supply'), cls('token-follow-change'))[0]), 'Total supply changed since your last visit: −500');
+    assert.equal(all(cell(mvmnt, 'Total supply'), cls('token-follow-delta'))[0].props.translate, 'no', 'the figure is its own part');
+    assert.equal(words(cell(mvmnt, 'Holders')), '4');
+    // A user token calling itself "XRS" is followed by its ID, so it never passes for the coin.
+    assert.equal(words(cell(fake, 'Token')), 'XRSfake_xrs_1');
+    assert.equal(words(all(cell(fake, 'Total supply'), cls('token-follow-change'))[0]), 'Total supply changed since your last visit: +1,000');
+    // A token whose figures were never read: its ID, and a dash for each figure.
+    assert.equal(words(cell(odd, 'Token')), 'odd_token');
+    assert.match(words(cell(odd, 'Total supply')), /Not available right now/); assert.match(words(cell(odd, 'Holders')), /Not available right now/);
+    assert.equal(all(odd, cls('token-follow-change')).length, 0);
+    // The visit is remembered at once, and the lines stay while the page is open.
+    assert.equal(followed(storage).list().find(item => item.token_id === 'lp_mvmnt_764612').shown, '999500000000000');
+    tree = ui.draw();
+    assert.equal(all(tokenSection(tree), cls('token-follow-change')).length, 2);
+    // Stop watching takes the token off, and focus goes to the next row's button.
+    const focused = [];
+    tokenRows(tree).forEach(row => all(row, cls('wallets-stop'))[0].props.ref({focus: () => focused.push(all(row, node => node.type === 'Link')[0].props.to)}));
+    const stop = all(tokenRows(tree)[1], cls('wallets-stop'))[0];
+    assert.equal(words(stop), 'Stop watching'); assert.equal(stop.props['aria-describedby'], 'token-follow-1');
+    assert.equal(all(tokenRows(tree)[1], node => node.props?.id === 'token-follow-1').length, 1, 'the button is described by its token\'s name');
+    stop.props.onClick();
+    tree = ui.draw();
+    assert.deepEqual(tokenRows(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/token/odd_token', '/token/lp_mvmnt_764612']);
+    assert.deepEqual(focused, ['/token/lp_mvmnt_764612']);
+    ui.unmount();
+  } finally { globalThis.fetch = saved; }
+  assert.deepEqual(fetches, []);
+  // The next visit: nothing has changed since, so no line.
+  const again = page({view: 'watchlist', storage});
+  assert.equal(all(tokenSection(await again.settled()), cls('token-follow-change')).length, 0);
+  again.unmount();
+});
+
+test('the change of a supply is written in whole tokens with a true minus, rounded down like every amount', () => {
+  setNumberLocale('en-US');
+  assert.equal(signedTokens('-500000000000', 9), '−500');
+  assert.equal(signedTokens('+1000', 0), '+1,000');
+  assert.equal(signedTokens('+1', 6), '+<0.0001');
+  assert.equal(signedTokens('+123456789', 6), '+123.4567');
+  assert.equal(signedTokens('+5', null), null); assert.equal(signedTokens('5', 0), null); assert.equal(signedTokens(null, 0), null);
+});
+
+test('the Watch button on a token\'s page: a toggle that keeps what the page read, and keeps it fresh for a followed token', () => {
+  let clock = T0;
+  const storage = memory(), tokens = followed(storage, () => clock);
+  const {React, render} = createReact();
+  const Button = createTokenWatchButton(React, {tokens});
+  const read = {token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3};
+  let tree = render(React.createElement(Button, {token: read}));
+  const button = () => all(tree, node => node.type === 'button')[0];
+  assert.deepEqual([words(button()), button().props['aria-pressed'], button().props.title], ['Watch', false, 'Watch this token']);
+  assert.equal(tokens.has('lp_mvmnt_764612'), false, 'opening a token\'s page follows nothing');
+  button().props.onClick();
+  tree = render(React.createElement(Button, {token: read}));
+  assert.deepEqual([words(button()), button().props['aria-pressed'], button().props.title], ['Watching', true, 'Stop watching']);
+  assert.equal(tokens.list()[0].supply, '1000');
+  // The page is opened again later and reads a lower supply: the entry takes it, and the change is kept for the watchlist.
+  clock += 1000;
+  tree = render(React.createElement(Button, {token: {...read, current_supply: '500'}}));
+  assert.deepEqual([tokens.list()[0].supply, tokens.list()[0].shown], ['500', '1000']);
+  button().props.onClick();
+  tree = render(React.createElement(Button, {token: read}));
+  assert.equal(tokens.has('lp_mvmnt_764612'), false);
+  // Nothing where storage is not kept, or without a token.
+  const {React: R2, render: render2} = createReact();
+  assert.equal(render2(R2.createElement(createTokenWatchButton(R2, {storage: null}), {token: read})), null);
+  assert.equal(render2(R2.createElement(createTokenWatchButton(R2, {tokens}), {token: null})), null);
+  // A full list says so beside the button, and the token is not added.
+  const full = followed(memory(), () => clock++);
+  for (let index = 0; index < 100; index++) full.add({token_id: 'token_' + index});
+  const {React: R3, render: render3} = createReact();
+  const Full = createTokenWatchButton(R3, {tokens: full});
+  all(render3(R3.createElement(Full, {token: read})), node => node.type === 'button')[0].props.onClick();
+  tree = render3(R3.createElement(Full, {token: read}));
+  assert.equal(words(all(tree, cls('watch-toggle-note'))[0]), 'Your list of tokens is full. Stop watching a token to add this one.');
+  assert.equal(full.has('lp_mvmnt_764612'), false);
+});
+
+test('the tokens part\'s words are listed, and its styles keep to the design rules', () => {
+  const source = readFileSync(new URL('../src/wallets-views.mjs', import.meta.url), 'utf8');
+  for (const phrase of TOKEN_WATCH_TEXT) assert.ok(source.includes(`'${phrase.replaceAll('\'', '\\\'')}'`) || phrase === TOKEN_CHANGE_TEMPLATE, phrase);
+  assert.ok(TOKEN_WATCH_TEXT.includes('Total supply changed since your last visit: {amount}'));
+  for (const banned of [/verified/i, /scam/i, /safe/i, /disclaimer/i, /\d/]) assert.doesNotMatch(TOKEN_WATCH_TEXT.join(' '), banned);
+  const css = readFileSync(new URL('../src/styles/87-token-wallet.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i, 'colors come from tokens');
+  assert.doesNotMatch(css, /border-radius/, 'no shape of its own: no pills');
+  assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end)\s*:/, 'no stripe down a side');
+  assert.doesNotMatch(css, /text-transform\s*:\s*uppercase/);
+  assert.match(css, /@media\(max-width:767px\)\{[\s\S]*token-follow-table[\s\S]*wallet-tokens-table/);
 });
 
 test('the page wording is listed, plain and calm, and the styles keep to the design rules', () => {
