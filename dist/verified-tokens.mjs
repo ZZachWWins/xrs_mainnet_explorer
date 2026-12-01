@@ -267,8 +267,9 @@ export function createVerifiedTokens(ownerList = null) {
    * token (networkLookalikeOf), it uses the words of a Xeris mark, its symbol is not plain (anything but the letters
    * A-Z and the digits 0-9 once shownText has cleaned it, so an empty symbol, a symbol in any other script and a
    * symbol with a sign or a space in it), or its symbol is a code or sign the site writes money with ("USD", "EUR",
-   * "$", "€" ...). False for a token on the Xeris list. Callers add their own two cases: a symbol shared with another
-   * token in view, and a hidden token.
+   * "$", "€" ...), or its symbol reads like the symbol of a token on the Xeris list (a copy of a checked project's
+   * token: it gets no notice, but its ID tells the two apart). False for a token on the Xeris list. Callers add their
+   * own two cases: a symbol shared with another token in view, and a hidden token.
    */
   function idAfterSymbol(row, network) {
     known(network);
@@ -276,6 +277,8 @@ export function createVerifiedTokens(ownerList = null) {
     if (entryOf(network, row.token_id)) return false;
     const symbol = shownText(row.symbol);
     if (!PLAIN_SYMBOL.test(symbol) || MONEY_WORDS.has(symbol.toUpperCase())) return true;
+    const folded = fold(symbol);
+    if (folded && listed(network).some(entry => fold(entry.symbol) === folded)) return true;
     return Boolean(networkLookalikeOf(row, network)) || markWords(row, network);
   }
 
