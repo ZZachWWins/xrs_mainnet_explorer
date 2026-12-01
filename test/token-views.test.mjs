@@ -2379,15 +2379,25 @@ test('the maker\'s and the shared symbol\'s counts say the block the archive cou
   // The archive's last whole sweep of the token list started at 212,000: the counts hold every token made up to it.
   const history = fakeHistory({answers: {tokenRecord: {...mvmntRecord(), swept_through_slot: 212950, cycle_started_slot: 212000}}});
   const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null});
-  assert.equal(words(all(tree, cls('market-maker-line'))[0]), 'Tokens made by this wallet: 21 Tokens counted up to block 212,000.');
+  // Each count ends where its link ends; the block is a line of its own under it, never run on after the number.
+  assert.equal(words(all(tree, cls('market-maker-line'))[0]), 'Tokens made by this wallet: 21');
+  const maker = all(tree, cls('market-maker'))[0];
+  assert.deepEqual(maker.children.map(child => [child.type, words(child)]),
+    [['p', 'Tokens made by this wallet: 21'], ['p', 'Tokens counted up to block 212,000.']]);
   const same = all(tree, node => node.type === 'p' && node.props.role === 'note').map(words).find(line => /Other tokens with this symbol/.test(line));
-  assert.equal(same, 'Other tokens with this symbol: 2 Tokens counted up to block 212,000.');
+  assert.equal(same, 'Other tokens with this symbol: 2');
+  const notes = all(tree, cls('market-notes'))[0].children;
+  const at = notes.findIndex(child => /Other tokens with this symbol/.test(words(child)));
+  assert.equal(notes[at + 1].type, 'p');
+  assert.equal(words(notes[at + 1]), 'Tokens counted up to block 212,000.');
   // The node's own block stays the line under the facts.
   assert.match(words(tree), /Figures read at block 207,128/);
   unmount();
   // A record that does not say where its sweep started gives the counts without a block, never the node's.
   const bare = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({answers: {tokenRecord: mvmntRecord()}}), PoolChart: () => null});
   assert.equal(words(all(bare.tree, cls('market-maker-line'))[0]), 'Tokens made by this wallet: 21');
+  assert.equal(all(bare.tree, cls('market-maker')).length, 0);
+  assert.equal(all(bare.tree, cls('market-counted')).length, 0);
   assert.doesNotMatch(words(bare.tree), /Tokens counted up to/);
   bare.unmount();
 });

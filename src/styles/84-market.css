@@ -45,6 +45,9 @@
 .market-outcome.is-failed{color:var(--x-negative)}
 .market-outcome.is-unknown{color:var(--x-text-dim)}
 .market-maker-line{margin-top:14px}
+/* "Tokens counted up to block N." sits on its own line under the count it dates, close to it. */
+.market-maker .market-counted{margin-top:2px}
+.market-notes .market-counted{margin:-6px 0 0}
 .market-pool-chart .market-quiet-line{margin-top:10px}
 .market-table .market-token-cell{max-width:22rem}
 .market-tokens td,.market-tokens th{white-space:normal}

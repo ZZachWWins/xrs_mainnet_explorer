@@ -1318,14 +1318,18 @@ export function createTokenViews(React, tools = {}) {
   /** True when a pool's other side is wXRS or xUSDC: a pool that may price the token. */
   const quotes = (pool, tokenId) => [XRS_TOKEN, USDC_TOKEN].includes(pool.token_a === tokenId ? pool.token_b : pool.token_a);
 
-  /** "Tokens counted up to block N.": the block an archive count of tokens holds every token up to; null without one. */
-  const countedWords = countedTo => countedTo === null ? null : h('span', {className: 'market-counted'}, `Tokens counted up to block ${count(countedTo)}.`);
+  /**
+   * "Tokens counted up to block N.": the block an archive count of tokens holds every token up to, as a quiet line of
+   * its own under the count (never run on after it: the count has no full stop); null without one.
+   */
+  const countedUpTo = (countedTo, key) => countedTo === null ? null
+    : quiet(`Tokens counted up to block ${count(countedTo)}.`, {key, className: 'market-counted'});
 
   /**
    * "Other tokens with this symbol: 2", linked to the search for it (or "more than 1,000"), then the explanation of
-   * the token ID beside the link (never inside it: a link holds no button) and the block the count was counted up
-   * to, and which one is on the Xeris list when one is: from the archive's capped count. Nothing for a hidden token
-   * or one with no symbol.
+   * the token ID beside the link (never inside it: a link holds no button), the block the count was counted up to
+   * on a quiet line of its own, and which one is on the Xeris list when one is: from the archive's capped count.
+   * Nothing for a hidden token or one with no symbol.
    */
   function sharedSymbolNotes({data, who, id, token, countedTo = null}) {
     const others = data?.same_symbol_count;
@@ -1333,8 +1337,8 @@ export function createTokenViews(React, tools = {}) {
     const words = others > 1000 ? `Other tokens with this symbol: more than ${count(1000)}` : `Other tokens with this symbol: ${count(others)}`;
     const folded = fold(clean(token.symbol, SYMBOL_MAX));
     const listedOne = attempt(() => trust.listed(network), []).find(entry => entry.token_id !== id && fold(clean(entry.symbol, SYMBOL_MAX)) === folded);
-    const counted = countedWords(countedTo);
-    return [note([link('/tokens?q=' + enc(who.symbol), words, {className: 'market-sentence-link'}), hint('token-id'), counted ? ' ' : null, counted], 'same'),
+    return [note([link('/tokens?q=' + enc(who.symbol), words, {className: 'market-sentence-link'}), hint('token-id')], 'same'),
+      countedUpTo(countedTo, 'same-counted'),
       listedOne ? note(translated('The one on the Xeris list is {id}.', {id: listedLink(listedOne.token_id)}), 'same-listed') : null];
   }
 
@@ -1352,7 +1356,8 @@ export function createTokenViews(React, tools = {}) {
 
   /**
    * "Tokens made by this wallet: 21", linked to that wallet's tokens: the archive's capped count of the tokens whose
-   * launch the wallet started or whose right to issue more it holds, with the block it was counted up to. Only when
+   * launch the wallet started or whose right to issue more it holds, with the block it was counted up to on a quiet
+   * line of its own under it. Only when
    * exactly one wallet made the token, and the summary above names that wallet: "this wallet" is always one the
    * reader has just been shown.
    */
@@ -1361,8 +1366,9 @@ export function createTokenViews(React, tools = {}) {
     const makers = [...new Set([launch?.creator, token.mint_authority].filter(isAddress))];
     if (!Number.isSafeInteger(made) || made < 1 || makers.length !== 1 || !named?.wallets?.has(makers[0])) return null;
     const words = made > 1000 ? `Tokens made by this wallet: more than ${count(1000)}` : `Tokens made by this wallet: ${count(made)}`;
-    const counted = countedWords(countedTo);
-    return quiet([link('/tokens?maker=' + makers[0], words, {className: 'market-sentence-link'}), counted ? ' ' : null, counted], {className: 'market-maker-line'});
+    const line = quiet(link('/tokens?maker=' + makers[0], words, {className: 'market-sentence-link'}), {className: 'market-maker-line'});
+    const counted = countedUpTo(countedTo);
+    return counted ? h('div', {className: 'market-maker'}, line, counted) : line;
   }
 
   /**
