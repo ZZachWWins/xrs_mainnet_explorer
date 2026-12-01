@@ -1,5 +1,5 @@
 // Name tags beside addresses. The explorer itself never guesses a name: a tag comes
-// only from a list the node publishes (its validators, its pools, its token registry),
+// only from a list the node publishes (its validators, its pools; a token list if one is given),
 // from the one fixed system address, or from the names directory (data/names.json,
 // published as /names.json), a file the explorer's owner edits by hand to name the
 // addresses they vouch for. A wallet in none of these has no name.
@@ -152,8 +152,10 @@ const span = (value, fallback) => Number.isFinite(value) && value >= 0 ? value :
 
 /**
  * createLabels({api, fetch}) -> {load, label, subscribe}.
- * load() reads api.validators(), api.pools() and api.tokens(); it never rejects, concurrent
- * calls share one read, and a list is read again only after ttlMs (a failed one after retryMs).
+ * load() reads each of api.validators(), api.pools() and api.tokens() that the api it is given has;
+ * it never rejects, concurrent calls share one read, and a list is read again only after ttlMs (a
+ * failed one after retryMs). The site (src/experience.mjs) gives it the validators and the first page
+ * of pools only, and no token source, so no page reads the token registry for a tag.
  * The first load() also reads the names directory once through `fetch` (no fetch, no directory);
  * a slow answer is given up quietly after namesWaitMs.
  * label(id, type) -> null | {name, kind, source?, note?, directory?}. A tag from the chain has kind

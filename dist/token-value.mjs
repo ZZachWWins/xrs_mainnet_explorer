@@ -8,7 +8,7 @@
 export const XRS_TOKEN = 'xrs_native', USDC_TOKEN = 'xeris_usdc';
 /** Raw-unit decimals of the two tokens a price can be quoted in. */
 export const QUOTE_DECIMALS = Object.freeze({[XRS_TOKEN]: 9, [USDC_TOKEN]: 6});
-/** The smallest quote side that may give a price: 1,000 XRS, or xUSDC worth that much (Q1). */
+/** The smallest quote side that may give a price: 1,000 XRS, or xUSDC worth that much. */
 export const FLOOR_XRS_RAW = 1_000n * 10n ** 9n;
 /** Why there is no price: complete list and no wXRS or xUSDC pool; none found in an incomplete list; closed or empty; under the floor. */
 export const NO_PRICE_REASONS = Object.freeze(['no-pool', 'not-found', 'closed', 'too-small']);

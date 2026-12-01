@@ -187,7 +187,7 @@ export function csvTokenCells(unitsRaw, tokenId, meta, {network = 'mainnet', lis
 }
 
 /**
- * The seam for the archive's one-read meta route (/history/tokens/meta, stage 3). Until it is wired, symbols
+ * The seam for the archive's one-read meta route (/history/tokens/meta). Until it is wired, symbols
  * and decimals come from exact node reads. To wire it, return `ids => history.tokenMeta(ids)` here (an answer
  * with `data`: [{token_id, symbol, name, decimals, read_at_slot}]); explorer-api's tokenMeta() then asks the
  * archive first, 25 IDs a read, and the node only for what the archive did not give.

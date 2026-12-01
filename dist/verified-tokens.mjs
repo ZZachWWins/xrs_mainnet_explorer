@@ -22,7 +22,7 @@ export const MARK_FRESH_SLOTS = 3600;
 
 // The owner's list, as data/verified-tokens.json holds it. The build step replaces this
 // one line with the checked file; until it does, only the network's own tokens are listed.
-const OWNER_LIST = null; // owner-list
+const OWNER_LIST = {"version":1,"networks":{"mainnet":[{"token_id":"xeris_usdc","kind":"network","symbol":"xUSDC","name":"Xeris USD Coin","decimals":6,"mint_authority":"4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL","added":"2026-11-30"},{"token_id":"xrs_native","kind":"network","symbol":"wXRS","name":"Wrapped XRS","decimals":9,"mint_authority":"4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL","added":"2026-11-30"}],"testnet":[{"token_id":"xeris_usdc","kind":"network","symbol":"xUSDC","name":"Xeris USD Coin","decimals":6,"mint_authority":"8evPjjozSHNcoGRcv7zzxwan9sf3ubJ8q9CFzms6AK97","added":"2026-11-30"},{"token_id":"xrs_native","kind":"network","symbol":"wXRS","name":"Wrapped XRS","decimals":9,"mint_authority":"8evPjjozSHNcoGRcv7zzxwan9sf3ubJ8q9CFzms6AK97","added":"2026-11-30"}]},"hidden":{"mainnet":[],"testnet":[]}}; // owner-list
 
 const AUTHORITY = Object.freeze({mainnet: '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL',
   testnet: '8evPjjozSHNcoGRcv7zzxwan9sf3ubJ8q9CFzms6AK97'});
@@ -34,13 +34,22 @@ const networkTokens = network => [
 export const NETWORK_TOKENS = Object.freeze(Object.fromEntries(NETWORKS.map(network => [network, Object.freeze(networkTokens(network))])));
 const NETWORK_IDS = new Set(['xeris_usdc', 'xrs_native']);
 
-/** Words a token not on the list may not be called, or start or end with (2.3). */
+/** Words a token not on the list may not use as its symbol, or start or end its symbol with (2.3). */
 export const RESERVED = Object.freeze(['xrs', 'xeris', 'usdc', 'xusdc', 'wxrs', 'xerisusdcoin', 'wrappedxrs']);
+/**
+ * A name is held to less than a symbol: many honest tokens on this network will carry its name ("Xeris Rocket 9",
+ * "USDC Killer"). A folded name is a copy when it equals any reserved word, starts or ends with one of these words,
+ * or starts with one of NAME_PREFIXES. The words xrs, xeris and usdc count in a name only as the whole name.
+ */
+export const NAME_EDGE_WORDS = Object.freeze(['xusdc', 'wxrs', 'xerisusdcoin', 'wrappedxrs']);
+/** Name beginnings that make a copy of xUSDC ("Xeris USD", "Xeris USD Token"). */
+export const NAME_PREFIXES = Object.freeze(['xerisusd']);
 // The network thing each reserved word names. Longer words are tried first, so "xusdc2"
 // is a copy of xUSDC and not of the XRS coin; `coin` marks the XRS coin itself.
 const RESERVED_FOR = Object.freeze({xerisusdcoin: 'xeris_usdc', wrappedxrs: 'xrs_native', xusdc: 'xeris_usdc', wxrs: 'xrs_native',
-  usdc: 'xeris_usdc', xeris: 'coin', xrs: 'coin'});
-const RESERVED_FOLDED = RESERVED.map(word => [fold(word), RESERVED_FOR[word]]).sort((a, b) => b[0].length - a[0].length);
+  usdc: 'xeris_usdc', xeris: 'coin', xrs: 'coin', xerisusd: 'xeris_usdc'});
+const longestFirst = words => words.map(word => [fold(word), RESERVED_FOR[word]]).sort((a, b) => b[0].length - a[0].length);
+const RESERVED_FOLDED = longestFirst(RESERVED), NAME_EDGES_FOLDED = longestFirst(NAME_EDGE_WORDS), NAME_PREFIXES_FOLDED = longestFirst(NAME_PREFIXES);
 
 /** The words of the Xeris marks; a name, symbol or description containing one is called out. */
 export const MARK_WORDS = Object.freeze(['verifiedbyxeris', 'checkedbyxeris', 'madebythexerisnetwork', 'namedbyxeris', 'xerislist']);
@@ -49,7 +58,9 @@ export const MARK_WORDS = Object.freeze(['verifiedbyxeris', 'checkedbyxeris', 'm
 const MARK_FOLDED = MARK_WORDS.map(fold).flatMap(word => [word,
   ...FOLD_MAP.sequences.filter(([from]) => from[1] === word[0]).map(([, to]) => to + word.slice(1))]);
 
-/** The reserved word a folded text equals, starts with or ends with, longest first; null when none. */
+const textOf = value => typeof value === 'string' ? value : '';
+
+/** For a folded symbol: the network thing of the reserved word it equals, starts with or ends with, longest first; null when none. */
 function reservedHit(folded) {
   if (!folded) return null;
   for (const [word, target] of RESERVED_FOLDED) {
@@ -58,7 +69,21 @@ function reservedHit(folded) {
   return null;
 }
 
-const textOf = value => typeof value === 'string' ? value : '';
+/**
+ * For a folded name: the network thing of the reserved word it equals, or of the specific word it starts or ends
+ * with (NAME_EDGE_WORDS, NAME_PREFIXES); null when none. "Xeris Rocket 9" and "USDC Killer" are not copies.
+ */
+function reservedNameHit(folded) {
+  if (!folded) return null;
+  for (const [word, target] of RESERVED_FOLDED) if (folded === word) return target;
+  for (const [word, target] of NAME_EDGES_FOLDED) if (folded.startsWith(word) || folded.endsWith(word)) return target;
+  for (const [word, target] of NAME_PREFIXES_FOLDED) if (folded.startsWith(word)) return target;
+  return null;
+}
+
+/** The network thing a symbol and name copy (symbol first), or null. */
+const copyHit = (symbol, name) => reservedHit(fold(textOf(symbol))) ?? reservedNameHit(fold(textOf(name)));
+
 const fits = (value, min, max) => typeof value === 'string' && !CONTROL.test(value) && !WEB_ADDRESS.test(value) &&
   Array.from(value.trim()).length >= min && Array.from(value.trim()).length <= max;
 
@@ -70,7 +95,8 @@ function checkedEntry(entry) {
   if (!Number.isInteger(entry.decimals) || entry.decimals < 0 || entry.decimals > 18) return null;
   if (typeof entry.mint_authority !== 'string' || !ID.test(entry.mint_authority)) return null;
   if (typeof entry.added !== 'string' || !DATE.test(entry.added)) return null;
-  if (reservedHit(fold(entry.symbol)) || reservedHit(fold(entry.name))) return null;
+  // An entry that would itself be called a copy of a network token is not listed (the build refuses it).
+  if (copyHit(entry.symbol, entry.name)) return null;
   const result = {token_id: entry.token_id, kind: 'checked', symbol: entry.symbol, name: entry.name, decimals: entry.decimals,
     mint_authority: entry.mint_authority, added: entry.added};
   if (entry.note !== undefined) {
@@ -135,13 +161,13 @@ export function createVerifiedTokens(ownerList = null) {
   }
 
   /**
-   * For a token not on the list whose folded symbol or name equals, starts with or ends with a reserved word:
-   * the network token it is not. `coin: true` when the word names the XRS coin itself ("xrs", "xeris").
-   * Null for every other token.
+   * For a token not on the list whose folded symbol equals, starts with or ends with a reserved word, or whose
+   * folded name is a copy by the narrower name rule (NAME_EDGE_WORDS): the network token it is not. `coin: true`
+   * when the word names the XRS coin itself ("xrs", "xeris"). Null for every other token.
    */
   function networkLookalikeOf(row, network) {
     if (!row || typeof row !== 'object' || entryOf(network, row.token_id)) return null;
-    const target = reservedHit(fold(textOf(row.symbol))) ?? reservedHit(fold(textOf(row.name)));
+    const target = copyHit(row.symbol, row.name);
     if (!target) return null;
     const native = entryOf(network, 'xrs_native');
     return target === 'coin' ? Object.freeze({...native, coin: true}) : entryOf(network, target);
