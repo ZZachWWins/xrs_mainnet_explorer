@@ -421,6 +421,14 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     await readCoverage().catch(()=>{tokenGate={available:false,settled:false,until:now()+60_000};});
     return !notDeployed&&tokenGate.available;
   }
+  // The same answer without a read: true or false while the client knows it, null when only a
+  // new /coverage read could tell (none made yet, one still on its way, or the kept answer has run out).
+  function tokenRoutesKnown(){
+    try{
+      if(network!=='mainnet'||notDeployed)return false;
+      return tokenGate&&(tokenGate.settled||tokenGate.until>now())?tokenGate.available===true:null;
+    }catch{return null;}
+  }
   const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
   const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
   const tokenIdArgument=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -443,7 +451,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
     readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
-    tokenRoutesAvailable,archiveTip,
+    tokenRoutesAvailable,tokenRoutesKnown,archiveTip,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),

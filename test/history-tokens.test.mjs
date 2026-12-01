@@ -833,3 +833,51 @@ test('every row of the four token lists says the block it was read at; a list wi
     }
   }
 });
+
+test('tokenRoutesKnown answers at once without a read: true, false, or null while only a coverage read could tell', async () => {
+  // Testnet and an unknown Mainnet: no read either way.
+  const testnet = browser(archive(), {network: 'testnet'});
+  assert.equal(testnet.client.tokenRoutesKnown(), false);
+  assert.deepEqual(testnet.asked, []);
+  let clock = now;
+  const served = browser(archive(), {clock: () => clock});
+  assert.equal(served.client.tokenRoutesKnown(), null);
+  assert.deepEqual(served.asked, []);
+  // While the coverage read is on its way, still not known.
+  const pending = served.client.tokenRoutesAvailable();
+  assert.equal(served.client.tokenRoutesKnown(), null);
+  assert.equal(await pending, true);
+  assert.equal(served.client.tokenRoutesKnown(), true);
+  clock += 3_600_000;
+  assert.equal(served.client.tokenRoutesKnown(), true, 'a fresh answer settles it for the visit');
+  assert.deepEqual(served.asked, ['/coverage']);
+  // Coverage without a tokens part, read by another section: known not to serve them.
+  const without = browser(withoutTokens);
+  await without.client.readiness();
+  assert.equal(without.client.tokenRoutesKnown(), false);
+  // An archive that answers a token route with not_deployed.
+  const older = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(), data: null}) : reply({error: 'Unknown history endpoint'}, 404));
+  await older.client.tokenRecord('lp_mvmnt_764612');
+  assert.equal(older.client.tokenRoutesKnown(), false);
+});
+
+test('tokenRoutesKnown is null again once a kept or failed coverage answer has run out, and never throws', async () => {
+  let clock = now, broken = false;
+  const staleCoverage = path => { if (path !== '/coverage') return archive()(path); const c = coverage(); c.stale = true; return reply({generation, coverage: c, data: null}); };
+  const stale = browser(staleCoverage, {clock: () => clock});
+  assert.equal(await stale.client.tokenRoutesAvailable(), true);
+  assert.equal(stale.client.tokenRoutesKnown(), true);
+  clock += 61_000;
+  assert.equal(stale.client.tokenRoutesKnown(), null);
+  assert.deepEqual(stale.asked, ['/coverage']);
+  // A coverage read that failed: the node answers for a minute, then only a new read could tell.
+  const down = browser(() => reply({error: 'down'}, 500), {clock: () => clock});
+  assert.equal(await down.client.tokenRoutesAvailable(), false);
+  assert.equal(down.client.tokenRoutesKnown(), false);
+  clock += 61_000;
+  assert.equal(down.client.tokenRoutesKnown(), null);
+  const odd = browser(staleCoverage, {clock: () => { if (broken) throw Error('clock fixture'); return now; }});
+  await odd.client.tokenRoutesAvailable();
+  broken = true;
+  assert.equal(odd.client.tokenRoutesKnown(), null);
+});
