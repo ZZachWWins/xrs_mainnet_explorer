@@ -402,6 +402,10 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     // Whatever Enter would open reads as ready, short partial text that Enter looks up as a name included; its
     // count still shows what an address needs.
     const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
+    // The count measures an address. When the first line is the name search ("PEPE"), the address length is the
+    // quieter second line, so the count ends that line; elsewhere it stands beside the whole hint.
+    const count = hint?.progress ? h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`) : null;
+    const countOnTip = Boolean(count && hint.ready && hint.tip);
     // With nothing typed yet, the help says how to come back to the field from anywhere. Touch screens hide it.
     const tip = state === 'idle' && !query.trim();
     return h('header', {className:'explorer-header',onKeyDown:closeMenu},
@@ -431,10 +435,10 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
             h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
-              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip)),
+              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip,countOnTip&&' ',countOnTip&&count)),
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
-            hint?.progress&&h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`),
+            !countOnTip&&count,
             hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
             tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},

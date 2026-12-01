@@ -794,10 +794,17 @@ test('short partial text first says Enter looks for a name, then the address len
   const assist=one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||''));
   assert.equal(assist.props.className,'explorer-search-assist is-ready');
   const status=one(tree,node=>node.props.role==='status');
-  assert.equal(text(status),NAME_HINT+' '+WALLET_LENGTH);
   // The address line is the quieter one.
-  assert.deepEqual(status.children.map(span=>[span.props.className??null,text(span)]),[[null,NAME_HINT],['explorer-search-tip',WALLET_LENGTH]]);
-  assert.equal(text(one(tree,node=>node.props.className==='explorer-search-count')),'4 / 32');
+  assert.deepEqual(status.children.map(span=>[span.props.className??null,text(span.children[0])]),[[null,NAME_HINT],['explorer-search-tip',WALLET_LENGTH]]);
+  // The sentence stays its own text, apart from the count, so it is translated whole.
+  assert.deepEqual(status.children[1].children.slice(0,2),[WALLET_LENGTH,' ']);
+  // The count measures the address, so it ends the address line, not the name line: "4 / 32" beside
+  // "Press Enter to look for tokens with this name." would read as "the name needs 32 characters".
+  const tipLine=status.children[1],count=one(tree,node=>node.props.className==='explorer-search-count');
+  assert.equal(text(count),'4 / 32');assert.equal(tipLine.children.at(-1),count);
+  assert.equal(count.props.translate,'no');assert.equal(count.props['aria-hidden'],'true');
+  assert.equal(nodes(assist,node=>node.props.className==='explorer-search-count').length,1);
+  assert.ok(!assist.children.includes(count));
   assert.equal(nodes(tree,node=>node.type==='kbd').length,1);
   // Typing on into an address leaves the name behind and keeps the count.
   tree=type(harness,ADDRESS.slice(0,25));
