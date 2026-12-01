@@ -256,7 +256,9 @@ export function validateTokenAnswer(kind,body,request={}){
   // A listed token's block time: only for a block the answer's tip has reached (never block 0).
   const madeAt=row=>row.created_time_ms===undefined||row.created_time_ms===null
     ||integer(row.created_slot)&&row.created_slot>0&&row.created_slot<=tipSlot;
-  const listed=row=>registryRow(row)&&madeAt(row);
+  // A listed row always says the block it was read at (registry_out): a Xeris-list mark is measured
+  // against it, so a row without it could otherwise keep a mark however old it is.
+  const listed=row=>registryRow(row)&&madeAt(row)&&integer(row.read_at_slot);
   switch(kind){
     case 'tokens/receivers':
       list(row=>listed(row)&&integer(row.receivers_confirmed));unique(row=>row.token_id);

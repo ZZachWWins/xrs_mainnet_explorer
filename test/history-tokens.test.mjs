@@ -814,3 +814,22 @@ test("list rows may carry the block time their token was made, only for a block 
   const {client} = browser(archive(table));
   assert.equal((await client.tokensByReceivers()).data[0].created_time_ms, null);
 });
+
+test('every row of the four token lists says the block it was read at; a list with a row that does not is refused whole', async () => {
+  const lists = [['/tokens/receivers', 'tokens/receivers', client => client.tokensByReceivers()],
+    ['/tokens/newest', 'tokens/newest', client => client.tokensNewest()],
+    [`/tokens/maker/${ADDRESS}`, 'tokens/maker', client => client.tokensByMaker(ADDRESS)],
+    ['/tokens/search?q=MVMNT', 'tokens/search', client => client.tokenSearch('MVMNT')]];
+  for (const [path, kind, method] of lists) {
+    assert.equal((await call(fn(archive()).handle, '/api/history' + path)).status, 200, path);
+    for (const [name, change] of [['left out', row => { delete row.read_at_slot; }], ['null', row => { row.read_at_slot = null; }],
+      ['as text', row => { row.read_at_slot = '4990'; }], ['below zero', row => { row.read_at_slot = -1; }]]) {
+      const bad = answers(); change(bad[path].data.at(-1));
+      // The Function passes nothing on, and the browser's own check refuses the same answer.
+      assert.equal((await call(fn(archive(bad)).handle, '/api/history' + path)).status, 503, `${path}: ${name}`);
+      assert.throws(() => validateTokenAnswer(kind, bad[path]), HistoryError, `${kind}: ${name}`);
+      const {client} = browser(archive(bad));
+      assert.equal(await method(client), null, `${path}: ${name}`);
+    }
+  }
+});
