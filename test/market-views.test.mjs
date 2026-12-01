@@ -1193,4 +1193,11 @@ test('a trade is a five-line card on a phone: what and when first, the table\'s 
   assert.match(phone, /#root \.market-trades td\.market-trade-head\{display:block/);
   assert.match(phone, /#root \.market-trades td\.market-trade-when,#root \.market-trades td\.market-trade-what\{display:none\}/);
   assert.match(phone, /\.market-trades tr\{grid-template-columns:minmax\(0,1fr\)\}/);
+  // Each of the four other lines holds its label and its value side by side, the value to the right, as the Details card's rows.
+  assert.match(phone, /#root \.market-trades td\[data-label\]\{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;[^}]*\}/);
+  assert.match(phone, /#root \.market-trades td\[data-label\]::before\{display:inline;margin:0\}/);
+  assert.match(phone, /#root \.market-trades td\[data-label\]>\*\{[^}]*margin-left:auto[^}]*text-align:end[^}]*\}/);
+  assert.match(phone, /#root \.market-trades \.market-stack\{align-items:flex-end\}/);
+  // The line rule comes before the one that hides the When and What cells, so it never shows them again.
+  assert.ok(phone.indexOf('#root .market-trades td[data-label]{') < phone.indexOf('#root .market-trades td.market-trade-when,'));
 });

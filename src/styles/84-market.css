@@ -258,8 +258,13 @@
   .market-cards.is-rows-2,.market-cards.is-rows-3{grid-template-rows:none}
   .market-cards.is-rows-2>.market-card,.market-cards.is-rows-3>.market-card,
   .market-cards.is-rows-2>.market-details,.market-cards.is-rows-3>.market-details{grid-column:auto;grid-row:auto}
-  /* A trade is a card of five lines: what and when, then what went in and out, the price after and the wallet. */
+  /* A trade is a card of five lines: what and when, then what went in and out, the price after and the wallet, each
+     label on the left of its value as in the Details card. A value too wide for its line drops under its label. */
   .market-trades tr{grid-template-columns:minmax(0,1fr)}
+  #root .market-trades td[data-label]{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px}
+  #root .market-trades td[data-label]::before{display:inline;margin:0}
+  #root .market-trades td[data-label]>*{min-width:0;margin-left:auto;text-align:end}
+  #root .market-trades .market-stack{align-items:flex-end}
   #root .market-trades td.market-trade-head{display:block;color:var(--x-text);font:600 15px/1.45 Inter,system-ui,sans-serif}
   #root .market-trades td.market-trade-when,#root .market-trades td.market-trade-what{display:none}
   .market-id-row{justify-content:flex-start}
