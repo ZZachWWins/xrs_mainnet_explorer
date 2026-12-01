@@ -1892,12 +1892,17 @@ def keep_observations(db, stats, observed, refresh, tip):
         ra, rb, fee = amount(row.get('reserve_a')), amount(row.get('reserve_b')), small(row.get('fee_bps'), 0, 10_000)
         if not (type(a) is str and type(b) is str and ra and rb and fee is not None):
             continue
-        waiting = db.execute("SELECT obs_id,role FROM pool_obs WHERE pool_id=? AND verdict='pending' ORDER BY obs_id",
-                             (pool_id,)).fetchall()
+        # Reads still to be judged count: those whose window is open, and clean ones the replay has
+        # not reached yet (step d leaves them for a later refresh).
+        waiting = db.execute("SELECT obs_id,verdict,role FROM pool_obs WHERE pool_id=? AND (verdict='pending' "
+                             "OR (verdict='clean' AND role IS NULL)) ORDER BY obs_id", (pool_id,)).fetchall()
         if len(waiting) >= OBS_PENDING_PER_POOL:
-            # A read judged already and left waiting is held by an outcome not known yet; the oldest
-            # such read makes room, so an outcome that never arrives cannot stop the pool's reads.
-            held = [row[0] for row in waiting if row[1] == 'unknown']
+            # A read held by an outcome not known yet, or a clean one the replay has not reached,
+            # makes room (the oldest such read that no proof or check names), so an outcome that
+            # never arrives cannot stop the pool's reads or pile them up.
+            named = set(db.execute('SELECT anchor_obs,check_obs FROM pool_anchor WHERE pool_id=?', (pool_id,)).fetchone() or ())
+            named |= set(db.execute('SELECT match_obs,disagree_obs FROM pool_check WHERE pool_id=?', (pool_id,)).fetchone() or ())
+            held = [row[0] for row in waiting if (row[1] == 'clean' or row[2] == 'unknown') and row[0] not in named]
             if not held:
                 continue
             db.execute('DELETE FROM pool_obs WHERE obs_id=?', (held[0],))
@@ -2099,6 +2104,7 @@ def anchor_state(index):
     return {'version': ANCHOR_RULES, 'status': value.get('status', 'ready'),
             'epoch': value.get('epoch') if type(value.get('epoch')) is int else 0,
             'lost': value.get('lost') if type(value.get('lost')) is int else 0,
+            'checks_after': value.get('checks_after') if type(value.get('checks_after')) is int else 0,
             'counts': value.get('counts') if type(value.get('counts')) is dict else {}}
 
 
@@ -2602,11 +2608,22 @@ def update_pool_anchors(index, budget=None):
                 db.execute("UPDATE pool_obs SET role='seen' WHERE obs_id=?", (read['obs_id'],))
                 continue
             derive(db, anchor, read, result, epoch)
-        # (d) Confirmations, self-tests and gate checks, one new clean read each.
-        for read in db.execute("SELECT * FROM pool_obs INDEXED BY pool_obs_new WHERE verdict='clean' AND role IS NULL "
-                               'ORDER BY obs_id LIMIT ?', (CHECKS,)).fetchall():
+        # (d) Confirmations, self-tests and gate checks, one new clean read each. A read the replay
+        # has not reached yet stays to be judged later; the reads are taken round from a cursor, so
+        # such reads never keep the others from being judged.
+        def unjudged(after):
+            return db.execute("SELECT * FROM pool_obs INDEXED BY pool_obs_new WHERE verdict='clean' AND role IS NULL "
+                              'AND obs_id>? ORDER BY obs_id LIMIT ?', (after, CHECKS)).fetchall()
+        cursor = state['checks_after']
+        reads = unjudged(cursor)
+        if not reads and cursor:
+            cursor, reads = 0, unjudged(0)
+        state['checks_after'] = reads[-1]['obs_id'] if len(reads) == CHECKS else 0
+        for read in reads:
             if time.monotonic() >= deadline:
+                state['checks_after'] = cursor
                 break
+            cursor = read['obs_id']
             if not clean_read(db, read):
                 continue
             pool = read['pool_id']

@@ -3134,6 +3134,61 @@ class AnchorBudgetTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM pool_obs WHERE pool_id='lp_q000_xrs_pool'").fetchone()[0],
                              tokens.OBS_PENDING_PER_POOL)
 
+class UnjudgedReadTests(unittest.TestCase):
+    """Clean reads a replay has not reached yet (its calls wait on an outcome) are judged later."""
+
+    def setUp(self):
+        self.context = Synthetic()
+        self.index = self.context.__enter__()
+        self.addCleanup(self.context.__exit__, None, None, None)
+        for _ in range(12):
+            self.index.block([])
+        db = self.index.db
+        with history.atomic(db):
+            tokens.update_token_wire(self.index)
+            db.execute("UPDATE metadata SET value=json_set(value,'$.epoch',1) WHERE key='tokens_wire_state'")
+            # pool_stuck waits on a call whose outcome never arrives; pool_ok has passed every call.
+            db.execute("INSERT INTO pool_replay(pool_id,status,through_slot,through_position,through_ix,waiting_signature,token_a,"
+                       "token_b,fee_bps,reserve_a,reserve_b,last_event_slot,pending,waiting_for) VALUES('pool_stuck','waiting',1,0,0,"
+                       "'u','a','b',30,'5','7',2,0,'outcome')")
+            db.execute("INSERT INTO pool_call VALUES('pool_stuck',2,0,0,'u','swap_a_to_b',NULL,'unknown')")
+            db.execute("INSERT INTO pool_replay(pool_id,status,through_slot,through_position,through_ix,token_a,token_b,fee_bps,"
+                       "reserve_a,reserve_b,last_event_slot,pending) VALUES('pool_ok','running',1,0,0,'a','b',30,'5','7',1,0)")
+            db.execute("INSERT INTO pool_event VALUES('pool_ok',1,0,0,'d','pool_created',NULL,NULL,'5','7',NULL)")
+
+    def read(self, pool, lo, verdict='clean'):
+        db = self.index.db
+        with history.atomic(db):
+            return db.execute("INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,hi_slot,node_slot,token_a,token_b,fee_bps,reserve_a,"
+                              "reserve_b,verdict,hi_hash) VALUES(?,?,'list',?,?,?,'a','b',30,'5','7',?,?)",
+                              (pool, lo, lo, lo + 1, lo, verdict, tokens.block_hash_at(db, lo + 1))).lastrowid
+
+    def test_reads_a_replay_has_not_reached_never_keep_another_pools_read_from_being_judged(self):
+        for lo in (3, 4, 5):
+            self.read('pool_stuck', lo)
+        ok = self.read('pool_ok', 6)
+        with patch.object(tokens, 'CHECKS', 2):
+            for _ in range(3):
+                with history.atomic(self.index.db):
+                    tokens.update_pool_anchors(self.index, budget=5)
+        db = self.index.db
+        self.assertEqual(db.execute('SELECT role FROM pool_obs WHERE obs_id=?', (ok,)).fetchone()[0], 'match')
+        self.assertEqual(db.execute("SELECT count(*) FROM pool_obs WHERE pool_id='pool_stuck' AND role IS NULL").fetchone()[0], 3)
+
+    def test_clean_reads_not_judged_yet_count_toward_the_reads_a_pool_keeps(self):
+        for lo in (3, 4, 5):
+            self.read('pool_stuck', lo)
+        db = self.index.db
+        with history.atomic(db):
+            db.execute("INSERT INTO pool_check(pool_id) VALUES('pool_stuck')")
+            for refresh in range(10):
+                tokens.keep_observations(db, {'slot': 12, 'tip': 12}, [('list', {
+                    'pool_id': 'pool_stuck', 'token_a': 'a', 'token_b': 'b', 'reserve_a': 5, 'reserve_b': 7, 'fee_bps': 30})],
+                    20 + refresh, 12)
+        rows = db.execute("SELECT verdict FROM pool_obs WHERE pool_id='pool_stuck' AND (verdict='pending' OR role IS NULL)").fetchall()
+        self.assertEqual(len(rows), tokens.OBS_PENDING_PER_POOL)
+
+
 class AnchorReadTests(unittest.TestCase):
     """How a node read of a pool is judged, over blocks and calls put directly."""
 
