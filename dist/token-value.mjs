@@ -153,13 +153,15 @@ export function unitPrice(pool, tokenId, decimals) {
 
 /**
  * What the pool would pay now for `amountRaw` of the token, after its fee, by the constant-product
- * rule the pool itself follows (both divisions round down): never amount × spot. {quoteRaw, quote},
- * quoteRaw in the quote token's raw units as digit text; null when it cannot be worked out.
+ * rule the node itself follows: never amount × spot. The fee is rounded down on its own and taken from
+ * the input (so a very small amount pays no fee), and the input less that fee buys
+ * quote = reserve_quote × net / (reserve_token + net), rounded down: swapOutput() in market-samples.mjs.
+ * {quoteRaw, quote}, quoteRaw in the quote token's raw units as digit text; null when it cannot be worked out.
  */
 export function saleValue(pool, tokenId, amountRaw) {
   const side = sides(pool, tokenId), amount = raw(amountRaw);
   if (!side || amount === null || side.fee === null || side.tokenRaw <= 0n || side.quoteRaw <= 0n) return null;
-  const net = amount * (BPS - BigInt(side.fee)) / BPS;
+  const net = amount - amount * BigInt(side.fee) / BPS;
   return {quoteRaw: String(side.quoteRaw * net / (side.tokenRaw + net)), quote: side.quote};
 }
 
@@ -210,20 +212,25 @@ export function tokenPrice(candidates, {tokenId, decimals, complete, xrsQuote, x
 }
 
 /**
- * The exact ratio n / d as plain decimal text ("0.000321"), rounded once (half up) to the fewest
- * places that keep `significant` significant digits, at most `maxPlaces`. For the pool's own terms
- * ("1 MVMNT = 0.000321 wXRS"); the page puts it into the reader's number style. Null on bad input.
+ * The one writer of a pool price: the exact ratio n / d as decimal text with English grouping
+ * ("10,000,000,000", "1,234", "0.000321"), which the page puts into the reader's number style with
+ * localText(). It keeps `significant` significant digits (never fewer than the whole part has), at
+ * most `maxPlaces` decimals, and is rounded down once, so it never shows a figure the pool does not
+ * give (0.99999 is "0.9999", never "1"). Trailing zeros after the point are cut. Plain digits only,
+ * never scientific notation, whatever the size. "0" for n = 0; null on bad input and for a ratio above
+ * 0 that is smaller than the smallest figure `maxPlaces` can write (no figure, never 0).
  */
 export function ratioText(n, d, {significant = 4, maxPlaces = 18} = {}) {
   if (typeof n !== 'bigint' || typeof d !== 'bigint' || n < 0n || d <= 0n || !Number.isInteger(significant) || significant < 1 || significant > 18 ||
     !Number.isInteger(maxPlaces) || maxPlaces < 0 || maxPlaces > 36) return null;
+  if (n === 0n) return '0';
   let places = 0;
   const enough = pow10(significant - 1);
   while (places < maxPlaces && n * pow10(places) / d < enough) places++;
-  const scaled = (2n * n * pow10(places) + d) / (2n * d);
-  if (scaled === 0n && n > 0n) return null;     // smaller than the most places allowed: no figure, never 0
-  const text = scaled.toString().padStart(places + 1, '0');
-  const whole = places ? `${text.slice(0, -places)}.${text.slice(-places)}` : text;
+  const scaled = n * pow10(places) / d;
+  if (scaled === 0n) return null;     // smaller than the most places allowed: no figure, never 0
+  const scale = pow10(places), whole = (scaled / scale).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fraction = places ? (scaled % scale).toString().padStart(places, '0').replace(/0+$/, '') : '';
   // Trailing zeros after the point say nothing in a price.
-  return places ? whole.replace(/\.?0+$/, '') : whole;
+  return fraction ? `${whole}.${fraction}` : whole;
 }

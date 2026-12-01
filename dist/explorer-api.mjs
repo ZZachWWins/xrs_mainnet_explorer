@@ -1,6 +1,6 @@
 import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice} from './accounts.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
-import {isCursorText, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
+import {cursorPast, isCursorText, isShownId, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
 
 export class ExplorerError extends Error {
   constructor(message, {code = 'UNAVAILABLE', network, retryable = false, retryAfterMs = 0, status = null} = {}) {
@@ -44,12 +44,22 @@ export function answerObservedAt(observed, age, now) {
   return now - ageMs;
 }
 
+// The network's own tokens, as the chain fixed them (the same facts as NETWORK_TOKENS in
+// verified-tokens.mjs, which a test holds this copy to; that module is not in the site's core).
+export const NETWORK_META = Object.freeze([
+  Object.freeze({token_id: 'xeris_usdc', symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6}),
+  Object.freeze({token_id: 'xrs_native', symbol: 'wXRS', name: 'Wrapped XRS', decimals: 9}),
+]);
+
 export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage, archiveMeta = null} = {}) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Unknown network');
   const prefix = `/networks/${network}`;
   let identity, bindingFailure, lastSupply;
   const pending = new Map();
   const stalePaths = new Set();
+  // Every answer that is a copy kept from an earlier read rather than the node's answer now, so a
+  // caller can tell (a price must not turn into money from reserves weeks old).
+  const keptCopies = new WeakSet();
   const retryNotBefore = new Map(), retryFailures = new Map();
   // When the answer last returned for a path was read from the node, newest paths last.
   const observedAt = new Map();
@@ -166,6 +176,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     if (!value) return null;
     stalePaths.add(path); noteObserved(path, value.observedAtMs);
     try { onFreshness({state:'stale', observedAtMs:value.observedAtMs, path, retryAfterMs}); } catch { /* Presentation callbacks never invalidate verified data. */ }
+    keptCopies.add(value.value);
     return value.value;
   };
   const error = (message, options) => new ExplorerError(message, {network, ...options});
@@ -242,6 +253,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             const state = response.headers.get('x-xeris-data-state') === 'stale' ? 'stale' : 'live';
             const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), response.headers.get('age'), now());
             stalePaths[state === 'stale' ? 'add' : 'delete'](path); noteObserved(path, observedAtMs);
+            if (state === 'stale') keptCopies.add(result);
             retryNotBefore.delete(path); retryFailures.delete(path);
             if (retain) remember(path, result, observedAtMs);
             // A good answer is news of the network whether or not a copy of it is kept.
@@ -313,35 +325,48 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   };
   // One page out of a list answer. The node is trusted with nothing about paging: an answer longer
   // than asked is cut, and the last row kept gives the next cursor; an answer that still starts at
-  // the cursor (Testnet ignores `after`) is read from the row after it. `stopped` says the list
-  // cannot be read further although it may go on: an empty, unprintable or repeated cursor.
-  function onePage(answer, rows, idKey, limit, after, usable = isCursorText) {
+  // the cursor (Testnet ignores `after`) is read from the row after it. `cursorOf` turns a row's ID
+  // into the cursor that carries on past it, or null; `stopped` says the list cannot be read further
+  // although it may go on: no cursor can be made, or it would not move the list on.
+  function onePage(answer, rows, idKey, limit, after, cursorOf = cursorPast) {
     let found = rows;
-    const at = after == null ? -1 : rows.findIndex(row => row[idKey] === after);
+    const at = after == null ? -1 : rows.findIndex(row => row[idKey] === after || cursorOf(row[idKey]) === after);
     if (at >= 0) found = rows.slice(at + 1);
     const cut = found.length > limit;
     if (cut) found = found.slice(0, limit);
+    // A cursor goes on only when it moves the list past where this page started.
+    const onward = id => {
+      const cursor = cursorOf(id);
+      return cursor !== null && cursor !== after && (after == null || at >= 0 || sortsBefore(after, cursor)) ? cursor : null;
+    };
     let next = null, stopped = false;
     if (cut) {
-      const last = found.at(-1)?.[idKey];
-      if (usable(last) && last !== after) next = last; else stopped = true;
+      next = onward(found.at(-1)?.[idKey]);
+      stopped = next === null;
     } else if (answer.next_after != null) {
-      if (usable(answer.next_after) && answer.next_after !== after) next = answer.next_after; else stopped = true;
+      next = onward(answer.next_after);
+      stopped = next === null;
     }
     return {rows: found, next, cut, stopped, sliced: at >= 0};
   }
   const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  // Testnet's token list is one answer for every visitor: the network's own tokens and the newest
+  // 100, read in this one spelling (the proxy takes no other) and cut here to the size asked.
+  const TESTNET_LIST = 100;
   /**
-   * One page of tokens, pools or contracts: {rows, next, total, cut, stopped, partial}. `next` is the
-   * cursor of the following page or null; `total` is the node's count of the whole list; `stopped`
-   * says the list goes on but cannot be read past this page.
+   * One page of tokens, pools or contracts: {rows, next, total, cut, stopped, partial, stale?, lost?}.
+   * `next` is the cursor of the following page or null; `total` is the node's count of the whole
+   * list; `stopped` says the list goes on but cannot be read past this page; `stale: true` says the
+   * answer is a copy kept from an earlier visit; `lost: true` (Testnet, which sends whole lists)
+   * says the cursor is not in the list at all, so no page follows it.
    */
   async function page(kind, {limit = 25, after = null, optional = false} = {}) {
     const list = Object.hasOwn(LISTS, kind) ? LISTS[kind] : null;
     if (!list || !Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isCursorText(after) ||
         after != null && network === 'testnet' && kind === 'tokens') throw refused('INVALID_REQUEST');
     const context = getContext();
-    const path = `/v2/${kind}?limit=${limit}` + (after == null ? '' : `&after=${encodeURIComponent(after)}`);
+    const testnetTokens = network === 'testnet' && kind === 'tokens';
+    const path = `/v2/${kind}?limit=${testnetTokens ? TESTNET_LIST : limit}` + (after == null ? '' : `&after=${encodeURIComponent(after)}`);
     // Only a first page is kept for an outage: a later page is soon out of step with the list.
     const answer = await listRead(path, {reportError: !optional, retain: after == null});
     const rows = answer[list.key];
@@ -353,8 +378,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const partial = answer.truncated === true;
     if (partial && !optional) onNotice(`Showing ${rows.length} core and recent tokens from ${Number(answer.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
       (answer.omitted_count ? ` ${answer.omitted_count} historical records are unavailable in this view.` : ''), context);
-    return {rows: result.rows, next: result.next, total: count(answer.count ?? answer.total), cut: result.cut,
-      stopped: result.stopped, partial};
+    const total = count(answer.count ?? answer.total), stale = keptCopies.has(answer) ? {stale: true} : {};
+    // Testnet sends a whole list and no cursor of its own: a cursor not in it (one carried over from
+    // Mainnet, or a row since gone) has no page after it, and page 1 is not that page.
+    if (network === 'testnet' && after != null && !result.sliced && !Object.hasOwn(answer, 'next_after'))
+      return {rows: [], next: null, total, cut: false, stopped: true, partial, lost: true, ...stale};
+    // Testnet's token list has no later page: what is past the size asked is simply not shown.
+    return {rows: result.rows, next: testnetTokens ? null : result.next, total, cut: result.cut,
+      stopped: testnetTokens ? false : result.stopped, partial, ...stale};
   }
   /**
    * One page of a token's holders: {rows, next, total (the node's holder_count), complete, stopped}.
@@ -371,7 +402,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const rows = answer.holders;
     if (!Array.isArray(rows) || !rows.every(row => plainObject(row) && typeof row.address === 'string')) throw invalid();
     // A holder cursor is a wallet address, which the proxy carries only in the ID's characters.
-    const result = onePage(answer, rows, 'address', limit, after, isTokenId);
+    const result = onePage(answer, rows, 'address', limit, after, address => isTokenId(address) ? address : null);
     const total = count(answer.holder_count);
     const complete = after == null && !result.sliced && !result.cut && !result.stopped && result.next === null &&
       answer.next_after == null && total !== null && result.rows.length === total;
@@ -379,36 +410,57 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   }
   // How many rows are read past IDs that sit between an exact read's cursor and its token.
   const EXACT_SCAN = 100;
-  /** One token by its exact ID, in one read, or null when the network has no such token. */
+  /**
+   * One token by its exact ID, in one read, or null when the network has no such token. An ID the
+   * node's routes cannot carry (Testnet has some with spaces) is never looked up and answers null,
+   * as interface 7.1 fixes; a page that must tell "cannot be opened" from "no such token" asks
+   * isTokenId() from token-ids.mjs before reading. On Testnet, a registry
+   * past the proxy's limits is refused with the code TOO_LARGE_REGISTRY: the network answered, and
+   * trying again will not help.
+   */
   async function token(id, {optional = false} = {}) {
-    // An ID the node's routes cannot carry (Testnet has some with spaces) is never looked up.
     if (!isTokenId(id)) return null;
     const options = optional ? {reportError: false} : {};
     if (network === 'testnet') {
-      const answer = await read(`/v2/tokens?token_id=${encodeURIComponent(id)}`, options);
-      if (!Array.isArray(answer.data)) throw invalid();
-      return answer.data.find(row => plainObject(row) && row.token_id === id) ?? null;
+      let answer;
+      try { answer = await read(`/v2/tokens?token_id=${encodeURIComponent(id)}`, options); }
+      catch (cause) {
+        if (cause?.tooLarge) throw error(cause.message, {code: 'TOO_LARGE_REGISTRY', status: cause.status, retryable: false});
+        throw cause;
+      }
+      if (!Array.isArray(answer.data) || !answer.data.every(plainObject)) throw invalid();
+      return answer.data.find(row => row.token_id === id) ?? null;
     }
     // Mainnet: the first row after the cursor just below the ID is the token, or it does not exist.
     const after = `&after=${encodeURIComponent(justBelow(id))}`;
     const answer = await read(`/v2/tokens?limit=1${after}`, options);
     if (!Array.isArray(answer.data)) throw invalid();
+    // No row at all: nothing sorts at or after the ID. A row that is not a token record is an
+    // unreadable answer, never "no such token".
+    if (!answer.data.length) return null;
     const row = answer.data[0];
-    if (plainObject(row) && row.token_id === id) return row;
+    if (!plainObject(row) || typeof row.token_id !== 'string') throw invalid();
+    if (row.token_id === id) return row;
     // A first row that sorts before the ID sits in the little room the cursor leaves (an ID made
     // of the cursor's own padding). The token may still follow it, so the page of rows is read
     // before anything is called missing; a wall of such rows is an unreadable answer, not "no such token".
-    if (!plainObject(row) || typeof row.token_id !== 'string' || !sortsBefore(row.token_id, id)) return null;
+    if (!sortsBefore(row.token_id, id)) return null;
     const wide = await read(`/v2/tokens?limit=${EXACT_SCAN}${after}`, options);
     if (!Array.isArray(wide.data) || !wide.data.every(entry => plainObject(entry) && typeof entry.token_id === 'string')) throw invalid();
     const found = wide.data.find(entry => entry.token_id === id);
     if (found) return found;
-    if (wide.data.length < EXACT_SCAN || wide.data.some(entry => !sortsBefore(entry.token_id, id))) return null;
+    // A row past the ID proves it absent. A short page proves the list ended only when the node
+    // also says nothing follows: a node may send fewer rows than asked and go on.
+    if (wide.data.some(entry => !sortsBefore(entry.token_id, id)) || wide.data.length < EXACT_SCAN && wide.next_after == null) return null;
     throw invalid();
   }
-  // Symbols and decimals seen in this visit. A token's symbol and decimals do not change.
-  const metaSeen = new Map();
+  // Symbols and decimals seen in this visit. A token's symbol and decimals do not change. On
+  // Testnet, where every read of a token downloads the whole registry, the network's own two start
+  // known, so they never cost a read or a place in it.
+  const metaSeen = new Map(network === 'testnet' ? NETWORK_META.map(meta => [meta.token_id, meta]) : []);
   const ARCHIVE_META_MAX = 25;
+  // Testnet answers up to this many tokens in one read of its registry.
+  const TESTNET_META_MAX = 25;
   const shortText = value => value == null || typeof value === 'string' && value.length <= 256;
   const metaOf = row => plainObject(row) && isTokenId(row.token_id) && Number.isInteger(row.decimals) && row.decimals >= 0 &&
     row.decimals <= 18 && shortText(row.symbol) && shortText(row.name)
@@ -420,8 +472,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   }
   /**
    * Symbol, name and decimals of each token: Map<id, {token_id, symbol, name, decimals, read_at_slot?}>.
-   * The archive's one read first, when given; then exact reads, at most 3 at a time (Testnet: 2 at a
-   * time and at most 5 tokens, as each of its reads downloads the whole registry). A token that
+   * The archive's one read first, when given; then exact reads, at most 3 at a time. Testnet makes
+   * one read of up to 25 tokens, as every read there downloads the whole registry. A token that
    * could not be read is left out, and its amounts stay in raw units.
    */
   async function tokenMeta(ids, {archive = archiveMeta} = {}) {
@@ -445,8 +497,18 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       }
       missing = missing.filter(id => !found.has(id));
     }
-    if (network === 'testnet') missing = missing.slice(0, 5);
-    await eachAtMost(missing, network === 'testnet' ? 2 : 3, async id => {
+    if (network === 'testnet') {
+      // The first 25 asked for, in the read's one spelling: distinct and in byte order (IDs are ASCII).
+      missing = missing.slice(0, TESTNET_META_MAX);
+      if (!missing.length) return found;
+      const spelled = [...missing].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).join(',');
+      try {
+        const answer = await read(`/v2/tokens?ids=${spelled}`, {reportError: false, retain: false});
+        if (Array.isArray(answer.data) && answer.data.length <= TESTNET_META_MAX) answer.data.forEach(row => keep(metaOf(row)));
+      } catch { /* Left in raw units. */ }
+      return found;
+    }
+    await eachAtMost(missing, 3, async id => {
       try { keep(metaOf(await token(id, {optional: true}))); } catch { /* Left in raw units. */ }
     });
     return found;
@@ -501,7 +563,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
         !Number.isInteger(state.fee_bps) || state.fee_bps < 0 || state.fee_bps >= 10000) throw invalid();
     const active = typeof record.contract.is_active === 'boolean' ? record.contract.is_active
       : typeof state.is_active === 'boolean' ? state.is_active : null;
-    return {token_a: state.token_a, token_b: state.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: state.fee_bps, is_active: active};
+    // `stale: true`: these reserves are a copy kept from an earlier visit, not the node's answer now.
+    return {token_a: state.token_a, token_b: state.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: state.fee_bps, is_active: active,
+      ...(keptCopies.has(record.answer) ? {stale: true} : {})};
   }
   /**
    * Tokens found by name on Testnet, through the proxy's filter of the registry: {rows, more, total},
@@ -514,9 +578,15 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     let answer;
     try { answer = await listRead(`/v2/tokens?q=${encodeURIComponent(text)}`, {reportError: false, retain: false}); }
     catch (cause) { if (cause?.code === 'TIMEOUT') return {timeout: true}; throw cause; }
-    if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row => plainObject(row) && isTokenId(row.token_id)))
-      throw invalid();
-    return {rows: answer.data, more: answer.more === true, total: count(answer.total)};
+    // A token whose ID the routes cannot carry (empty, or with spaces) comes marked `unlinked: true`:
+    // it exists, and a page shows its ID written out with no link. Any other row needs an ID.
+    // An unlinked row whose ID no page could show (too long, or broken text) is left out on its
+    // own, so one stranger's token never stops the search for the tokens beside it.
+    const row = value => plainObject(value) && (isTokenId(value.token_id) ? value.unlinked === undefined
+      : value.unlinked === true && typeof value.token_id === 'string');
+    if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row)) throw invalid();
+    const rows = answer.data.filter(value => !value.unlinked || isShownId(value.token_id));
+    return {rows, more: answer.more === true, total: count(answer.total)};
   }
   // The earlier whole-list methods, kept for views that have not moved to page() yet. None walks a
   // list: each makes one read of up to 100 rows and refuses a list that goes on past it.

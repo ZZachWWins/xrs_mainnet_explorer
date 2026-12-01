@@ -124,8 +124,6 @@ const READY = Object.freeze({
 });
 const TYPE_TIP = 'Looking for a token, contract or pool? Choose its type first.';
 const NAME_READY = 'Press Enter to look for tokens with this name.';
-// The second line under a short partial address: it may still be an address being typed, or a name.
-const NAME_TIP = 'Or press Enter to look for tokens with this name.';
 const PROBLEMS = Object.freeze({
   empty: ['Enter a wallet address, transaction signature or block number.'],
   'too-long': ['That is too long to be a wallet address, transaction signature or block number.'],
@@ -158,7 +156,7 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
-  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network',
+  field: 'Search by address, transaction, block number or token name', fieldShort: 'Address or token name',
   // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
   typeShort: 'Type',
   // Said in the help under the field while it is empty, on a device with a keyboard.
@@ -175,7 +173,7 @@ export function fittingHint(widths, room) {
 }
 /** Every English phrase the header can show or speak, for language catalogs to cover. */
 export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), ...SECTIONS.map(([, label]) => label), ...TYPES.map(([, label]) => label),
-  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), NAME_READY, NAME_TIP, SEARCH_FAILED])]);
+  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), NAME_READY, SEARCH_FAILED])]);
 
 /**
  * The explorer page for an exact identifier, or a thrown Error whose message is a
@@ -197,9 +195,10 @@ export function searchDestination(value, scope = 'auto', options = {}) {
  */
 export function searchHint(value, scope = 'auto', options = {}) {
   const result = route(value, scope, options || {});
-  // Short partial text keeps its words and count, as it may be an address still being typed, and says Enter looks for a name.
+  // Short partial text ("PEPE") is most likely a name: the hint first says what Enter does now. It may still be
+  // an address being typed, so the address length follows on a quieter line, with the count beside it.
   if (result.kind === 'name' && result.partial) {
-    return Object.freeze({ready: true, kind: 'partial', message: PROBLEMS.partial[0], tip: NAME_TIP, progress: Object.freeze({length: result.length, needed: NEEDED.partial})});
+    return Object.freeze({ready: true, kind: 'partial', message: NAME_READY, tip: PROBLEMS.partial[0], progress: Object.freeze({length: result.length, needed: NEEDED.partial})});
   }
   if (result.kind === 'name') return Object.freeze({ready: true, kind: 'name', message: NAME_READY, tip: null, progress: null});
   if (result.ok) return Object.freeze({ready: true, kind: result.kind, message: (result.detected ? READY.detected : READY.chosen)[result.kind], tip: null, progress: null});
@@ -400,8 +399,13 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     // Guidance is optional: if it cannot be worked out the field still searches.
     let hint = null;
     try { hint = error ? null : searchHint(query, scope, searchOptions()); } catch { hint = null; }
-    // Short partial text that Enter would look up as a name still reads as help: its count shows what an address needs.
-    const state = error ? 'error' : !hint ? 'idle' : hint.ready && !hint.progress ? 'ready' : 'help';
+    // Whatever Enter would open reads as ready, short partial text that Enter looks up as a name included; its
+    // count still shows what an address needs.
+    const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
+    // The count measures an address. When the first line is the name search ("PEPE"), the address length is the
+    // quieter second line, so the count ends that line; elsewhere it stands beside the whole hint.
+    const count = hint?.progress ? h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`) : null;
+    const countOnTip = Boolean(count && hint.ready && hint.tip);
     // With nothing typed yet, the help says how to come back to the field from anywhere. Touch screens hide it.
     const tip = state === 'idle' && !query.trim();
     return h('header', {className:'explorer-header',onKeyDown:closeMenu},
@@ -431,10 +435,10 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
             h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
-              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip)),
+              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip,countOnTip&&' ',countOnTip&&count)),
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
-            hint?.progress&&h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`),
+            !countOnTip&&count,
             hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
             tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},

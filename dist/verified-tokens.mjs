@@ -6,16 +6,61 @@
 // and the copy warnings work even in a build without the data file. The owner's list
 // reaches the browser inside this module (OWNER_LIST below); there is no separate read.
 import {fold, FOLD_MAP} from './token-fold.mjs';
+import {CURRENCY_CODES} from './currencies.mjs';
 
 const NETWORKS = Object.freeze(['mainnet', 'testnet']);
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Characters that draw as nothing: Unicode's default-ignorable code points (joiners, direction marks, variation
+// selectors, the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, ...) and the blanks that are not among them:
+// the braille blank, the musical null notehead and the Khitan filler.
+const BLANKS = '\u2800\u{1d159}\u{16fe4}';
+const DRAWS_NOTHING = new RegExp(`[\\p{C}\\p{Default_Ignorable_Code_Point}${BLANKS}]`, 'u');
+// Of those, the ones that change how the character before them draws: the text and emoji variation selectors and the
+// zero-width non-joiner and joiner ("❤️", "1️⃣", "👨‍👩‍👧"). They are kept after a character that is kept, and only there.
+const JOINERS = '\ufe0e\ufe0f\u200c\u200d';
+const SPACES = /[\t-\r\u0085\p{Z}]/gu, SPACE = /[\t-\r\u0085\p{Z}]/u;
+
+/** The text without the characters that draw as nothing, keeping JOINERS right after a kept character other than a space. */
+function withoutHidden(text) {
+  let out = '', last = '';
+  for (const char of text) {
+    if (!DRAWS_NOTHING.test(char) || (JOINERS.includes(char) && last !== '' && !SPACE.test(last))) out += last = char;
+  }
+  return out;
+}
+
 /**
- * What counts as a web address in a list entry's symbol, name or note. The build's check refuses exactly what this
- * matches (so "Dr.Pepe" is refused there too, with a message), and an entry that matches it never takes effect here.
+ * Chain text as it may be shown: line breaks, tabs and other spaces made one space, control characters and
+ * characters that draw as nothing removed (JOINERS only where nothing comes before them), the ends trimmed. ''
+ * when nothing visible is left, or for anything that is not text. A token whose symbol gives '' is shown by its ID.
  */
-export const WEB_ADDRESS = /:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu;
-const CONTROL = /[\p{Cc}\p{Cf}]/u;
+export function shownText(text) {
+  if (typeof text !== 'string') return '';
+  return withoutHidden(text.replace(SPACES, ' ')).replace(/ {2,}/g, ' ').replace(/^ | $/g, '');
+}
+
+/**
+ * What counts as a web address in chain text and in a list entry's symbol, name or note, tested on webForm(text).
+ * The build's check refuses exactly what this matches (so "Dr.Pepe" is refused there too, with a message), and an
+ * entry that matches it never takes effect here.
+ */
+// The second form is an address under a top-level domain in another script; only these, so that "г.Москва" is not one.
+export const WEB_ADDRESS_RULE = /:\/\/|\bwww\.|[\p{L}\p{N}-]\.(?:[a-z]{2,24})(?:[/:?#]|\b)|[\p{L}\p{N}-]\.(?:рф|рус|онлайн|сайт|орг|ком|укр|бел|срб|қаз|中国|中國|公司|网络|网址|在线|みんな|コム|닷컴|भारत)(?![\p{L}\p{N}])/iu;
+// Other ways of writing the dot of an address, once NFKC has made full-width dots, colons and letters plain.
+const WEB_DOTS = /\u3002| ?[[({] *(?:\.|dot) *[\])}] ?/giu;
+// And of writing its colon ("hxxps[:]//").
+const WEB_COLONS = / ?[[({] *: *[\])}] ?/gu;
+/** The text the web-address rule is tested on: shownText, then NFKC, then "。", "[.]", "(.)", "{.}" and "[dot]" read as a dot and "[:]" as a colon. */
+export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOTS, '.').replace(WEB_COLONS, ':');
+/** True when the text holds a web address, however its dots, colons and letters are written. */
+export const hasWebAddress = text => typeof text === 'string' && WEB_ADDRESS_RULE.test(webForm(text));
+/** The web-address test the pages use: WEB_ADDRESS.test(text) is hasWebAddress(text). */
+export const WEB_ADDRESS = Object.freeze({test: hasWebAddress});
+// A list entry's symbol, name or note may not hold what shownText would remove (the build says "a line break, tab or
+// hidden character"); a variation selector or joiner after a character ("Made with ❤️") is allowed.
+const holdsHidden = value => withoutHidden(value) !== value;
 const MAX_LISTED = 500, MAX_HIDDEN = 1000, MAX_NOTE = 140;
 /** Slots after which an archive copy of a row is too old to carry a mark in a list. */
 export const MARK_FRESH_SLOTS = 3600;
@@ -58,7 +103,35 @@ export const MARK_WORDS = Object.freeze(['verifiedbyxeris', 'checkedbyxeris', 'm
 const MARK_FOLDED = MARK_WORDS.map(fold).flatMap(word => [word,
   ...FOLD_MAP.sequences.filter(([from]) => from[1] === word[0]).map(([, to]) => to + word.slice(1))]);
 
+/** A symbol that can stand alone in a sentence: only the letters A-Z and the digits 0-9. */
+const PLAIN_SYMBOL = /^[A-Za-z0-9]+$/;
+/**
+ * The money words a plain symbol could pass for: the codes of src/currencies.mjs, and the letter signs the site's
+ * number formats write for those currencies in its languages and regions (Rs, kr, Ft, lei, L, R, Rp, RM, Tk, Ksh),
+ * upper case. Signs such as $, € and ₹ are not plain, so they need no entry.
+ */
+const MONEY_WORDS = new Set([...CURRENCY_CODES, 'RS', 'KR', 'NKR', 'FT', 'LEI', 'L', 'R', 'RP', 'RM', 'TK', 'KSH']);
+/**
+ * True when a symbol reads as money once shownText and NFKC have cleaned it: its letters and digits alone are one of
+ * MONEY_WORDS ("USD", "eur", "U.S.D", "$USD"), or it holds a money sign ($, €, ₹ ...) and nothing but digits besides
+ * ("$", "€", "$5") or ends with one ("US$", "R$", "HK$"). "$MVMNT", the usual way to write a symbol, does not. The Xeris
+ * list never holds such a symbol, because a token on the list is named without its ID.
+ */
+const readsAsMoney = value => {
+  const text = shownText(value).normalize('NFKC'), letters = text.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+  return MONEY_WORDS.has(letters) || (/\p{Sc}/u.test(text) && (/^\p{N}*$/u.test(letters) || /\p{Sc}$/u.test(text)));
+};
 const textOf = value => typeof value === 'string' ? value : '';
+/**
+ * The folded forms a copy is looked for in: fold(text), and fold(text) with '$' read as 's'. fold() keeps '$' out
+ * of its map, because "$MVMNT" is the usual way to write a symbol, but "xU$DC" is a copy of xUSDC.
+ */
+function copyFolds(value) {
+  const text = textOf(value), plain = fold(text);
+  const dollar = fold(text.normalize('NFKC').replace(/\$/g, 's'));
+  return dollar === plain ? [plain] : [plain, dollar];
+}
+const usesMarkWords = value => copyFolds(value).some(folded => MARK_FOLDED.some(word => folded.includes(word)));
 
 /** For a folded symbol: the network thing of the reserved word it equals, starts with or ends with, longest first; null when none. */
 function reservedHit(folded) {
@@ -82,16 +155,20 @@ function reservedNameHit(folded) {
 }
 
 /** The network thing a symbol and name copy (symbol first), or null. */
-const copyHit = (symbol, name) => reservedHit(fold(textOf(symbol))) ?? reservedNameHit(fold(textOf(name)));
+function copyHit(symbol, name) {
+  for (const folded of copyFolds(symbol)) { const hit = reservedHit(folded); if (hit) return hit; }
+  for (const folded of copyFolds(name)) { const hit = reservedNameHit(folded); if (hit) return hit; }
+  return null;
+}
 
-const fits = (value, min, max) => typeof value === 'string' && !CONTROL.test(value) && !WEB_ADDRESS.test(value) &&
+const fits = (value, min, max) => typeof value === 'string' && !holdsHidden(value) && !hasWebAddress(value) &&
   Array.from(value.trim()).length >= min && Array.from(value.trim()).length <= max;
 
 /** A checked project entry the site can use, or null. The build refuses these cases outright; this only keeps a bad line from taking effect. */
 function checkedEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry) || entry.kind !== 'checked') return null;
   if (typeof entry.token_id !== 'string' || !ID.test(entry.token_id) || NETWORK_IDS.has(entry.token_id)) return null;
-  if (!fits(entry.symbol, 1, 20) || !fits(entry.name, 1, 64)) return null;
+  if (!fits(entry.symbol, 1, 20) || !fits(entry.name, 1, 64) || readsAsMoney(entry.symbol)) return null;
   if (!Number.isInteger(entry.decimals) || entry.decimals < 0 || entry.decimals > 18) return null;
   if (typeof entry.mint_authority !== 'string' || !ID.test(entry.mint_authority)) return null;
   if (typeof entry.added !== 'string' || !DATE.test(entry.added)) return null;
@@ -173,13 +250,33 @@ export function createVerifiedTokens(ownerList = null) {
     return target === 'coin' ? Object.freeze({...native, coin: true}) : entryOf(network, target);
   }
 
+  /**
+   * Where a token not on the list uses the words of a Xeris mark: 'name', 'symbol' or 'description', the first of
+   * these that does; null when none does, and for a token on the list.
+   */
+  function markWordsIn(row, network) {
+    if (!row || typeof row !== 'object' || entryOf(network, row.token_id)) return null;
+    return ['name', 'symbol', 'description'].find(field => usesMarkWords(row[field])) ?? null;
+  }
+
   /** True when a token not on the list uses the words of a Xeris mark in its name, symbol or description. */
-  function markWords(row, network) {
-    if (!row || typeof row !== 'object' || entryOf(network, row.token_id)) return false;
-    return [row.name, row.symbol, row.description].some(value => {
-      const folded = fold(textOf(value));
-      return MARK_FOLDED.some(word => folded.includes(word));
-    });
+  const markWords = (row, network) => markWordsIn(row, network) !== null;
+
+  /**
+   * True when the token's symbol must be followed by its ID wherever the token is named: it is a copy of a network
+   * token (networkLookalikeOf), it uses the words of a Xeris mark, its symbol is not plain (anything but the letters
+   * A-Z and the digits 0-9 once shownText has cleaned it, so an empty symbol, a symbol in any other script and a
+   * symbol with a sign or a space in it), or its symbol is a code or sign the site writes money with ("USD", "EUR",
+   * "$", "€" ...). False for a token on the Xeris list. Callers add their own two cases: a symbol shared with another
+   * token in view, and a hidden token.
+   */
+  function idAfterSymbol(row, network) {
+    known(network);
+    if (!row || typeof row !== 'object') return true;
+    if (entryOf(network, row.token_id)) return false;
+    const symbol = shownText(row.symbol);
+    if (!PLAIN_SYMBOL.test(symbol) || MONEY_WORDS.has(symbol.toUpperCase())) return true;
+    return Boolean(networkLookalikeOf(row, network)) || markWords(row, network);
   }
 
   /** The entries whose folded symbol or name equals the folded search text, in list order. */
@@ -189,8 +286,8 @@ export function createVerifiedTokens(ownerList = null) {
     return listed(network).filter(entry => fold(entry.symbol) === folded || fold(entry.name) === folded);
   }
 
-  return Object.freeze({listed, hidden, markOf, networkLookalikeOf, markWords, listedMatching, entryOf});
+  return Object.freeze({listed, hidden, markOf, networkLookalikeOf, markWords, markWordsIn, idAfterSymbol, listedMatching, entryOf});
 }
 
 const site = createVerifiedTokens(OWNER_LIST);
-export const {listed, hidden, markOf, networkLookalikeOf, markWords, listedMatching, entryOf} = site;
+export const {listed, hidden, markOf, networkLookalikeOf, markWords, markWordsIn, idAfterSymbol, listedMatching, entryOf} = site;
