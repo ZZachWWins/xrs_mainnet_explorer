@@ -501,6 +501,17 @@ test('a row for another ID, unusable decimals and odd supplies are handled as th
   assert.match((await card({success: true, data: [{...BIG, current_supply: '0'}]})).description, /Total supply on 1 December 2026 \(UTC\): none yet\.$/);
 });
 
+test('a symbol that needs the ID says it once in the supply sentence, after the supply and not after the limit', () => {
+  for (const [symbol, shown] of [['MOON 🚀', S('MOON 🚀')], ['USD', S('USD')]]) {
+    const card = tokenPreview({token_id: 'lp_abc_123456', symbol, name: 'Moon', decimals: 9, current_supply: '123456789000000000',
+      max_supply: '1000000000000000000'}, {list: LIST, observedAt: NOW});
+    const supply = card.description.slice(card.description.indexOf('Total supply'));
+    assert.equal(supply, `Total supply on 1 December 2026 (UTC): 123,456,789 ${shown} lp_abc_123456, out of a limit of 1,000,000,000.`, symbol);
+  }
+  const plain = tokenPreview({...BIG, current_supply: '123456789', max_supply: '999999999'}, {list: LIST, observedAt: NOW});
+  assert.match(plain.description, /: 0\.1234 ⁨BIG⁩, out of a limit of 0\.9999 ⁨BIG⁩\.$/);
+});
+
 test('a token the owner hides is never read and never named', async () => {
   const hidden = {token_id: 'hide_me', symbol: 'SEC', name: 'Secret Name', decimals: 6, current_supply: '1'};
   const node = fakeNode({tokens: [hidden]});
@@ -818,8 +829,8 @@ test('the longest possible cards stay within 100 characters of title and 300 of 
   }
   assert.match(cards[0].description, /\. Checked by Xeris\. Total supply on 30 September 2026 \(UTC\): /);
   assert.match(cards[1].title, /^Token ⁨€{19}…⁩ · /);
-  // Where the limit would make the description too long, the limit is left out rather than the whole card.
-  assert.match(cards[1].description, /^Not on the Xeris list\. .*: 18,446,744,073,709,551,615 ⁨€{19}…⁩ y{19}…_7654321\.$/);
+  // A symbol that needs the ID has it once after the supply; the limit is its number alone.
+  assert.match(cards[1].description, /^Not on the Xeris list\. .*: 18,446,744,073,709,551,615 ⁨€{19}…⁩ y{19}…_7654321, out of a limit of 18,446,744,073,709,551,615\.$/);
 });
 
 test('the local preview names a token on the built Xeris list for a preview fetcher only, and reads nothing', async t => {

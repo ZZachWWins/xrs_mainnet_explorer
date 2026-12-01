@@ -292,7 +292,8 @@ export function listedPreview(url, {list} = {}) {
 
 /**
  * The supply sentences a card may end with, longest first: "Total supply on 1 December 2026 (UTC): 1,000 ⁨BIG⁩, out of a
- * limit of 2,000 ⁨BIG⁩.", then the same without the limit. Empty when the supply cannot be said.
+ * limit of 2,000 ⁨BIG⁩." (the limit as its number alone when the symbol needs the token's ID, so the ID is said once),
+ * then the same without the limit. Empty when the supply cannot be said.
  */
 function supplySentences(row, meta, date, list) {
   const current = unitsOf(row.current_supply);
@@ -302,7 +303,9 @@ function supplySentences(row, meta, date, list) {
   if (amount?.kind !== 'tokens') return [];
   const limitUnits = unitsOf(row.max_supply), start = `Total supply on ${date} (UTC): ${amount.text}`;
   const limit = limitUnits === null ? null : tokenAmount(limitUnits, row.token_id, meta, {network: 'mainnet', list});
-  return limit?.kind === 'tokens' ? [`${start}, out of a limit of ${limit.text}.`, `${start}.`] : [`${start}.`];
+  if (limit?.kind !== 'tokens') return [`${start}.`];
+  // A symbol that needs the ID already has it after the supply, so the limit is the bare number.
+  return [`${start}, out of a limit of ${limit.showId ? limit.number : limit.text}.`, `${start}.`];
 }
 const sentences = (...parts) => parts.filter(Boolean).join(' ');
 /** The card with the longest ending that keeps it within the limits, the last resort being no ending at all. */
