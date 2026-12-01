@@ -11,6 +11,7 @@ import {createExplorerAPI} from '../src/explorer-api.mjs';
 import {NETWORKS} from '../src/network.mjs';
 import {fallbackKit} from '../src/experience.mjs';
 import {describeActivity} from '../src/plain.mjs';
+import {setNumberLocale} from '../src/numbers.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async (turns = 12) => { for (let i = 0; i < turns; i++) await tick(); };
@@ -732,6 +733,48 @@ test('a figure cut to 4 decimals keeps the full figure in its title', async () =
     assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+1.2345 SIX');
     const figure = find(cell, n => typeof n.props?.title === 'string' && text(n).includes('1.2345'));
     assert.equal(figure.length, 1); assert.equal(figure[0].props.title, '1.234567');
+  } finally { ui.dispose(); }
+});
+
+test('the full figure in the title is written in the reader’s digits, like the figure beside it', async () => {
+  const tx = archived(1, 990, {type: 'token_transfer', from: OTHER, to: WALLET, amount: '18446744073709551615'});
+  tx.instructions[0].decoded.token_id = 'qa_u64';
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async wanted => new Map(wanted.map(id => [id, {token_id: id, symbol: 'U64', name: 'U64', decimals: 9}]))};
+  setNumberLocale('de');
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient([tx]), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const cell = find(find(await ui.ready(), n => n.type === 'tr')[1], n => n.props?.['data-label'] === 'Amount')[0];
+    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+18.446.744.073,7095 U64');
+    const figure = find(cell, n => typeof n.props?.title === 'string' && text(n).includes('18.446'));
+    assert.equal(figure.length, 1); assert.equal(figure[0].props.title, '18.446.744.073,709551615');
+  } finally { ui.dispose(); setNumberLocale('en-US'); }
+});
+
+test('a right-to-left symbol sits in its own <bdi>, so it cannot move the figure or the ID beside it', async () => {
+  const records = [['t_rtl', 'אבג'], ['t_mix', 'abגד 2']].map(([token], i) => {
+    const tx = archived(i + 1, 990 - i, {type: 'token_transfer', from: OTHER, to: WALLET, amount: '1000000000'});
+    tx.instructions[0].decoded.token_id = token;
+    return tx;
+  });
+  const symbols = {t_rtl: 'אבג', t_mix: 'abגד 2'};
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async wanted => new Map(wanted.map(id => [id, {token_id: id, symbol: symbols[id], name: 'N', decimals: 9}]))};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), archiveClient(records), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.AccountActivity, {address: WALLET});
+  });
+  try {
+    const rows = find(await ui.ready(), n => n.type === 'tr').slice(1);
+    for (const [index, token] of [[0, 't_rtl'], [1, 't_mix']]) {
+      const cell = find(rows[index], n => n.props?.['data-label'] === 'Amount')[0];
+      const isolate = find(cell, n => n.type === 'bdi');
+      assert.equal(isolate.length, 1, token);
+      assert.equal(text(isolate[0]), symbols[token]);
+      // The figure is outside the isolate, and the ID follows it (a symbol in another script is never plain).
+      assert.equal(text(cell).replace(/\s+/g, ' ').trim(), `+1 ${symbols[token]} ${token}`);
+    }
   } finally { ui.dispose(); }
 });
 

@@ -322,7 +322,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   const groupDigits=digits=>String(digits).replace(/\B(?=(\d{3})+(?!\d))/g,',');
   /**
    * A token amount. Written as whole tokens: the figure (its full value in the title when it was cut to 4
-   * decimals), the symbol as a link to the token with the ID in its title and accessible name, the shortened ID
+   * decimals, in the reader's digits like the figure itself), the symbol as a link to the token with the ID in its title and accessible name, the shortened ID
    * after a symbol that could be taken for another token's, and the value in a quiet line when the amount has one.
    * A hidden token's ID stands in place of its symbol. Without the token's symbol and decimals: its raw units,
    * with the token's ID in the quiet line. `stack` puts the quiet lines under the amount (lists).
@@ -343,7 +343,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const worth=value.worth==='xrs'?h(K.Fiat,{raw:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'})
       :value.worth==='usd'?h(K.Fiat,{usdMicros:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'}):null;
     return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},
-      figure([sign+shown(value.number),' ',h('span',{key:'name',translate:'no'},name)],
+      // The symbol is chain text in a <bdi>: a right-to-left or mixed symbol cannot move the figure, the words or the ID.
+      figure([sign+shown(value.number),' ',h('bdi',{key:'name',translate:'no'},name)],
         {className:stack?'activity-amount-xrs':undefined,...(value.cut?{title:shown(value.full)}:{})}),
       value.symbol!==null&&value.showId?quiet('id',value.idText,{translate:'no',title:token}):null,
       worth);
