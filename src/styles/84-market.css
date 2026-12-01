@@ -54,7 +54,7 @@
 .history-view a.market-token-link:hover,.history-view a.market-contract-link:hover{text-decoration:underline}
 .market-row-link{cursor:pointer}
 
-/* A record: the lead box and the facts box side by side, each only as tall as it needs. A token with
+/* A record: the summary box and the facts box side by side, each only as tall as it needs. A token with
    no launch has only a short summary to lead with: it then runs across the page, the facts under it
    in two columns, so no short box stands beside a tall one. */
 .market-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;margin:0 0 32px}

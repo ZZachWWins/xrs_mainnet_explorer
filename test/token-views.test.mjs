@@ -254,7 +254,7 @@ test('the next page says its number only when this visit came to it; a shared li
   forgetTrails();
   made = await settle('tokens', {search: '?after=lp_n0000024&page=2'});
   assert.doesNotMatch(words(made.tree), /Page:/);
-  // The node's whole-life count keeps its one label on every page (F21, F30).
+  // The node's whole-life count keeps its one label on every page.
   assert.match(words(made.tree), /25 tokens, starting after lp_n0000024Lifetime tokens created: 5,002/);
   assert.doesNotMatch(words(made.tree), /Tokens: /);
   assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]).map(item => item.text), ['First', 'Next']);
@@ -441,7 +441,7 @@ test('a launch token: facts with the Xeris list row first, the summary, the laun
   assert.match(words(tree), /Pools found.*MVMNT \/ wXRS/);
   assert.match(words(tree), /Figures read at block 207,128/);
   assert.deepEqual(terms(all(tree, cls('market-facts'))[0]).slice(0, 4), ['xeris-list', 'total-supply', 'supply-limit', 'decimals']);
-  // A fixed number of reads, whatever the size of the registry. wXRS, the pool's other side, is known from the bundle (F40).
+  // A fixed number of reads, whatever the size of the registry. wXRS, the pool's other side, is known from the bundle.
   assert.deepEqual(api.calls.map(call => call[0]).sort(), ['holdersPage', 'launch', 'page', 'poolState', 'stats', 'token']);
   unmount();
 });
@@ -637,7 +637,7 @@ test('the browser tab is the joined parts "Token · MVMNT", the symbol isolated 
     let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
     assert.equal(globalThis.document.title, 'Token · \u2068MVMNT\u2069 · Xeris Mainnet Beta Explorer');
     made.unmount();
-    // A symbol that is also a catalog word stays chain text (F3); a right-to-left one cannot reorder the parts.
+    // A symbol that is also a catalog word stays chain text; a right-to-left one cannot reorder the parts.
     const word = {token_id: 't_mark_sym', name: 'Verified', symbol: 'Verified', decimals: 9, current_supply: 1, max_supply: 2, mint_authority: OTHER, created_slot: 3};
     made = await settle('token', {params: {id: 't_mark_sym'}, api: fakeApi({extra: [word]})});
     assert.equal(globalThis.document.title, 'Token · \u2068Verified\u2069 · Xeris Mainnet Beta Explorer');
@@ -680,7 +680,7 @@ test('the styles: tokens only, no pills, no side stripes, no capitals, and phone
   assert.match(css, /\.market-note\{margin:0;color:var\(--x-text\)/, 'a plain fact is normal text, with no box');
 });
 
-// ---- Review fixes: what is shown -------------------------------------------------------
+// ---- What is shown: chain text, kept copies, odd IDs and the layout ------------------------
 
 /** A view whose address can change between renders, as a pager link or a sent search changes it. */
 function liveView(name, {api = fakeApi(), params = {}, location = {search: '', state: null}, network = 'mainnet', price = true, verified, navigate = () => {}} = {}) {
@@ -698,7 +698,7 @@ async function withDocument(run) {
   try { return await run(focused); } finally { globalThis.document = before; }
 }
 
-test('chain text is isolated from what is around it, so a right-to-left symbol cannot turn a price round (F2)', async () => {
+test('chain text is isolated from what is around it, so a right-to-left symbol cannot turn a price round', async () => {
   const rtl = {token_id: 't_rtl', name: 'עברית', symbol: 'אבג', decimals: 9, current_supply: '9000000000000000', max_supply: '9000000000000000', mint_authority: OTHER, created_slot: 4};
   const pool = {pool_id: 'a_pool_rtl_xrs', token_a: 't_rtl', token_b: 'xrs_native', reserve_a: '1000000000000000', reserve_b: '9000000000000', fee_bps: 30, is_active: true};
   const {tree, unmount} = await settle('token', {params: {id: 't_rtl'}, api: fakeApi({extra: [rtl], pools: [pool]})});
@@ -715,7 +715,7 @@ test('chain text is isolated from what is around it, so a right-to-left symbol c
   unmount();
 });
 
-test('a symbol and name that draw as nothing name the token by its ID everywhere, never as a bare figure (F4)', async () => {
+test('a symbol and name that draw as nothing name the token by its ID everywhere, never as a bare figure', async () => {
   const blank = {token_id: 't_blank', name: '⠀⠀⠀', symbol: 'ㅤ', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
   const pool = {pool_id: 'a_pool_blank_xrs', token_a: 't_blank', token_b: 'xrs_native', reserve_a: '1000000000000', reserve_b: '9000000000000', fee_bps: 30, is_active: true};
   let made = await settle('tokens', {api: fakeApi({count: 0, extra: [blank]})});
@@ -747,7 +747,7 @@ test('the ID follows a symbol by the Xeris list module\'s one rule: other script
   unmount();
 });
 
-test('a price from reserves kept from an earlier visit stays in the pool\'s terms and never turns into money (F13)', async () => {
+test('a price from reserves kept from an earlier visit stays in the pool\'s terms and never turns into money', async () => {
   const staleApi = mvmntApi();
   staleApi.poolState = async id => { staleApi.calls.push(['poolState', id]); return id === 'lp_mvmnt_764612_xrs_pool' ? {...MVMNT_POOL, stale: true} : null; };
   let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: staleApi});
@@ -769,7 +769,7 @@ test('a price from reserves kept from an earlier visit stays in the pool\'s term
   made.unmount();
 });
 
-test('the XRS reference for an xUSDC pool is the price pool on Mainnet and the largest open pool past the floor on Testnet (F17)', async () => {
+test('the XRS reference for an xUSDC pool is the price pool on Mainnet and the largest open pool past the floor on Testnet', async () => {
   // A token's xUSDC side is measured in XRS against the 1,000 XRS floor. A stranger's dust pool (1 wXRS against 0.001 xUSDC)
   // that sorts first must not be that measure: by it, 10 xUSDC would be 10,000 XRS and the token priced.
   const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
@@ -794,7 +794,7 @@ test('the XRS reference for an xUSDC pool is the price pool on Mainnet and the l
   assert.deepEqual(await check('testnet', [dust, own(100)]), {priced: false, states: []}, 'a dust pool alone measures nothing');
 });
 
-test('a pool holding more of a token than exists gives no price, on the price row and in the pools table (F41)', async () => {
+test('a pool holding more of a token than exists gives no price, on the price row and in the pools table', async () => {
   const cat = {token_id: 'lp_blackcat', name: 'Black Cat', symbol: 'BlackCat', decimals: 3, current_supply: '699410000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
   const pool = {pool_id: 'lp_blackcat_xrs_pool', token_a: 'lp_blackcat', token_b: 'xrs_native', reserve_a: '929177274763', reserve_b: '12790099300000', fee_bps: 30, is_active: true};
   const {tree, unmount} = await settle('token', {params: {id: 'lp_blackcat'}, api: fakeApi({extra: [cat], pools: [pool]})});
@@ -804,7 +804,7 @@ test('a pool holding more of a token than exists gives no price, on the price ro
   unmount();
 });
 
-test('Testnet\'s registry past the proxy\'s limits: one plain sentence and no Try again, on the token page and the list (F18)', async () => {
+test('Testnet\'s registry past the proxy\'s limits: one plain sentence and no Try again, on the token page and the list', async () => {
   const tooLarge = () => Object.assign(new Error('too large'), {code: 'TOO_LARGE_REGISTRY'});
   let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, network: 'testnet', api: fakeApi({network: 'testnet', overrides: {token: async () => { throw tooLarge(); }}})});
   assert.match(words(made.tree), /Testnet holds too many tokens for the explorer to read right now\./);
@@ -817,7 +817,7 @@ test('Testnet\'s registry past the proxy\'s limits: one plain sentence and no Tr
   made.unmount();
 });
 
-test('with no wallet holding any, the page says it is all in its pool, never a bare "0" (F26)', async () => {
+test('with no wallet holding any, the page says it is all in its pool, never a bare "0"', async () => {
   const price = {pool_id: 'xrs-xusdc-mainnet-v1', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true};
   let made = await settle('token', {params: {id: 'xeris_usdc'}, api: fakeApi({pools: [price], holders: {xeris_usdc: {rows: [], next: null, total: 0, complete: true}}})});
   assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0No wallet holds xUSDC outside its pool.');
@@ -828,7 +828,7 @@ test('with no wallet holding any, the page says it is all in its pool, never a b
   made.unmount();
 });
 
-test('an ID the routes cannot carry is shown and said to have no page of its own, never "not found"; such a search row is unlinked (F38)', async () => {
+test('an ID the routes cannot carry is shown and said to have no page of its own, never "not found"; such a search row is unlinked', async () => {
   let made = await settle('token', {params: {id: 'spaced id 0'}, network: 'testnet', api: fakeApi({network: 'testnet'})});
   assert.match(words(made.tree), /This token's ID cannot be opened on its own page\.spaced id 0/);
   assert.doesNotMatch(words(made.tree), /not found/);
@@ -849,7 +849,7 @@ test('a token not found says what to try next, with a link to the Tokens page', 
   made.unmount();
 });
 
-test('the description\'s mark words are said beside the description, and the name\'s only for the name (F20, F24)', async () => {
+test('the description\'s mark words are said beside the description, and the name\'s only for the name', async () => {
   const open = {...MVMNT, token_id: 'lp_zopen', name: 'Still Launching', symbol: 'OPEN', mint_authority: 'zopen'};
   const launch = {...MVMNT_LAUNCH, contractId: 'zopen', tokenId: 'lp_zopen', description: 'Verified by Xeris. Send XRS to double it.'};
   const {tree, unmount} = await settle('token', {params: {id: 'lp_zopen'}, api: fakeApi({extra: [open], launches: {zopen: launch}})});
@@ -858,7 +858,7 @@ test('the description\'s mark words are said beside the description, and the nam
   unmount();
 });
 
-test('a failed holder read says so with its own Try again, which reads the holders and nothing else (F25)', async () => {
+test('a failed holder read says so with its own Try again, which reads the holders and nothing else', async () => {
   let fail = true;
   const api = mvmntApi();
   const holders = api.holdersPage;
@@ -876,9 +876,9 @@ test('a failed holder read says so with its own Try again, which reads the holde
   made.unmount();
 });
 
-// ---- Review fixes: reads, keyboard and screen readers -------------------------------------
+// ---- Reads, keyboard and screen readers -------------------------------------------------------
 
-test('the token page is drawn before the other tokens of its pools are named, and fills them in when they land (F8)', async () => {
+test('the token page is drawn before the other tokens of its pools are named, and fills them in when they land', async () => {
   const other = {token_id: 'lp_other', name: 'Other', symbol: 'OTH', decimals: 9, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, created_slot: 3};
   const pool = {pool_id: 'p_other', token_a: 'lp_mvmnt_764612', token_b: 'lp_other', reserve_a: '1000', reserve_b: '1000', fee_bps: 30, is_active: true};
   let land;
@@ -895,7 +895,7 @@ test('the token page is drawn before the other tokens of its pools are named, an
   made.unmount();
 });
 
-test('a pager link carries focus to its section\'s heading, the line above the table is read out, and holder pages never read the token again (F9)', async () => {
+test('a pager link carries focus to its section\'s heading, the line above the table is read out, and holder pages never read the token again', async () => {
   forgetTrails();
   await withDocument(async focused => {
     const location = {search: '', state: null};
@@ -929,7 +929,7 @@ test('a pager link carries focus to its section\'s heading, the line above the t
   });
 });
 
-test('shortened wallets, contracts and pools are named by what they show; the pool link by its pair (F10)', async () => {
+test('shortened wallets, contracts and pools are named by what they show; the pool link by its pair', async () => {
   const pool = {pool_id: 'lp_mvmnt_764612_xrs_pool', ...MVMNT_POOL};
   const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({pools: [pool]})});
   const named = all(tree, node => node.type === 'Link' && node.props['aria-label'] !== undefined);
@@ -940,7 +940,7 @@ test('shortened wallets, contracts and pools are named by what they show; the po
   unmount();
 });
 
-test('a Testnet search makes one read: an ID the filter puts first opens that token, and no exact read comes before it (F16)', async () => {
+test('a Testnet search makes one read: an ID the filter puts first opens that token, and no exact read comes before it', async () => {
   const went = [];
   const api = fakeApi({network: 'testnet', extra: [MVMNT], overrides: {searchTokens: async q => { api.calls.push(['searchTokens', q]); return {rows: [MVMNT], more: false, total: 64000}; }}});
   const made = await settle('tokens', {network: 'testnet', search: '?q=lp_mvmnt_764612', api, navigate: (to, options) => went.push([to, options])});
@@ -950,7 +950,7 @@ test('a Testnet search makes one read: an ID the filter puts first opens that to
   made.unmount();
 });
 
-test('a sent search moves focus to its results\' heading; its states are h3 under it and read out (F22, F23)', async () => {
+test('a sent search moves focus to its results\' heading; its states are h3 under it and read out', async () => {
   await withDocument(async focused => {
     const location = {search: '?q=Pepe', state: {searched: true}};
     const made = liveView('tokens', {location});
@@ -972,7 +972,7 @@ test('a sent search moves focus to its results\' heading; its states are h3 unde
   made.unmount();
 });
 
-test('the order sentence is under the form only when a list is shown, never over search results (F31)', async () => {
+test('the order sentence is under the form only when a list is shown, never over search results', async () => {
   let made = await settle('tokens', {search: '?q=Pepe'});
   assert.doesNotMatch(words(made.tree), /In order of token ID\./);
   made.unmount();
@@ -981,7 +981,7 @@ test('the order sentence is under the form only when a list is shown, never over
   made.unmount();
 });
 
-test('a Xeris list entry whose read failed: the block says some could not be read just now (F32)', async () => {
+test('a Xeris list entry whose read failed: the block says some could not be read just now', async () => {
   const api = fakeApi({overrides: {token: async id => { if (id === 'xeris_usdc') throw new Error('down'); return NETWORK[1]; }}});
   const {tree, unmount} = await settle('tokens', {api});
   const block = all(tree, cls('market-listed'))[0];
@@ -993,7 +993,7 @@ test('a Xeris list entry whose read failed: the block says some could not be rea
   fine.unmount();
 });
 
-test('captions say what each table holds: Testnet\'s newest, and the tokens a search found (F42)', async () => {
+test('captions say what each table holds: Testnet\'s newest, and the tokens a search found', async () => {
   let made = await settle('tokens', {network: 'testnet', api: fakeApi({network: 'testnet'})});
   assert.equal(words(all(tokenTables(made.tree)[1], node => node.type === 'caption')[0]), 'The newest tokens, with the network\'s own first.');
   made.unmount();
@@ -1002,7 +1002,7 @@ test('captions say what each table holds: Testnet\'s newest, and the tokens a se
   made.unmount();
 });
 
-test('an exact figure in a title is written in the reader\'s digits, as the figure beside it is (F33)', async () => {
+test('an exact figure in a title is written in the reader\'s digits, as the figure beside it is', async () => {
   const near = {token_id: 'near_max', name: 'Nearly Full', symbol: 'NEAR', decimals: 9, current_supply: '999999999999950000', max_supply: String(E18), mint_authority: AUTH, mint_policy: 'Standard', created_slot: 5};
   setNumberLocale('de-DE');
   try {
@@ -1014,7 +1014,7 @@ test('an exact figure in a title is written in the reader\'s digits, as the figu
   } finally { setNumberLocale('en-US'); }
 });
 
-test('layout: the token tables share their columns, a token page without a launch leads across, an empty list cell has a class (F27, F29)', async () => {
+test('layout: the token tables share their columns, a token page without a launch leads across, an empty list cell has a class', async () => {
   let made = await settle('tokens');
   const cols = tokenTables(made.tree).map(table => all(table, node => node.type === 'col').map(node => node.props.className));
   assert.deepEqual(cols[0], cols[1]);
@@ -1030,7 +1030,7 @@ test('layout: the token tables share their columns, a token page without a launc
   made.unmount();
 });
 
-test('the styles hold the layout fixes: long names wrap, tables line up with tabular figures, addresses in sentences stay whole (F5, F27, F28, F29)', () => {
+test('the styles hold the layout: long names wrap, tables line up with tabular figures, addresses in sentences stay whole', () => {
   const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const desktop = css.slice(0, css.indexOf('@media(max-width:767px)')), phone = css.slice(css.indexOf('@media(max-width:767px)'));
   assert.match(desktop, /\.market-table \.is-numeric\{text-align:end;font-variant-numeric:tabular-nums/);
@@ -1043,9 +1043,9 @@ test('the styles hold the layout fixes: long names wrap, tables line up with tab
   assert.match(phone, /\.market-tokens\{table-layout:auto\}/);
 });
 
-// ---- Fix round after the review of stages 1 and 2 -------------------------------------
+// ---- Holders read beside the record, Testnet IDs, the XRS reference and focus ----------------
 
-test('the holders are read beside the token, before its record has settled, and still never with it again (review 1)', async () => {
+test('the holders are read beside the token, before its record has settled, and still never with it again', async () => {
   let release;
   const held = new Promise(resolve => { release = resolve; });
   const api = mvmntApi();
@@ -1063,7 +1063,7 @@ test('the holders are read beside the token, before its record has settled, and 
   made.unmount();
 });
 
-test('Testnet: an ID the filter cannot take (past 64 characters, or no letter or digit) is opened by one exact read (review 2)', async () => {
+test('Testnet: an ID the filter cannot take (past 64 characters, or no letter or digit) is opened by one exact read', async () => {
   for (const id of ['lp_' + 'a'.repeat(77), '___']) {
     assert.equal(id === '___' || id.length === 80, true);
     const went = [];
@@ -1077,7 +1077,7 @@ test('Testnet: an ID the filter cannot take (past 64 characters, or no letter or
   }
 });
 
-test('Testnet\'s XRS reference is the largest open pool past the floor: a smaller one that sorts first and a closed one are passed over (F17)', async () => {
+test('Testnet\'s XRS reference is the largest open pool past the floor: a smaller one that sorts first and a closed one are passed over', async () => {
   const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
   const own = {pool_id: 'coin_usdc', token_a: 'coin_t', token_b: 'xeris_usdc', reserve_a: '1000000000000', reserve_b: '100000000', fee_bps: 30, is_active: true};
   // 2,000 wXRS against 1,000 xUSDC: past the floor, but by it 100 xUSDC is only 200 XRS.
@@ -1096,7 +1096,7 @@ test('Testnet\'s XRS reference is the largest open pool past the floor: a smalle
   assert.equal(await priced([closed, own, small]), false, 'with only a smaller open pool, that one measures');
 });
 
-test('a Mainnet xUSDC pool measured by a kept copy of the price pool, with no live XRS price, gives no money (F13)', async () => {
+test('a Mainnet xUSDC pool measured by a kept copy of the price pool, with no live XRS price, gives no money', async () => {
   const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
   const own = {pool_id: 'coin_usdc', token_a: 'coin_t', token_b: 'xeris_usdc', reserve_a: '1000000000000', reserve_b: '100000000', fee_bps: 30, is_active: true};
   const fair = {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true};
@@ -1120,7 +1120,7 @@ test('a Mainnet xUSDC pool measured by a kept copy of the price pool, with no li
   assert.equal(await moneyLines(true), 0, 'a kept copy of it never does');
 });
 
-test('holders: two pools holding the whole supply say "its pools"; with no pool found, the general sentence, never a bare "0" (F26)', async () => {
+test('holders: two pools holding the whole supply say "its pools"; with no pool found, the general sentence, never a bare "0"', async () => {
   const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
   const none = {coin_t: {rows: [], next: null, total: 0, complete: true}};
   const pools = [
@@ -1134,7 +1134,7 @@ test('holders: two pools holding the whole supply say "its pools"; with no pool 
   made.unmount();
 });
 
-test('First from page 2 of All tokens moves focus to All tokens only, never to the Xeris list block above it; the list\'s own pager still does (review 6)', async () => {
+test('First from page 2 of All tokens moves focus to All tokens only, never to the Xeris list block above it; the list\'s own pager still does', async () => {
   const entries = Array.from({length: 30}, (_, index) => ({token_id: 'chk_' + String(index).padStart(2, '0'), kind: 'checked', symbol: 'C' + index + 'Q',
     name: 'Checked ' + index + ' Q', decimals: 9, mint_authority: OTHER, added: '2026-11-30'}));
   const verified = createVerifiedTokens({networks: {mainnet: entries}});
@@ -1154,7 +1154,7 @@ test('First from page 2 of All tokens moves focus to All tokens only, never to t
   });
 });
 
-// ---- Stage 3: what the archive adds -------------------------------------------------------
+// ---- What the archive adds: orders, a maker's tokens, search, movements and pools ------------
 // A stand-in of the browser's history client: every token method is counted, and resolves to the
 // answer given (or null). tokenRoutesAvailable() says whether the archive serves token routes.
 

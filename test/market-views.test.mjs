@@ -503,7 +503,7 @@ test('the build publishes the page module without preloading it and routes the f
   assert.ok(styles.indexOf('.market-card') > 0 && styles.indexOf('.market-card') < styles.lastIndexOf('.name-tag{padding:0'));
 });
 
-// ---- Review fixes -------------------------------------------------------------------------
+// ---- Drawn before named, owners, and one price writer ----------------------------------------
 
 const LAUNCH_POOLS = Array.from({length: 25}, (_, index) => {
   const id = 'lp_m' + String(index).padStart(4, '0');
@@ -511,7 +511,7 @@ const LAUNCH_POOLS = Array.from({length: 25}, (_, index) => {
 });
 const LAUNCH_TOKENS = LAUNCH_POOLS.map(pool => ({token_id: pool.token_a, symbol: 'M' + pool.token_a.slice(-4), name: 'Moon ' + pool.token_a.slice(-4), decimals: 9}));
 
-test('Pools are drawn as soon as the page of pools arrives, and the symbols fill in after one read; the network\'s own need none (F7, F8, F15, F40)', async () => {
+test('Pools are drawn as soon as the page of pools arrives, and the symbols fill in after one read; the network\'s own need none', async () => {
   let land;
   const metas = [];
   const api = fakeApi({page: kind => Promise.resolve(pageOf(kind === 'pools' ? [...POOLS, ...LAUNCH_POOLS] : [])),
@@ -534,7 +534,7 @@ test('Pools are drawn as soon as the page of pools arrives, and the symbols fill
   made.unmount();
 });
 
-test('Contracts are drawn before their pools are named, with one read of symbols and none one by one (F7, F8)', async () => {
+test('Contracts are drawn before their pools are named, with one read of symbols and none one by one', async () => {
   const contracts = LAUNCH_POOLS.map(pool => ({contract_id: pool.pool_id, created_slot: 9, is_active: true, owner: '__launchpad_pool__', type: 'Swap'}));
   let land;
   const api = fakeApi({page: kind => Promise.resolve(pageOf(kind === 'pools' ? LAUNCH_POOLS : contracts)),
@@ -551,7 +551,7 @@ test('Contracts are drawn before their pools are named, with one read of symbols
   made.unmount();
 });
 
-test('a launch pool\'s owner is the launchpad, never a wallet link; any other name that is not an address is written out unlinked (F11)', async () => {
+test('a launch pool\'s owner is the launchpad, never a wallet link; any other name that is not an address is written out unlinked', async () => {
   const contracts = [{contract_id: 'lp_zbig_aaaaaa_xrs_pool', created_slot: 9, is_active: true, owner: '__launchpad_pool__', type: 'Swap'},
     {contract_id: 'odd_owner', created_slot: 9, is_active: true, owner: 'some_module', type: 'Escrow'}, ...CONTRACTS];
   const {tree, unmount} = await settle('contracts', {api: fakeApi({page: kind => Promise.resolve(pageOf(kind === 'contracts' ? contracts : []))})});
@@ -564,7 +564,7 @@ test('a launch pool\'s owner is the launchpad, never a wallet link; any other na
   unmount();
 });
 
-test('a pool\'s price is written by the one writer, the same on its page as on its token\'s page and in the Pools list (F35)', async () => {
+test('a pool\'s price is written by the one writer, the same on its page as on its token\'s page and in the Pools list', async () => {
   // One NINE (9 decimals) for one wXRS: the token page writes "1"; the pool page wrote "1.0000" before.
   const nine = {token_id: 'qa_nines', symbol: 'NINE', name: 'Nines', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OWNER, created_slot: 9};
   const state = {fee_bps: 30, reserve_a: '1000000000000', reserve_b: '1000000000000', token_a: 'qa_nines', token_b: 'xrs_native'};
@@ -577,7 +577,7 @@ test('a pool\'s price is written by the one writer, the same on its page as on i
   unmount();
 });
 
-test('a pool\'s own page isolates each symbol of its price, so one written right to left cannot reorder it (F2)', async () => {
+test('a pool\'s own page isolates each symbol of its price, so one written right to left cannot reorder it', async () => {
   const rtl = {token_id: 't_rtl', symbol: 'אבג', name: 'עברית', decimals: 9, current_supply: '9000000000000000', max_supply: '9000000000000000', mint_authority: OWNER, created_slot: 9};
   const state = {fee_bps: 30, reserve_a: '1000000000000000', reserve_b: '9000000000000', token_a: 't_rtl', token_b: 'xrs_native'};
   const pool = {contract_id: 'a_pool_rtl_xrs', contract_type: 'swap', created_slot: 9, is_active: true, owner: OWNER, state, params: state};
@@ -596,7 +596,7 @@ test('a pool\'s token links are named by the symbol they show, never by the bare
   unmount();
 });
 
-// ---- Any pool's past prices, rebuilt by the archive (stage 3) --------------------------
+// ---- Any pool's past prices, rebuilt by the archive ------------------------------------------
 
 const archivePool = ({result, open = true}) => {
   const asked = [], imported = [];

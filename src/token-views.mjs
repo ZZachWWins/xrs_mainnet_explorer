@@ -28,7 +28,7 @@ export const PAGE_SIZE = 25;
 const U64_MAX = 18_446_744_073_709_551_615n;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const QUOTE_SYMBOLS = Object.freeze({[XRS_TOKEN]: 'wXRS', [USDC_TOKEN]: 'xUSDC'});
-// What a chain text may hold at most, as the design fixes it.
+// What a chain text may hold at most: a symbol, a name, an issuing rule, a description, and an ID shown whole.
 const SYMBOL_MAX = 20, NAME_MAX = 64, POLICY_MAX = 32, DESCRIPTION_MAX = 280, ID_SHOWN_MAX = 28;
 // Pages of the Xeris list shown on /tokens?show=list, and the network's own tokens' Xeris list words.
 const MARK_TEXT = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
@@ -68,7 +68,7 @@ export const TOKEN_TEXT = Object.freeze([
   'Find a token', 'Holders could not be loaded. The network could not be reached.', 'Tokens sitting in a pool are not counted as held by a wallet.',
   'This token\'s description uses the words of a Xeris mark. It is not on the Xeris list.',
   ...Object.values(NO_PRICE_TEXT), SOME_POOLS_CHECKED,
-  // Stage 3: what the archive adds.
+  // What the archive adds: orders, movements, counts and the whole list of pools.
   'Order', 'Most receiving wallets', 'Newest first', 'In order of token ID', 'Lifetime receiving wallets', 'Lifetime issued', 'Pools',
   'Movements', 'When', 'What', 'Amount', 'From', 'To', 'Result', 'Issued', 'Sent', 'Burned', 'Confirmed', 'Failed', 'Not known yet',
   'Movements are still being counted', 'Movement pages', 'Movements, 25 per page', 'Tokens are still being counted',
