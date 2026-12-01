@@ -544,7 +544,8 @@ export function createTokenViews(React, tools = {}) {
     const pages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE)), at = Math.min(Math.max(1, pageNumber), pages);
     const shown = all ? entries.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE) : entries.slice(0, PAGE_SIZE);
     const [state, retry] = useRead(() => readListed(shown), 'listed:' + network + ':' + shown.map(entry => entry.token_id).join(','));
-    useFocusAfter('market-listed-title', state.status !== 'loading', at);
+    // Only the whole list's own pager moves focus here; the block above All tokens leaves it to All tokens' pager.
+    useFocusAfter('market-listed-title', all && state.status !== 'loading', at);
     const more = !all && entries.length > PAGE_SIZE;
     return h('section', {className: 'market-section market-listed', 'aria-labelledby': 'market-listed-title'},
       h('h2', {className: 'market-section-title', id: 'market-listed-title', tabIndex: -1}, term('xeris-list', 'Tokens on the Xeris list')),

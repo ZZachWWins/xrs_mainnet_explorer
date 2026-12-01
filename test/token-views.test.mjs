@@ -1131,3 +1131,23 @@ test('holders: two pools holding the whole supply say "its pools"; with no pool 
   assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0Tokens sitting in a pool are not counted as held by a wallet.');
   made.unmount();
 });
+
+test('First from page 2 of All tokens moves focus to All tokens only, never to the Xeris list block above it; the list\'s own pager still does (review 6)', async () => {
+  const entries = Array.from({length: 30}, (_, index) => ({token_id: 'chk_' + String(index).padStart(2, '0'), kind: 'checked', symbol: 'C' + index + 'Q',
+    name: 'Checked ' + index + ' Q', decimals: 9, mint_authority: OTHER, added: '2026-11-30'}));
+  const verified = createVerifiedTokens({networks: {mainnet: entries}});
+  const extra = entries.map(entry => ({token_id: entry.token_id, name: entry.name, symbol: entry.symbol, decimals: 9, current_supply: 1, max_supply: 1,
+    mint_authority: OTHER, created_slot: 3}));
+  await withDocument(async focused => {
+    const made = liveView('tokens', {api: fakeApi({count: 1, extra}), verified, location: {search: '', state: {pager: true}}});
+    await made.settle();
+    assert.deepEqual(focused.map(item => item[0]), ['market-all-title']);
+    made.unmount();
+  });
+  await withDocument(async focused => {
+    const made = liveView('tokens', {api: fakeApi({count: 1, extra}), verified, location: {search: '?show=list&page=2', state: {pager: true}}});
+    await made.settle();
+    assert.deepEqual(focused.map(item => item[0]), ['market-listed-title']);
+    made.unmount();
+  });
+});
