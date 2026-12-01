@@ -18,14 +18,34 @@
 .market-status.is-inactive{color:var(--x-text-dim)}
 
 /* Lists: the shared table, numbers to the right, the first cell names the row. */
-.market-table .is-numeric{text-align:end}
+.market-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+/* Token tables share one set of column widths, so two stacked on one page line up, and a long name wraps
+   inside its column instead of pushing the figures out of view. */
+.market-tokens{table-layout:fixed;width:100%}
+.market-col-token{width:28%}
+.market-col-list{width:18%}
+.market-col-id{width:22%}
+.market-col-supply{width:17%}
+.market-col-created{width:15%}
+.market-tokens.has-added .market-col-token{width:24%}
+.market-tokens.has-added .market-col-id{width:19%}
+.market-tokens.has-added .market-col-added{width:12%}
+.market-tokens.has-added .market-col-created{width:10%}
+.market-table .market-token-cell{max-width:22rem}
+.market-tokens td,.market-tokens th{white-space:normal}
+.market-token-cell .market-quiet,.market-token-cell .market-token-name,.market-token-cell .market-not{overflow-wrap:anywhere}
 .history-view a.market-token-link,.history-view a.market-contract-link{font-weight:600;text-decoration:none}
 .history-view a.market-token-link{font-size:16px}
 .history-view a.market-token-link:hover,.history-view a.market-contract-link:hover{text-decoration:underline}
 .market-row-link{cursor:pointer}
 
-/* A record: the lead box and the facts box side by side, each only as tall as it needs. */
+/* A record: the lead box and the facts box side by side, each only as tall as it needs. A token with
+   no launch has only a short summary to lead with: it then runs across the page, the facts under it
+   in two columns, so no short box stands beside a tall one. */
 .market-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;margin:0 0 32px}
+.market-cards.is-single{grid-template-columns:minmax(0,1fr)}
+.market-cards.is-single .market-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:48px}
+.market-cards.is-single .market-fact:nth-child(2){padding-top:0;border-top:0}
 .market-card{box-sizing:border-box;min-width:0;padding:24px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .history-view .market-label{margin:0 0 8px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none}
 .market-figure{margin:0;color:var(--x-text);font:700 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
@@ -121,6 +141,8 @@
 .market-note{margin:0;color:var(--x-text);font:400 15px/1.6 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
 .market-summary-text{margin:0;color:var(--x-text);font:400 17px/1.7 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
 .market-summary-text .market-amount{white-space:normal}
+/* A shortened wallet or contract is one short unit: it never breaks across two lines. */
+.market-summary-text .market-address,.market-launch .market-address{white-space:nowrap}
 .market-strong{font-weight:700}
 .market-quiet-line{margin:12px 0 0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
 .market-quiet-inline{color:var(--x-text-dim);font-weight:400}
@@ -165,6 +187,11 @@
   .market-form select{width:100%;min-width:0}
   .history-view .market-form-send{width:100%}
   .market-table .market-list-cell:empty{display:none}
+  /* The site's phone cards set every cell to show (#root ...), so the empty cell is left out with the same weight. */
+  .market-table td.market-list-cell.is-empty{display:none!important}
+  .market-tokens{table-layout:auto}
+  .market-cards.is-single .market-facts{display:block}
+  .market-cards.is-single .market-fact:nth-child(2){padding-top:14px;border-top:1px solid var(--x-border-soft)}
   .market-summary-text{font-size:16px}
   .market-column{gap:16px}
   .market-id-row{justify-content:flex-start}
