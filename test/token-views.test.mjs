@@ -431,7 +431,7 @@ test('a launch token: facts with the Xeris list row first, the summary, the laun
   assert.equal(words(all(tree, cls('market-summary-text'))[0]), 'MVMNT was made through launch contract mvmnt_764612, started by wallet ' + shortIdentifier(CREATOR) +
     ', in block 1,615,803. Total supply now: 1,000,000,000 MVMNT, out of a limit of 1,000,000,000 MVMNT. Total supply has reached the limit.');
   const launch = words(all(tree, cls('market-launch'))[0]);
-  assert.match(launch, /Started by wallet .*Launch contract: mvmnt_764612Raised so far: 321,212\.1 XRSGoal before it moves to a pool: 10,000 XRSLeft for sale: 0 MVMNTTrades during the launch: 1The launch has finished\. It now trades in the pool lp_mvmnt_764612_xrs_pool\./);
+  assert.match(launch, /Started by wallet .*Launch contract: mvmnt_764612Raised: 321,212\.1 XRSGoal before it moves to a pool: 10,000 XRSLeft for sale: 0 MVMNTTrades during the launch: 1The launch has finished\. It now trades in the pool lp_mvmnt_764612_xrs_pool\./);
   assert.match(launch, /What the maker wroteMoves\. Visit mvmnt\.example for more\.This token's description contains a web address\./);
   assert.equal(all(tree, cls('market-description'))[0].props.translate, 'no');
   assert.equal(links(all(tree, cls('market-wrote'))[0]).length, 0, 'never a link from a description');
@@ -584,7 +584,8 @@ test('supply close to the limit is rounded down; zero supply says none exists ye
   const open = {...MVMNT, token_id: 'lp_zopen', mint_authority: 'zopen', current_supply: '0'};
   made = await settle('token', {params: {id: 'lp_zopen'}, api: fakeApi({extra: [open], launches: {zopen: {...MVMNT_LAUNCH, contractId: 'zopen', tokenId: 'lp_zopen', finished: false, poolId: null, description: ''}}})});
   assert.match(words(all(made.tree, cls('market-summary-text'))[0]), /None exists yet\. Launch contract zopen holds the right to issue more\./);
-  assert.match(words(all(made.tree, cls('market-launch'))[0]), /The launch is still open\./);
+  assert.match(words(all(made.tree, cls('market-launch'))[0]), /Raised so far: 321,212\.1 XRS.*The launch is still open\./);
+  assert.doesNotMatch(words(all(made.tree, cls('market-launch'))[0]), /Raised: /);
   assert.doesNotMatch(words(made.tree), /What the maker wrote/);
   assert.match(all(made.tree, cls('market-fact')).map(words)[1], /Total supplyNone yet/);
   made.unmount();

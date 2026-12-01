@@ -1818,7 +1818,7 @@ export function createTokenViews(React, tools = {}) {
       tokenLine && tokenName ? h('li', {key: 'token'}, translated('Token: {token}', {token: tokenName})) : null,
       launch.creator ? h('li', {key: 'starter'}, translated('Started by wallet {wallet}', {wallet: h('span', {className: 'market-owner'}, walletLink(launch.creator), nameTag(launch.creator))})) : null,
       selfContract ? null : h('li', {key: 'contract'}, translated('Launch contract: {contract}', {contract: contractLink(launch.contractId)})),
-      launch.raised !== null ? h('li', {key: 'raised'}, `Raised so far: ${xrs('raised')} XRS`) : null,
+      launch.raised !== null ? h('li', {key: 'raised'}, launch.finished === true ? `Raised: ${xrs('raised')} XRS` : `Raised so far: ${xrs('raised')} XRS`) : null,
       launch.goal !== null ? h('li', {key: 'goal'}, `Goal before it moves to a pool: ${xrs('goal')} XRS`, hint('launch-goal')) : null,
       launch.left !== null && decimals !== null ? h('li', {key: 'left'}, translated('Left for sale: {amount}', {amount: amount(launch.left, decimals, units)})) : null,
       Number.isSafeInteger(launch.trades) ? h('li', {key: 'trades'}, `Trades during the launch: ${count(launch.trades)}`) : null,
