@@ -744,3 +744,13 @@ test('the XRS / xUSDC pool keeps its recorded history and never asks the archive
   assert.doesNotMatch(words(tree), /Rebuilt from/);
   unmount();
 });
+
+test('a chart\'s range buttons keep to their box on a 320-wide phone: the group never passes the box and each button gives up space down to 44px', () => {
+  const css = readFileSync(new URL('../src/styles/80-charts.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors]) => selectors.split(',').map(item => item.trim()).includes(selector)).map(([, , body]) => body).join(';');
+  assert.match(rule('.chart-ranges'), /max-width:100%/);
+  assert.match(rule('.chart-ranges'), /min-width:0/);
+  assert.match(rule('.chart-frame .chart-range'), /flex:0 1 auto/);
+  assert.match(rule('.chart-frame .chart-range'), /min-width:44px/);
+  assert.match(css, /@media\(max-width:359px\)\{\s*\.chart-frame \.chart-range\{padding-inline:8px\}/);
+});
