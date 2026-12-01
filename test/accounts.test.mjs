@@ -54,6 +54,9 @@ test('default order is oldest recorded activity regardless of balances; unknown 
 });
 test('age metadata must bind to mainnet coverage and preserves missing dates honestly',()=>{
   assert.equal(validateAccountAges(ages).data[1].first_seen_slot,32924);
+  // The archive's mark that the list is behind the chain is kept, so a view can tell an old list from a current one.
+  assert.equal(validateAccountAges(ages).stale,false);
+  assert.equal(validateAccountAges({...ages,coverage:{...ages.coverage,stale:true}}).stale,true);
   assert.match(accountFirstSeen(ages.data[0]),/2026.*UTC$/);
   assert.equal(accountFirstSeen(null),'Unavailable');
   const withoutDate={...ages.data[0],first_seen_timestamp_ms:null};

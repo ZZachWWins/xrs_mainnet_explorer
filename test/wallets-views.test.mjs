@@ -210,6 +210,16 @@ test('a wallet missing from a cut-short list of first dates keeps a plain dash, 
   ui.unmount();
 });
 
+test('a wallet missing from a whole list the archive marks stale keeps a plain dash, since it may be newer than the list', async () => {
+  const ages = {data: [{address: C, first_seen_slot: 5, first_seen_timestamp_ms: T0 - 86_400_000}], basis: 'earliest_indexed_activity', truncated: false, stale: true};
+  const ui = page({api: {accountAges: async () => ages}});
+  const tree = await ui.settled();
+  const byAddress = new Map(rowsOf(tree).map(row => [all(row, node => node.type === 'Link')[0].props.to.slice(9), row]));
+  const missing = all(cell(byAddress.get(V), 'First recorded'), node => node.props?.className === 'wallets-missing')[0];
+  assert.equal(words(missing), '—Not available right now'); assert.equal(missing.props.title, undefined);
+  ui.unmount();
+});
+
 test('Testnet has no value column, and the kit without money shows a dash in it on Mainnet', async () => {
   const testnet = page({network: 'testnet'});
   let tree = await testnet.settled();

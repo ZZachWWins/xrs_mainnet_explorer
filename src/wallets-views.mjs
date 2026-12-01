@@ -249,7 +249,7 @@ export function createWalletsViews(React, tools = {}) {
     return [state, () => setRetry(value => value + 1)];
   }
   // When each wallet was first recorded, where the Mainnet archive answers. Without it the column is not drawn.
-  // A list the archive gave whole is kept in `wholeAges`: only then does a wallet missing from it have no recorded transaction.
+  // A list the archive gave whole and current is kept in `wholeAges`: only then does a wallet missing from it have no recorded transaction.
   const wholeAges = new WeakSet();
   function useAges(wanted) {
     const [ages, setAges] = React.useState(null);
@@ -259,7 +259,8 @@ export function createWalletsViews(React, tools = {}) {
       Promise.resolve().then(() => api.accountAges()).then(value => {
         if (!alive || !Array.isArray(value?.data) || !value.data.length) return;
         const found = new Map(value.data.map(row => [row.address, row]));
-        if (value.truncated === false) wholeAges.add(found);
+        // A list marked stale is behind the node's list of wallets, so a missing wallet may only be newer than it.
+        if (value.truncated === false && value.stale !== true) wholeAges.add(found);
         setAges(found);
       }, () => { /* the column stays away */ });
       return () => { alive = false; };

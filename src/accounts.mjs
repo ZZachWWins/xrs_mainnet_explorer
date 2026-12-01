@@ -17,7 +17,8 @@ export function validateAccountAges(value) {
       throw Error('Invalid account age metadata');
     seen.add(row.address);
   }
-  return {data:value.data, basis:value.basis, truncated:value.truncated};
+  // `stale` carries the archive's own mark that this list is behind the chain: a wallet missing from it may be newer.
+  return {data:value.data, basis:value.basis, truncated:value.truncated, stale:value.coverage.stale === true};
 }
 function accountPrice(feed, now, allowExpired) {
   const market = feed?.market;
