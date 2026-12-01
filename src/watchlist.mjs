@@ -371,7 +371,7 @@ const sameItem = (a, b) => ['symbol', 'name', 'decimals', 'pool', 'quote'].every
  *  - seen(reading) → true when a watched token's entry was kept: the page's figures become `now` (never
  *    `shown` or `base`) when they are newer, not a kept copy, and, while the token has a pool, priced by
  *    it. A new pool, or none, clears every price of the entry. Nothing is written for a token not watched.
- *  - openVisit() → the visit once the watchlist has opened ({started, last, previous}, or null for an
+ *  - openVisit(t = now) → the visit once the watchlist has opened ({started, last, previous}, or null for an
  *    empty list): a new visit moves every `base` to `shown`; either way `shown` becomes `now`. One write.
  *    markShown() does the same and answers whether it was stored.
  *  - checked(id, fresh) → true when a check's figures ({at, supply, holders, rt, rq, pool, symbol, name,
@@ -487,7 +487,9 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
     return saved || kept();
   }
 
-  function openVisit(t = clock()) {
+  function openVisit(moment = clock()) {
+    // Only a real moment the store itself would accept; anything else is taken as now.
+    const t = Number.isSafeInteger(moment) && momentOk(moment, latestFor(clock())) ? moment : clock();
     const record = read();
     if (!record.items.length) return record.visit;
     const old = record.visit;

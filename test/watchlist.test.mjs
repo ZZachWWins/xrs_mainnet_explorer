@@ -348,6 +348,22 @@ test('a visit: a reload within half an hour keeps the lines, a gap of more than 
   assert.equal(visit.started, clock); assert.equal(changes(one(tokens, 'tok_a'), visit), null);
 });
 
+test('a visit opened at a moment that is not a real one is opened now, and the list is kept', () => {
+  const day = 86_400_000;
+  for (const bad of [T0 + 0.5, T0 + 3 * day, () => T0, String(T0), Date.UTC(2019, 0, 1), NaN, null]) {
+    const storage = memory(), tokens = createTokenWatchlist({storage, now: () => T0});
+    tokens.add(reading('tok_a', '1')); tokens.add(reading('tok_b', '2'));
+    const visit = tokens.openVisit(bad);
+    assert.deepEqual(visit, {started: T0, last: T0, previous: null}, String(bad));
+    assert.deepEqual(tokens.list().map(item => item.token_id), ['tok_b', 'tok_a'], String(bad));
+    assert.ok(readTokenRecord(storage.data.get(MAIN), T0), String(bad));
+  }
+  // A real moment is used as given.
+  const tokens = createTokenWatchlist({storage: memory(), now: () => T0});
+  tokens.add(reading('tok_a', '1'));
+  assert.deepEqual(tokens.openVisit(T0 - HOUR), {started: T0 - HOUR, last: T0 - HOUR, previous: null});
+});
+
 test('the token page hands over `now` only, so the next visit still tells what it read; nothing for a token not watched', () => {
   let clock = T0;
   const storage = memory(), tokens = createTokenWatchlist({storage, now: () => clock});
