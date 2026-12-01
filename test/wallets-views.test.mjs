@@ -373,7 +373,7 @@ test('the Watch button: a real toggle with aria-pressed, an outline star, and no
   assert.equal(full.has(A), false);
 });
 
-/* ---- Tokens you follow ----------------------------------------------------------------- */
+/* ---- Tokens you watch ----------------------------------------------------------------- */
 
 const followed = (storage, clock = () => T0) => createTokenWatchlist({storage, now: clock});
 const tokenSection = tree => all(tree, cls('token-follow'))[0];
@@ -389,7 +389,7 @@ test('the watchlist shows no tokens part, and makes no change, until the reader 
   ui.unmount();
 });
 
-test('Tokens you follow: under the wallets, each with its symbol, supply as last seen, holders and the change since the last visit', async () => {
+test('Tokens you watch: under the wallets, each with its symbol, supply as last seen, holders and the change since the last visit', async () => {
   setNumberLocale('en-US');
   let clock = T0;
   const storage = memory(), tokens = followed(storage, () => clock);
@@ -406,7 +406,7 @@ test('Tokens you follow: under the wallets, each with its symbol, supply as last
   try {
     ui = page({view: 'watchlist', storage});
     let tree = await ui.settled();
-    assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you follow']);
+    assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you watch']);
     assert.equal(ui.reads(), 1, 'the tokens part reads nothing: only the wallets\' one balance read');
     const section = tokenSection(tree);
     assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'token-follow-title');
@@ -473,7 +473,7 @@ test('with tokens followed and no wallet watched, the wallets part is one quiet 
   tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3});
   const ui = page({view: 'watchlist', storage});
   let tree = await ui.settled();
-  assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you follow']);
+  assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you watch']);
   assert.deepEqual(all(tree, cls('history-state')), []);
   const line = all(tree, cls('wallets-none'))[0];
   assert.equal(line.type, 'p'); assert.equal(words(line), 'You are not watching any wallets yet. Open a wallet and choose Watch.');
@@ -558,6 +558,8 @@ test('the tokens part\'s words are listed, and its styles keep to the design rul
   for (const phrase of TOKEN_WATCH_TEXT) assert.ok(source.includes(`'${phrase.replaceAll('\'', '\\\'')}'`) || phrase === TOKEN_CHANGE_TEMPLATE, phrase);
   assert.ok(TOKEN_WATCH_TEXT.includes('Total supply changed since your last visit: {amount}'));
   for (const banned of [/verified/i, /scam/i, /safe/i, /disclaimer/i, /\d/]) assert.doesNotMatch(TOKEN_WATCH_TEXT.join(' '), banned);
+  // One word for one act: the button says Watch, so the list and every line about it do too.
+  assert.doesNotMatch([...TOKEN_WATCH_TEXT, ...WALLETS_TEXT].join(' '), /follow/i);
   const css = readFileSync(new URL('../src/styles/87-token-wallet.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i, 'colors come from tokens');
   assert.doesNotMatch(css, /border-radius/, 'no shape of its own: no pills');

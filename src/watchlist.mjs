@@ -1,4 +1,4 @@
-// The reader's watchlist: wallets they chose to keep an eye on, and tokens they follow, kept in
+// The reader's watchlist: wallets they chose to keep an eye on, and tokens they watch, kept in
 // this browser only. Nothing is sent anywhere and there is no account. Each network has its own
 // list of each kind, in one versioned record. The record is checked in full every time it is read; if any part of it is
 // not exactly as this module writes it, the whole record is dropped, never repaired. Storage
@@ -130,7 +130,7 @@ export function createWatchlist({storage = null, now = () => Date.now(), network
   return Object.freeze({key, available, add, remove, has, list, subscribe});
 }
 
-// ---- Tokens you follow ------------------------------------------------------------------
+// ---- Tokens you watch ------------------------------------------------------------------
 //
 // A second list beside the wallets, under its own key, for tokens. It makes no read of its own:
 // a token's own page hands over what it read (recordTokenSeen), and the list shows that.

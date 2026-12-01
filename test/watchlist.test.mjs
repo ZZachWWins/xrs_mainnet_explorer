@@ -112,7 +112,7 @@ test('a change made in another tab reaches the listeners, and only while someone
   stop(); assert.equal(handlers.size, 0);
 });
 
-/* ---- Tokens you follow --------------------------------------------------------------- */
+/* ---- Tokens you watch --------------------------------------------------------------- */
 
 // What a token's page reads, shaped like the node's token row (synthetic figures).
 const reading = (id, supply, extra = {}) => ({token_id: id, symbol: 'MVMNT', name: 'Movement test', decimals: 9, current_supply: supply, holder_count: 3, ...extra});

@@ -1,5 +1,5 @@
 /* A wallet's tokens (src/wallet-views.mjs, the Tokens section on a wallet's page) and the tokens
-   a reader follows (src/wallets-views.mjs, the watchlist). Both are the maintained lists' tables
+   a reader watches (src/wallets-views.mjs, the watchlist). Both are the maintained lists' tables
    (history-table in explorer.css); this sheet only adds what a list of tokens needs. Every color
    is a design token, every corner a shape token. A symbol is chain text: it sits in its own
    isolated element and may be long, so it wraps rather than pushing the row wider. */
@@ -33,7 +33,7 @@
 .wallet-token-moved{white-space:nowrap}
 .wallet-tokens-pager{margin-top:12px}
 
-/* The watchlist: "Wallets you watch" and "Tokens you follow" are headings of the same size,
+/* The watchlist: "Wallets you watch" and "Tokens you watch" are headings of the same size,
    each over its own table. */
 .wallets-watchlist:focus{outline:none}
 #root .wallets-section-title{margin:0 0 12px;color:var(--x-text);font:700 20px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
