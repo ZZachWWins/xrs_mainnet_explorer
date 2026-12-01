@@ -30,7 +30,7 @@ import wire
 # Raise the mirror's number whenever token_fold.json changes on a host that already holds token
 # tables: the folded names and symbols kept there were written with the old map. Raise the
 # wire's number whenever what a transaction adds to the wire tables changes.
-TOKENS_WIRE_VERSION = 3
+TOKENS_WIRE_VERSION = 4
 TOKENS_MIRROR_VERSION = 2
 # What the token routes answer, said in coverage (tokens.wire.routes): 2 adds the trades route,
 # the symbol list, the last confirmed move, launch outcomes, starters, the oldest-first search
@@ -107,8 +107,8 @@ ID_ORDER = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
 # it finishes has an ID of this form, with the launch contract's ID inside it.
 LAUNCH_POOL = re.compile(r'lp_([A-Za-z0-9_-]+)_xrs_pool')
 LAUNCH_HOLDER = '__launchpad_pool__'
-# pool_gate's pool ID for an instruction that could change every launch pool (wXRS moved to or
-# from the launchpad's holder).
+# pool_gate's pool ID for an instruction that could change every launch pool (wXRS moved from
+# the launchpad's holder).
 EVERY_LAUNCH_POOL = '*'
 # Raise when a rule below changes what a proof means: every anchor is then worked out again.
 ANCHOR_RULES = 1
@@ -737,7 +737,7 @@ def add_gate(db, pool_id, slot, position, ix, signature, kind, outcome):
     db.execute('INSERT OR IGNORE INTO pool_gate(pool_id,slot,position,ix,signature,kind,outcome) VALUES(?,?,?,?,?,?,?)',
                (pool_id, slot, position, ix, signature, kind, outcome))
     # A proven replay looks again: it stops at the gate. A replay already waiting looks again when
-    # what it waits for arrives, and one already marked needs nothing more, so a run of moves to
+    # what it waits for arrives, and one already marked needs nothing more, so a run of moves from
     # the launchpad's holder marks each running replay once (by the pool_replay_proven index).
     if pool_id == EVERY_LAUNCH_POOL:
         db.execute("UPDATE pool_replay SET pending=1 WHERE proof IS NOT NULL AND status='running' AND pending=0")
@@ -765,7 +765,7 @@ def index_instruction(db, tx, slot, position, ix, decoded, outcome, state):
     pools, each instruction that could change one without being a call to it: a move to or from
     the pool or its launch, a call to its launch at or after the pool's creation (written here once
     the pool is bound, and from call_index when it is bound), and a move of its token or of wXRS
-    to or from the launchpad's holder.
+    from the launchpad's holder.
     """
     kind, signature = decoded.get('type'), tx['signature']
     if kind in ('contract_call', 'contract_deploy'):
@@ -795,7 +795,9 @@ def index_instruction(db, tx, slot, position, ix, decoded, outcome, state):
         bound = bound_launch(db, target)
         if bound:
             add_gate(db, bound[0], slot, position, ix, signature, 'launch_move', outcome)
-        if target == LAUNCH_HOLDER:
+        # Only a move out of the launchpad's holder can come from a change to a launch pool; a
+        # move into it, which anyone can send, changes no pool's reserves.
+        if target == LAUNCH_HOLDER and end == 'from':
             if token == XRS:
                 add_gate(db, EVERY_LAUNCH_POOL, slot, position, ix, signature, 'holder_move', outcome)
             elif type(token) is str and launch_of(token + '_xrs_pool'):

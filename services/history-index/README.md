@@ -256,8 +256,8 @@ read that matched each replayed pool, and the reads that disagreed).
   A later read that differs is a failed check: it becomes the next read to prove from; after
   three, the pool is `unprovable`, `node_disagrees`, until the rules or the wire epoch change.
 - **Gates.** An instruction that could change a launch pool without calling it: a call to
-  `L` at or after G, a move to or from the pool or `L`, a move of `lp_<L>` or wXRS to or from
-  `__launchpad_pool__` (wXRS holds every launch pool), and a call to a contract the archive
+  `L` at or after G, a move to or from the pool or `L`, a move of `lp_<L>` or wXRS out of
+  `__launchpad_pool__` (wXRS holds every launch pool; a move into it changes no pool), and a call to a contract the archive
   does not know (no pool it replays, no listed pool, no launch or launch pool; a contract only
   ever sent a pool method's call is not known) in a transaction that moves `lp_<L>`. A failed
   one is nothing. In the walk back a gate is a barrier. The replay

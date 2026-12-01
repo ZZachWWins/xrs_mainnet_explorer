@@ -2895,11 +2895,27 @@ class LaunchPoolGateTests(LaunchPoolTests):
                              send('lp_' + self.launch_id, wallet(41), wallet(42), 5)))
         self.assertIn((gate, 'program', 'confirmed', 0), self.gates())
 
-    def test_wxrs_moved_to_the_launchpads_holder_holds_every_launch_pool(self):
+    def test_wxrs_moved_from_the_launchpads_holder_holds_every_launch_pool(self):
         self.proven()
-        gate = self.block(tx(self.next_seed(), 41, send('xrs_native', wallet(41), tokens.LAUNCH_HOLDER, 5)))
+        gate = self.block(tx(self.next_seed(), 41, send('xrs_native', tokens.LAUNCH_HOLDER, wallet(41), 5)))
         self.assertIn((gate, 'holder_move', 'confirmed', 0), self.gates())
         self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
+
+    def test_a_send_to_the_launchpads_holder_is_no_gate_and_the_history_from_creation_stays_served(self):
+        before = self.proven()
+        self.assertEqual(before['replay']['start']['from'], 'creation')
+        self.block(tx(self.next_seed(), 41, send('xrs_native', wallet(41), tokens.LAUNCH_HOLDER, 1)),
+                   tx(self.next_seed(), 41, send('lp_' + self.launch_id, wallet(41), tokens.LAUNCH_HOLDER, 1)))
+        self.assertFalse([g for g in self.gates() if g[1] == 'holder_move'])
+        small = self.block(self.swap('b', SMALL_BUY))
+        big = self.block(self.swap('a', BIG_SELL))
+        self.quiet(10)
+        body = self.answer()
+        self.assertEqual(body['replay']['status'], 'running')
+        self.assertEqual(body['replay']['start']['from'], 'creation')
+        kinds = [(r['slot'], r['kind']) for r in body['data']]
+        self.assertEqual(kinds[:2], [(big, 'swap'), (small, 'swap')])
+        self.assertEqual(kinds[-1][1], 'pool_created')
 
 
 class LaunchPoolBarrierTests(LaunchPoolTests):
@@ -3233,7 +3249,7 @@ class AnchorBudgetTests(unittest.TestCase):
                              tokens.OBS_PENDING_PER_POOL)
 
 class GateCostTests(unittest.TestCase):
-    """Gates of every launch pool (wXRS moved to or from the launchpad's holder) cost each pool
+    """Gates of every launch pool (wXRS moved from the launchpad's holder) cost each pool
     only the gates ahead of it, however many came before."""
 
     POOL = 'lp_c_xrs_pool'
@@ -3249,7 +3265,7 @@ class GateCostTests(unittest.TestCase):
             self.db.execute("INSERT INTO pool_replay(pool_id,status,through_slot,through_position,through_ix,waiting_signature,"
                             "token_a,token_b,fee_bps,reserve_a,reserve_b,last_event_slot,pending,waiting_for,proof) VALUES(?,'waiting',"
                             "1,0,0,'g','a','b',30,'5','7',1,0,'check','confirmed')", (self.POOL,))
-            # 5,000 moves to the holder in block 2, one in block 9, and one of the pool's own in block 3.
+            # 5,000 moves from the holder in block 2, one in block 9, and one of the pool's own in block 3.
             self.db.executemany("INSERT INTO pool_gate VALUES('*',2,?,0,'g','holder_move','confirmed',0)", [(n,) for n in range(5000)])
             self.db.execute("INSERT INTO pool_gate VALUES('*',9,0,0,'h','holder_move','confirmed',0)")
             self.db.execute("INSERT INTO pool_gate VALUES(?,3,0,0,'l','launch_call','confirmed',0)", (self.POOL,))
@@ -3297,7 +3313,7 @@ class GateCostTests(unittest.TestCase):
         self.assertIsNone(tokens.cleared_range(self.db, self.POOL))
         self.assertEqual(self.db.execute('SELECT cleared FROM pool_gate WHERE pool_id=?', (self.POOL,)).fetchone()[0], 0)
 
-    def test_a_run_of_moves_to_the_holder_marks_each_running_replay_once(self):
+    def test_a_run_of_moves_from_the_holder_marks_each_running_replay_once(self):
         with history.atomic(self.db):
             self.db.executemany("INSERT INTO pool_replay(pool_id,status,last_event_slot,pending,proof) VALUES(?,'running',1,0,'confirmed')",
                                 [('lp_m%04d_xrs_pool' % n,) for n in range(3000)])
