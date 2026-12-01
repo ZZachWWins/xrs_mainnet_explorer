@@ -350,6 +350,12 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     return {rows: found, next, cut, stopped, sliced: at >= 0};
   }
   const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const english = value => value.toLocaleString('en-US');
+  // "Showing 100 of 64,131 tokens: …": how many are shown and which, how many there are in all, that
+  // any token still opens by its ID, and how many older ones cannot be listed here when the node says.
+  const listNotice = (shown, total, left) =>
+    `Showing ${english(shown)} of ${english(total)} tokens: the network's own tokens and the newest ones. You can still open any token by its ID.` +
+    (!left ? '' : left === 1 ? ' 1 older token cannot be listed here.' : ` ${english(left)} older tokens cannot be listed here.`);
   // Testnet's token list is one answer for every visitor: the network's own tokens and the newest
   // 100, read in this one spelling (the proxy takes no other) and cut here to the size asked.
   const TESTNET_LIST = 100;
@@ -372,12 +378,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const rows = answer[list.key];
     if (!Array.isArray(rows) || !rows.every(plainObject)) throw invalid();
     const result = onePage(answer, rows, list.id, limit, after);
-    // Testnet's token list is the network's own tokens and the newest ones, out of all it has.
-    // The count is written in the explorer's own English form, never the device's: the page
-    // rewrites its numbers into the reader's chosen language, which may not be the device's.
+    // Testnet's token list is the network's own tokens and the newest ones, out of all it has, and
+    // the node may say how many older ones it could not list. Counts are written in the explorer's
+    // own English form, never the device's: the page rewrites its numbers into the reader's chosen
+    // language, which may not be the device's.
     const partial = answer.truncated === true;
-    if (partial && !optional) onNotice(`Showing ${rows.length} core and recent tokens from ${Number(answer.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
-      (answer.omitted_count ? ` ${answer.omitted_count} historical records are unavailable in this view.` : ''), context);
+    // Without the node's count of all its tokens there is no notice to give.
+    if (partial && !optional && count(answer.total) !== null) onNotice(listNotice(rows.length, answer.total, count(answer.omitted_count)), context);
     const total = count(answer.count ?? answer.total), stale = keptCopies.has(answer) ? {stale: true} : {};
     // Testnet sends a whole list and no cursor of its own: a cursor not in it (one carried over from
     // Mainnet, or a row since gone) has no page after it, and page 1 is not that page.

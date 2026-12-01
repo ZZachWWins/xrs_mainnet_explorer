@@ -691,6 +691,28 @@ test('the Testnet token list is read in its one spelling and cut here to the siz
   assert.deepEqual(calls, ['/v2/tokens?limit=100', '/v2/tokens?limit=100']);
   assert.doesNotThrow(() => routeRequest('/networks/testnet' + calls[0]));
 });
+test('the Testnet token list says in plain words how many it shows, of how many, and how many older ones it cannot list', async () => {
+  const data = Array.from({length: 100}, (_, i) => ({token_id: 't' + i}));
+  const plain = 'Showing 100 of 64,131 tokens: the network\'s own tokens and the newest ones. You can still open any token by its ID.';
+  for (const [omitted, words] of [[undefined, plain], [0, plain], [1, plain + ' 1 older token cannot be listed here.'],
+    [16, plain + ' 16 older tokens cannot be listed here.'], [1012, plain + ' 1,012 older tokens cannot be listed here.'], ['16', plain]]) {
+    const notices = [];
+    const {api} = nodeAPI('testnet', () => ({success: true, data, total: 64131, truncated: true, next_after: null,
+      ...(omitted === undefined ? {} : {omitted_count: omitted})}), {onNotice: message => notices.push(message)});
+    await api.page('tokens', {limit: 100});
+    assert.deepEqual(notices, [words], String(omitted));
+    // A read that may fail quietly says nothing either.
+    await api.page('tokens', {limit: 100, optional: true});
+    assert.equal(notices.length, 1);
+  }
+  // Without the count of all tokens there is no notice; a whole list needs none.
+  for (const extra of [{total: undefined}, {total: '64131'}, {truncated: false}]) {
+    const notices = [];
+    const {api} = nodeAPI('testnet', () => ({success: true, data, total: 64131, truncated: true, next_after: null, ...extra}), {onNotice: message => notices.push(message)});
+    await api.page('tokens', {limit: 100});
+    assert.deepEqual(notices, [], JSON.stringify(extra));
+  }
+});
 test('a registry download that took too long is asked again by the next visitor', async () => {
   let downloads = 0;
   const stuck = (url, {signal}) => { downloads++; return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))); };
