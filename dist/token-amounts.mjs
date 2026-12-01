@@ -198,15 +198,46 @@ export function csvTokenCells(unitsRaw, tokenId, meta, {network = 'mainnet', lis
   return [label.hidden ? '' : label.symbol ?? '', String(known.decimals), plainTokens(units, known.decimals) ?? ''];
 }
 
+/** The most IDs the archive's meta route takes in one read. */
+export const ARCHIVE_META_IDS = 25;
+/** How long a list waits for the archive's names before the node is asked instead. */
+export const ARCHIVE_META_WAIT_MS = 2500;
+/** How long the meta route is left alone after the archive said its token tables are still being counted. */
+export const ARCHIVE_META_QUIET_MS = 60_000;
+// What each history client has said about its meta route, shared by every seam made over it.
+const quietUntil = new WeakMap();
+const META_ROW = row => row !== null && typeof row === 'object' && isId(row.token_id) && goodDecimals(row.decimals);
+
 /**
- * The seam for the archive's one-read meta route (/history/tokens/meta). Until it is wired, symbols
- * and decimals come from exact node reads. To wire it, return `ids => history.tokenMeta(ids)` here (an answer
- * with `data`: [{token_id, symbol, name, decimals, read_at_slot}]); explorer-api's tokenMeta() then asks the
- * archive first, 25 IDs a read, and the node only for what the archive did not give.
+ * The seam for the archive's one-read meta route (/history/tokens/meta): `ids -> Promise<{data}|null>`, which
+ * explorer-api's tokenMeta() asks before the node (createExplorerAPI's `archiveMeta`, and the `archive` option of
+ * createTokenMetaReader). It asks only once `history.tokenRoutesAvailable()` has said the archive serves token routes,
+ * so before the archive is redeployed, on Testnet, and while the archive cannot be reached nothing is asked and the node
+ * answers exactly as before. One call is one read of at most 25 IDs. An answer that is not ready, missing, or later
+ * than `waitMs` is null, so the node answers instead; after a not-ready answer the route is left alone for `quietMs`.
+ * Rows keep the archive's `read_at_slot`, so the Xeris-list mark (markOf) is never given from them without a
+ * tip slot. Null when `history` has no meta route.
  */
-export function archiveMetaRoute(history) {
-  void history;
-  return null;
+export function archiveMetaRoute(history, {waitMs = ARCHIVE_META_WAIT_MS, quietMs = ARCHIVE_META_QUIET_MS, now = Date.now,
+  setTimer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout} = {}) {
+  if (!history || typeof history !== 'object' || typeof history.tokenMeta !== 'function' || typeof history.tokenRoutesAvailable !== 'function') return null;
+  const within = work => {
+    let timer;
+    const late = new Promise(resolve => { timer = setTimer(() => resolve(null), waitMs); });
+    return Promise.race([Promise.resolve().then(work), late]).finally(() => clearTimer(timer));
+  };
+  return async ids => {
+    const wanted = [...new Set(Array.isArray(ids) ? ids.filter(isId) : [])].slice(0, ARCHIVE_META_IDS);
+    if (!wanted.length || (quietUntil.get(history) ?? 0) > now()) return null;
+    try {
+      const answer = await within(async () => await history.tokenRoutesAvailable() === true ? history.tokenMeta(wanted) : null);
+      if (answer?.notReady) { quietUntil.set(history, now() + quietMs); return null; }
+      if (!Array.isArray(answer?.data)) return null;
+      return {data: answer.data.filter(row => META_ROW(row) && wanted.includes(row.token_id))};
+    } catch {
+      return null;
+    }
+  };
 }
 
 /**

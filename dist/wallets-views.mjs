@@ -13,7 +13,8 @@ import {fallbackKit} from './experience.mjs';
 import {localCount, localNumber, localText} from './numbers.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime} from './chain-time.mjs';
-import {createWatchlist, isWalletAddress, WATCH_LIMIT} from './watchlist.mjs';
+import {createWatchlist, createTokenWatchlist, supplyChange, isWalletAddress, WATCH_LIMIT} from './watchlist.mjs';
+import {tokenAmount, tokenLabel, wholeTokens, shortTokenId} from './token-amounts.mjs';
 
 export {isWalletAddress};
 /** Rows on one page of either list, as on Transactions. */
@@ -109,6 +110,82 @@ export const WALLETS_TEXT = Object.freeze([
 ]);
 
 /**
+ * The fixed English strings of the tokens part of the watchlist and of the Watch button on a
+ * token's page. The supply change is the slot template TOKEN_CHANGE_TEMPLATE, whose {amount}
+ * is a signed figure in its own translate="no" part.
+ */
+export const TOKEN_CHANGE_TEMPLATE = 'Total supply changed since your last visit: {amount}';
+export const TOKEN_WATCH_TEXT = Object.freeze([
+  'Tokens you follow', 'What each token\'s own page showed when you last opened it, kept in this browser only.', 'Tokens you follow, newest first',
+  'The wallets and tokens you watch, kept in this browser only and never sent anywhere.',
+  'Token', 'Total supply', 'Holders', 'Name hidden by Xeris', 'Stop watching', 'Watch', 'Watching', 'Watch this token',
+  'Your list of tokens is full. Stop watching a token to add this one.', 'This browser could not save your watchlist.', 'Not available right now',
+  TOKEN_CHANGE_TEMPLATE,
+]);
+
+// A slot template's words and places: [{text}|{slot}], from the reader's wording when it keeps every place once, else the English.
+const PLACE = /\{([a-z]{1,12})\}/g;
+const placesOf = text => [...String(text).matchAll(PLACE)].map(found => found[1]).sort().join(' ');
+function templateParts(template, said) {
+  const text = typeof said === 'string' && said.trim() && said.length <= 600 && placesOf(said) === placesOf(template) ? said : template;
+  const parts = [];
+  let at = 0;
+  for (const found of text.matchAll(PLACE)) {
+    if (found.index > at) parts.push({text: text.slice(at, found.index)});
+    parts.push({slot: found[1]});
+    at = found.index + found[0].length;
+  }
+  if (at < text.length) parts.push({text: text.slice(at)});
+  return parts;
+}
+
+/**
+ * A change of the total supply ("+1000000000", "-500" raw units, from supplyChange) as whole tokens
+ * with a sign: "+1,000", "−500" (a true minus), rounded down like every amount; null when the
+ * decimals are not known.
+ */
+export function signedTokens(change, decimals) {
+  if (typeof change !== 'string' || !/^[+-]\d+$/.test(change)) return null;
+  const figure = wholeTokens(change.slice(1), decimals);
+  return figure ? (change[0] === '-' ? '−' : '+') + figure.shown : null;
+}
+
+/**
+ * The Watch / Watching toggle on a token's page. `tools`: {storage, network, now, events, tokens}
+ * (`tokens` replaces the store in tests). The component takes {token}: what the page read
+ * ({token_id, symbol, name, decimals, current_supply, holder_count}). Pressing Watch keeps those
+ * figures; while the page is open, the figures it hands over are kept for a token already
+ * followed, so the watchlist can say how the total supply changed. Draws nothing where the
+ * browser keeps no storage.
+ */
+export function createTokenWatchButton(React, tools = {}) {
+  const h = React.createElement;
+  const store = tools.tokens || createTokenWatchlist({storage: tools.storage ?? null, network: tools.network, now: tools.now, events: tools.events ?? null});
+  const star = h('svg', {className: 'watch-toggle-icon', viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
+    strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false'},
+    h('path', {d: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z'}));
+  return function TokenWatchButton({token}) {
+    const [, seen] = React.useState(0), [note, setNote] = React.useState('');
+    const id = typeof token?.token_id === 'string' ? token.token_id : null;
+    React.useEffect(() => store.subscribe(() => seen(value => value + 1)), []);
+    // What the page read now is what the reader has seen of a token they follow.
+    React.useEffect(() => { if (id) attempt(() => store.seen(token)); }, [id, token?.current_supply ?? token?.supply, token?.holder_count ?? token?.holders, token?.symbol, token?.decimals]);
+    if (!id || !attempt(() => store.available(), false)) return null;
+    const watching = attempt(() => store.has(id), false);
+    const toggle = () => {
+      if (watching) { setNote(attempt(() => store.remove(id), false) ? '' : 'This browser could not save your watchlist.'); return; }
+      const result = attempt(() => store.add(token), 'unavailable');
+      setNote(result === 'full' ? 'Your list of tokens is full. Stop watching a token to add this one.' : result === 'unavailable' || result === 'invalid' ? 'This browser could not save your watchlist.' : '');
+      seen(value => value + 1);
+    };
+    return h('span', {className: 'watch-toggle-wrap'},
+      h('button', {type: 'button', className: 'watch-toggle', 'aria-pressed': watching, onClick: toggle, title: watching ? 'Stop watching' : 'Watch this token'},
+        star, h('span', null, watching ? 'Watching' : 'Watch')),
+      h('span', {className: 'watch-toggle-note', role: 'status'}, note));
+  };
+}
+
+/**
  * The Watch / Watching toggle for one wallet's page. `tools`: {storage, network, now, events, watchlist}
  * (`watchlist` replaces the store in tests). Returns a component taking {address}. It draws nothing
  * where the browser keeps no storage, and nothing for a text that is not a wallet address.
@@ -150,7 +227,8 @@ export function createWalletsViews(React, tools = {}) {
   const PK = createPageKit(React, {Link, kit: K, ...(clipboard ? {clipboard} : {})});
   const mainnet = network === 'mainnet';
   const store = tools.watchlist || createWatchlist({storage, network, now, events});
-  const dash = () => h('span', {className: 'wallets-missing'}, h('span', {'aria-hidden': 'true'}, '—'), h('span', {className: 'sr-only'}, 'Not available right now'));
+  const tokenStore = tools.tokens || createTokenWatchlist({storage, network, now, events});
+  const dash =() => h('span', {className: 'wallets-missing'}, h('span', {'aria-hidden': 'true'}, '—'), h('span', {className: 'sr-only'}, 'Not available right now'));
   const spinner = () => h('span', {className: 'loading-circle', 'aria-hidden': 'true'});
 
   // One read of the balance map, shared by both views; `retry` reads it again.
@@ -322,15 +400,107 @@ export function createWalletsViews(React, tools = {}) {
       pager);
   }
 
+  /* ---- Tokens you follow ---------------------------------------------------------- */
+
+  const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
+  // Chain text: its own element, never translated, isolated so its direction cannot move its neighbours.
+  const chain = text => h('bdi', {translate: 'no'}, text);
+  function TokenCell({item, labelId}) {
+    const meta = {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals ?? 0};
+    const label = attempt(() => tokenLabel(meta, network), {symbol: null, showId: true, hidden: false});
+    const idText = shortTokenId(item.token_id);
+    return h('span', {className: 'token-follow-name'},
+      h(Link, {to: '/token/' + encodeURIComponent(item.token_id), title: item.token_id, id: labelId, className: 'token-follow-link'},
+        label.symbol !== null ? chain(label.symbol) : h('code', {translate: 'no'}, idText)),
+      label.symbol !== null && label.showId ? h('code', {className: 'token-follow-id', translate: 'no', title: item.token_id}, idText) : null,
+      label.hidden ? h('span', {className: 'token-follow-quiet'}, 'Name hidden by Xeris') : null);
+  }
+  function SupplyCell({item, change}) {
+    const amount = item.supply === null ? null : attempt(() => tokenAmount(item.supply, item.token_id, item.decimals === null ? null : {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals}, {network}));
+    if (!amount) return dash();
+    const signed = change ? signedTokens(change, item.decimals) : null;
+    return h('span', {className: 'token-follow-supply'},
+      h('span', {className: 'wallets-amount', translate: 'no', title: amount.kind === 'tokens' && amount.cut ? localText(amount.full) : undefined},
+        amount.kind === 'tokens' ? localText(amount.number) : localText(amount.text)),
+      signed ? h('span', {className: 'token-follow-change'}, ...templateParts(TOKEN_CHANGE_TEMPLATE, say('Total supply changed since your last visit: {amount}')).map((part, index) =>
+        part.text !== undefined ? part.text : h('span', {key: 's' + index, translate: 'no', className: 'token-follow-delta'}, part.slot === 'amount' ? localText(signed) : ''))) : null);
+  }
+  function TokensFollowed({onEmpty}) {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => tokenStore.subscribe(() => seen(value => value + 1)), []);
+    const items = attempt(() => tokenStore.list(), []);
+    // After Stop watching, focus goes to the Stop watching button of a token still listed (kept by ID until it is drawn).
+    const stops = React.useRef(new Map()), pending = React.useRef(null);
+    const stopRef = id => node => {
+      if (!node) { stops.current.delete(id); return; }
+      stops.current.set(id, node);
+      if (pending.current === id) { pending.current = null; attempt(() => node.focus()); }
+    };
+    const stop = id => {
+      const at = items.findIndex(item => item.token_id === id), target = items[at + 1]?.token_id ?? items[at - 1]?.token_id ?? null;
+      if (!attempt(() => tokenStore.remove(id), false)) return;
+      const node = target === null ? null : stops.current.get(target);
+      if (node) attempt(() => node.focus()); else if (target !== null) pending.current = target; else attempt(() => onEmpty?.());
+    };
+    // The supply each token had when the reader last looked here, taken once when the list opens: the lines
+    // stay while the page is open, and the next visit compares with what is shown now.
+    const baseline = React.useRef(null);
+    if (baseline.current === null) baseline.current = new Map(items.map(item => [item.token_id, item.shown]));
+    React.useEffect(() => { attempt(() => tokenStore.markShown()); }, []);
+    if (!items.length) return null;
+    const changeOf = item => supplyChange({supply: item.supply, shown: baseline.current.has(item.token_id) ? baseline.current.get(item.token_id) : item.shown});
+    return h('section', {className: 'token-follow', 'aria-labelledby': 'token-follow-title'},
+      h('h2', {className: 'wallets-section-title', id: 'token-follow-title'}, 'Tokens you follow'),
+      h('p', {className: 'wallets-section-lede'}, 'What each token\'s own page showed when you last opened it, kept in this browser only.'),
+      h('div', {className: 'history-table-wrap history-list-wrap wallets-table-wrap', tabIndex: 0, role: 'region', 'aria-labelledby': 'token-follow-title'},
+        h('table', {className: 'history-table wallets-table token-follow-table'},
+          h('caption', {className: 'sr-only'}, 'Tokens you follow, newest first'),
+          h('thead', null, h('tr', null,
+            h('th', {scope: 'col'}, 'Token'),
+            h('th', {scope: 'col', className: 'history-number'}, h(K.Term, {id: 'total-supply'}, 'Total supply')),
+            h('th', {scope: 'col', className: 'history-number'}, h(K.Term, {id: 'holders-count'}, 'Holders')),
+            h('th', {scope: 'col', className: 'wallets-action-heading'}, h('span', {className: 'sr-only'}, 'Stop watching')))),
+          h('tbody', null, ...items.map((item, index) => {
+            const labelId = 'token-follow-' + index;
+            return h('tr', {key: item.token_id},
+              h('td', {'data-label': 'Token', className: 'token-follow-cell-token'}, h(TokenCell, {item, labelId})),
+              h('td', {'data-label': 'Total supply', className: 'history-number token-follow-cell-supply'}, h(SupplyCell, {item, change: changeOf(item)})),
+              h('td', {'data-label': 'Holders', className: 'history-number token-follow-cell-holders'},
+                Number.isSafeInteger(item.holders) ? h('span', {className: 'wallets-amount', translate: 'no'}, localCount(item.holders)) : dash()),
+              h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', 'aria-describedby': labelId,
+                ref: stopRef(item.token_id), onClick: () => stop(item.token_id)}, 'Stop watching')));
+          })))));
+  }
+  // The watchlist: the wallets, and under them the tokens, once the reader follows any.
+  function Watchlist() {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => tokenStore.subscribe(() => seen(value => value + 1)), []);
+    const following = attempt(() => tokenStore.list().length > 0, false), holder = React.useRef(null);
+    return h('div', {className: 'wallets-watchlist', tabIndex: -1, ref: holder},
+      following ? h('h2', {className: 'wallets-section-title'}, 'Wallets you watch') : null,
+      h(Body, {key: 'watchlist', view: 'watchlist'}),
+      h(TokensFollowed, {onEmpty: () => holder.current?.focus?.()}));
+  }
+
+  // The page header. On the watchlist it names the tokens too, once the reader follows any.
+  function Header({watch}) {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => watch ? attempt(() => tokenStore.subscribe(() => seen(value => value + 1))) : undefined, [watch]);
+    const following = watch && attempt(() => tokenStore.list().length > 0, false);
+    return h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
+      lede: !watch ? 'Every wallet on Xeris and the XRS it holds, largest first.'
+        : following ? 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.'
+          : 'The wallets you watch, kept in this browser only and never sent anywhere.'});
+  }
+
   return function WalletsRoute({view = 'wallets', Fallback = null} = {}) {
     if (view !== 'wallets' && view !== 'watchlist') return Fallback ? h(Fallback) : null;
     if (!api || typeof api.balances !== 'function') return Fallback ? h(Fallback) : null;
     const watch = view === 'watchlist';
     return h('main', {className: 'history-view wallets-view'},
-      h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
-        lede: watch ? 'The wallets you watch, kept in this browser only and never sent anywhere.' : 'Every wallet on Xeris and the XRS it holds, largest first.'}),
+      h(Header, {watch}),
       h(Switch, {view}),
-      h(Body, {key: view, view}));
+      watch ? h(Watchlist, null) : h(Body, {key: view, view}));
   };
 }
 

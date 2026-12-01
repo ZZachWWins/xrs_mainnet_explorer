@@ -1528,6 +1528,19 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .market-tokens.has-added .market-col-id{width:18%}
 .market-tokens.has-added .market-col-added{width:12%}
 .market-tokens.has-added .market-col-created{width:10%}
+/* An archive order adds the lifetime receiving wallets: the other columns give it room. */
+.market-tokens.has-receivers .market-col-token{width:23%}
+.market-tokens.has-receivers .market-col-list{width:15%}
+.market-tokens.has-receivers .market-col-id{width:18%}
+.market-tokens.has-receivers .market-col-supply{width:17%}
+.market-tokens.has-receivers .market-col-created{width:14%}
+.market-tokens.has-receivers .market-col-receivers{width:13%}
+/* Movements: the time, the kind, the amount, both sides and the result, the amount to the right. */
+.market-moves-table td{white-space:normal}
+.market-outcome.is-failed{color:var(--x-negative)}
+.market-outcome.is-unknown{color:var(--x-text-dim)}
+.market-maker-line{margin-top:14px}
+.market-pool-chart .market-quiet-line{margin-top:10px}
 .market-table .market-token-cell{max-width:22rem}
 .market-tokens td,.market-tokens th{white-space:normal}
 .market-token-cell .market-quiet,.market-token-cell .market-token-name,.market-token-cell .market-not{overflow-wrap:anywhere}
@@ -1896,6 +1909,70 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .wallet-missing-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 @media(prefers-reduced-motion:reduce){.history-view a.wallets-switch-choice,.watch-toggle{transition:none}}
 @media print{.wallets-switch,.wallets-phone-sort,.watch-toggle-wrap,.wallets-cell-action{display:none}}
+
+/* A wallet's tokens (src/wallet-views.mjs, the Tokens section on a wallet's page) and the tokens
+   a reader follows (src/wallets-views.mjs, the watchlist). Both are the maintained lists' tables
+   (history-table in explorer.css); this sheet only adds what a list of tokens needs. Every color
+   is a design token, every corner a shape token. A symbol is chain text: it sits in its own
+   isolated element and may be long, so it wraps rather than pushing the row wider. */
+
+/* The section on a wallet's page: a heading like Transactions above it, one plain sentence,
+   the lifetime count, then the table, in the same card as Transactions above it. */
+.wallet-tokens-heading{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+#root .wallet-tokens-heading h2{margin:0}
+.wallet-tokens-heading h2:focus{outline:none}
+.wallet-tokens-heading h2:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.wallet-tokens-lede,.wallet-tokens-state,.wallet-tokens-count,.wallet-tokens-through{margin:6px 0 0;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
+.wallet-tokens-count{margin:4px 0 14px;color:var(--x-text);font-weight:600}
+.wallet-tokens-through{margin-top:12px;color:var(--x-text-dim);font-size:13px}
+.wallet-tokens-state{margin-top:12px}
+
+/* One token: its symbol (a link), its shortened ID where the symbol could be mistaken for
+   another token's, and the Xeris list's words or "Name hidden by Xeris" as quiet text under them. */
+.wallet-token-name,.token-follow-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.history-view a.wallet-token-link,.history-view a.token-follow-link{font-weight:600;overflow-wrap:anywhere}
+.wallet-token-id,.token-follow-id{color:var(--x-text-dim);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wallet-token-quiet,.token-follow-quiet{flex-basis:100%;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+
+/* Figures line up on the right, in the same weight as the wallets list's balances. */
+.wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:right}
+.wallet-token-num{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap}
+.wallet-token-missing{color:var(--x-text-faint)}
+.wallet-token-waiting{display:inline-flex;justify-content:flex-end}
+.wallet-token-waiting .loading-circle{width:14px;height:14px;border-width:2px}
+.wallet-token-fiat{font:600 15px/1.5 Inter,system-ui,sans-serif}
+.wallet-token-moved{white-space:nowrap}
+.wallet-tokens-pager{margin-top:12px}
+
+/* The watchlist: "Wallets you watch" and "Tokens you follow" are headings of the same size,
+   each over its own table. */
+.wallets-watchlist:focus{outline:none}
+#root .wallets-section-title{margin:0 0 12px;color:var(--x-text);font:700 20px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
+.token-follow{margin-top:40px}
+.wallets-section-lede{margin:-4px 0 16px;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
+.token-follow-table th.history-number,.token-follow-table td.history-number{text-align:right}
+.token-follow-supply{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
+.token-follow-change{color:var(--x-text-body);font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:end}
+.token-follow-delta{color:var(--x-text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+@media(max-width:767px){
+  .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
+  #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value{grid-column:auto}
+  .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:start}
+  .wallet-token-waiting{justify-content:flex-start}
+  .token-follow-table td.token-follow-cell-token,.token-follow-table td.wallets-cell-action{grid-column:1/-1}
+  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders{grid-column:auto}
+  .token-follow-table th.history-number,.token-follow-table td.history-number{text-align:start}
+  .token-follow-supply{align-items:flex-start}
+  .token-follow-change{text-align:start}
+  .token-follow{margin-top:32px}
+}
+@media(max-width:380px){
+  #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,
+  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders{grid-column:1/-1}
+}
+@media print{.wallet-tokens-pager{display:none}}
 
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
    small corners; boxes that hold content (a figure, a panel, a record) are rounded

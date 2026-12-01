@@ -50,6 +50,7 @@ export const MARKET_TEXT = Object.freeze([
   'No pools yet', 'No contracts yet', 'Liquidity pool', 'Post-quantum key registry', 'Time lock', 'Escrow',
   'Vesting', 'Shared wallet', 'Range', '7 days', '30 days', '90 days', 'All',
   'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Launchpad',
+  'Rebuilt from every confirmed trade in this pool.', 'Past prices for this pool are not available.',
   ...TOKEN_TEXT,
 ]);
 
@@ -213,7 +214,8 @@ export function createMarketViews(React, tools = {}) {
   const K = tools.kit || {};
   const {PageHeader, RecordHeader} = createPageKit(React, {Link, kit: K});
   const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
-  const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
+  // Only words are looked up; a title made of parts (a slot template with a pool's link in it) is drawn as it is.
+  const say = text => typeof text !== 'string' ? text : attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
   const useMoney = () => typeof K.useMoney === 'function' ? K.useMoney() : null;
   const fiat = props => typeof K.Fiat === 'function' ? h(K.Fiat, props) : null;
   const term = (id, text) => typeof K.Term === 'function' ? h(K.Term, {id}, text) : text;
@@ -277,7 +279,8 @@ export function createMarketViews(React, tools = {}) {
 
   // ---- Tokens and one token (token-views.mjs) -------------------------------------------
 
-  const tokenViews = createTokenViews(React, tools);
+  // The token pages draw a pool's past prices with this module's chart (PoolChart, below).
+  const tokenViews = createTokenViews(React, {...tools, PoolChart});
   const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, translated} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
@@ -479,7 +482,13 @@ export function createMarketViews(React, tools = {}) {
         h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)))
         : h('div', {className: 'market-cards'}, h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)),
           registryAddresses(contract)),
-      swap ? h(PoolHistory, {history, swap, tokens, money}) : null,
+      // The XRS / xUSDC pool keeps its recorded history; any other pool's prices are rebuilt by the archive, where it answers.
+      // Its events (up to 500 a read) are in the chart's own table view, newest first, not in a second table under it.
+      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money}) : null,
+      swap && id !== PRICE_POOL ? h(PoolChart, {key: 'chart:' + id, poolId: id, base: 'a', createdSlot: created,
+        live: {reserve_a: String(swap.reserveA), reserve_b: String(swap.reserveB), ...(contract.stale === true ? {stale: true} : {})},
+        decimals: {a: decimalsOf(tokens, swap.token_a), b: decimalsOf(tokens, swap.token_b)},
+        names: {base: sideName(swap.token_a, tokens), quote: sideName(swap.token_b, tokens)}}) : null,
       rawState(contract));
   }
 
@@ -514,7 +523,9 @@ export function createMarketViews(React, tools = {}) {
   const loadHistoryTools = () => historyTools ??= Promise.all([importModule('./price-history.mjs'), importModule('./charts.mjs')])
     .then(([history, charts]) => {
       if (typeof history?.createPriceHistory !== 'function' || typeof charts?.createCharts !== 'function' || typeof charts?.lineLayout !== 'function') throw new Error('Price history unavailable');
-      const store = history.createPriceHistory({...(typeof fetchImpl === 'function' ? {fetchImpl} : {}), now, storage});
+      // The archive's client, on Mainnet, rebuilds any pool's prices; without it only the XRS / xUSDC history is drawn.
+      const store = history.createPriceHistory({...(typeof fetchImpl === 'function' ? {fetchImpl} : {}), now, storage,
+        ...(network === 'mainnet' && tools.history ? {historyClient: tools.history} : {})});
       return {store, charts, priceAt: typeof history.priceAt === 'function' ? history.priceAt : null, kit: charts.createCharts(React, {t: say, locale: numberLocale, now})};
     }).catch(error => { historyTools = null; throw error; });
 
@@ -568,24 +579,99 @@ export function createMarketViews(React, tools = {}) {
           h('button', {type: 'button', onClick: history.retry}, 'Try again'))
         : h(PriceSteps, {value, charts: history.tools.charts, priceAt: history.tools.priceAt, priceText, tickText: tick => axisText(tick, sample => priceIn(sample, 2))}));
     return h('div', {className: 'market-history'}, frame,
-      history.status === 'ready' && changes.length ? h('section', {className: 'market-section'},
-        h('h2', {className: 'market-section-title'}, 'Pool history'),
-        h('p', {className: 'market-section-lede'}, 'Every change to what this pool holds, newest first.'),
-        h('div', {className: 'history-table-wrap market-table-wrap'},
-          h('table', {className: 'history-table market-table market-events'},
-            h('caption', {className: 'sr-only'}, 'Pool history'),
-            h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Time'), h('th', {scope: 'col'}, 'What happened'),
-              h('th', {scope: 'col', className: 'is-numeric'}, term('reserves', 'Reserves after')), h('th', {scope: 'col', className: 'is-numeric'}, 'Price after'),
-              h('th', {scope: 'col'}, 'Transaction'))),
-            h('tbody', null, ...changes.map((sample, index) => h('tr', {key: String(sample.slot) + ':' + index},
-              h('td', {'data-label': 'Time'}, formatDateTime(sample.timeMs)),
-              h('td', {'data-label': 'What happened'}, what(sample)),
-              h('td', {'data-label': 'Reserves after', className: 'is-numeric'}, h('span', {className: 'market-stack'},
-                decimalsA === null ? figure('—') : amount(sample.reserveA, decimalsA, symbolA), decimalsB === null ? figure('—') : amount(sample.reserveB, decimalsB, symbolB))),
-              h('td', {'data-label': 'Price after', className: 'is-numeric'}, figure(priceText(sample))),
-              h('td', {'data-label': 'Transaction'}, typeof sample.signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,128}$/.test(sample.signature)
-                ? link(`/tx/${sample.signature}`, h('span', {translate: 'no', title: sample.signature}, shortIdentifier(sample.signature)), {className: 'market-address'})
-                : Number.isSafeInteger(sample.slot) && sample.slot > 0 ? blockLink(sample.slot) : figure('—')))))))) : null);
+      history.status === 'ready' && changes.length ? historyTable(changes, {decimalsA, decimalsB, symbolA, symbolB, priceText, what}) : null);
+  }
+
+  /** "Pool history": every change to what the pool holds, newest first, with the reserves and the price after it. */
+  function historyTable(changes, {decimalsA, decimalsB, symbolA, symbolB, priceText, what}) {
+    return h('section', {className: 'market-section'},
+      h('h2', {className: 'market-section-title'}, 'Pool history'),
+      h('p', {className: 'market-section-lede'}, 'Every change to what this pool holds, newest first.'),
+      h('div', {className: 'history-table-wrap market-table-wrap'},
+        h('table', {className: 'history-table market-table market-events'},
+          h('caption', {className: 'sr-only'}, 'Pool history'),
+          h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Time'), h('th', {scope: 'col'}, 'What happened'),
+            h('th', {scope: 'col', className: 'is-numeric'}, term('reserves', 'Reserves after')), h('th', {scope: 'col', className: 'is-numeric'}, 'Price after'),
+            h('th', {scope: 'col'}, 'Transaction'))),
+          h('tbody', null, ...changes.map((sample, index) => h('tr', {key: String(sample.slot) + ':' + index},
+            h('td', {'data-label': 'Time'}, formatDateTime(sample.timeMs)),
+            h('td', {'data-label': 'What happened'}, what(sample)),
+            h('td', {'data-label': 'Reserves after', className: 'is-numeric'}, h('span', {className: 'market-stack'},
+              decimalsA === null || !goodDecimals(decimalsA) ? figure('—') : amount(sample.reserveA, decimalsA, symbolA),
+              decimalsB === null || !goodDecimals(decimalsB) ? figure('—') : amount(sample.reserveB, decimalsB, symbolB))),
+            h('td', {'data-label': 'Price after', className: 'is-numeric'}, figure(priceText(sample))),
+            h('td', {'data-label': 'Transaction'}, typeof sample.signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,128}$/.test(sample.signature)
+              ? link(`/tx/${sample.signature}`, h('span', {translate: 'no', title: sample.signature}, shortIdentifier(sample.signature)), {className: 'market-address'})
+              : Number.isSafeInteger(sample.slot) && sample.slot > 0 ? blockLink(sample.slot) : figure('—'))))))));
+  }
+
+  // ---- Any pool's past prices, from the archive ------------------------------------------
+
+  /**
+   * One pool's price chart rebuilt by the archive (price-history.mjs, createPriceHistory().pool()): {status, result,
+   * tools, range, setRange}. 'off' while not asked, 'absent' when the archive gives nothing (no token routes, not
+   * ready, an answer that fails a check): nothing is drawn and nothing said. 'none': the archive knows the pool and
+   * cannot rebuild its prices. 'ready': `result` holds the chart's samples, points, ending and start.
+   */
+  function useArchivePrices(poolId, options, enabled) {
+    const [range, setRange] = React.useState('all');
+    const [state, setState] = React.useState({status: 'loading', result: null, tools: null, key: null});
+    const key = [poolId, options.base, options.decimals?.a, options.decimals?.b, options.live?.reserve_a, options.live?.reserve_b, options.live?.stale === true, options.createdSlot ?? ''].join('|');
+    React.useEffect(() => {
+      if (!enabled) return undefined;
+      let alive = true;
+      // Nothing is fetched, not even the chart's own code, until the archive says it serves token routes.
+      Promise.resolve().then(() => tools.history.tokenRoutesAvailable()).then(open => {
+        if (open !== true) throw new Error('No token routes');
+        return loadHistoryTools();
+      }).then(made => typeof made.store.pool === 'function' ? Promise.resolve(made.store.pool(poolId, {...options, range})).then(result => ({made, result})) : {made, result: null})
+        .then(({made, result}) => { if (alive) setState({key, tools: made, result,
+          status: result?.status === 'ready' ? 'ready' : result?.status === 'not-replayable' ? 'none' : 'absent'}); },
+        () => { if (alive) setState({key, tools: null, result: null, status: 'absent'}); });
+      return () => { alive = false; };
+    }, [enabled, key, range]);
+    return {...(enabled ? state.key === key ? state : {status: 'loading', result: null, tools: null} : {status: 'off', result: null, tools: null}), range, setRange};
+  }
+
+  /**
+   * A pool's price over time in its own terms (1 base token = n quote tokens), rebuilt from every confirmed trade
+   * the archive replayed, on a token's page or a pool's. Drawn only once the archive answers with a chart; while it
+   * is asked, and whenever it cannot answer, nothing is drawn. "Prices up to block N." when the replay stops short
+   * of the live reserves, "Prices from block N on." when older trades were left out of the range shown.
+   * Props: {poolId, live, decimals: {a, b}, base: 'a'|'b', names: {base, quote}, title, createdSlot, events}.
+   */
+  function PoolChart({poolId, live = null, decimals = {}, base = 'a', names = {}, title = 'Price over time', createdSlot = null, events = false}) {
+    const known = [decimals?.a, decimals?.b].every(goodDecimals);
+    const history = useArchivePrices(poolId, {live, decimals, base, createdSlot}, Boolean(tools.history) && network === 'mainnet' && known);
+    if (history.status === 'none') return h('section', {className: 'market-section market-pool-chart'},
+      h('p', {className: 'market-quiet-line'}, 'Past prices for this pool are not available.'));
+    // Until the first chart is drawn, nothing; a later range keeps its frame and shows its own loading line.
+    if (history.status !== 'ready' && !(history.status === 'loading' && history.tools)) return null;
+    const result = history.result, C = history.tools.kit;
+    const value = result?.value ?? null, samples = value ? [...value.samples] : [];
+    const priceText = sample => { const ratio = attempt(() => { const {n, d} = result.priceOf(sample); return ratioText(n, d); });
+      return ratio ? `${localText(ratio)} ${names.quote ?? ''}`.trim() : '—'; };
+    const tickText = tick => { if (typeof tick !== 'number' || !Number.isFinite(tick) || tick < 0) return '';
+      const text = attempt(() => ratioText(BigInt(Math.round(tick * 1e18)), 10n ** 18n)); return text ? localText(text) : ''; };
+    const what = sample => sample.event && Object.hasOwn(EVENTS, sample.event) ? EVENTS[sample.event] : 'Reserves changed';
+    const ending = result?.ending, start = result?.start;
+    const [symbolA, symbolB] = base === 'a' ? [names.base, names.quote] : [names.quote, names.base];
+    const frame = h(C.ChartFrame, {title, level: 2, className: 'market-frame', summary: 'Rebuilt from every confirmed trade in this pool.',
+      ranges: RANGES.map(([key, label]) => ({key, label})), range: history.range, onRange: key => history.setRange(key),
+      table: value ? {caption: 'Price after each change, newest first', total: samples.length,
+        columns: [{key: 'time', label: 'Time', format: row => formatDateTime(row.timeMs)}, {key: 'price', label: 'Price', numeric: true, format: priceText},
+          {key: 'what', label: 'What happened', format: row => say(what(row))}],
+        rows: [...samples].reverse().map((row, index) => ({...row, key: String(row.slot) + ':' + index}))} : null},
+      history.status !== 'ready' ? loading()
+        : h(PriceSteps, {value, points: result.points, charts: history.tools.charts, priceText, tickText,
+          tipText: (sample, unknown) => `1 ${names.base ?? ''} = ${unknown ? '—' : priceText(sample)}`}));
+    const changes = samples.filter(sample => sample.kind === 'change').reverse();
+    return h('div', {className: 'market-history market-pool-chart'}, frame,
+      history.status === 'ready' && ending && ending.complete !== true && Number.isSafeInteger(ending.throughSlot)
+        ? h('p', {className: 'market-quiet-line'}, `Prices up to block ${localCount(ending.throughSlot)}.`) : null,
+      history.status === 'ready' && start && start.complete === false && Number.isSafeInteger(start.fromSlot)
+        ? h('p', {className: 'market-quiet-line'}, `Prices from block ${localCount(start.fromSlot)} on.`) : null,
+      events && history.status === 'ready' && changes.length ? historyTable(changes, {decimalsA: decimals.a, decimalsB: decimals.b, symbolA, symbolB, priceText, what}) : null);
   }
 
   let plots = 0;
@@ -614,12 +700,14 @@ export function createMarketViews(React, tools = {}) {
    * The price as a step line: it holds level until the pool changes, then moves straight to the
    * new level. One tab stop; the pointer or the arrow keys pick the price that held at a moment.
    */
-  function PriceSteps({value, charts, priceAt = null, priceText, tickText}) {
+  function PriceSteps({value, charts, priceAt = null, priceText, tickText, points: given = null, tipText = null}) {
     const [holder, width] = useWidth(), [active, setActive] = React.useState(-1), [moment, setMoment] = React.useState(null);
     const hintRef = React.useRef(null);
     if (hintRef.current === null) hintRef.current = 'market-hint-' + (++plots);
     const fromMs = value.fromMs, toMs = Math.max(value.toMs, fromMs + 1);
-    const points = value.samples.map(sample => ({x: Math.max(sample.timeMs, fromMs), y: samplePrice(sample), sample})).filter(point => point.y !== null);
+    // The XRS price in the reader's currency, or (from the archive) any pool's price in its own terms, as given.
+    const points = Array.isArray(given) ? given.filter(point => typeof point?.y === 'number' && Number.isFinite(point.y))
+      : value.samples.map(sample => ({x: Math.max(sample.timeMs, fromMs), y: samplePrice(sample), sample})).filter(point => point.y !== null);
     const layout = charts.lineLayout(points, {width, height: width < 480 ? 200 : 260, yAxis: 'number', xDomain: [fromMs, toMs],
       formatY: tickText, locale: numberLocale()});
     const at = active < layout.data.length ? active : -1, point = layout.data[at];
@@ -634,7 +722,7 @@ export function createMarketViews(React, tools = {}) {
     const gapPrice = inGap ? attempt(() => typeof priceAt === 'function' ? priceAt(value.samples, moment) : null) : null;
     const gapText = gapPrice ? priceText({numerator: gapPrice.numerator, denominator: gapPrice.denominator, reserveA: gapPrice.denominator, reserveB: gapPrice.numerator}) : '—';
     const title = point ? formatDateTime(inGap ? moment : point.sample.timeMs) : '';
-    const rows = point ? [`1 XRS = ${inGap ? gapText : priceText(point.sample)}`] : [];
+    const rows = point ? [typeof tipText === 'function' ? tipText(point.sample, inGap) : `1 XRS = ${inGap ? gapText : priceText(point.sample)}`] : [];
     const pick = event => {
       const found = attempt(() => { const box = event.currentTarget.getBoundingClientRect(), scale = box.width > 0 ? layout.width / box.width : 1;
         const x = (event.clientX - box.left) * scale;

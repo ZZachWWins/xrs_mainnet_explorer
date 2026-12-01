@@ -89,8 +89,10 @@ export function dashboardLoader(api, emit) {
 // The compiled Pools view, drawn only when the page module cannot load: one page of pools, and
 // the decimals of the tokens in it from one bounded lookup, never the whole token or pool list.
 // Pool records remain useful if the optional token metadata cannot be retrieved. The network's own
-// two tokens have fixed decimals (NETWORK_META) and are never read.
-export function loadPoolsView(api, emit) {
+// two tokens have fixed decimals (NETWORK_META) and are never read. With `history` (the archive's
+// client), the lookup is the archive's one read of names while it serves token routes; it asks
+// nothing of the archive while it does not, and the node's exact reads answer what it leaves out.
+export function loadPoolsView(api, emit, {history = null} = {}) {
   if (typeof api?.page !== 'function' || typeof api?.tokenMeta !== 'function') return loadPoolsLegacy(api, emit);
   let active = true;
   const rows = Promise.resolve().then(() => api.page('pools', {limit: 25})).then(result => {
@@ -101,7 +103,9 @@ export function loadPoolsView(api, emit) {
   rows.catch(error => { if (active) emit.error(error); });
   rows.then(pools => {
     const ids = [...new Set(pools.flatMap(pool => [pool?.token_a, pool?.token_b]).filter(id => typeof id === 'string' && !OWN_DECIMALS.has(id)))];
-    return ids.length ? api.tokenMeta(ids) : new Map();
+    if (!ids.length) return new Map();
+    const archive = archiveNames(history);
+    return archive ? api.tokenMeta(ids, {archive}) : api.tokenMeta(ids);
   }).then(meta => {
     if (!(meta instanceof Map)) throw new Error('Token metadata unavailable');
     const decimals = Object.assign(Object.create(null), Object.fromEntries(OWN_DECIMALS));
@@ -113,6 +117,15 @@ export function loadPoolsView(api, emit) {
   return () => { active = false; };
 }
 const OWN_DECIMALS = new Map(NETWORK_META.map(meta => [meta.token_id, meta.decimals]));
+/**
+ * The archive's names route for api.tokenMeta(ids, {archive}): `ids => answer|null`, asking the archive only once
+ * it has said it serves token routes (tokenRoutesAvailable()); null without a client that has both.
+ */
+export function archiveNames(history) {
+  if (typeof history?.tokenRoutesAvailable !== 'function' || typeof history?.tokenMeta !== 'function') return null;
+  return ids => Promise.resolve().then(() => history.tokenRoutesAvailable())
+    .then(open => open === true ? history.tokenMeta(ids) : null).catch(() => null);
+}
 // An API from before one-page reads (page(), tokenMeta()) existed; the explorer's own API always has them.
 function loadPoolsLegacy(api, emit) {
   let active = true;

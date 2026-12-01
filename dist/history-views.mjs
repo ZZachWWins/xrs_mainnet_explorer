@@ -1164,7 +1164,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   let walletCharts=null;
   const loadWalletCharts=()=>walletCharts||(walletCharts=Promise.resolve().then(()=>importModule('./wallet-views.mjs')).then(module=>{
     if(typeof module?.createWalletViews!=='function')throw new Error('The charts module is not usable');
-    return module.createWalletViews(React,{kit:K,link,collect:collectActivity,times,api,
+    return module.createWalletViews(React,{kit:K,link,collect:collectActivity,times,api,history:client,network:client.network,
       feedFor:address=>createActivityFeed({api,history:client,address,pageSize:100})});
   }).catch(error=>{walletCharts=null;throw error;}));
   // A chart that fails while drawing takes only the charts with it, never the page.
@@ -1186,6 +1186,20 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(state.status!=='ready')return h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,'Loading charts…'));
     const drawn=h(state.views.WalletCharts,{key:address,address});
     return ChartsBoundary?h(ChartsBoundary,{key:address+':'+turn,fallback:failed},drawn):drawn;
+  }
+  // A wallet's tokens, from the same module as the charts. It is fetched only once the archive has shown that
+  // it serves token routes, so while the archive has no token tables the page loads nothing more and says nothing new.
+  function WalletTokensView({address}) {
+    const [views,setViews]=React.useState(null);
+    React.useEffect(()=>{
+      let active=true;
+      Promise.resolve().then(()=>typeof client.tokenRoutesAvailable==='function'?client.tokenRoutesAvailable():false)
+        .then(ready=>ready?loadWalletCharts():null).then(found=>{if(active&&found?.WalletTokens)setViews(found);},()=>{});
+      return()=>{active=false;};
+    },[]);
+    if(!views)return null;
+    const drawn=h(views.WalletTokens,{key:address,address});
+    return ChartsBoundary?h(ChartsBoundary,{key:address,fallback:null},drawn):drawn;
   }
   // The chosen view is kept in the address, so a link or a reload opens the same one. The
   // address is rewritten in place: nothing is loaded again, and Back still leaves the wallet.
@@ -1210,13 +1224,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const choose=next=>{if(next===view)return;setChosen({address,view:next});rememberView(next);};
     // A wallet with nothing to list has nothing to chart, so the switch waits for the first transaction.
     const offered=mainnet&&(view==='charts'||listed.address===address&&listed.count>0);
-    return h('section',{className:'history-view activity-embedded','aria-label':'Transactions for this wallet'},
+    return h(React.Fragment,null,h('section',{className:'history-view activity-embedded','aria-label':'Transactions for this wallet'},
       h('div',{className:'history-section-heading'},h('h2',null,'Transactions'),
         offered&&h('div',{className:'wallet-view-switch',role:'group','aria-label':'View'},
           ...WALLET_VIEWS.map(([value,label])=>h('button',{key:value,type:'button',className:'wallet-view-choice',
             'aria-pressed':view===value,onClick:()=>choose(value)},label)))),
       view==='charts'?h(WalletChartsView,{key:address,address})
-        :h(ActivityPanel,{key:address,address,summary:true,onCount:count=>setListed(previous=>previous.address===address&&previous.count===count?previous:{address,count})}));
+        :h(ActivityPanel,{key:address,address,summary:true,onCount:count=>setListed(previous=>previous.address===address&&previous.count===count?previous:{address,count})})),
+      mainnet&&h(WalletTokensView,{key:address,address}));
   };
   // Dashboard card: the newest transactions on the network, each with its time.
   HistoryRoute.RecentActivity=function RecentActivity({limit=6}) {
