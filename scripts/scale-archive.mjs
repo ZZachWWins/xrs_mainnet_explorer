@@ -26,7 +26,9 @@
 // Trouble tokens are kept as the real archive keeps them: an ID with a space or another printable
 // ASCII character outside the usual ones is in the registry with odd_id true and never has moves;
 // one with a letter outside ASCII is not kept at all (createScaleWorld's oddIds: false leaves out
-// the odd_id rows too, for looking at pages while the history Function refuses them).
+// the odd_id rows too, for looking at pages without them).
+// Every registry row of a list carries created_time_ms, the made-up block time of its created
+// slot (timeOf), as the token record does: null for block 0 and for a block above the answer's tip.
 // The archive's search ranks by its own steps over the tokens it can find without a scan: exact
 // IDs, equal symbols and names (worked back from the made-up naming), the trouble and real
 // tokens, and the newest 20,000 launch tokens. Its prefix and substring steps therefore see only
@@ -695,10 +697,12 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
     if (body.data && typeof body.data === 'object' && body.data.tip) out.data = {...body.data, tokens};
     return out;
   }
+  // The block time a token was made, as the archive's stamps() gives it: none for block 0 or a block past the tip.
+  const madeAt = (t, tip) => t.slot && t.slot <= tip.slot ? timeOf(t.slot) : null;
   function registryOut(t, tip, receivers) {
     const out = {token_id: t.id, name: cut(t.name, 64), symbol: cut(t.symbol, 20), decimals: t.decimals, current_supply: t.supply === null ? null : String(t.supply),
       max_supply: t.max === null ? null : String(t.max), mint_authority: cut(t.authority, 128) || null, mint_policy: cut(t.policy, 32) || null,
-      created_slot: t.slot, odd_id: !TOKEN_ID.test(t.id), rwa_hash: null, read_at_slot: readAt(tip)};
+      created_slot: t.slot, created_time_ms: madeAt(t, tip), odd_id: !TOKEN_ID.test(t.id), rwa_hash: null, read_at_slot: readAt(tip)};
     if (receivers !== undefined) out.receivers_confirmed = receivers;
     return out;
   }
@@ -721,7 +725,7 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
       pools_complete: t.id !== XRS,
       same_symbol_count: world.sameSymbolCount(t),
       maker_count: Math.min(CAP, makers.reduce((sum, m) => sum + world.makerCount(m, tip.slot), 0)),
-      created_time_ms: t.slot && t.slot <= tip.slot ? timeOf(t.slot) : null};
+      created_time_ms: madeAt(t, tip)};
   }
   function walletRows(wallet, before, tip, count) {
     if (wallet === WHALE) {

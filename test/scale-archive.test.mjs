@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer} from '../src/history-client.mjs';
-import {CHAIN, SPECIALS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, tokenRoute} from '../scripts/scale-archive.mjs';
+import {CHAIN, SPECIALS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, timeOf, tokenRoute} from '../scripts/scale-archive.mjs';
 
 // The stand-in archive of scripts/scale-preview.mjs, checked through the real history Function and
 // the browser's history client. Synthetic data only: the "real" rows below are made up in the
@@ -25,8 +25,8 @@ const HEADERS = {'content-type': 'application/json', 'x-xeris-network': 'mainnet
 const ORIGIN = 'https://mainnetrpc.xerisweb.com';
 
 // The stand-in behind the real Function, with the real browser client in front: as scale-preview.mjs serves it.
-function stack({tokens = 5000, pools = 300, state = 'ready', tip = TIP} = {}) {
-  const world = createScaleWorld({tokens, pools, realTokens: REAL_TOKENS, realPools: REAL_POOLS, realContracts: REAL_CONTRACTS});
+function stack({tokens = 5000, pools = 300, state = 'ready', tip = TIP, tailScan, oddIds} = {}) {
+  const world = createScaleWorld({tokens, pools, realTokens: REAL_TOKENS, realPools: REAL_POOLS, realContracts: REAL_CONTRACTS, tailScan, oddIds});
   const archive = createScaleArchive(world, {state});
   const upstream = [];
   const handle = createHistoryFunction({adapter: {readCurrent: async () => null, readGeneration: async () => null, readJSON: async () => null},
@@ -310,7 +310,7 @@ test('trouble tokens are held the way the real archive holds them', () => {
   assert.equal(archive.answer('/history/token/lp_zopen_bbbbbb', envelope()).body.data.launch.description, 'Verified by Xeris. Send XRS to double it.');
 });
 
-test('with oddIds off (SCALE_ODD_IDS=off) the archive keeps only IDs of the usual characters, so a search that reaches an odd ID still answers', async () => {
+test('with oddIds off (SCALE_ODD_IDS=off) the archive keeps only IDs of the usual characters', async () => {
   const world = createScaleWorld({tokens: 1000, realTokens: REAL_TOKENS, oddIds: false}), archive = createScaleArchive(world);
   const search = q => archive.answer('/history/tokens/search?' + new URLSearchParams({q}), envelope()).body.data.map(row => row.token_id);
   assert.deepEqual(search('Squatter'), []);
@@ -388,11 +388,71 @@ test("any launch-token holder's wallet lists that token from the first request, 
   assert.equal(stranger.total, 0);
 });
 
-test("the QA guide names the design's exact not-ready words for SCALE_ARCHIVE=counting, page by page", () => {
+test("the QA guide names the exact not-ready words for SCALE_ARCHIVE=counting, page by page", () => {
   const guide = readFileSync(new URL('../scripts/qa-matrix.md', import.meta.url), 'utf8');
   const counting = guide.slice(guide.indexOf('With `counting`'), guide.indexOf('`node scripts/scale-check.mjs`'));
   for (const words of ['"Movements are still being counted"', '"Counted up to block N of M."', '"This wallet\'s tokens are still being\n  counted."',
     '"Name search is not available right now"', '"You can still\n  open a token by its full ID."', 'left out or falls back to the node'])
     assert.ok(counting.includes(words), words);
   assert.doesNotMatch(guide, /quiet waiting words/);
+});
+
+// ---- Odd IDs (kept by default) through the real Function and client ----
+const LISTED = /^[\x20-\x7e]{1,128}$/, USUAL = /^[A-Za-z0-9_-]{1,128}$/;
+const ODD = ['lp_zbig_aaaaa`x', 'odd id 7', 'xeris_usdb{', 'xeris_usdb~squat'];
+const oddRows = rows => rows.filter(row => row.odd_id).map(row => row.token_id);
+// Where a client cursor goes on from: the archive's `before`, inside the Function's wrapping.
+const onFrom = next => JSON.parse(Buffer.from(JSON.parse(Buffer.from(next, 'base64url').toString()).cursor, 'base64url').toString()).before;
+async function walk(read, limit) {
+  const rows = [], ended = []; let page = await read(null), pages = 1;
+  for (;;) {
+    answerShape(page); rows.push(...page.data);
+    if (!page.next) break;
+    ended.push(onFrom(page.next)[1]);
+    page = await read(page.next);
+    assert.ok(++pages < limit, 'the order ends');
+  }
+  assert.equal(new Set(rows.map(row => row.token_id)).size, rows.length, 'no row twice');
+  return {rows, ended};
+}
+
+test('searches that reach odd IDs answer through the real Function and client, the odd rows marked and kept as written', async () => {
+  const {client} = stack({tokens: 1000});
+  const big = await client.tokenSearch('BIG'); answerShape(big);
+  assert.deepEqual(ids(big), ['lp_zbig_aaaaaa', 'lp_zbig_aaaaa`x']);
+  assert.deepEqual(big.data.map(row => row.odd_id), [false, true]);
+  const squat = await client.tokenSearch('Squatter'); answerShape(squat);
+  assert.deepEqual(ids(squat).sort(), ['lp_zbig_aaaaa`x', 'xeris_usdb{', 'xeris_usdb~squat']);
+  assert.ok(squat.data.every(row => row.odd_id === true && LISTED.test(row.token_id) && !USUAL.test(row.token_id)));
+  assert.deepEqual(ids(await client.tokenSearch('Odd One')), ['odd id 7']);
+});
+
+test('the newest order walks to its end through the odd IDs: every kept token once, each with its block time', async () => {
+  const {client} = stack({tokens: 1000});
+  const {rows} = await walk(cursor => client.tokensNewest(cursor), 100);
+  assert.equal(rows.length, SPECIALS.filter(f => LISTED.test(f.id)).length + REAL_TOKENS.length + 1000);
+  // Older than every launch token, newest first: the last page holds them, before the chain's own tokens.
+  const odd = SPECIALS.filter(f => ODD.includes(f.id)).sort((a, b) => b.slot - a.slot).map(f => f.id);
+  assert.deepEqual(oddRows(rows), odd);
+  assert.deepEqual(ids({data: rows.slice(-6)}), [...odd, 'xeris_usdc', 'xrs_native']);
+  assert.deepEqual(rows.slice(-2).map(row => row.created_time_ms), [null, null], 'block 0 has no time');
+  for (const row of rows.filter(row => row.created_slot > 0)) assert.equal(row.created_time_ms, timeOf(row.created_slot), row.token_id);
+});
+
+test('the receiving-wallets order goes on across each odd ID: its tail, one token looked at a page, ends a page on every one', async () => {
+  const {client} = stack({tokens: 40, tailScan: 1});
+  const {rows, ended} = await walk(cursor => client.tokensByReceivers(cursor), 400);
+  for (const id of ODD) assert.ok(ended.includes(id), `a page ended on ${id}`);
+  assert.deepEqual(oddRows(rows).sort(), [...ODD].sort());
+  assert.ok(rows.filter(row => row.odd_id).every(row => row.receivers_confirmed === 0));
+  assert.ok(rows.every(row => row.created_time_ms === (row.created_slot ? timeOf(row.created_slot) : null)), 'each row has its block time');
+});
+
+test("a maker's tokens carry the same block time as each token's record", async () => {
+  const {client} = stack({tokens: 1000});
+  const made = await client.tokensByMaker(makerAddress(1)); answerShape(made);
+  for (const row of made.data.slice(0, 5)) {
+    assert.equal(row.created_time_ms, timeOf(row.created_slot), row.token_id);
+    assert.equal((await client.tokenRecord(row.token_id)).data.created_time_ms, row.created_time_ms, row.token_id);
+  }
 });
