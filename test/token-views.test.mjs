@@ -1885,3 +1885,40 @@ test('pool reserves kept from an earlier visit are shown in the table, but never
     unmount();
   }
 });
+
+// ---- The Xeris list's mark on archive rows ----------------------------------------------------
+
+const listColumn = (tree, id) => {
+  const row = all(tokenTables(tree).at(-1), node => node.type === 'tr').find(tr => all(tr, node => node.type === 'code').some(code => code.props.title === id));
+  return words(all(row, node => node.type === 'td' && node.props['data-label'] === 'Xeris list')[0]);
+};
+
+test('an archive row without the block it was read at never earns the Xeris list\'s mark, in a list or a search', async () => {
+  const {read_at_slot: _dropped, ...bare} = archiveRow(NETWORK[0]);
+  for (const [method, search] of [['tokensByReceivers', ''], ['tokensNewest', '?order=newest'], ['tokenSearch', '?q=Xeris%20USD']]) {
+    forgetTrails();
+    const history = fakeHistory({answers: {[method]: envelope({data: [bare], cycle_started_slot: TIP})}});
+    const {tree, unmount} = await settle('tokens', {history, search});
+    assert.equal(listColumn(tree, 'xeris_usdc'), '', method);
+    unmount();
+  }
+});
+
+test('on a page reached by an archive cursor the mark is measured against the archive\'s tip now, not the cursor\'s', async () => {
+  // Page 2 of Newest first: the cursor's tip is older than the registry generation the rows come from.
+  const cursorTip = TIP - 10;
+  const answer = rows => ({coverage: {tip: {slot: TIP}}, snapshot_tip: {slot: cursorTip, hash: 'b'.repeat(64)}, next: null, cycle_started_slot: cursorTip, data: rows});
+  forgetTrails();
+  let history = fakeHistory({answers: {tokensNewest: answer([archiveRow(NETWORK[0], {read_at_slot: TIP - 1}), archiveRow(NETWORK[1], {read_at_slot: TIP - 1})])}});
+  let made = await settle('tokens', {history, search: '?order=newest&cursor=PAGE2'});
+  assert.deepEqual(history.asked(), [['tokensNewest', 'PAGE2']]);
+  assert.equal(listColumn(made.tree, 'xeris_usdc'), 'Made by the Xeris network');
+  assert.equal(listColumn(made.tree, 'xrs_native'), 'Made by the Xeris network');
+  made.unmount();
+  // A row read longer ago than the mark allows still loses it.
+  forgetTrails();
+  history = fakeHistory({answers: {tokensNewest: answer([archiveRow(NETWORK[0], {read_at_slot: TIP - 5000})])}});
+  made = await settle('tokens', {history, search: '?order=newest&cursor=PAGE2'});
+  assert.equal(listColumn(made.tree, 'xeris_usdc'), '');
+  made.unmount();
+});

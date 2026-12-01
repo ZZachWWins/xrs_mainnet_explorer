@@ -400,8 +400,14 @@ export function createTokenViews(React, tools = {}) {
   const fromArchive = read => routesOpen().then(open => open ? read() : null).then(answer => plain(answer) ? answer : null, () => null);
   /** An archive answer with rows (`data` a list), else null; {notReady} answers are not one. */
   const rowsOf = answer => plain(answer) && !answer.notReady && Array.isArray(answer.data) ? answer : null;
-  /** The archive's tip an answer was read at: what markOf() measures a row's read_at_slot against. */
+  /** The archive's tip an answer's rows are listed at: a cursor's own tip on a later page, else the tip now. */
   const tipOf = answer => slotOf(answer?.snapshot_tip?.slot) ?? slotOf(answer?.coverage?.tip?.slot);
+  /**
+   * What markOf() measures a row's read_at_slot against: the archive's tip now. The rows of a page reached by a
+   * cursor come from the registry as it is now, whose read_at_slot moves past the cursor's tip with each refresh.
+   * Null when the answer gives none, which then earns no mark.
+   */
+  const markTipOf = answer => slotOf(answer?.coverage?.tip?.slot) ?? tipOf(answer);
   /**
    * One part of a page read from the archive: {status: 'off'|'loading'|'ready'|'waiting'|'absent', value}.
    * 'off': no archive here (Testnet, or none given), nothing is asked. 'absent': the archive cannot answer
@@ -569,7 +575,9 @@ export function createTokenViews(React, tools = {}) {
    * What a row may show of itself: {symbol, name, hidden, lookalike, markWords, describedMarkWords, idAfter, mark}
    * for this network. `markWords` is the name or symbol using a mark's words; `describedMarkWords` the maker's
    * description doing so. `idAfter` is the Xeris list module's idAfterSymbol(): the symbol is followed by the ID
-   * wherever the token is named (a caller adds a symbol shared in view, and a hidden token).
+   * wherever the token is named (a caller adds a symbol shared in view, and a hidden token). `tipSlot` is given
+   * (a number, or null when the answer had none) only for an archive row: its mark then needs the row's
+   * read_at_slot and that tip, and a row that lacks either earns none.
    */
   function identity(row, {description = null, tipSlot} = {}) {
     const id = row?.token_id;
@@ -580,7 +588,8 @@ export function createTokenViews(React, tools = {}) {
     return {id, symbol, name, hidden: secret, lookalike, markWords,
       describedMarkWords: !secret && typeof description === 'string' && markWordsIn({token_id: id, description}) === 'description',
       idAfter: secret || attempt(() => typeof trust.idAfterSymbol === 'function' ? trust.idAfterSymbol(row, network) : Boolean(lookalike) || markWords, true) === true,
-      mark: attempt(() => trust.markOf(row, network, tipSlot === undefined ? {} : {tipSlot}))};
+      mark: tipSlot !== undefined && !(Number.isSafeInteger(row?.read_at_slot) && Number.isSafeInteger(tipSlot)) ? null
+        : attempt(() => trust.markOf(row, network, tipSlot === undefined ? {} : {tipSlot}))};
   }
   /** The short name of a token for a sentence or a heading: its symbol, else its name, else its ID. */
   const shortName = who => who.symbol || who.name || middleId(who.id);
@@ -594,7 +603,7 @@ export function createTokenViews(React, tools = {}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
     const readable = row ? !oddRow(row) : isTokenId(id);
-    // An archive row carries read_at_slot: its mark needs the tip it was read at (tipSlot), and is left out when that row is old.
+    // An archive row (tipSlot given) earns its mark only with its read_at_slot, and not when that is old against the tip.
     const who = row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null};
     const decimals = row ? decimalsOf(row) : null, slot = row ? slotOf(row.created_slot) : null;
     const title = who.hidden ? null : who.symbol || who.name;
@@ -823,7 +832,7 @@ export function createTokenViews(React, tools = {}) {
   const countedThrough = (answer, sort) => slotOf(sort === 'receivers' ? answer.counted_through_slot : answer.swept_through_slot) ?? tipOf(answer);
   /** One page of an archive list of tokens: the line above it, the table with receiving wallets, and the pager by the archive's cursor. */
   function archiveTable({answer, list, after, path, extra = '', lifetime = null, counted = null, caption = 'Tokens, 25 per page'}) {
-    const tipSlot = tipOf(answer) ?? undefined;
+    const tipSlot = markTipOf(answer);
     // A row whose ID cannot be shown as it is (broken text, or too long) is left out; an odd one is written out unlinked.
     const rows = answer.data.filter(row => plain(row) && isShownId(row.token_id)).map(row => ({row, tipSlot}));
     const paging = cursorPaging(list, {after, result: {next: answer.next}, path, extra, param: 'cursor'});
@@ -883,7 +892,7 @@ export function createTokenViews(React, tools = {}) {
       // The archive's answer in the filter's shape: its rows, `more`, the tip its rows were read at and the block it counted to.
       const archived = mainnet ? search?.value ?? null : null;
       const found = archived ? {rows: archived.data, more: archived.more === true} : search?.value;
-      const tipSlot = archived ? tipOf(archived) ?? undefined : undefined;
+      const tipSlot = archived ? markTipOf(archived) : undefined;
       if (found?.timeout) return {timeout: true};
       const first = Array.isArray(found?.rows) ? found.rows[0] : null;
       if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && !oddRow(first)) return {open: typed};
