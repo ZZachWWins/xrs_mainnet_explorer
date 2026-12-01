@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
-  WALLET_CHART_TEXT} from '../src/wallet-views.mjs';
+  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT} from '../src/wallet-views.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {walletInsights} from '../src/wallet-insights.mjs';
@@ -817,5 +817,206 @@ test('the tiles and the chart headings carry their explanation bubbles', async (
       assert.equal(find(row, withClass('glossary-hint')).length, 1);
     }
     assert.equal(find(tree, withClass('chart-title-row')).length, 3);
+  } finally { ui.dispose(); }
+});
+
+/* ---- a wallet's tokens (design 1.6) ----------------------------------------------- */
+
+const OTHER = 'O' + 'e'.repeat(43);
+const TIP = 206_548;
+/** A token on the archive's address page: first and last touch. */
+const touched = (id, first, last = first) => ({token_id: id, first_slot: first, last_slot: last});
+/**
+ * A world of tokens: for each, the node's holder list ({rows, complete, total}) and the archive record
+ * (supply and pools). Synthetic figures; the guard case has the MVMNT shape (a holder listed with all
+ * of the supply while the pool also holds all of it).
+ */
+const WORLD = {
+  tok_held: {meta: {symbol: 'MVMNT', name: 'Movement', decimals: 9}, holders: {rows: [{address: WALLET, balance: '12500000000'}, {address: OTHER, balance: '7500000000'}], complete: true, total: 2},
+    supply: '20000000000', pools: []},
+  tok_many: {meta: {symbol: 'BIG', name: 'Big', decimals: 0}, holders: {rows: [{address: OTHER, balance: '1'}], complete: false, total: 5000}, supply: '9000', pools: []},
+  tok_none: {meta: {symbol: 'GONE', name: 'Gone', decimals: 0}, holders: {rows: [{address: OTHER, balance: '40'}], complete: true, total: 1}, supply: '100',
+    pools: [{pool_id: 'pool_gone', token_a: 'tok_none', token_b: 'xrs_native', reserve_a: '60', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1}]},
+  tok_guard: {meta: {symbol: 'LP', name: 'Launch', decimals: 0}, holders: {rows: [{address: WALLET, balance: '1000'}], complete: true, total: 1}, supply: '1000',
+    pools: [{pool_id: 'pool_lp', token_a: 'tok_guard', token_b: 'xrs_native', reserve_a: '1000', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1}]},
+  xeris_usdc: {meta: {symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6}, holders: {rows: [{address: WALLET, balance: '2500000'}], complete: true, total: 1}, supply: '35101886',
+    pools: [], token: {mint_authority: '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL'}},
+  fake_xrs: {meta: {symbol: 'XRS', name: 'Not the coin', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []},
+};
+function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many', 800), touched('tok_none', 700), touched('tok_guard', 600), touched('xeris_usdc', 500, 950), touched('fake_xrs', 400)]],
+  total = null, answer = null, network = 'mainnet', holdersDelay = 0} = {}) {
+  const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], inFlight: 0, most: 0};
+  const coverage = {tip: {slot: TIP}};
+  const history = {network,
+    addressTokens: async (address, cursor = null) => {
+      asked.pages.push([address, cursor]);
+      if (answer) return answer(cursor);
+      const index = cursor === null ? 0 : Number(cursor.slice(1));
+      return {data: pages[index], next: index + 1 < pages.length ? 'c' + (index + 1) : null, coverage, total: total ?? pages.flat().length, counted_through_slot: TIP};
+    },
+    tokenMeta: async ids => { asked.archiveMeta.push(ids); return {data: ids.map(id => ({token_id: id, ...WORLD[id].meta, read_at_slot: TIP})), next: null, coverage}; },
+    tokenRecord: async id => {
+      asked.records.push(id);
+      return {data: {token: {token_id: id, ...WORLD[id].meta, current_supply: WORLD[id].supply, read_at_slot: TIP, generation: 1, ...(WORLD[id].token || {})}, pools: WORLD[id].pools}, next: null, coverage};
+    },
+  };
+  const api = {
+    tokenMeta: async (ids, {archive} = {}) => { asked.meta.push(ids); const found = await archive(ids); return new Map(found.data.map(row => [row.token_id, row])); },
+    holdersPage: async (id, options) => {
+      asked.holders.push([id, options]); asked.inFlight++; asked.most = Math.max(asked.most, asked.inFlight);
+      await new Promise(resolve => setTimeout(resolve, holdersDelay));
+      asked.inFlight--;
+      if (!WORLD[id]?.holders) throw new Error('the node could not be reached');
+      return {next: null, stopped: false, ...WORLD[id].holders};
+    },
+  };
+  const ui = mount(React => {
+    const views = createWalletViews(React, {
+      kit: {t: value => value, Fiat: props => React.createElement('span', {className: 'fiat', 'data-usd': props.usdMicros ?? null, 'data-raw': props.raw ?? null}, 'value'),
+        Hint: ({id}) => React.createElement('span', {className: 'glossary-hint', 'data-id': id})},
+      link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
+      feedFor: () => ({page: async () => ({rows: [], mode: 'archive', hasNext: false})}), collect: collectActivity, times: createBlockTimes({readers: []}),
+      api, history, network});
+    return () => React.createElement(views.WalletTokens, {address: WALLET});
+  });
+  return {...ui, asked};
+}
+const tokenRowsOf = tree => find(find(tree, node => node.type === 'tbody')[0], node => node.type === 'tr');
+const cellOf = (row, label) => row.children.find(node => node.props['data-label'] === label);
+
+test('a wallet\'s tokens: names by the shared rules, balances only from complete holder lists that add up, values for the network\'s own tokens', async () => {
+  setNumberLocale('en-US');
+  const ui = tokensWorld();
+  try {
+    const tree = await ui.ready(16);
+    const section = find(tree, withClass('wallet-tokens'))[0];
+    assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'wallet-tokens-title');
+    assert.equal(clean(find(section, node => node.type === 'h2')[0]), 'Tokens');
+    assert.equal(find(section, withClass('glossary-hint'))[0].props['data-id'], 'wallet-tokens');
+    assert.equal(clean(find(section, withClass('wallet-tokens-lede'))[0]), 'Tokens this wallet has issued, sent, received or burned.');
+    assert.equal(clean(find(section, withClass('wallet-tokens-count'))[0]), 'Lifetime tokens: 6');
+    assert.equal(clean(find(section, withClass('wallet-tokens-through'))[0]), 'Counted up to block 206,548.');
+    assert.deepEqual(find(section, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Value', 'Last moved']);
+    const rows = tokenRowsOf(section);
+    // In the archive's order (first touch, newest first), each linked to its page.
+    assert.deepEqual(rows.map(row => find(cellOf(row, 'Token'), node => node.type === 'Link')[0].props.to),
+      ['/token/tok_held', '/token/tok_many', '/token/tok_none', '/token/tok_guard', '/token/xeris_usdc', '/token/fake_xrs']);
+    const [held, many, none, guard, usdc, fake] = rows;
+    // A complete list that adds up: the wallet's balance in whole tokens; its value needs a pool, which a list does not read.
+    assert.equal(clean(cellOf(held, 'Token')), 'MVMNT');
+    assert.equal(clean(cellOf(held, 'Balance now')), '12.5');
+    assert.match(clean(cellOf(held, 'Value')), /—/);
+    // A list that is not complete: a dash that says why, never 0.
+    const tooMany = find(cellOf(many, 'Balance now'), withClass('wallet-token-missing'))[0];
+    assert.equal(tooMany.props.title, 'Too many holders to look this up here.');
+    assert.equal(clean(cellOf(many, 'Balance now')), '— Too many holders to look this up here.');
+    assert.equal(ui.asked.records.includes('tok_many'), false, 'no record is read for a list that cannot give a balance');
+    // A complete list without the wallet: 0, and only then.
+    assert.equal(clean(cellOf(none, 'Balance now')), '0');
+    // MVMNT's shape: the holder and the pool each hold all of the supply. The guard's sentence, no balance.
+    assert.equal(find(cellOf(guard, 'Balance now'), withClass('wallet-token-missing'))[0].props.title,
+      'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.');
+    assert.doesNotMatch(clean(cellOf(guard, 'Balance now')), /1,000/);
+    // The network's own token: the Xeris list's words from its record, its balance, and its value as dollars.
+    assert.equal(clean(cellOf(usdc, 'Token')), 'xUSDC Made by the Xeris network');
+    assert.equal(clean(cellOf(usdc, 'Balance now')), '2.5');
+    assert.equal(find(cellOf(usdc, 'Value'), withClass('fiat'))[0].props['data-usd'], '2500000');
+    // A user token calling itself XRS: its ID follows the symbol, and it gets no Xeris words.
+    assert.equal(clean(cellOf(fake, 'Token')), 'XRS fake_xrs');
+    // When each was last moved: its block, linked.
+    assert.deepEqual(find(cellOf(usdc, 'Last moved'), node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/block/950', 'Block 950']]);
+    assert.equal(find(cellOf(held, 'Token'), node => node.type === 'bdi')[0].props.translate, 'no');
+    // Reads: one archive page, one names read (through the archive), one holder read of at most 100 rows per token, 3 at a time.
+    assert.deepEqual(ui.asked.pages, [[WALLET, null]]);
+    assert.equal(ui.asked.meta.length, 1); assert.deepEqual(ui.asked.archiveMeta, [['tok_held', 'tok_many', 'tok_none', 'tok_guard', 'xeris_usdc', 'fake_xrs']]);
+    assert.equal(ui.asked.holders.length, 6);
+    assert.ok(ui.asked.holders.every(([, options]) => options.limit === 100 && options.optional === true));
+    assert.ok(ui.asked.most <= 3, 'at most three holder reads at once: ' + ui.asked.most);
+  } finally { ui.dispose(); }
+});
+
+test('ten tokens a page cost at most ten holder reads, three at a time, and pages follow the archive\'s cursor', async () => {
+  setNumberLocale('en-US');
+  for (let index = 0; index < 12; index++) WORLD['tok_p' + index] = {meta: {symbol: 'P' + index, name: 'P', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []};
+  const first = Array.from({length: 10}, (_, index) => touched('tok_p' + index, 1000 - index)), second = [touched('tok_p10', 10), touched('tok_p11', 5)];
+  const ui = tokensWorld({pages: [first, second], total: 1001, holdersDelay: 2});
+  try {
+    let tree = await ui.ready(40);
+    for (let turn = 0; turn < 20 && ui.asked.holders.length < 10; turn++) tree = await ui.ready(4);
+    assert.equal(ui.asked.holders.length, 10); assert.ok(ui.asked.most > 1 && ui.asked.most <= 3, String(ui.asked.most));
+    assert.equal(clean(find(tree, withClass('wallet-tokens-count'))[0]), 'Lifetime tokens: more than 1,000');
+    let pager = find(tree, withClass('wallet-tokens-pager'))[0];
+    assert.deepEqual(find(pager, node => node.type === 'button').map(clean), ['Next'], 'no Previous on the first page');
+    button(pager, 'Next').props.onClick();
+    // While the next page is read, the page before stays, marked busy.
+    tree = ui.render();
+    assert.equal(tokenRowsOf(tree).length, 10); assert.equal(find(tree, withClass('wallet-tokens-wrap'))[0].props['aria-busy'], true);
+    tree = await ui.ready(20);
+    assert.deepEqual(ui.asked.pages, [[WALLET, null], [WALLET, 'c1']], 'the second page is asked for by the archive\'s own cursor');
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['P10', 'P11']);
+    pager = find(tree, withClass('wallet-tokens-pager'))[0];
+    assert.deepEqual(find(pager, node => node.type === 'button').map(clean), ['Previous']);
+    assert.deepEqual(find(pager, node => node.type === 'span').map(clean).filter(Boolean), ['Page 2']);
+    button(pager, 'Previous').props.onClick();
+    tree = await ui.ready(20);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))).slice(0, 2), ['P0', 'P1']);
+  } finally { ui.dispose(); for (let index = 0; index < 12; index++) delete WORLD['tok_p' + index]; }
+});
+
+test('the section is left out on Testnet, without the archive\'s token tables, and for a wallet with no tokens; it says so while counting', async () => {
+  // Testnet: not even asked.
+  let ui = tokensWorld({network: 'testnet'});
+  try { const tree = await ui.ready(); assert.equal(find(tree, withClass('wallet-tokens')).length, 0); assert.deepEqual(ui.asked.pages, []); } finally { ui.dispose(); }
+  // The archive has no token routes, or could not answer: null, and nothing is shown or read further.
+  ui = tokensWorld({answer: () => null});
+  try {
+    const tree = await ui.ready();
+    assert.equal(find(tree, withClass('wallet-tokens')).length, 0); assert.equal(clean(tree), '');
+    assert.deepEqual(ui.asked.holders, []); assert.deepEqual(ui.asked.meta, []);
+  } finally { ui.dispose(); }
+  // No tokens at all.
+  ui = tokensWorld({pages: [[]], total: 0});
+  try { assert.equal(find(await ui.ready(), withClass('wallet-tokens')).length, 0); } finally { ui.dispose(); }
+  // Still being counted: the design's words, and nothing else read.
+  ui = tokensWorld({answer: () => ({notReady: {through: 100, tip: 200}})});
+  try {
+    const tree = await ui.ready();
+    assert.equal(clean(find(tree, withClass('wallet-tokens-state'))[0]), 'This wallet\'s tokens are still being counted.');
+    assert.equal(find(tree, node => node.type === 'table').length, 0); assert.deepEqual(ui.asked.holders, []);
+  } finally { ui.dispose(); }
+});
+
+test('a later page that cannot be read says so with Try again; a holder read that fails gives a dash, never 0', async () => {
+  setNumberLocale('en-US');
+  let failing = true;
+  WORLD.nowhere_token = {meta: {symbol: 'NOW', name: 'Nowhere', decimals: 0}, holders: null, supply: '1', pools: []};
+  const ui = tokensWorld({answer: cursor => cursor === null ? {data: [touched('tok_held', 900), touched('nowhere_token', 800)], next: 'c1', coverage: {tip: {slot: TIP}}, total: 3}
+    : failing ? null : {data: [touched('tok_none', 10)], next: null, coverage: {tip: {slot: TIP}}, total: 3}});
+  try {
+    let tree = await ui.ready(16);
+    assert.equal(clean(cellOf(tokenRowsOf(tree)[1], 'Balance now')), '— Not available right now');
+    assert.equal(find(tree, withClass('wallet-tokens-through')).length, 0, 'no block line when the answer gives none');
+    button(find(tree, withClass('wallet-tokens-pager'))[0], 'Next').props.onClick();
+    tree = await ui.ready(12);
+    const alert = find(tree, node => node.props?.role === 'alert')[0];
+    assert.equal(clean(alert), 'Tokens could not be loaded The network could not be reached. Try again');
+    failing = false;
+    button(alert, 'Try again').props.onClick();
+    tree = await ui.ready(12);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['GONE']);
+  } finally { ui.dispose(); delete WORLD.nowhere_token; }
+});
+
+test('every word of the Tokens section is a listed string or a phrase a pattern answers', async () => {
+  setNumberLocale('en-US');
+  const known = new Set(WALLET_TOKEN_TEXT), patterns = [/^Lifetime tokens: \d[\d,]*$/, /^Lifetime tokens: more than \d[\d,]*$/, /^Counted up to block \d[\d,]*\.$/, /^Block \d[\d,]*$/, /^Page \d[\d,]*$/];
+  for (const value of WALLET_TOKEN_TEXT) assert.doesNotMatch(value, /\d/, value);
+  const ui = tokensWorld();
+  try {
+    const tree = await ui.ready(16);
+    const unknown = [...new Set(texts(tree))].filter(value => !known.has(value) && !patterns.some(rule => rule.test(value)));
+    assert.deepEqual(unknown, []);
+    // A symbol never sits inside a phrase: each is its own element marked translate="no".
+    for (const node of find(tree, node => node.type === 'bdi')) assert.equal(node.props.translate, 'no');
   } finally { ui.dispose(); }
 });

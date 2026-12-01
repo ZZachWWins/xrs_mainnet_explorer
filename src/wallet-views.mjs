@@ -8,6 +8,10 @@ import {createCharts, lineLayout, linearScale, niceNumberTicks, keyStep, barPath
 import {formatDateTime, formatUTC} from './chain-time.mjs';
 import {formatRawXrs, shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
+import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf} from './token-amounts.mjs';
+import {markOf} from './verified-tokens.mjs';
+import {holdersCheck} from './token-value.mjs';
+import {isTokenId} from './token-ids.mjs';
 
 /** The charts read at most this many of a wallet's newest transactions. */
 export const CHART_ROW_CAP = 1000;
@@ -227,7 +231,7 @@ export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '9
  * @param {object} deps.times The shared block-time resolver (get, remember, resolve).
  * @param {object} deps.api The explorer API (account).
  */
-export function createWalletViews(React, {kit, link, feedFor, collect, times, api = null, now = () => Date.now(), timeZone,
+export function createWalletViews(React, {kit, link, feedFor, collect, times, api = null, history = null, network = history?.network ?? 'mainnet', now = () => Date.now(), timeZone,
   wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), ResizeObserver: Observer = globalThis.ResizeObserver} = {}) {
   const h = React.createElement, K = kit || {};
   const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
@@ -595,5 +599,215 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         parties('Sent to', insights.counterparties.sent, 'Nothing sent in this range.', 1)));
   }
 
-  return Object.freeze({WalletCharts});
+  const tokens = createWalletTokens(React, {kit, link, api, history, network});
+  return Object.freeze({WalletCharts, WalletTokens: tokens.WalletTokens});
+}
+
+/* ---- A wallet's tokens (design 1.6) ------------------------------------------------- */
+
+/** Tokens on one page of a wallet's Tokens section, as the archive serves them. */
+export const WALLET_TOKENS_PAGE = 10;
+/** A holder list is used for a balance only when it is complete within one read of this many rows. */
+export const HOLDER_LIST_MAX = 100;
+/** Holder reads (with the token's record after each) that run at the same time. */
+export const HOLDER_READS_AT_ONCE = 3;
+const GUARD_SENTENCE = 'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.';
+const TOO_MANY_HOLDERS = 'Too many holders to look this up here.';
+const MARK_WORDS_SHOWN = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
+
+/**
+ * Every fixed English string of the Tokens section, for the page translator's catalog. The
+ * phrases with a number in them ("Lifetime tokens: 12", "Lifetime tokens: more than 1,000",
+ * "Counted up to block 206,548.", "Page 2", "Block 206,548") are each one text a pattern answers.
+ */
+export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has issued, sent, received or burned.', 'Token', 'Balance now', 'Value',
+  'Last moved', TOO_MANY_HOLDERS, GUARD_SENTENCE, 'This wallet\'s tokens are still being counted.', 'Made by the Xeris network', 'Checked by Xeris',
+  'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
+  'Try again', 'Loading…', 'Not available right now']);
+
+async function eachAtMost(items, size, work) {
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(size, items.length)}, async () => { while (next < items.length) await work(items[next++]); }));
+}
+
+/**
+ * How much of one token a wallet holds now, as far as the network's own lists allow:
+ *  - {state: 'held', raw} or {state: 'zero'}: the token's holder list is complete (as many rows as
+ *    its holder count, no next page, at most HOLDER_LIST_MAX rows) and adds up (holdersCheck() with
+ *    the total supply and the reserves of the pools the archive knows for it);
+ *  - {state: 'too-many'}: the list is not complete in one read ("Too many holders to look this up here.");
+ *  - {state: 'guard'}: the list adds up to more than exists (the guard's sentence);
+ *  - {state: 'unknown'}: a read failed or a figure was not readable.
+ * At most one holder read and, for a complete list, one archive record read. `token` is the
+ * record's registry row when it was read (for the Xeris list words), `tipSlot` the archive's tip then.
+ */
+export async function walletTokenBalance({api, history, address, tokenId}) {
+  let holders;
+  try { holders = await api.holdersPage(tokenId, {limit: HOLDER_LIST_MAX, optional: true}); } catch { return {state: 'unknown'}; }
+  if (!holders || !Array.isArray(holders.rows)) return {state: 'unknown'};
+  if (holders.complete !== true || holders.rows.length > HOLDER_LIST_MAX) return {state: 'too-many'};
+  let record = null;
+  try { record = typeof history?.tokenRecord === 'function' ? await history.tokenRecord(tokenId) : null; } catch { record = null; }
+  const token = record?.data?.token, tipSlot = record?.coverage?.tip?.slot ?? null;
+  if (!token || token.token_id !== tokenId) return {state: 'unknown'};
+  const reserves = (Array.isArray(record.data.pools) ? record.data.pools : [])
+    .map(pool => pool?.token_a === tokenId ? pool.reserve_a : pool?.token_b === tokenId ? pool.reserve_b : '0')
+    .map(value => value ?? '0');
+  const check = holdersCheck(token.current_supply, holders.rows.map(row => row?.balance ?? row?.amount), reserves);
+  if (check === 'too-many') return {state: 'guard', token, tipSlot};
+  if (check !== 'adds-up') return {state: 'unknown', token, tipSlot};
+  const mine = holders.rows.find(row => row?.address === address);
+  if (!mine) return {state: 'zero', token, tipSlot};
+  const raw = unitsOf(mine.balance ?? mine.amount);
+  return raw === null ? {state: 'unknown', token, tipSlot} : {state: 'held', raw, token, tipSlot};
+}
+
+/**
+ * The Tokens section of a wallet's page (Mainnet). `deps`: {kit, link(to, children, props),
+ * api (tokenMeta, holdersPage), history (addressTokens, tokenMeta, tokenRecord), network}.
+ * Returns {WalletTokens}, a component taking {address}. It draws nothing on Testnet, while the
+ * archive has no token tables (history answers null), for a wallet with no tokens, and until the
+ * first page has arrived; it says so in plain words while the archive is still counting.
+ * Each page costs one archive page, one names read, and for each of its tokens one holder read
+ * (plus the token's archive record when the holder list is complete), HOLDER_READS_AT_ONCE at a time.
+ */
+export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet'} = {}) {
+  const h = React.createElement, K = kit || {};
+  const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
+  const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
+  const go = (to, children, props = {}) => typeof link === 'function' ? link(to, children, props) : h('a', {href: to, ...props}, children);
+  const term = (id, label) => typeof K.Term === 'function' ? h(K.Term, {id}, label) : label;
+  const hint = id => typeof K.Hint === 'function' ? h(K.Hint, {id}) : null;
+  const fiat = props => typeof K.Fiat === 'function' ? h(K.Fiat, props) : null;
+  const figure = (text, props = {}) => h('span', {translate: 'no', ...props, className: 'wallet-token-num' + (props.className ? ' ' + props.className : '')}, text);
+  const hidden = text => h('span', {className: 'sr-only'}, text);
+  const dash = (title = null) => h('span', {className: 'wallet-token-missing', title: title || undefined},
+    h('span', {'aria-hidden': 'true'}, '—'), hidden(title || 'Not available right now'));
+  const mainnet = network === 'mainnet';
+  // Each address keeps its own place in its pages; the Charts module may be shared by every wallet page.
+  const metaRead = ids => typeof api?.tokenMeta === 'function'
+    ? Promise.resolve(api.tokenMeta(ids, typeof history?.tokenMeta === 'function' ? {archive: list => history.tokenMeta(list)} : {})).catch(() => new Map())
+    : Promise.resolve(new Map());
+
+  function TokenName({row, meta, shared, balance}) {
+    const id = row.token_id, known = meta?.token_id === id ? meta : null;
+    const label = known ? attempt(() => tokenLabel(known, network, {shared}), {symbol: null, showId: true, hidden: false}) : {symbol: null, showId: true, hidden: false};
+    const idText = shortTokenId(id);
+    // The Xeris list's words only from the token's own record, read recently enough (verified-tokens.mjs decides).
+    const mark = balance?.token ? attempt(() => markOf(balance.token, network, {tipSlot: balance.tipSlot})) : null;
+    return h('span', {className: 'wallet-token-name'},
+      go('/token/' + encodeURIComponent(id), label.symbol !== null ? h('bdi', {translate: 'no'}, label.symbol) : h('code', {translate: 'no'}, idText),
+        {title: id, className: 'wallet-token-link'}),
+      label.symbol !== null && label.showId ? h('code', {className: 'wallet-token-id', translate: 'no', title: id}, idText) : null,
+      label.hidden ? h('span', {className: 'wallet-token-quiet'}, 'Name hidden by Xeris')
+        : mark && MARK_WORDS_SHOWN[mark] ? h('span', {className: 'wallet-token-quiet'}, MARK_WORDS_SHOWN[mark]) : null);
+  }
+
+  function BalanceCell({row, meta, balance}) {
+    if (!balance) return h('span', {className: 'wallet-token-waiting', 'aria-busy': 'true'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), hidden('Loading…'));
+    if (balance.state === 'too-many') return dash(TOO_MANY_HOLDERS);
+    if (balance.state === 'guard') return dash(GUARD_SENTENCE);
+    if (balance.state === 'zero') return figure(localCount(0));
+    if (balance.state !== 'held') return dash();
+    const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
+    if (!amount) return dash();
+    return amount.kind === 'tokens' ? figure(localText(amount.number), {title: amount.cut ? localText(amount.full) : undefined}) : figure(localText(amount.text));
+  }
+
+  function ValueCell({row, meta, balance}) {
+    if (balance?.state !== 'held') return dash();
+    const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
+    // A list reads no pools, so only the network's own tokens have a value here: wXRS at the XRS price, xUSDC as dollars.
+    const worth = amount?.worth === 'xrs' ? fiat({raw: amount.units, className: 'fiat-secondary wallet-token-fiat'})
+      : amount?.worth === 'usd' ? fiat({usdMicros: amount.units, className: 'fiat-secondary wallet-token-fiat'}) : null;
+    return worth || dash();
+  }
+
+  function WalletTokens({address}) {
+    const [pages, setPages] = React.useState({address, stack: [null], index: 0});
+    const [state, setState] = React.useState({key: null, status: 'loading'}), [retry, setRetry] = React.useState(0);
+    const shown = React.useRef(null), heading = React.useRef(null), moved = React.useRef(false);
+    const place = pages.address === address ? pages : {address, stack: [null], index: 0};
+    const cursor = place.stack[place.index] ?? null, key = address + '\n' + (cursor ?? '') + '\n' + retry;
+    React.useEffect(() => {
+      let alive = true;
+      const set = change => { if (alive) setState(previous => previous.key === key ? {...previous, ...change} : {key, ...change}); };
+      setState({key, status: 'loading'});
+      if (!mainnet || typeof history?.addressTokens !== 'function') { set({status: 'absent'}); return () => { alive = false; }; }
+      (async () => {
+        const answer = await history.addressTokens(address, cursor);
+        if (!alive) return;
+        if (!answer) return set({status: cursor === null ? 'absent' : 'error'});
+        if (answer.notReady) return set({status: 'counting'});
+        const rows = (Array.isArray(answer.data) ? answer.data : []).filter(row => isTokenId(row?.token_id) && Number.isSafeInteger(row.last_slot));
+        set({status: 'ready', rows, next: answer.next ?? null, total: Number.isSafeInteger(answer.total) ? answer.total : null,
+          through: Number.isSafeInteger(answer.counted_through_slot) ? answer.counted_through_slot : null, meta: new Map(), balances: new Map()});
+        const ids = rows.map(row => row.token_id);
+        if (!ids.length) return undefined;
+        void metaRead(ids).then(found => set({meta: found instanceof Map ? found : new Map()}));
+        await eachAtMost(ids, HOLDER_READS_AT_ONCE, async id => {
+          if (!alive) return;
+          const balance = await walletTokenBalance({api, history, address, tokenId: id}).catch(() => ({state: 'unknown'}));
+          if (alive) setState(previous => previous.key === key ? {...previous, balances: new Map(previous.balances).set(id, balance)} : previous);
+        });
+        return undefined;
+      })().catch(() => set({status: cursor === null ? 'absent' : 'error'}));
+      return () => { alive = false; };
+    }, [key]);
+    // After Previous or Next, the reader is taken to the top of the section, where the new page begins.
+    React.useEffect(() => { if (moved.current && state.key === key && state.status === 'ready') { moved.current = false; attempt(() => heading.current?.focus()); } }, [state.key, state.status]);
+
+    const current = state.key === key ? state : {key, status: 'loading'};
+    if (current.status === 'ready') shown.current = {address, place, value: current};
+    const kept = current.status === 'loading' && shown.current?.address === address ? shown.current : null;
+    const view = current.status === 'ready' ? current : kept?.value ?? null;
+    const turn = to => { moved.current = true; setPages(previous => {
+      const base = previous.address === address ? previous : {address, stack: [null], index: 0};
+      if (to < base.index) return {...base, index: to};
+      if (!view?.next) return base;
+      return {...base, stack: [...base.stack.slice(0, base.index + 1), view.next], index: base.index + 1};
+    }); };
+    const titled = h('div', {className: 'history-section-heading wallet-tokens-heading'},
+      h('h2', {id: 'wallet-tokens-title', tabIndex: -1, ref: heading}, 'Tokens'), hint('wallet-tokens'));
+    const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has issued, sent, received or burned.');
+    const frame = (...children) => h('section', {className: 'history-view wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede, ...children);
+
+    if (current.status === 'counting') return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
+    if (current.status === 'error') return frame(h('div', {className: 'history-state', role: 'alert'},
+      h('h3', null, 'Tokens could not be loaded'), h('p', null, 'The network could not be reached.'),
+      h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again')));
+    // Nothing is said on Testnet, without the archive's token tables, before the first page, or for a wallet with no tokens.
+    if (!view || (place.index === 0 && !view.rows.length && !view.next)) return null;
+    const busy = view !== current, index = busy ? kept.place.index : place.index;
+    const shared = attempt(() => sharedSymbols([...view.meta.values()]), new Set());
+    const total = view.total;
+    const counted = total === null ? null : total > 1000 ? say(`Lifetime tokens: more than ${localCount(1000)}`) : say(`Lifetime tokens: ${localCount(total)}`);
+    const step = (text, off, to) => h('button', {type: 'button', 'aria-disabled': off ? 'true' : undefined, onClick: () => { if (!off) turn(to); }}, text);
+    const pager = index > 0 || view.next ? h('nav', {className: 'history-pagination activity-pagination wallet-tokens-pager', 'aria-label': 'Token pages'},
+      h('div', {className: 'history-pagination-controls'}, index > 0 ? step('Previous', busy, index - 1) : null),
+      index > 0 ? h('span', null, say(`Page ${localCount(index + 1)}`)) : h('span', null),
+      h('div', {className: 'history-pagination-controls is-end'}, view.next ? step('Next', busy, index + 1) : null)) : null;
+    return frame(
+      counted ? h('p', {className: 'wallet-tokens-count'}, counted) : null,
+      h('div', {className: 'history-table-wrap history-list-wrap wallet-tokens-wrap' + (busy ? ' activity-refreshing' : ''), tabIndex: 0, role: 'region', 'aria-labelledby': 'wallet-tokens-title', 'aria-busy': busy || undefined},
+        h('table', {className: 'history-table wallet-tokens-table'},
+          h('caption', {className: 'sr-only'}, 'Tokens of this wallet'),
+          h('thead', null, h('tr', null,
+            h('th', {scope: 'col'}, 'Token'),
+            h('th', {scope: 'col', className: 'history-number'}, 'Balance now'),
+            h('th', {scope: 'col', className: 'history-number'}, term('token-value', 'Value')),
+            h('th', {scope: 'col'}, 'Last moved'))),
+          h('tbody', null, ...view.rows.map(row => {
+            const meta = view.meta.get(row.token_id) ?? null, balance = view.balances.get(row.token_id) ?? null;
+            return h('tr', {key: row.token_id},
+              h('td', {'data-label': 'Token', className: 'wallet-token-cell'}, h(TokenName, {row, meta, shared, balance})),
+              h('td', {'data-label': 'Balance now', className: 'history-number wallet-token-balance'}, h(BalanceCell, {row, meta, balance})),
+              h('td', {'data-label': 'Value', className: 'history-number wallet-token-value'}, h(ValueCell, {row, meta, balance})),
+              h('td', {'data-label': 'Last moved', className: 'wallet-token-moved'}, go('/block/' + row.last_slot, say(`Block ${localCount(row.last_slot)}`))));
+          })))),
+      pager,
+      view.through !== null ? h('p', {className: 'wallet-tokens-through'}, say(`Counted up to block ${localCount(view.through)}.`)) : null);
+  }
+
+  return Object.freeze({WalletTokens});
 }
