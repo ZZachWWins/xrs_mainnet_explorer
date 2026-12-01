@@ -388,6 +388,28 @@ test('a slow archive hands a page\'s token names to the node 2.5 s after it aske
   }
 });
 
+test('a block\'s time is asked of the archive only when its tip is known to have reached the block', async t => {
+  for (const [tip, slot, archiveAsked] of [[null, 900, false], [5000, 6000, false], [5000, 5000, true], [5000, 12, true]]) {
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const seen = {records: [], learnt: 0};
+    const core = async specifier => {
+      const module = await real(specifier);
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        archiveTip: () => assert.fail('the tip is learnt, not only looked up'),
+        learnArchiveTip: async () => { seen.learnt++; return tip; },
+        record: async (kind, value) => { seen.records.push([kind, value]); return {data: {poh_timestamp: 1_790_000_000_000}}; }})};
+      return module;
+    };
+    const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
+    await ui.started; await ui.clock.advance(400);
+    const loading = ui.window.XerisExplorerBlockTimes.load(slot);
+    await ui.clock.advance(20_000);
+    await loading;
+    assert.ok(seen.learnt >= 1, `${tip}/${slot}`);
+    assert.deepEqual(seen.records, archiveAsked ? [['block', slot]] : [], `${tip}/${slot}`);
+  }
+});
+
 test('names never wait long on a gate that is not known, and not at all on one known closed', async t => {
   for (const known of [false, null]) {
     let clock = null;

@@ -355,15 +355,16 @@ if (network) {
     return true;
   };
   // One slot -> time cache for every view. The archive holds every block; the live
-  // node answers for blocks newer than the archive tip. A block the archive has just said it
-  // does not reach yet is left to the node, so a new block costs no "not found" answer.
+  // node answers for blocks newer than the archive tip. The archive is asked for a block only
+  // when its tip is known to have reached it (learnt from the coverage read the page shares when
+  // not known); otherwise the node answers, so a new block costs no "not found" answer.
   let timeStorage = storage ?? null;
   if (storage === undefined) { try { timeStorage = globalThis.localStorage ?? null; } catch { /* private mode: session cache only */ } }
   const blockTimes = createBlockTimes({storage: timeStorage, storageKey: 'xeris:explorer:block-times:v1:' + network, readers: [
     async slot => {
       if (network !== 'mainnet') return null;
-      const tip = historyClient.archiveTip?.();
-      return Number.isSafeInteger(tip) && slot > tip ? null : (await historyClient.record('block', slot)).data.poh_timestamp;
+      const tip = typeof historyClient.learnArchiveTip === 'function' ? await historyClient.learnArchiveTip() : historyClient.archiveTip?.();
+      return Number.isSafeInteger(tip) && slot <= tip ? (await historyClient.record('block', slot)).data.poh_timestamp : null;
     },
     async slot => { const block = await api.block(slot, {optional: true}); return block?.slot === slot ? block.poh_timestamp : null; },
   ]});

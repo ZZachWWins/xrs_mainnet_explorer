@@ -434,6 +434,17 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // One /coverage read in flight at a time, shared by readiness() and the token gate, so a
   // page that starts both in the same moment asks once.
   const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});
+  // The archive's tip, learnt when it is not known from the /coverage read the page shares (joined while one is on
+  // its way, never a second at once, and at most one a minute of its own). Null when it is still not known (the
+  // archive is down, or answers only from a kept copy): a caller then leaves the block to the live node.
+  let tipAskedAt=null;
+  async function learnArchiveTip(){
+    if(network!=='mainnet')return null;
+    const known=archiveTip();if(known!==null)return known;
+    if(!coverageRead){if(tipAskedAt!==null&&now()-tipAskedAt<60_000)return null;tipAskedAt=now();}
+    try{await readCoverage();}catch{}
+    return archiveTip();
+  }
   async function tokenRoutesAvailable(){
     if(network!=='mainnet'||notDeployed)return false;
     if(tokenGate&&(tokenGate.settled||tokenGate.until>now()))return tokenGate.available;
@@ -470,7 +481,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
     readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
-    tokenRoutesAvailable,tokenRoutesKnown,archiveTip,
+    tokenRoutesAvailable,tokenRoutesKnown,archiveTip,learnArchiveTip,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),

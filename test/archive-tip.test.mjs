@@ -34,3 +34,33 @@ test('the archive tip is known from a fresh answer, for a minute, and from a "no
   // Testnet has no archive.
   assert.equal(createHistoryClient('testnet', {cacheStorage: null, fetchImpl: async () => { throw new Error('never asked'); }}).archiveTip(), null);
 });
+
+test('a tip that is not known is learnt from one shared coverage read, at most once a minute of its own', async () => {
+  let clock = 1_800_000_000_000, mode = 'fresh';
+  const asked = [];
+  const client = createHistoryClient('mainnet', {cacheStorage: null, now: () => clock, fetchImpl: async path => {
+    asked.push(path.replace('/.netlify/functions/history', ''));
+    if (mode === 'down') return reply({error: 'down'}, 500);
+    return reply({generation, coverage: coverage(5000, mode === 'stale'), data: null});
+  }});
+  // Three readers at once, and the page's own coverage read: one read.
+  const learnt = await Promise.all([client.learnArchiveTip(), client.learnArchiveTip(), client.readiness(), client.learnArchiveTip()]);
+  assert.deepEqual([learnt[0], learnt[1], learnt[3]], [5000, 5000, 5000]);
+  assert.deepEqual(asked, ['/coverage']);
+  // Known: no read.
+  assert.equal(await client.learnArchiveTip(), 5000);
+  assert.equal(asked.length, 1);
+  // Out of date and the archive down: not known, and not asked again within the minute.
+  clock += 61_000; mode = 'down';
+  assert.equal(await client.learnArchiveTip(), null);
+  assert.equal(await client.learnArchiveTip(), null);
+  assert.equal(asked.length, 2);
+  // A copy that says it is out of date teaches nothing either.
+  clock += 61_000; mode = 'stale';
+  assert.equal(await client.learnArchiveTip(), null);
+  assert.equal(asked.length, 3);
+  clock += 61_000; mode = 'fresh';
+  assert.equal(await client.learnArchiveTip(), 5000);
+  // Testnet has no archive and asks nothing.
+  assert.equal(await createHistoryClient('testnet', {cacheStorage: null, fetchImpl: async () => { throw new Error('never asked'); }}).learnArchiveTip(), null);
+});
