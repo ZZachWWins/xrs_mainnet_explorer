@@ -972,6 +972,10 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
   const hidden = text => h('span', {className: 'sr-only'}, text);
   const dash = (title = null) => h('span', {className: 'wallet-token-missing', title: title || undefined},
     h('span', {'aria-hidden': 'true'}, '—'), hidden(title || 'Not available right now'));
+  // A dash whose reason is also seen: quiet text under it on a phone's card (where no title shows), heard by a screen
+  // reader everywhere, and on wider screens left to the title so a page of dashes does not repeat its sentences.
+  const reasoned = (reason, title = reason) => h('span', {className: 'wallet-token-missing', title: title || undefined},
+    h('span', {'aria-hidden': 'true'}, '—'), h('span', {className: 'wallet-token-reason'}, reason));
   const mainnet = network === 'mainnet';
   // Each address keeps its own place in its pages; the Charts module may be shared by every wallet page.
   // The names come through the one archive seam every list uses (archiveMetaRoute): it asks only once the archive has
@@ -998,20 +1002,22 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
 
   function BalanceCell({row, meta, balance}) {
     if (!balance) return h('span', {className: 'wallet-token-waiting', 'aria-busy': 'true'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), hidden('Loading…'));
-    if (balance.state === 'too-many') return dash(TOO_MANY_HOLDERS);
-    if (balance.state === 'guard') return dash(GUARD_SENTENCE);
+    if (balance.state === 'too-many') return reasoned(TOO_MANY_HOLDERS);
+    if (balance.state === 'guard') return reasoned(GUARD_SENTENCE);
     if (balance.state === 'zero') return figure(localCount(0));
-    if (balance.state !== 'held') return dash();
+    if (balance.state !== 'held') return reasoned('Not available right now', null);
     const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
-    if (!amount) return dash();
+    if (!amount) return reasoned('Not available right now', null);
     return amount.kind === 'tokens' ? figure(localText(amount.number), {title: amount.cut ? localText(amount.full) : undefined}) : figure(localText(amount.text));
   }
 
   // A value worked out for one row (walletTokenValue), in the reader's currency: "About $1,234.56", or a dash that says why not.
+  // When the balance itself is not known, the Balance cell already shows why, so on a phone's card the Value dash stays bare.
   function WorthCell({value}) {
     if (value.waiting) return h('span', {className: 'wallet-token-waiting', 'aria-busy': 'true'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), hidden('Loading…'));
-    if (value.dash) return h('span', {className: 'wallet-token-missing', title: value.title || undefined}, h('span', {'aria-hidden': 'true'}, '—'), hidden(value.dash));
-    const outdated = dash(VALUE_DASH.outdated), className = 'fiat-secondary wallet-token-fiat';
+    if (value.dash === VALUE_DASH.unknown) return h('span', {className: 'wallet-token-missing', title: value.title || undefined}, h('span', {'aria-hidden': 'true'}, '—'), hidden(value.dash));
+    if (value.dash) return reasoned(value.dash, value.title);
+    const outdated = reasoned(VALUE_DASH.outdated), className = 'fiat-secondary wallet-token-fiat';
     if (value.network === 'xrs') return fiat({raw: value.raw, prefix: 'About ', className, fallback: dash()});
     if (value.network === 'usd') return fiat({usdMicros: value.raw, prefix: 'About ', className, fallback: dash()});
     return fiat({via: value.via, raw: value.quoteRaw, prefix: 'About ', className, fallback: outdated}) || outdated;

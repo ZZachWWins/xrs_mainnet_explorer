@@ -1549,7 +1549,13 @@ test('every row a pool can price gets what the pool would pay for the whole bala
       const cell = valueCell(tree, symbol);
       assert.equal(dashOf(cell).props.title, words, symbol); assert.equal(clean(cell), '— ' + words, symbol);
       assert.equal(find(cell, withClass('fiat')).length, 0, symbol);
+      // The reason is a line of its own, seen on a phone's card where no title shows; a balance that is not known
+      // says why once, under the Balance dash, and its Value dash stays bare there.
+      const shown = find(cell, withClass('wallet-token-reason')).map(clean);
+      assert.deepEqual(shown, words === VALUE_DASH.unknown ? [] : [words], symbol);
     }
+    const odd = tokenRowsOf(tree).find(row => clean(cellOf(row, 'Token')).split(' ')[0] === 'ODD');
+    assert.equal(find(cellOf(odd, 'Balance now'), withClass('wallet-token-reason')).length, 1, 'the unknown balance says why under its own dash');
     assert.doesNotMatch(clean(section), /\$0\.00/);
     // Under the table: the total of the five values shown, where it comes from, and how many rows that hold something show none.
     const total = find(section, withClass('wallet-tokens-total'))[0];
@@ -1724,6 +1730,7 @@ test('an XRS price that is out of date: pool values give way to a dash that says
     const tree = await valued(ui);
     assert.equal(dashOf(valueCell(tree, 'SNACK')).props.title, VALUE_DASH.outdated);
     assert.equal(dashOf(valueCell(tree, 'MVMNT')).props.title, VALUE_DASH.outdated);
+    assert.deepEqual(find(valueCell(tree, 'SNACK'), withClass('wallet-token-reason')).map(clean), [VALUE_DASH.outdated]);
     assert.equal(fiatOf(valueCell(tree, 'xUSDC')).props['data-usd'], '2500000');
     assert.equal(find(tree, withClass('wallet-tokens-value')).length, 0); assert.equal(find(tree, withClass('wallet-tokens-source')).length, 0);
     assert.equal(clean(find(tree, withClass('wallet-tokens-unvalued'))[0]), 'Tokens on this page with no value shown: 2');
@@ -1795,4 +1802,15 @@ test('every word of the Tokens section with values is a listed string or a phras
     const unknown = [...new Set(texts(tree))].filter(value => !known.has(value) && !patterns.some(rule => rule.test(value)));
     assert.deepEqual(unknown, []);
   } finally { ui.dispose(); }
+});
+
+test('a dash\'s reason in a wallet\'s token list is seen under it on a phone\'s card, and left to its title on wider screens', () => {
+  const css = readFileSync(new URL('../src/styles/87-token-wallet.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const phone = css.indexOf('@media(max-width:767px)');
+  assert.ok(phone > 0);
+  const wide = css.slice(0, phone), narrow = css.slice(phone, css.indexOf('@media', phone + 1));
+  assert.match(wide, /\.wallet-token-reason\{position:absolute;width:1px;height:1px;[^}]*clip:rect\(0,0,0,0\)/);
+  assert.match(narrow, /\.wallet-tokens-table \.wallet-token-reason\{position:static;width:auto;height:auto;[^}]*clip:auto;/);
+  const built = readFileSync(new URL('../dist/experience.css', import.meta.url), 'utf8');
+  assert.ok(built.includes('.wallet-token-reason'), 'the built sheet carries it');
 });
