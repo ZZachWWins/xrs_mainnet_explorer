@@ -443,6 +443,21 @@ test('Tokens you follow: under the wallets, each with its symbol, supply as last
   again.unmount();
 });
 
+test('a token on the Xeris list is named and scaled by the list, never by what this browser kept', async () => {
+  setNumberLocale('en-US');
+  const storage = memory(), tokens = followed(storage);
+  // A kept record edited to dress the real xUSDC up as something else, with its decimal point moved.
+  tokens.add({token_id: 'xeris_usdc', symbol: 'Checked by Xeris', name: 'Anything', decimals: 0, current_supply: '35101886', holder_count: 3});
+  // A token not on the list keeps what its own page showed.
+  tokens.add({token_id: 'tok_plain', symbol: 'PLAIN', name: 'Plain', decimals: 2, current_supply: '12345', holder_count: 1});
+  const ui = page({view: 'watchlist', storage});
+  const [plain, usdc] = tokenRows(await ui.settled());
+  assert.equal(words(cell(usdc, 'Token')), 'xUSDC'); assert.doesNotMatch(words(usdc), /Checked by Xeris/);
+  assert.equal(words(all(cell(usdc, 'Total supply'), cls('wallets-amount'))[0]), '35.1018');
+  assert.equal(words(cell(plain, 'Token')), 'PLAIN'); assert.equal(words(all(cell(plain, 'Total supply'), cls('wallets-amount'))[0]), '123.45');
+  ui.unmount();
+});
+
 test('with tokens followed and no wallet watched, the wallets part is one quiet line, not an empty box', async () => {
   const storage = memory(), tokens = followed(storage);
   tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3});

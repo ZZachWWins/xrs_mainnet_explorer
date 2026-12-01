@@ -15,6 +15,7 @@ import {shortIdentifier} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime} from './chain-time.mjs';
 import {createWatchlist, createTokenWatchlist, supplyChange, isWalletAddress, WATCH_LIMIT} from './watchlist.mjs';
 import {tokenAmount, tokenLabel, wholeTokens, shortTokenId} from './token-amounts.mjs';
+import {entryOf} from './verified-tokens.mjs';
 
 export {isWalletAddress};
 /** Rows on one page of either list, as on Transactions. */
@@ -416,7 +417,14 @@ export function createWalletsViews(React, tools = {}) {
   const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
   // Chain text: its own element, never translated, isolated so its direction cannot move its neighbours.
   const chain = text => h('bdi', {translate: 'no'}, text);
-  function TokenCell({item, labelId}) {
+  // This browser's record is never trusted for a token on the Xeris list: the list's own symbol, name and
+  // decimals name it and scale its figures, so an edited record cannot dress it up or move its decimal point.
+  const listedAs = item => {
+    const entry = attempt(() => entryOf(network, item.token_id));
+    return entry ? {...item, symbol: entry.symbol, name: entry.name, decimals: entry.decimals} : item;
+  };
+  function TokenCell({item: kept, labelId}) {
+    const item = listedAs(kept);
     const meta = {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals ?? 0};
     const label = attempt(() => tokenLabel(meta, network), {symbol: null, showId: true, hidden: false});
     const idText = shortTokenId(item.token_id);
@@ -426,7 +434,8 @@ export function createWalletsViews(React, tools = {}) {
       label.symbol !== null && label.showId ? h('code', {className: 'token-follow-id', translate: 'no', title: item.token_id}, idText) : null,
       label.hidden ? h('span', {className: 'token-follow-quiet'}, 'Name hidden by Xeris') : null);
   }
-  function SupplyCell({item, change}) {
+  function SupplyCell({item: kept, change}) {
+    const item = listedAs(kept);
     const amount = item.supply === null ? null : attempt(() => tokenAmount(item.supply, item.token_id, item.decimals === null ? null : {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals}, {network}));
     if (!amount) return dash();
     const signed = change ? signedTokens(change, item.decimals) : null;
