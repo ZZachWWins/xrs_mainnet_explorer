@@ -20,7 +20,7 @@ const {WEB_ADDRESS, shownText, NETWORK_TOKENS} = siteList;
 import {tokenPrice, holdersCheck, ratioText as poolRatioText, XRS_TOKEN, USDC_TOKEN, QUOTE_DECIMALS, FLOOR_XRS_RAW} from './token-value.mjs';
 import {NO_PRICE_TEXT, SOME_POOLS_CHECKED} from './money-views.mjs';
 import {formatDateTime, relativeAge} from './chain-time.mjs';
-import {tokenAmount} from './token-amounts.mjs';
+import {tokenAmount, ARCHIVE_META_WAIT_MS} from './token-amounts.mjs';
 
 /** The pool the explorer's XRS price comes from. */
 export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
@@ -38,6 +38,13 @@ const ARCHIVE_CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
 // How long past the node's own answer the Tokens list waits to learn whether the archive serves token routes,
 // before it draws the node's order: the list is never held back longer than this by the archive.
 export const ROUTES_WAIT_MS = 400;
+// A browser that has seen the archive serve token routes waits for its answer as long as a list waits for the
+// archive's names, so a returning reader gets the archive's order whenever it is there. What it saw is kept in the
+// storage the pages are given, per network, and trusted for ROUTES_MEMORY_MS; anything else in its place is dropped.
+export const ROUTES_MEMORY_WAIT_MS = ARCHIVE_META_WAIT_MS;
+export const ROUTES_MEMORY_MS = 7 * 86_400_000;
+const ROUTES_MEMORY_VERSION = 1, ROUTES_MEMORY_REFRESH_MS = 86_400_000;
+const routesKey = network => 'xeris:explorer:token-routes:v' + ROUTES_MEMORY_VERSION + ':' + network;
 // How long a part the archive is still counting waits before it asks again (the archive's own wait is shorter).
 export const ARCHIVE_RETRY_MS = 15_000;
 // The most pools of a token whose live reserves the token page reads beside the archive's list of them.
@@ -153,6 +160,38 @@ export const feeFraction = bps => Number.isInteger(bps) && bps >= 0 && bps < 10_
 
 /** True for a wallet address; a mint authority that is not one but is ID-shaped is a contract. */
 export const isAddress = value => typeof value === 'string' && ADDRESS.test(value);
+
+// ---- What this browser has seen of the archive -------------------------------------
+
+/**
+ * When this browser last saw the archive serve token routes on `network` (ms), or null: the kept record must be
+ * exactly {version, network, at}, of this version and network, written no later than now (a minute's leeway) and
+ * less than ROUTES_MEMORY_MS ago. A record that is anything else is removed. Storage that is missing or throws: null.
+ */
+export function routesSeenAt(storage, network, now = Date.now()) {
+  try {
+    const text = storage?.getItem?.(routesKey(network));
+    if (text == null) return null;
+    let value = null;
+    try { value = typeof text === 'string' && text.length <= 200 ? JSON.parse(text) : null; } catch { value = null; }
+    const good = value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).sort().join() === 'at,network,version' && value.version === ROUTES_MEMORY_VERSION && value.network === network &&
+      Number.isSafeInteger(value.at) && Number.isSafeInteger(now) && value.at <= now + 60_000 && now - value.at < ROUTES_MEMORY_MS;
+    if (good) return value.at;
+    try { storage.removeItem?.(routesKey(network)); } catch { /* it is read as unseen either way */ }
+    return null;
+  } catch { return null; }
+}
+/** Keeps (open) or forgets (not open) that the archive serves token routes on `network`. Never throws. */
+export function noteRoutes(storage, network, open, now = Date.now()) {
+  try {
+    if (!storage) return;
+    if (!open) { storage.removeItem?.(routesKey(network)); return; }
+    const seen = routesSeenAt(storage, network, now);
+    // Written again at most once a day, so a returning reader keeps it without a write on every page.
+    if (seen === null || now - seen >= ROUTES_MEMORY_REFRESH_MS) storage.setItem(routesKey(network), JSON.stringify({version: ROUTES_MEMORY_VERSION, network, at: now}));
+  } catch { /* storage is optional */ }
+}
 
 // ---- Slot templates -----------------------------------------------------------------
 
@@ -279,6 +318,10 @@ export function createTokenViews(React, tools = {}) {
   // The archive's token routes (src/history-client.mjs), on Mainnet only. Every part they feed is optional: it
   // is left out, or the node's own part stands, until the archive answers.
   const history = mainnet && tools.history && typeof tools.history.tokenRoutesAvailable === 'function' ? tools.history : null;
+  // Where this browser keeps having seen the archive's token routes (routesSeenAt), and the clock it is kept by.
+  const storage = tools.storage ?? null;
+  const clock = () => attempt(() => typeof tools.now === 'function' ? tools.now() : Date.now(), Date.now());
+  let routesNoted = false;
   // A component that draws one pool's past prices from the archive (market-views.mjs gives it); none, no chart.
   const PoolChart = typeof tools.PoolChart === 'function' ? tools.PoolChart : null;
   // The Watch / Watching toggle of a token's page lives in wallets-views.mjs, a page module of its own: it is fetched
@@ -344,7 +387,12 @@ export function createTokenViews(React, tools = {}) {
    */
   function routesOpen(wait = null) {
     if (!history) return Promise.resolve(false);
-    const asked = Promise.resolve().then(() => history.tokenRoutesAvailable()).then(value => value === true, () => false);
+    const asked = Promise.resolve().then(() => history.tokenRoutesAvailable()).then(value => {
+      const open = value === true;
+      // What the archive said is kept for this browser's next visit, once a visit: a "no" forgets it.
+      if (!routesNoted) { routesNoted = true; noteRoutes(storage, network, open, clock()); }
+      return open;
+    }, () => false);
     if (!Number.isFinite(wait)) return asked;
     return Promise.race([asked, new Promise(resolve => { const timer = setTimeout(() => resolve(false), wait); attempt(() => timer.unref?.()); })]);
   }
@@ -617,25 +665,29 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /**
-   * The search form: a GET form, read only when it is sent. Once the archive serves token routes (`routes`),
-   * "Order" is a choice; until then it is the sentence "In order of token ID.". Under All tokens it is a choice only
-   * while the list in view is in an order the archive gave, or the visitor chose the order of token ID (`drawn`): a
-   * list that fell back to the node's order is said to be in it. Changing a choice never navigates.
+   * The search form: a GET form, read only when it is sent. "Order" is said only above All tokens (`list`), the one
+   * list it decides: never above search results (ranked by match), the Xeris list or a maker's tokens. Once the
+   * archive serves token routes (`routes`) it is a choice; until then it is the sentence "In order of token ID.". It is
+   * a choice only while the list in view is in an order the archive gave, or in the order of token ID because the
+   * visitor chose it or because the archive said it was there only after the list was drawn (`drawn` 'late'): the
+   * choice then shows the order drawn, and the rows are never swapped under the reader. A list that fell back to the
+   * node's order because the archive could not give its own is said to be in it. Changing a choice never navigates.
    */
-  function TokensForm({q, show, order, routes, drawn = 'archive'}) {
+  function TokensForm({q, show, order, routes, drawn = null, list = true}) {
     const navigate = useNavigate();
-    const chosen = order ?? 'receivers';
+    const chosen = order ?? (drawn === 'late' ? 'id' : 'receivers');
     const [text, setText] = React.useState(q ?? ''), [choice, setChoice] = React.useState(show), [sort, setSort] = React.useState(chosen);
     React.useEffect(() => { setText(q ?? ''); setChoice(show); setSort(chosen); }, [q, show, chosen]);
-    const orders = mainnet && routes === true && (drawn === 'archive' || drawn === 'node' && order === 'id');
+    const orders = mainnet && list && routes === true && (drawn === 'archive' || drawn === 'late' || drawn === 'node' && order === 'id');
     const submit = event => {
       if (typeof navigate !== 'function') return;
       attempt(() => event.preventDefault());
       const value = text.trim(), params = [];
       if (value) params.push('q=' + enc(value));
       if (choice === 'list') params.push('show=list');
-      // The default order is left out of the address, so /tokens and its first page share one address.
-      else if (orders && !value && sort !== 'receivers') params.push('order=' + sort);
+      // The default order is left out of the address, so /tokens and its first page share one address; a list drawn
+      // in the order of token ID at that address names the default when it is chosen, so the choice opens it.
+      else if (orders && !value && (sort !== 'receivers' || drawn === 'late')) params.push('order=' + sort);
       attempt(() => navigate('/tokens' + (params.length ? '?' + params.join('&') : ''), {state: {searched: true}}));
     };
     return h('form', {className: 'market-form', method: 'get', action: '/tokens', role: 'search', 'aria-label': 'Find a token', onSubmit: submit},
@@ -651,8 +703,8 @@ export function createTokenViews(React, tools = {}) {
         h('select', {name: 'show', value: choice, onChange: event => setChoice(event.target.value === 'list' ? 'list' : 'all')},
           h('option', {value: 'all'}, 'All tokens'), h('option', {value: 'list'}, 'Tokens on the Xeris list'))),
       h('button', {type: 'submit', className: 'market-form-send'}, 'Show'),
-      // Search results are ranked by how well they match, so the list's order is said only above the list itself.
-      q || orders ? null : h('p', {className: 'market-form-order'}, mainnet ? 'In order of token ID.' : 'The newest tokens, with the network\'s own first.'));
+      // Search results are ranked by how well they match, so the list's order is said only above All tokens itself.
+      q || !list || orders ? null : h('p', {className: 'market-form-order'}, mainnet ? 'In order of token ID.' : 'The newest tokens, with the network\'s own first.'));
   }
 
   function TokensView() {
@@ -664,13 +716,14 @@ export function createTokenViews(React, tools = {}) {
     const maker = mainnet && !query.q && !listing ? query.maker : null;
     const first = query.after === null && query.cursor === null;
     const allKey = 'all:' + [query.order ?? '', query.after ?? '', query.cursor ?? ''].join(':');
-    // The order All tokens actually drew ('archive' or 'node'), told by it once its list is in; null until then.
+    // The order All tokens actually drew ('archive', 'node', or 'late': the node's, because the archive said it had
+    // token routes only after the list was drawn), told by it once its list is in; null until then.
     const [drawnState, setDrawn] = React.useState(null);
     const allTokens = !query.q && !listing && !maker;
-    const drawn = !allTokens ? 'archive' : drawnState?.key === allKey ? drawnState.mode : null;
+    const drawn = allTokens && drawnState?.key === allKey ? drawnState.mode : null;
     return page('tokens',
       h(PageHeader, {title: 'Tokens', hint: 'token', lede: 'Every token on Xeris. Look one up by name, symbol or ID.'}),
-      h(TokensForm, {q: query.q, show: query.show, order: query.order, routes, drawn}),
+      h(TokensForm, {q: query.q, show: query.show, order: query.order, routes, drawn, list: allTokens}),
       query.q ? h(SearchResults, {key: 'q:' + query.q, q: query.q})
         : listing ? h(ListedTokens, {key: 'list:' + (query.page ?? 1), pageNumber: query.page ?? 1, all: true})
           : maker ? h(MakerTokens, {key: 'maker:' + maker + ':' + (query.cursor ?? ''), maker, cursor: query.cursor})
@@ -706,7 +759,8 @@ export function createTokenViews(React, tools = {}) {
    * beside it for the lifetime count and is the list itself whenever the archive cannot answer. Without the archive,
    * or in the order of token ID: one page of 25 in the node's ID order (Testnet: the network's own and the newest
    * 100, no pager). The default order waits at most ROUTES_WAIT_MS past the node's answer to learn whether the
-   * archive serves it, so the list is drawn as soon as before wherever the archive has no token routes.
+   * archive serves it, so the list is drawn as soon as before wherever the archive has no token routes; a browser
+   * that has seen it serve them (routesSeenAt) waits up to ROUTES_MEMORY_WAIT_MS, as long as a list waits for names.
    */
   function AllTokens({after, cursor, order, onDrawn = null}) {
     // A node cursor without an order is a link from the order of token ID; an archive cursor names its own order.
@@ -715,9 +769,13 @@ export function createTokenViews(React, tools = {}) {
     const [state, retry] = useRead(async () => {
       if (!archived) return {mode: 'node', result: await api.page('tokens', mainnet ? {limit: PAGE_SIZE, after} : {limit: 100})};
       const node = settled(() => api.page('tokens', {limit: PAGE_SIZE, after: null}));
+      // Read before the archive is asked, which may write it.
+      const wait = routesSeenAt(storage, network, clock()) === null ? ROUTES_WAIT_MS : ROUTES_MEMORY_WAIT_MS;
       const asking = routesOpen();
-      const open = order === null && cursor === null ? await node.then(() => Promise.race([asking,
-        new Promise(resolve => { const timer = setTimeout(() => resolve(false), ROUTES_WAIT_MS); attempt(() => timer.unref?.()); })])) : await asking;
+      const LATE = 'late';
+      const raced = order === null && cursor === null ? await node.then(() => Promise.race([asking,
+        new Promise(resolve => { const timer = setTimeout(() => resolve(LATE), wait); attempt(() => timer.unref?.()); })])) : await asking;
+      const open = raced === true, late = raced === LATE;
       const asked = open ? await settled(() => sort === 'newest' ? history.tokensNewest(cursor) : history.tokensByReceivers(cursor)) : null;
       const answer = asked?.ok ? rowsOf(asked.value) : null;
       const first = await node;
@@ -725,12 +783,13 @@ export function createTokenViews(React, tools = {}) {
       if (!first.ok) throw first.error;
       // The archive cannot answer: the node's order of token ID stands, from its first page. Where the archive has no
       // token routes at all the page is today's, word for word; where it has, the line above the table says the order.
-      return {mode: 'node', result: first.value, fellBack: true, open};
+      return {mode: 'node', result: first.value, fellBack: true, open, late};
     }, ['tokens', network, archived ? sort : 'id', archived ? cursor ?? '' : after ?? ''].join(':'));
     useFocusAfter('market-all-title', state.status !== 'loading', (cursor ?? '') + (after ?? ''));
     const value = state.status === 'ready' ? state.value : null;
     // The form above says the order only once it is known which one the list is in.
-    React.useEffect(() => { if (value && typeof onDrawn === 'function') onDrawn(value.mode); }, [value?.mode ?? null]);
+    const drawnMode = value ? value.late ? 'late' : value.mode : null;
+    React.useEffect(() => { if (drawnMode && typeof onDrawn === 'function') onDrawn(drawnMode); }, [drawnMode]);
     const counted = value?.mode === 'archive' ? value.total : value?.result?.total;
     const total = Number.isSafeInteger(counted) ? counted : null;
     // The node's count of every token ever made (its registry never shrinks), on every page under one label.

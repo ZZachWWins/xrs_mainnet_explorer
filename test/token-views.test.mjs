@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createTokenViews, downText, exactText, middleId, templateParts, tokensQuery, rememberNext, trailOf, forgetTrails, poolRow,
-  amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE, ROUTES_WAIT_MS} from '../src/token-views.mjs';
+  amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE, ROUTES_WAIT_MS, ROUTES_MEMORY_WAIT_MS, ROUTES_MEMORY_MS, routesSeenAt, noteRoutes} from '../src/token-views.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
@@ -1378,20 +1378,28 @@ test('names of other tokens come from one archive read when it serves them, the 
   made.unmount();
 });
 
-test('an archive that says it has token routes only after the node\'s list is drawn leaves no "Order" naming another order', async () => {
+test('an archive that says it has token routes only after the node\'s list is drawn offers "Order" set to the order drawn, and never swaps the rows', async () => {
   forgetTrails();
   const history = fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}});
   const asked = history.tokenRoutesAvailable;
   history.tokenRoutesAvailable = () => new Promise(resolve => setTimeout(() => resolve(asked()), ROUTES_WAIT_MS + 150));
-  const made = view('tokens', {history});
+  const went = [];
+  const made = view('tokens', {history, navigate: to => went.push(to)});
   made.render(); await flush(); made.render();
   await new Promise(resolve => setTimeout(resolve, ROUTES_WAIT_MS + 300));
   await flush(); made.render(); await flush(); made.render(); await flush();
   const tree = made.render();
   assert.match(words(all(tokenTables(tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/, 'the node\'s order of token ID');
+  assert.deepEqual(history.asked(), [], 'the archive\'s list is never read under the reader');
   const form = all(tree, node => node.type === 'form')[0];
-  assert.match(words(form), /In order of token ID\./);
-  assert.equal(all(form, node => node.type === 'select').length, 1, 'only "Show"');
+  assert.doesNotMatch(words(form), /In order of token ID\./);
+  const selects = all(form, node => node.type === 'select');
+  assert.equal(selects.length, 2, '"Order" and "Show"');
+  assert.equal(selects[0].props.value, 'id', 'set to the order drawn');
+  // Choosing the default order names it, so the address changes and the archive's list is read.
+  selects[0].props.onChange({target: {value: 'receivers'}});
+  all(made.render(), node => node.type === 'form')[0].props.onSubmit({preventDefault() {}});
+  assert.deepEqual(went, ['/tokens?order=receivers']);
   // Chosen on purpose, the order of token ID is a choice the form shows as chosen.
   made.unmount();
   const chosen = await settle('tokens', {history: fakeHistory(), search: '?order=id'});
@@ -1499,7 +1507,7 @@ test('the line to a maker\'s tokens needs one maker wallet: a token no wallet ma
 // wallets-views.mjs is a page module of its own: the token page fetches it with the page tools'
 // importModule once the page has drawn, never statically, and draws nothing in its place.
 
-const memoryStorage = () => { const map = new Map(); return {map, getItem: key => map.has(key) ? map.get(key) : null,
+const memoryStorage = (seed = {}) => { const map = new Map(Object.entries(seed)); return {map, getItem: key => map.has(key) ? map.get(key) : null,
   setItem: (key, value) => { map.set(key, String(value)); }, removeItem: key => { map.delete(key); }}; };
 function stubWatch() {
   const asked = [], made = [];
@@ -1716,5 +1724,106 @@ test('a Testnet search draws a row whose ID is broken text or longer than 256 ch
     assert.deepEqual(tokenLinks(row), [], id.length + ': unlinked');
   }
   assert.ok(rowOf(tree, 'lp_n0000003'));
+  unmount();
+});
+
+// ---- What this browser keeps of the archive's gate, and where "Order" is offered -----------------
+
+// A storage whose every call throws (memoryStorage above is one that works).
+const brokenStorage = {getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); }};
+const ROUTES_KEY = 'xeris:explorer:token-routes:v1:mainnet';
+const seenRecord = at => JSON.stringify({version: 1, network: 'mainnet', at});
+/** A history client whose gate answers `late` milliseconds after it is asked. */
+function lateHistory(late, options) {
+  const history = fakeHistory(options), asked = history.tokenRoutesAvailable;
+  history.tokenRoutesAvailable = () => new Promise(resolve => setTimeout(() => resolve(asked()), late));
+  return history;
+}
+async function settleAfter(ms, options) {
+  const made = view('tokens', options);
+  made.render(); await flush(); made.render();
+  await new Promise(resolve => setTimeout(resolve, ms));
+  await flush(); made.render(); await flush(); made.render(); await flush();
+  return {...made, tree: made.render()};
+}
+
+test('what this browser saw of the archive\'s token routes is one small record per network, trusted for 7 days and checked in full', () => {
+  const now = Date.UTC(2026, 11, 1);
+  let storage = memoryStorage();
+  assert.equal(routesSeenAt(storage, 'mainnet', now), null);
+  noteRoutes(storage, 'mainnet', true, now);
+  assert.deepEqual(JSON.parse(storage.map.get(ROUTES_KEY)), {version: 1, network: 'mainnet', at: now});
+  assert.equal(routesSeenAt(storage, 'mainnet', now + 1000), now);
+  assert.equal(routesSeenAt(storage, 'testnet', now), null, 'each network keeps its own');
+  noteRoutes(storage, 'mainnet', true, now + 3_600_000);
+  assert.equal(JSON.parse(storage.map.get(ROUTES_KEY)).at, now, 'not written again within a day');
+  assert.equal(routesSeenAt(storage, 'mainnet', now + ROUTES_MEMORY_MS - 1), now);
+  assert.equal(routesSeenAt(storage, 'mainnet', now + ROUTES_MEMORY_MS), null, 'older than 7 days');
+  assert.equal(storage.map.has(ROUTES_KEY), false, 'and dropped');
+  for (const kept of [seenRecord(now + 3_600_000), JSON.stringify({version: 2, network: 'mainnet', at: now}), JSON.stringify({version: 1, network: 'testnet', at: now}),
+    JSON.stringify({version: 1, network: 'mainnet', at: now, open: true}), JSON.stringify({version: 1, network: 'mainnet', at: String(now)}), '[1]', 'true', '{', 'x'.repeat(300)]) {
+    storage = memoryStorage({[ROUTES_KEY]: kept});
+    assert.equal(routesSeenAt(storage, 'mainnet', now), null, kept.slice(0, 60));
+    assert.equal(storage.map.has(ROUTES_KEY), false, 'a record that is not one is removed');
+  }
+  storage = memoryStorage({[ROUTES_KEY]: seenRecord(now)});
+  noteRoutes(storage, 'mainnet', false, now);
+  assert.equal(storage.map.has(ROUTES_KEY), false, 'an archive with no token routes forgets it');
+  assert.equal(routesSeenAt(brokenStorage, 'mainnet', now), null);
+  assert.doesNotThrow(() => noteRoutes(brokenStorage, 'mainnet', true, now));
+  assert.equal(routesSeenAt(null, 'mainnet', now), null);
+  assert.equal(ROUTES_MEMORY_WAIT_MS, 2500);
+});
+
+test('a browser that has seen the archive\'s token routes waits for them as long as for names, so its first page is the archive\'s order', async () => {
+  forgetTrails();
+  const answers = {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3), {receivers_confirmed: 40})], counted_through_slot: TIP})};
+  const storage = memoryStorage({[ROUTES_KEY]: seenRecord(Date.now() - 2 * 86_400_000)});
+  const history = lateHistory(ROUTES_WAIT_MS + 150, {answers});
+  const made = await settleAfter(ROUTES_WAIT_MS + 400, {history, storage});
+  assert.deepEqual(history.asked(), [['tokensByReceivers', null]]);
+  assert.match(words(all(tokenTables(made.tree)[1], node => node.type === 'tr')[1]), /^T3Moon Cat 3lp_n0000003/, 'the archive\'s order');
+  const selects = all(all(made.tree, node => node.type === 'form')[0], node => node.type === 'select');
+  assert.equal(selects[0].props.value, 'receivers');
+  made.unmount();
+  // Without the record the list waits ROUTES_WAIT_MS as today, draws the node's order, and keeps what the archive said.
+  forgetTrails();
+  const fresh = memoryStorage();
+  const first = lateHistory(ROUTES_WAIT_MS + 150, {answers});
+  const today = await settleAfter(ROUTES_WAIT_MS + 400, {history: first, storage: fresh});
+  assert.deepEqual(first.asked(), []);
+  assert.match(words(all(tokenTables(today.tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+  assert.ok(routesSeenAt(fresh, 'mainnet', Date.now()) !== null, 'the next visit waits for the archive');
+  today.unmount();
+  // An archive that says it has no token routes drops the record.
+  const closed = await settle('tokens', {history: fakeHistory({open: false}), storage});
+  assert.equal(storage.map.has(ROUTES_KEY), false);
+  closed.unmount();
+});
+
+test('storage that throws, or none, leaves the Tokens list as today: a gate slower than ROUTES_WAIT_MS gives the node\'s order', async () => {
+  for (const storage of [brokenStorage, undefined]) {
+    forgetTrails();
+    const history = lateHistory(ROUTES_WAIT_MS + 150, {answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}});
+    const made = await settleAfter(ROUTES_WAIT_MS + 400, {history, storage});
+    assert.deepEqual(history.asked(), []);
+    assert.match(words(all(tokenTables(made.tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+    made.unmount();
+  }
+});
+
+test('"Order" is offered only above All tokens: never above search results, the Xeris list or a maker\'s tokens', async () => {
+  const answers = {tokenSearch: envelope({data: [archiveRow(bulkRow(3))], swept_through_slot: TIP, cycle_started_slot: TIP}),
+    tokensByMaker: envelope({data: [archiveRow(bulkRow(4))], swept_through_slot: TIP, cycle_started_slot: TIP})};
+  for (const search of ['?q=Moon', '?show=list', '?maker=' + CREATOR]) {
+    forgetTrails();
+    const {tree, unmount} = await settle('tokens', {history: fakeHistory({answers}), search});
+    const form = all(tree, node => node.type === 'form')[0];
+    assert.deepEqual(all(form, node => node.type === 'option').map(words), ['All tokens', 'Tokens on the Xeris list'], search);
+    assert.doesNotMatch(words(form), /In order of token ID/, search);
+    unmount();
+  }
+  const {tree, unmount} = await settle('tokens', {history: fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}})});
+  assert.equal(all(all(tree, node => node.type === 'form')[0], node => node.type === 'select').length, 2);
   unmount();
 });
