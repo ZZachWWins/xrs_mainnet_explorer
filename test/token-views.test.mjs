@@ -1331,6 +1331,24 @@ test('a token with the archive: lifetime issued, the date it was made, the maker
   unmount();
 });
 
+test('a small pool the node lists, beyond the archive\'s 20 largest of 34, keeps the list whole and its cut line', async () => {
+  forgetTrails();
+  const small = {pool_id: 'zz_small_pool', token_a: 'lp_mvmnt_764612', token_b: 'o99', reserve_a: '5', reserve_b: '5', fee_bps: 30, is_active: true};
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMoves: envelope({data: MOVES, next: null})}});
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({pools: [small]}), history, PoolChart: () => null});
+  const text = words(tree);
+  assert.match(text, /Pools: 34\. Showing the 20 largest\./);
+  assert.doesNotMatch(text, /Pools found/);
+  // The node's small pool is still shown beside the archive's 20.
+  assert.equal(all(all(tree, node => node.type === 'table' && cls('market-pool-table')(node))[0], node => node.type === 'tr').length, 22);
+  unmount();
+  // When the archive lists every pool it counted, a pool the node found that is not on the list makes it not whole.
+  const whole = fakeHistory({answers: {tokenRecord: mvmntRecord({pool_count: 20}), tokenMoves: envelope({data: MOVES, next: null})}});
+  const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({pools: [small]}), history: whole, PoolChart: () => null});
+  assert.match(words(made.tree), /Pools found/);
+  made.unmount();
+});
+
 test('a token whose archive record is missing, older or counting is today\'s page: pools found, no movements, no lifetime issued', async () => {
   for (const answers of [{}, {tokenRecord: {notReady: {through: 1, tip: 2}}, tokenMoves: null}]) {
     const charts = [];

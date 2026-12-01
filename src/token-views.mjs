@@ -1083,10 +1083,13 @@ export function createTokenViews(React, tools = {}) {
     // pools is never taken as whole, and its counts (Lifetime issued, the maker's and the shared symbol's) are left out.
     const current = archived?.coverage?.stale !== true;
     const counts = current ? data : null;
-    // The archive's list of pools is the whole list only when it says so (pools_complete), it was read now, and every pool
-    // the node's own reads found is on it. The pools the node found are always shown beside it.
+    // The archive's list of pools is the whole list only when it says so (pools_complete), it was read now, and, when it
+    // lists every pool it counted, every pool the node's own reads found is on it. A list cut to the largest pools
+    // (pool_count above the pools listed) leaves small pools out by design: a small pool the node found proves nothing
+    // then. The pools the node found are always shown beside it.
     const listed = pool => mirrored.some(other => other.id === pool.id);
-    const complete = data?.pools_complete === true && current && livePools.every(listed);
+    const cut = Number.isSafeInteger(data?.pool_count) && data.pool_count > mirrored.length;
+    const complete = data?.pools_complete === true && current && (cut || livePools.every(listed));
     const shownPools = data ? [...mirrored.map(pool => live.get(pool.id) ?? {...pool, stale: true, mirrored: true}),
       ...livePools.filter(pool => !listed(pool))] : livePools;
     // Every pool of the token, each with its live reserves: only then can the page say how much of it is in pools.
