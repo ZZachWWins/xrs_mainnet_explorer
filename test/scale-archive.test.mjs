@@ -143,6 +143,7 @@ test("the archive's answers agree with the stand-in node: supplies, holders, lau
   const made = []; let page = await client.tokensByMaker(launch.creator);
   for (;;) { made.push(...ids(page)); if (!page.next) break; page = await client.tokensByMaker(launch.creator, page.next); }
   assert.equal(made.length, 50); assert.equal(made.at(-1), world.tokenId(7), 'the maker list holds the token its launch made, oldest last');
+  assert.equal(seven.maker_count, made.length, "the record's maker count is the length of the maker list it links to");
   // Every pool's last event ends on the node's reserves.
   const poolRows = objects(world.node('/v2/pools', new URLSearchParams('limit=100')), 'pools');
   for (const row of [...poolRows.slice(0, 6), ...poolRows.filter(r => /zbig|fake|copy|xusdc-mainnet/.test(r))]) {
@@ -254,6 +255,13 @@ test("rows above the cursor's tip are hidden, by each order's own slot field, al
   assert.ok(archive.answer(`/history/token/${world.tokenId(12)}/moves`, envelope(OLD)).body.data.length > 0);
   // A pool's events, the same.
   assert.deepEqual(archive.answer('/history/pool/lp_zbig_aaaaaa_xrs_pool/prices', envelope(OLD)).body.data, []);
+  // A record's maker count counts only the tokens the maker list shows at that tip.
+  for (const id of [world.tokenId(7), 'lp_zbig_aaaaaa']) {
+    const record = archive.answer('/history/token/' + id, envelope(OLD)).body.data;
+    const made = walk(`/history/tokens/maker/${record.launch.creator}`, 'created_slot', Infinity);
+    assert.ok(made.length < (id === 'lp_zbig_aaaaaa' ? 53 : 50), id);
+    assert.equal(record.maker_count, made.length, id);
+  }
 });
 
 test('SCALE_ARCHIVE=counting: coverage says how far the tables are counted and every token route is not ready yet', async () => {

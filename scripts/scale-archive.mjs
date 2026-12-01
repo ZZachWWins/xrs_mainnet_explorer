@@ -463,8 +463,14 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const bulk = m === undefined ? [][Symbol.iterator]() : bulkNewest(before, tipSlot, MAKER_COUNT, m);
     return take(merged(bulk, namedNewest(before, tipSlot, t => madeBy(t, wallet)), newestKey), count);
   }
-  const countBelow = (q, r) => N > r ? Math.floor((N - 1 - r) / q) + 1 : 0;
-  const makerCount = wallet => { const m = MAKERS.get(wallet); return (m === undefined ? 0 : countBelow(MAKER_COUNT, m)) + [...specials, ...real].filter(t => archived(t) && madeBy(t, wallet)).length; };
+  // How many of the indexes below n are r modulo q.
+  const countBelow = (q, r, n = N) => n > r ? Math.floor((n - 1 - r) / q) + 1 : 0;
+  // The tokens a wallet made, counted as the maker list lists them: created at or below the tip.
+  const makerCount = (wallet, tipSlot) => {
+    const m = MAKERS.get(wallet);
+    return (m === undefined ? 0 : countBelow(MAKER_COUNT, m, firstAtSlot(tipSlot + 1)))
+      + [...specials, ...real].filter(t => archived(t) && t.slot !== null && t.slot <= tipSlot && madeBy(t, wallet)).length;
+  };
   // Receivers: launch tokens with exactly r receiving wallets, ID order, after `after`.
   function* bulkGroup(r, after) {
     let i = after ? bulkFirstAfter(after) : 0;
@@ -700,7 +706,7 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
       // Complete for every token but XRS, whose pools grow with each finished launch.
       pools_complete: t.id !== XRS,
       same_symbol_count: world.sameSymbolCount(t),
-      maker_count: Math.min(CAP, makers.reduce((sum, m) => sum + world.makerCount(m), 0)),
+      maker_count: Math.min(CAP, makers.reduce((sum, m) => sum + world.makerCount(m, tip.slot), 0)),
       created_time_ms: t.slot && t.slot <= tip.slot ? timeOf(t.slot) : null};
   }
   function walletRows(wallet, before, tip, count) {
