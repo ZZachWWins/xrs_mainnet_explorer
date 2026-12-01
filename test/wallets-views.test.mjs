@@ -456,7 +456,8 @@ test('the change of a supply is written in whole tokens with a true minus, round
   setNumberLocale('en-US');
   assert.equal(signedTokens('-500000000000', 9), '−500');
   assert.equal(signedTokens('+1000', 0), '+1,000');
-  assert.equal(signedTokens('+1', 6), '+<0.0001');
+  assert.equal(signedTokens('+1', 6), '+0.000001');
+  assert.equal(signedTokens('-500', 9), '−0.0000005', 'a burn too small for four places is written in full');
   assert.equal(signedTokens('+123456789', 6), '+123.4567');
   assert.equal(signedTokens('+5', null), null); assert.equal(signedTokens('5', 0), null); assert.equal(signedTokens(null, 0), null);
 });

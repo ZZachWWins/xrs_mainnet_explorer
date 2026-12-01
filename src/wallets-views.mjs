@@ -142,12 +142,14 @@ function templateParts(template, said) {
 /**
  * A change of the total supply ("+1000000000", "-500" raw units, from supplyChange) as whole tokens
  * with a sign: "+1,000", "−500" (a true minus), rounded down like every amount; null when the
- * decimals are not known.
+ * decimals are not known. A change too small for the usual places is written in full
+ * ("−0.0000005"), never as a sign before "<0.0001".
  */
 export function signedTokens(change, decimals) {
   if (typeof change !== 'string' || !/^[+-]\d+$/.test(change)) return null;
   const figure = wholeTokens(change.slice(1), decimals);
-  return figure ? (change[0] === '-' ? '−' : '+') + figure.shown : null;
+  if (!figure) return null;
+  return (change[0] === '-' ? '−' : '+') + (figure.shown.startsWith('<') ? figure.full : figure.shown);
 }
 
 /**
