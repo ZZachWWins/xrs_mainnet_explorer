@@ -6,7 +6,8 @@
 
 /* The section on a wallet's page: a heading like Transactions above it, one plain sentence,
    the lifetime count, then the table, in the same card as Transactions above it. */
-.wallet-tokens-heading{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+/* The explanation mark stays beside the word it explains (the shared section heading spaces its parts wider). */
+#root .history-view .wallet-tokens-heading{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:4px}
 #root .wallet-tokens-heading h2{margin:0}
 .wallet-tokens-heading h2:focus{outline:none}
 .wallet-tokens-heading h2:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
@@ -46,6 +47,8 @@
 @media(max-width:767px){
   .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
+  /* With no Value column, the balance and when it last moved share a line. */
+  #root .wallet-tokens-table.is-unvalued td.wallet-token-moved{grid-column:auto}
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value{grid-column:auto}
   .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:start}
   .wallet-token-waiting{justify-content:flex-start}

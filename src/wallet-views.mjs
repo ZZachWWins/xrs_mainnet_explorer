@@ -616,6 +616,11 @@ export const WALLET_POOL_READS = 3;
 const GUARD_SENTENCE = 'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.';
 const TOO_MANY_HOLDERS = 'Too many holders to look this up here.';
 const MARK_WORDS_SHOWN = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
+/**
+ * The only tokens whose amounts tokenAmount() (src/token-amounts.mjs) gives a value in money on
+ * Mainnet: wXRS at the XRS price, xUSDC as dollars. A page of tokens with neither has no Value column.
+ */
+export const VALUED_TOKENS = Object.freeze(['xrs_native', 'xeris_usdc']);
 
 /**
  * Every fixed English string of the Tokens section, for the page translator's catalog. The
@@ -855,6 +860,8 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     const busy = view !== current, index = busy ? kept.place.index : place.index;
     const shared = attempt(() => sharedSymbols([...view.meta.values()]), new Set());
     const total = view.total;
+    // A Value column only where a row of this page can have a value; otherwise it would be a column of dashes.
+    const valued = mainnet && view.rows.some(row => VALUED_TOKENS.includes(row.token_id));
     const counted = total === null ? null : total > 1000 ? say(`Lifetime tokens: more than ${localCount(1000)}`) : say(`Lifetime tokens: ${localCount(total)}`);
     const step = (text, off, to) => h('button', {type: 'button', 'aria-disabled': off ? 'true' : undefined, onClick: () => { if (!off) turn(to); }}, text);
     const pager = index > 0 || view.next ? h('nav', {className: 'history-pagination activity-pagination wallet-tokens-pager', 'aria-label': 'Token pages'},
@@ -864,19 +871,19 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     return frame(
       counted ? h('p', {className: 'wallet-tokens-count'}, counted) : null,
       h('div', {className: 'history-table-wrap history-list-wrap wallet-tokens-wrap' + (busy ? ' activity-refreshing' : ''), tabIndex: 0, role: 'region', 'aria-labelledby': 'wallet-tokens-title', 'aria-busy': busy || undefined},
-        h('table', {className: 'history-table wallet-tokens-table'},
+        h('table', {className: 'history-table wallet-tokens-table' + (valued ? '' : ' is-unvalued')},
           h('caption', {className: 'sr-only'}, 'Tokens of this wallet'),
           h('thead', null, h('tr', null,
             h('th', {scope: 'col'}, 'Token'),
             h('th', {scope: 'col', className: 'history-number'}, 'Balance now'),
-            h('th', {scope: 'col', className: 'history-number'}, term('fiat-value', 'Value')),
+            valued ? h('th', {scope: 'col', className: 'history-number'}, term('fiat-value', 'Value')) : null,
             h('th', {scope: 'col'}, 'Last moved'))),
           h('tbody', null, ...view.rows.map(row => {
             const meta = view.meta.get(row.token_id) ?? null, balance = view.balances.get(row.token_id) ?? null;
             return h('tr', {key: row.token_id},
               h('td', {'data-label': 'Token', className: 'wallet-token-cell'}, h(TokenName, {row, meta, shared, balance})),
               h('td', {'data-label': 'Balance now', className: 'history-number wallet-token-balance'}, h(BalanceCell, {row, meta, balance})),
-              h('td', {'data-label': 'Value', className: 'history-number wallet-token-value'}, h(ValueCell, {row, meta, balance})),
+              valued ? h('td', {'data-label': 'Value', className: 'history-number wallet-token-value'}, h(ValueCell, {row, meta, balance})) : null,
               h('td', {'data-label': 'Last moved', className: 'wallet-token-moved'}, go('/block/' + row.last_slot, say(`Block ${localCount(row.last_slot)}`))));
           })))),
       pager,

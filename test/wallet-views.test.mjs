@@ -5,7 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
-  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, archiveFiguresCurrent, HOLDER_READS_AT_ONCE} from '../src/wallet-views.mjs';
+  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, archiveFiguresCurrent, HOLDER_READS_AT_ONCE, VALUED_TOKENS} from '../src/wallet-views.mjs';
+import {tokenAmount} from '../src/token-amounts.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {walletInsights} from '../src/wallet-insights.mjs';
@@ -1106,6 +1107,23 @@ test('when the archive cannot name the tokens, the node\'s name reads and the ba
     assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Balance now'))), Array(10).fill('0'));
     assert.ok(ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
   } finally { ui.dispose(); for (let index = 0; index < 10; index++) delete WORLD['tok_q' + index]; }
+});
+
+test('a page with neither wXRS nor xUSDC has no Value column, rather than a column of dashes', async () => {
+  setNumberLocale('en-US');
+  const ui = tokensWorld({pages: [[touched('tok_held', 900), touched('tok_none', 700)]]});
+  try {
+    const tree = await ui.ready(16);
+    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Last moved']);
+    assert.equal(find(tree, node => node.props?.['data-label'] === 'Value').length, 0);
+    assert.match(find(tree, withClass('wallet-tokens-table'))[0].props.className, /\bis-unvalued\b/);
+  } finally { ui.dispose(); }
+  // The list of valued tokens is the one tokenAmount() values.
+  for (const [id, decimals] of [['xrs_native', 9], ['xeris_usdc', 6]]) {
+    assert.ok(VALUED_TOKENS.includes(id));
+    assert.ok(tokenAmount('1', id, {token_id: id, symbol: 'S', name: 'N', decimals}, {network: 'mainnet'}).worth, id);
+  }
+  assert.equal(VALUED_TOKENS.length, 2);
 });
 
 test('the Value heading explains a money value, not a pool\'s sale value, which this column never shows', async () => {
