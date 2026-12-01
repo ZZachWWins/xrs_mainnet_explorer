@@ -404,6 +404,45 @@ test('when the archive is down the wallet still lists live rows and labels the l
   } finally { ui.dispose(); }
 });
 
+test('a wallet with no transactions says so in words, and a validator is told why its XRS came without one', async () => {
+  // A stand-in for the name tags: WALLET is on the node's validator list, OTHER is not on any list.
+  let listener = null;
+  const tags = {[WALLET]: {name: 'Validator', kind: 'validator'}};
+  const labels = {label: (address, type) => type === 'address' ? tags[address] || null : null, subscribe: fn => { listener = fn; return () => { listener = null; }; }};
+  const kit = {...fallbackKit(), labels};
+  const view = (address, client, api) => mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + address, search: ''}), client, {api, kit}); return () => React.createElement(View.AccountActivity, {address}); });
+  const spaced = value => value.replace(/\s+/g, ' ');
+  const summary = tree => spaced(text(find(tree, n => String(n.props?.className).includes('activity-summary'))[0]));
+  const empty = tree => spaced(text(find(tree, n => n.props?.className === 'history-state')[0])).trim();
+  const SENTENCE = 'Validators are paid for the blocks they produce, and those payments are not transactions.';
+  for (const [address, validator] of [[WALLET, true], [OTHER, false]]) {
+    const ui = view(address, archiveClient([]), liveApi([]));
+    try {
+      const tree = await ui.ready();
+      assert.match(summary(tree), /First activity No transactions yet/); assert.match(summary(tree), /Latest activity No transactions yet/);
+      assert.doesNotMatch(summary(tree), /None|—/);
+      // Only a validator gets the sentence; nothing is said about where any other wallet's XRS came from.
+      assert.equal(empty(tree), validator ? 'This wallet has no transactions ' + SENTENCE : 'This wallet has no transactions');
+    } finally { ui.dispose(); }
+  }
+  // When only the live node answers, the summary claims no more than "recent".
+  const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { throw Error('down'); }, record: async () => { throw Error('down'); }};
+  const recent = view(WALLET, down, liveApi([]));
+  try {
+    const tree = await recent.ready();
+    assert.match(summary(tree), /First activity No recent transactions/); assert.doesNotMatch(summary(tree), /No transactions yet/);
+    assert.equal(empty(tree), 'No recent transactions ' + SENTENCE);
+  } finally { recent.dispose(); }
+  // A validator list that arrives after the page is drawn adds the sentence when it says it changed.
+  delete tags[WALLET];
+  const late = view(WALLET, archiveClient([]), liveApi([]));
+  try {
+    assert.equal(empty(await late.ready()), 'This wallet has no transactions');
+    tags[WALLET] = {name: 'Validator', kind: 'validator'}; listener();
+    assert.equal(empty(await late.ready()), 'This wallet has no transactions ' + SENTENCE);
+  } finally { late.dispose(); }
+});
+
 test('a wallet whose sources are both unreachable shows an error with retry, never an empty history', async () => {
   const down = {network: 'mainnet', readiness: async () => ({ready: false, reason: 'UNAVAILABLE'}), page: async () => { throw Error('down'); }, record: async () => { throw Error('down'); }};
   const ui = mount(React => { const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), down, {api: {accountTransactions: async () => { throw Error('offline'); }, block: async () => null}}); return () => React.createElement(View.AccountActivity, {address: WALLET}); });
