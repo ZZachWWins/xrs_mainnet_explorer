@@ -40,6 +40,21 @@
 .market-tokens.has-receivers .market-col-supply{width:17%}
 .market-tokens.has-receivers .market-col-created{width:14%}
 .market-tokens.has-receivers .market-col-receivers{width:13%}
+/* A maker's tokens put the outcome of each launch, and a search the wallet that started it, in place of the supply. */
+.market-tokens.is-maker .market-col-token,.market-tokens.is-search .market-col-token{width:26%}
+.market-tokens.is-maker .market-col-list,.market-tokens.is-search .market-col-list{width:14%}
+.market-tokens.is-maker .market-col-id,.market-tokens.is-search .market-col-id{width:20%}
+.market-tokens.is-maker .market-col-created,.market-tokens.is-search .market-col-created{width:17%}
+.market-col-launch,.market-col-starter{width:23%}
+.market-tokens.is-maker.has-receivers .market-col-token,.market-tokens.is-search.has-receivers .market-col-token{width:22%}
+.market-tokens.is-maker.has-receivers .market-col-list,.market-tokens.is-search.has-receivers .market-col-list{width:13%}
+.market-tokens.is-maker.has-receivers .market-col-id,.market-tokens.is-search.has-receivers .market-col-id{width:18%}
+.market-tokens.is-maker.has-receivers .market-col-created,.market-tokens.is-search.has-receivers .market-col-created{width:15%}
+.market-tokens.is-maker.has-receivers .market-col-launch,.market-tokens.is-search.has-receivers .market-col-starter{width:20%}
+.market-tokens.is-maker.has-receivers .market-col-receivers,.market-tokens.is-search.has-receivers .market-col-receivers{width:12%}
+.market-launch-cell,.market-starter-cell{overflow-wrap:anywhere}
+/* How a search orders equal matches: a quiet line right above its table. */
+.market-quiet-line.market-order-line{margin:0 0 12px}
 /* Movements: the time, the kind, the amount, both sides and the result, the amount to the right. */
 .market-moves-table td{white-space:normal}
 .market-outcome.is-failed{color:var(--x-negative)}
@@ -216,6 +231,7 @@
   .market-table .market-list-cell:empty{display:none}
   /* The site's phone cards set every cell to show (#root ...), so the empty cell is left out with the same weight. */
   .market-table td.market-list-cell.is-empty{display:none!important}
+  .market-table td.market-launch-cell.is-empty,.market-table td.market-starter-cell.is-empty{display:none!important}
   .market-tokens{table-layout:auto}
   .market-cards.is-single .market-facts{display:block}
   .market-cards.is-single .market-fact:nth-child(2){padding-top:14px;border-top:1px solid var(--x-border-soft)}

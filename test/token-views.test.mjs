@@ -193,7 +193,7 @@ test('a slot template keeps its places; a translation that drops one is not used
 
 test('the list\'s address: a bad cursor or page opens page 1; the visit remembers where a page came from', () => {
   forgetTrails();
-  const none = {order: null, cursor: null, maker: null, moves: null};
+  const none = {order: null, cursor: null, maker: null, moves: null, symbol: null};
   assert.deepEqual(tokensQuery('?after=lp_a&page=3'), {q: null, show: 'all', after: 'lp_a', page: 3, ...none});
   assert.deepEqual(tokensQuery('?after=%00bad&page=-1'), {q: null, show: 'all', after: null, page: null, ...none});
   assert.deepEqual(tokensQuery('?show=list&q=%20'), {q: null, show: 'list', after: null, page: null, ...none});
@@ -1160,17 +1160,23 @@ test('First from page 2 of All tokens moves focus to All tokens only, never to t
 // answer given (or null). tokenRoutesAvailable() says whether the archive serves token routes.
 
 const TIP = 213000;
-function fakeHistory({open = true, answers = {}, coverage = 'fresh'} = {}) {
+function fakeHistory({open = true, answers = {}, coverage = 'fresh', fourth} = {}) {
   const calls = [];
+  // `fourth` (true or false) gives the client's stage4(): whether the archive serves its launch-day routes and fields.
+  // Left out, the client is one from before them, with no such method.
   // readiness(): the archive's coverage read, as the client's: 'fresh' (the archive answered), 'kept' (a stored copy) or
   // 'failed' (it could not be read).
-  const made = {calls, asked: () => calls.filter(call => call[0] !== 'routes' && call[0] !== 'readiness'),
+  const made = {calls, asked: () => calls.filter(call => !['routes', 'readiness', 'stage4'].includes(call[0])),
     async tokenRoutesAvailable() { calls.push(['routes']); return open; },
     async readiness() {
       calls.push(['readiness']);
       return coverage === 'failed' ? {ready: false, reason: 'UNAVAILABLE'} : {ready: true, coverage: {tip: {slot: TIP}, ...(coverage === 'kept' ? {stale: true} : {})}};
     }};
-  for (const name of ['tokensByReceivers', 'tokensNewest', 'tokensByMaker', 'tokenSearch', 'tokenMeta', 'tokenRecord', 'tokenMoves', 'poolPrices', 'addressTokens'])
+  if (fourth === true || fourth === false) {
+    made.stage4 = async () => { calls.push(['stage4']); return open && fourth; };
+    made.stage4Known = () => null;
+  }
+  for (const name of ['tokensByReceivers', 'tokensNewest', 'tokensByMaker', 'tokenSearch', 'tokenMeta', 'tokenRecord', 'tokenMoves', 'poolPrices', 'addressTokens', 'tokensBySymbol'])
     made[name] = async (...args) => { calls.push([name, ...args]); const answer = answers[name]; return typeof answer === 'function' ? answer(...args) : answer ?? null; };
   return made;
 }
@@ -1578,7 +1584,8 @@ test('a token page fetches the Watch button once it has drawn and mounts it besi
   const identity = all(all(tree, node => node.type === 'header')[0], cls('record-identity'))[0];
   assert.equal(all(identity, node => node.type === 'watch-button').length, 1);
   assert.deepEqual(buttons[0].props.token, {token_id: 'lp_mvmnt_764612', symbol: strange.symbol, name: strange.name, decimals: 9,
-    current_supply: String(E18), holder_count: 3});
+    current_supply: String(E18), holder_count: 3, stale: false,
+    price: {pool: 'lp_mvmnt_764612_xrs_pool', quote: 'xrs_native', rt: MVMNT_POOL.reserve_a, rq: MVMNT_POOL.reserve_b}});
   // Drawing again never fetches it again.
   for (let round = 0; round < 3; round++) { made.render(); await flush(); }
   assert.deepEqual(stub.asked, ['./wallets-views.mjs']);
@@ -2556,4 +2563,338 @@ test('on a tablet the table with receiving wallets gives its supply column the r
   assert.match(css.slice(0, css.indexOf('@media')), /\.market-col-supply\{width:20%\}/);
   assert.ok(receivers.supply >= 20);
   assert.doesNotMatch(tablet, /\.market-tokens:not|\.market-tokens \.market-col-|^\s*\.market-col-/m, 'the tablet rules touch only the table with receiving wallets');
+});
+
+// ---- Launch outcomes, tokens sharing a symbol, the Xeris list's lede, the watchlist's price ----------
+// Each archive-backed part asks the history client's stage4() (`fourth` here) and, while it says no, is drawn as
+// before and asks nothing new.
+
+const LAUNCHED = (index, launch, extra = {}) => archiveRow({...bulkRow(index), mint_authority: 'launch_' + index}, {launch, ...extra});
+const MADE_ROWS = [
+  LAUNCHED(9, {contract_id: 'launch_9', finalized: true, dex_pool_id: 'lp_n0000009_xrs_pool', read_at_slot: 207100}),
+  LAUNCHED(8, {contract_id: 'launch_8', finalized: true, dex_pool_id: null, read_at_slot: 207100}),
+  LAUNCHED(7, {contract_id: 'launch_7', finalized: false, dex_pool_id: null, read_at_slot: 207100}),
+  LAUNCHED(6, {contract_id: 'launch_6', finalized: null, dex_pool_id: null, read_at_slot: 207100}),
+  archiveRow({...bulkRow(5), mint_authority: CREATOR}, {launch: null}),
+];
+const makerAnswer = (extra = {}) => envelope({data: MADE_ROWS, next: 'M2', swept_through_slot: 212000, counted_through_slot: 212990, ...extra});
+const section = (tree, name) => all(tree, cls(name))[0];
+
+test('a maker\'s tokens at launch day: six columns, each launch\'s outcome word for word, and still one archive read', async () => {
+  forgetTrails();
+  const history = fakeHistory({fourth: true, answers: {tokensByMaker: makerAnswer()}});
+  const {tree, api, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
+  assert.deepEqual(history.asked(), [['tokensByMaker', CREATOR, null]], 'the outcomes come in the same one read');
+  assert.equal(api.calls.length, 0, 'no node read');
+  const table = tokenTables(tree)[0];
+  assert.ok(cls('is-maker')(table) && cls('has-receivers')(table));
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Launch', 'Lifetime receiving wallets']);
+  assert.deepEqual(all(table, node => node.type === 'col').map(node => node.props.className),
+    ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-created', 'market-col-launch', 'market-col-receivers']);
+  assert.ok(terms(table).includes('launchpad'));
+  const cells = all(table, cls('market-launch-cell'));
+  assert.deepEqual(cells.map(words), ['Finished: moved to a pool', 'Finished', 'Still open at block 207,100', '—', '']);
+  assert.ok(cls('is-empty')(cells[4]), 'a token no launch made has an empty cell, left out of a phone card');
+  assert.ok(cells.slice(0, 4).every(cell => !cls('is-empty')(cell)));
+  for (const cell of all(table, node => node.type === 'td')) assert.ok(cell.props['data-label']);
+  assert.doesNotMatch(words(table), /Total supply|Last moved/);
+  // The pool is not linked from a list cell: the token's own page names it.
+  assert.ok(!links(table).some(item => item.to.includes('xrs_pool')));
+  unmount();
+});
+
+test('a maker\'s tokens are today\'s table, with Total supply, before launch day or when an answer\'s rows carry no outcome', async () => {
+  const today = ['Token', 'Xeris list', 'ID', 'Total supply', 'Created', 'Lifetime receiving wallets'];
+  for (const [fourth, answer] of [[false, makerAnswer()], [undefined, makerAnswer()],
+    [true, makerAnswer({data: MADE_ROWS.map(({launch, ...row}) => row)})]]) {
+    forgetTrails();
+    const history = fakeHistory({fourth, answers: {tokensByMaker: answer}});
+    const {tree, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
+    assert.deepEqual(history.asked(), [['tokensByMaker', CREATOR, null]]);
+    const table = tokenTables(tree)[0];
+    assert.deepEqual(all(table, node => node.type === 'th').map(words), today, String(fourth));
+    assert.ok(!cls('is-maker')(table));
+    assert.doesNotMatch(words(table), /Finished|Still open/);
+    unmount();
+  }
+});
+
+test('a maker\'s tokens leave the receiving wallets out while the archive has not counted moves', async () => {
+  forgetTrails();
+  const {counted_through_slot, ...answer} = makerAnswer();
+  const history = fakeHistory({fourth: true, answers: {tokensByMaker: answer}});
+  const {tree, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
+  const table = tokenTables(tree)[0];
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Launch']);
+  assert.ok(!cls('has-receivers')(table));
+  unmount();
+});
+
+test('"Tokens made by this wallet: N" leads to that wallet\'s list, which holds the same N tokens', async () => {
+  forgetTrails();
+  const rows = MADE_ROWS.slice(0, 3);
+  const record = envelope({data: {token: archiveRow(GOOD), maker_count: rows.length}});
+  const page = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD]}), history: fakeHistory({fourth: true, answers: {tokenRecord: record}})});
+  const line = links(page.tree).find(item => item.text.startsWith('Tokens made by this wallet'));
+  page.unmount();
+  assert.deepEqual(line, {to: '/tokens?maker=' + OTHER, text: 'Tokens made by this wallet: 3'});
+  const history = fakeHistory({fourth: true, answers: {tokensByMaker: makerAnswer({data: rows, next: null})}});
+  const list = await settle('tokens', {history, search: line.to.slice('/tokens'.length)});
+  assert.deepEqual(history.asked(), [['tokensByMaker', OTHER, null]]);
+  assert.equal(all(tokenTables(list.tree)[0], node => node.type === 'tr').length - 1, 3);
+  list.unmount();
+});
+
+// A search for PEPE: three of the 31 tokens with the symbol on the page, a launch with its starter, one whose
+// starter is not known, and a token a wallet made.
+const PEPE = (index, extra = {}, more = {}) => archiveRow({token_id: 'pepe_' + index, name: 'Pepe ' + index, symbol: 'PEPE', decimals: 9,
+  current_supply: 5, max_supply: 5, mint_authority: OTHER, created_slot: 200000 + index, ...extra}, more);
+const PEPE_ROWS = [
+  PEPE(1, {mint_authority: 'pepe_launch_1'}, {launch_creator: CREATOR, created_time_ms: Date.UTC(2026, 10, 1, 9, 30)}),
+  PEPE(2, {mint_authority: 'pepe_launch_2'}, {launch_creator: null}),
+  PEPE(3, {}, {launch_creator: null}),
+];
+const pepeSearch = (extra = {}) => envelope({data: PEPE_ROWS, more: false, same_symbol_count: 31, equal_order: 'oldest', counted_through_slot: 212990, ...extra});
+const kids = node => (node.children || []).filter(child => typeof child === 'object').flatMap(child => child.type === 'fragment' ? kids(child) : [child]);
+const lines = node => kids(node).map(child => cls('market-notes')(child) ? 'notes'
+  : cls('market-order-line')(child) ? 'order' : cls('history-table-wrap')(child) ? 'table' : cls('market-more')(child) ? 'all'
+    : cls('market-quiet-line')(child) ? 'more' : child.type);
+
+test('a search at launch day: at most three lines above, the order right above the table, "All tokens with this symbol" below it', async () => {
+  forgetTrails();
+  const history = fakeHistory({fourth: true, answers: {tokenSearch: pepeSearch()}});
+  const {tree, api, unmount} = await settle('tokens', {history, search: '?q=PEPE'});
+  assert.deepEqual(history.asked(), [['tokenSearch', 'PEPE']], 'the same one archive read');
+  assert.deepEqual(api.calls, [['token', 'PEPE']], 'only the exact read an ID-shaped text gets, as before');
+  const results = section(tree, 'market-search');
+  assert.deepEqual(lines(results), ['h2', 'notes', 'order', 'table', 'all']);
+  const notes = all(results, cls('market-note')).map(words);
+  assert.deepEqual(notes, ['Tokens with this symbol: 31', 'Only the ID tells them apart: get it from the project itself, then compare.']);
+  assert.equal(words(all(results, cls('market-order-line'))[0]), 'Xeris list first, then exact matches, oldest first.');
+  assert.ok(terms(all(results, cls('market-order-line'))[0]).includes('search-order'));
+  assert.deepEqual(links(all(results, cls('market-more'))[0]), [{to: '/tokens?symbol=PEPE', text: 'All tokens with this symbol'}]);
+  assert.doesNotMatch(words(results), /A launch also shows the wallet/);
+  const table = tokenTables(results)[0];
+  assert.ok(cls('is-search')(table));
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Started by', 'Lifetime receiving wallets']);
+  assert.ok(terms(table).includes('launch-starter'));
+  const starters = all(table, cls('market-starter-cell'));
+  assert.deepEqual(starters.map(words), [shortIdentifier(CREATOR), '—', '']);
+  const starter = all(starters[0], node => node.type === 'Link')[0];
+  assert.equal(starter.props.to, '/account/' + CREATOR);
+  assert.equal(starter.props['aria-label'], CREATOR);
+  assert.equal(all(starter, node => node.props?.title === CREATOR).length, 1);
+  assert.ok(cls('is-empty')(starters[2]) && !cls('is-empty')(starters[1]));
+  // Created: the block, linked, with its date and time under it.
+  const created = all(table, node => node.type === 'td' && node.props['data-label'] === 'Created')[0];
+  assert.equal(words(created), 'Block 200,001' + formatDateTime(Date.UTC(2026, 10, 1, 9, 30)));
+  for (const cell of all(table, node => node.type === 'td')) assert.ok(cell.props['data-label']);
+  unmount();
+});
+
+test('a search counts the tokens sharing the symbol by the archive\'s count, else by its rows only when the answer was not cut', async () => {
+  const shown = async (answer, q = 'PEPE') => {
+    forgetTrails();
+    const made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokenSearch: answer}}), search: '?q=' + q});
+    const results = section(made.tree, 'market-search');
+    const out = {notes: all(results, cls('market-note')).map(words), all: links(results).filter(item => item.text === 'All tokens with this symbol').map(item => item.to),
+      order: all(results, cls('market-order-line')).length};
+    made.unmount();
+    return out;
+  };
+  assert.deepEqual((await shown(pepeSearch({same_symbol_count: 1001}))).notes[0], 'Tokens with this symbol: more than 1,000');
+  // The page's rows are counted when the archive's count is lower (a listed token it has not mirrored yet).
+  assert.deepEqual((await shown(pepeSearch({same_symbol_count: 2}))), {notes: ['Tokens with this symbol: 3',
+    'Only the ID tells them apart: get it from the project itself, then compare.'], all: ['/tokens?symbol=PEPE'], order: 1});
+  const {same_symbol_count, ...uncounted} = pepeSearch();
+  assert.deepEqual((await shown(uncounted)).notes[0], 'Tokens with this symbol: 3');
+  assert.deepEqual((await shown({...uncounted, more: true})), {notes: [], all: [], order: 1});
+  // One token with the symbol: no count, no list of them.
+  assert.deepEqual((await shown(pepeSearch({data: PEPE_ROWS.slice(0, 1), same_symbol_count: 1}))), {notes: [], all: [], order: 0});
+  // An archive that does not say it orders equal matches oldest first gets no order line.
+  const {equal_order, ...unordered} = pepeSearch();
+  assert.equal((await shown(unordered)).order, 0);
+  // "$PEPE" reaches the same list.
+  assert.deepEqual((await shown(pepeSearch(), '%24PEPE')).all, ['/tokens?symbol=PEPE']);
+});
+
+test('a listed token found by a search takes its date, starter and receiving wallets from the archive\'s row, which is not repeated', async () => {
+  forgetTrails();
+  const usdc = archiveRow(NETWORK[0], {receivers_confirmed: 90, launch_creator: null, created_time_ms: null});
+  const copy = archiveRow({token_id: 'copy_1', name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 9},
+    {receivers_confirmed: 2, launch_creator: null});
+  const history = fakeHistory({fourth: true, answers: {tokenSearch: envelope({data: [copy, usdc], more: false, same_symbol_count: 2, equal_order: 'oldest',
+    counted_through_slot: 212990})}});
+  const {tree, unmount} = await settle('tokens', {history, search: '?q=xUSDC'});
+  const rows = all(tokenTables(tree)[0], node => node.type === 'tr').slice(1);
+  assert.equal(rows.length, 2);
+  assert.match(words(rows[0]), /^xUSDCXeris USD CoinMade by the Xeris networkxeris_usdcAt the start of the chain90$/);
+  assert.match(words(rows[1]), /copy_1.*Block 92$/);
+  assert.match(words(tree), /The one on the Xeris list is xeris_usdc\./);
+  unmount();
+});
+
+test('before launch day a search is today\'s, word for word: Total supply, no order line, no link to every token with the symbol', async () => {
+  for (const fourth of [false, undefined]) {
+    forgetTrails();
+    const history = fakeHistory({fourth, answers: {tokenSearch: pepeSearch()}});
+    const {tree, unmount} = await settle('tokens', {history, search: '?q=PEPE'});
+    assert.deepEqual(history.asked(), [['tokenSearch', 'PEPE']]);
+    const results = section(tree, 'market-search');
+    assert.deepEqual(lines(results), ['h2', 'notes', 'table']);
+    assert.deepEqual(all(tokenTables(results)[0], node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Total supply', 'Created']);
+    assert.match(words(results), /Tokens with this symbol: 3Only the ID tells them apart/);
+    assert.doesNotMatch(words(results), /oldest first|All tokens with this symbol|Started by/);
+    unmount();
+  }
+});
+
+test('Testnet\'s search says its order above the table, and keeps its own table', async () => {
+  const rows = [{token_id: 'pepe_a', name: 'Pepe A', symbol: 'PEPE', decimals: 9, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 5},
+    {token_id: 'pepe_b', name: 'Pepe B', symbol: 'PEPE', decimals: 9, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 6}];
+  const api = fakeApi({network: 'testnet', overrides: {searchTokens: async () => ({rows, more: false, total: 64000})}});
+  const {tree, unmount} = await settle('tokens', {api, network: 'testnet', search: '?q=PEPE'});
+  const results = section(tree, 'market-search');
+  assert.deepEqual(lines(results), ['h2', 'notes', 'order', 'table']);
+  assert.deepEqual(all(tokenTables(results)[0], node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Total supply', 'Created']);
+  unmount();
+});
+
+const SYMBOL_PAGE = (extra = {}) => envelope({data: PEPE_ROWS, next: 'S2', total: 31, counted_through_slot: 212990, cycle_started_slot: 212950, ...extra});
+
+test('every token with a symbol, oldest first: its heading, lede, count, table and pager, from one archive read and no node read', async () => {
+  forgetTrails();
+  const history = fakeHistory({fourth: true, answers: {tokensBySymbol: (text, cursor) => cursor === null ? SYMBOL_PAGE()
+    : SYMBOL_PAGE({data: [PEPE(4)], next: null, snapshot_tip: {slot: TIP - 1, hash: 'b'.repeat(64)}})}});
+  let made = await settle('tokens', {history, search: '?symbol=PEPE'});
+  assert.deepEqual(history.asked(), [['tokensBySymbol', 'PEPE', null]]);
+  assert.equal(made.api.calls.length, 0);
+  let list = section(made.tree, 'market-symbol');
+  assert.equal(words(all(list, node => node.type === 'h2')[0]), 'Tokens with the symbol PEPE');
+  assert.equal(all(list, node => node.type === 'h2')[0].props.id, 'market-symbol-title');
+  assert.equal(words(all(list, cls('market-section-lede'))[0]), 'Oldest first. Only the ID tells them apart: get it from the project itself, then compare.');
+  assert.equal(words(all(list, cls('market-hints'))[0]), 'Tokens with this symbol: 31');
+  const table = tokenTables(list)[0];
+  assert.equal(words(all(table, node => node.type === 'caption')[0]), 'Tokens with this symbol, 25 per page');
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Started by', 'Lifetime receiving wallets']);
+  assert.deepEqual(all(table, node => node.type === 'tr').slice(1).map(row => all(row, node => node.type === 'code')[0].props.title), ['pepe_1', 'pepe_2', 'pepe_3']);
+  const pager = all(list, node => node.type === 'nav')[0];
+  assert.equal(pager.props['aria-label'], 'Token pages');
+  assert.deepEqual(links(pager), [{to: '/tokens?symbol=PEPE&cursor=S2&page=2', text: 'Next'}]);
+  // No Order choice: the list says its own order.
+  assert.equal(all(made.tree, node => node.type === 'select').length, 1);
+  made.unmount();
+  made = await settle('tokens', {history, search: '?symbol=PEPE&cursor=S2&page=2'});
+  list = section(made.tree, 'market-symbol');
+  assert.equal(words(all(list, cls('market-hints'))[0]), 'Page 2Tokens with this symbol: 31');
+  assert.deepEqual(links(all(list, node => node.type === 'nav')[0]).map(item => item.text), ['First', 'Previous']);
+  made.unmount();
+});
+
+test('every token with a symbol says "more than 1,000" past the archive\'s cap', async () => {
+  forgetTrails();
+  const {tree, unmount} = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensBySymbol: SYMBOL_PAGE({total: 1001})}}), search: '?symbol=PEPE'});
+  assert.equal(words(all(tree, cls('market-hints'))[0]), 'Tokens with this symbol: more than 1,000');
+  unmount();
+});
+
+test('every token with a symbol: before launch day, or with no answer, name search is not available; a refused later page keeps the way back', async () => {
+  for (const options of [{fourth: false}, {}, {fourth: true, answers: {tokensBySymbol: null}}, {fourth: true, answers: {tokensBySymbol: {notReady: {through: 1, tip: 2}}}},
+    {open: false, fourth: true}]) {
+    forgetTrails();
+    const history = fakeHistory({answers: {tokensBySymbol: SYMBOL_PAGE()}, ...options});
+    const {tree, unmount} = await settle('tokens', {history, search: '?symbol=PEPE'});
+    const list = section(tree, 'market-symbol');
+    assert.equal(words(all(list, node => node.type === 'h2')[0]), 'Name search is not available right now', JSON.stringify(options));
+    assert.match(words(list), /You can still open a token by its full ID\.$/);
+    if (options.fourth !== true) assert.deepEqual(history.asked(), [], 'nothing new is asked');
+    unmount();
+  }
+  forgetTrails();
+  let made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensBySymbol: null}}), search: '?symbol=PEPE&cursor=GONE'});
+  assert.match(words(section(made.tree, 'market-symbol')), /Tokens with the symbol PEPE.*This page of the list could not be read\./);
+  assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]), [{to: '/tokens?symbol=PEPE', text: 'First'}]);
+  made.unmount();
+  made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensBySymbol: SYMBOL_PAGE({data: [], next: null, total: 0})}}), search: '?symbol=PEPE'});
+  assert.match(words(section(made.tree, 'market-symbol')),
+    /No token found with this nameTokens counted up to block 212,950\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
+  made.unmount();
+});
+
+test('a symbol the search cannot take opens All tokens; Testnet shows the search for the same text', async () => {
+  assert.equal(tokensQuery('?symbol=%24PEPE').symbol, 'PEPE');
+  assert.equal(tokensQuery('?symbol=%20%20').symbol, null);
+  assert.equal(tokensQuery('?symbol=a%3Cb').symbol, null);
+  forgetTrails();
+  let made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}}), search: '?symbol=a%3Cb'});
+  assert.ok(all(made.tree, node => node.type === 'h2').map(words).includes('All tokens'));
+  made.unmount();
+  const api = fakeApi({network: 'testnet'});
+  made = await settle('tokens', {network: 'testnet', api, search: '?symbol=PEPE'});
+  assert.deepEqual(api.calls.filter(call => call[0] === 'searchTokens'), [['searchTokens', 'PEPE']]);
+  assert.equal(words(all(made.tree, node => node.type === 'h2')[0]), 'Tokens named PEPE');
+  made.unmount();
+});
+
+test('the shared-symbol line on a token\'s page leads to every token with the symbol at launch day, else to the search', async () => {
+  for (const [fourth, to] of [[true, '/tokens?symbol=MVMNT'], [false, '/tokens?q=MVMNT'], [undefined, '/tokens?q=MVMNT']]) {
+    const history = fakeHistory({fourth, answers: {tokenRecord: mvmntRecord()}});
+    const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null});
+    assert.deepEqual(links(tree).filter(item => item.text === 'Other tokens with this symbol: 2').map(item => item.to), [to], String(fourth));
+    assert.deepEqual([...new Set(history.asked().map(call => call[0]))].sort(), ['tokenMoves', 'tokenRecord'], 'nothing new is asked');
+    unmount();
+  }
+});
+
+const tooLarge = () => Object.assign(new Error('too large'), {code: 'TOO_LARGE_REGISTRY'});
+test('the whole Xeris list says how a token comes onto it, once, under its heading, in every state; nowhere else', async () => {
+  const LEDE = 'The Xeris team adds each token by hand, after checking its ID against what its maker published.';
+  const ledes = tree => all(tree, node => node.type === 'p' && words(node) === LEDE);
+  // While its reads are on their way, after they fail, and once drawn.
+  const made = view('tokens', {search: '?show=list', api: fakeApi({overrides: {token: () => new Promise(() => {})}})});
+  let listed = section(made.render(), 'market-listed');
+  assert.equal(ledes(listed).length, 1);
+  assert.deepEqual(lines(listed).slice(0, 2), ['h2', 'p']);
+  made.unmount();
+  const broken = await settle('tokens', {search: '?show=list', api: fakeApi({overrides: {token: async () => { throw tooLarge(); }}})});
+  assert.equal(ledes(broken.tree).length, 1);
+  broken.unmount();
+  const drawn = await settle('tokens', {search: '?show=list'});
+  listed = section(drawn.tree, 'market-listed');
+  assert.deepEqual(lines(listed).slice(0, 3), ['h2', 'p', 'table']);
+  assert.equal(ledes(drawn.tree).length, 1);
+  drawn.unmount();
+  for (const search of ['', '?q=xusdc', '?maker=' + CREATOR]) {
+    const other = await settle('tokens', {search});
+    assert.equal(ledes(other.tree).length, 0, search);
+    other.unmount();
+  }
+});
+
+test('the token page hands the watchlist a price only from a pool read live now, and says when its token read is a kept copy', async () => {
+  const handed = async (options, id = 'lp_mvmnt_764612') => {
+    const stub = stubWatch();
+    const made = await settle('token', {params: {id}, importModule: stub.importModule, storage: memoryStorage(), ...options});
+    for (let round = 0; round < 2; round++) { made.render(); await flush(); }
+    const token = all(made.render(), node => node.type === 'watch-button')[0]?.props.token;
+    made.unmount();
+    return token;
+  };
+  const live = await handed({api: mvmntApi()});
+  assert.deepEqual([live.stale, live.price], [false, {pool: 'lp_mvmnt_764612_xrs_pool', quote: 'xrs_native', rt: MVMNT_POOL.reserve_a, rq: MVMNT_POOL.reserve_b}]);
+  // The pool's figures are a copy the site kept: its price is shown in the pool's terms, never handed over.
+  const kept = await handed({api: mvmntApi({states: {lp_mvmnt_764612_xrs_pool: {...MVMNT_POOL, stale: true}}})});
+  assert.equal(kept.price, null);
+  // The token read itself is a copy the site kept.
+  const keptToken = await handed({api: mvmntApi({extra: [{...MVMNT, stale: true}]})});
+  assert.equal(keptToken.stale, true);
+  // A pool only the archive lists (not read live) prices nothing and hands nothing over.
+  const archived = await handed({api: mvmntApi({launches: {}, states: {}}), history: fakeHistory({answers: {tokenRecord: mvmntRecord({pools: [
+    {pool_id: 'lp_mvmnt_764612_xrs_pool', ...MVMNT_POOL, quote_token: 'xrs_native', read_at_slot: TIP - 2}], pool_count: 1})}}), PoolChart: () => null});
+  assert.equal(archived.price, null);
+  // No pool found, but not the whole list of pools: the watchlist keeps the pool it had.
+  assert.equal((await handed({api: fakeApi({extra: [GOOD]})}, 'good_tok')).price, null);
+  // The archive's whole list of pools says there is none: the watchlist's pool is cleared.
+  const none = await handed({api: fakeApi({extra: [GOOD]}), history: fakeHistory({answers: {tokenRecord: goodRecord([])}})}, 'good_tok');
+  assert.deepEqual(none.price, {cleared: true});
 });
