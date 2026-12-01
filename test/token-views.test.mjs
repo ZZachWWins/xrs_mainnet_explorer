@@ -2581,7 +2581,7 @@ const MADE_ROWS = [
 const makerAnswer = (extra = {}) => envelope({data: MADE_ROWS, next: 'M2', swept_through_slot: 212000, counted_through_slot: 212990, ...extra});
 const section = (tree, name) => all(tree, cls(name))[0];
 
-test('a maker\'s tokens at launch day: six columns, each launch\'s outcome word for word, and still one archive read', async () => {
+test('a maker\'s tokens at launch day: five columns with none on the Xeris list, each launch\'s outcome word for word, and still one archive read', async () => {
   forgetTrails();
   const history = fakeHistory({launchDayOn: true, answers: {tokensByMaker: makerAnswer()}});
   const {tree, api, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
@@ -2589,9 +2589,13 @@ test('a maker\'s tokens at launch day: six columns, each launch\'s outcome word 
   assert.equal(api.calls.length, 0, 'no node read');
   const table = tokenTables(tree)[0];
   assert.ok(cls('is-maker')(table) && cls('has-receivers')(table));
-  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Launch', 'Lifetime receiving wallets']);
+  assert.ok(cls('no-list')(table));
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'ID', 'Created', 'Launch', 'Lifetime receiving wallets']);
   assert.deepEqual(all(table, node => node.type === 'col').map(node => node.props.className),
-    ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-created', 'market-col-launch', 'market-col-receivers']);
+    ['market-col-token', 'market-col-id', 'market-col-created', 'market-col-launch', 'market-col-receivers']);
+  assert.equal(all(table, cls('market-list-cell')).length, 0);
+  // Each block is a link of its own the styles keep on one line.
+  assert.ok(all(table, node => node.type === 'Link' && node.props.to.startsWith('/block/')).every(cls('market-block-link')));
   assert.ok(terms(table).includes('launchpad'));
   const cells = all(table, cls('market-launch-cell'));
   assert.deepEqual(cells.map(words), ['Finished: moved to a pool', 'Finished', 'Still open at block 207,100', '—', '']);
@@ -2620,13 +2624,35 @@ test('a maker\'s tokens are today\'s table, with Total supply, before launch day
   }
 });
 
+test('a maker\'s tokens keep the Xeris list column when a token of the page is on the list, its cell empty for the others', async () => {
+  forgetTrails();
+  const listed = archiveRow(NETWORK[0], {launch: null});
+  const history = fakeHistory({launchDayOn: true, answers: {tokensByMaker: makerAnswer({data: [...MADE_ROWS, listed]})}});
+  const {tree, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
+  const table = tokenTables(tree)[0];
+  assert.ok(!cls('no-list')(table));
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Launch', 'Lifetime receiving wallets']);
+  assert.equal(all(table, node => node.type === 'col')[1].props.className, 'market-col-list');
+  assert.deepEqual(all(table, cls('market-list-cell')).map(words), ['', '', '', '', '', 'Made by the Xeris network']);
+  unmount();
+});
+
+test('a maker\'s tokens and a search keep each ID and each block on one line from a tablet up, an ID too long for its column ending in "…"', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const wide = css.split('@media(min-width:768px){')[1].split('\n}')[0];
+  assert.match(wide, /\.market-tokens\.is-maker \.market-id:not\(\.is-odd\),\.market-tokens\.is-search \.market-id:not\(\.is-odd\)\{[^}]*white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis\}/);
+  assert.match(wide, /\.market-tokens\.is-maker \.market-block-link,\.market-tokens\.is-search \.market-block-link\{white-space:nowrap\}/);
+  const tablet = css.split('@media(min-width:768px) and (max-width:1023px){')[1].split('\n}')[0];
+  assert.match(tablet, /\.market-tokens\.is-maker\.no-list\.has-receivers \.market-col-id,\.market-tokens\.is-search\.no-list\.has-receivers \.market-col-id\{width:27%\}/);
+});
+
 test('a maker\'s tokens leave the receiving wallets out while the archive has not counted moves', async () => {
   forgetTrails();
   const {counted_through_slot, ...answer} = makerAnswer();
   const history = fakeHistory({launchDayOn: true, answers: {tokensByMaker: answer}});
   const {tree, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
   const table = tokenTables(tree)[0];
-  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Launch']);
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'ID', 'Created', 'Launch']);
   assert.ok(!cls('has-receivers')(table));
   unmount();
 });
@@ -2677,7 +2703,7 @@ test('a search at launch day: at most three lines above, the order right above t
   assert.doesNotMatch(words(results), /A launch also shows the wallet/);
   const table = tokenTables(results)[0];
   assert.ok(cls('is-search')(table));
-  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Started by', 'Lifetime receiving wallets']);
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'ID', 'Created', 'Started by', 'Lifetime receiving wallets']);
   assert.ok(terms(table).includes('launch-starter'));
   const starters = all(table, cls('market-starter-cell'));
   assert.deepEqual(starters.map(words), [shortIdentifier(CREATOR), '—', '']);
@@ -2777,7 +2803,7 @@ test('every token with a symbol, oldest first: its heading, lede, count, table a
   assert.equal(words(all(list, cls('market-hints'))[0]), 'Tokens with this symbol: 31');
   const table = tokenTables(list)[0];
   assert.equal(words(all(table, node => node.type === 'caption')[0]), 'Tokens with this symbol, 25 per page');
-  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Started by', 'Lifetime receiving wallets']);
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'ID', 'Created', 'Started by', 'Lifetime receiving wallets']);
   assert.deepEqual(all(table, node => node.type === 'tr').slice(1).map(row => all(row, node => node.type === 'code')[0].props.title), ['pepe_1', 'pepe_2', 'pepe_3']);
   const pager = all(list, node => node.type === 'nav')[0];
   assert.equal(pager.props['aria-label'], 'Token pages');

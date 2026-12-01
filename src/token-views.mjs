@@ -716,14 +716,15 @@ export function createTokenViews(React, tools = {}) {
   /**
    * One row of a token table. `variant`: null for the lists' own table (with Total supply), 'maker' for a maker's
    * tokens (the outcome of each launch in place of the supply) and 'search' for a search or the tokens sharing a
-   * symbol (the wallet that started each launch in place of the supply).
+   * symbol (the wallet that started each launch in place of the supply). `who` is the row's identity() when the table
+   * has already worked it out; `list` false leaves out the Xeris list cell.
    */
-  function TokenRow({row, entry = null, added = false, tipSlot, receivers = false, variant = null}) {
+  function TokenRow({row, entry = null, added = false, tipSlot, receivers = false, variant = null, who: known = null, list = true}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
     const readable = row ? !oddRow(row) : isTokenId(id);
     // An archive row (tipSlot given) earns its mark only with its read_at_slot, and not when that is old against the tip.
-    const who = row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null};
+    const who = known ?? (row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null});
     const decimals = row ? decimalsOf(row) : null, slot = row ? slotOf(row.created_slot) : null;
     const title = who.hidden ? null : who.symbol || who.name;
     const label = (title ? title + ' · ' : '') + id;
@@ -735,13 +736,13 @@ export function createTokenViews(React, tools = {}) {
         !who.hidden && who.name && who.name !== title ? h('span', {className: 'market-quiet', translate: 'no', dir: 'auto'}, who.name) : null,
         who.lookalike ? h('span', {className: 'market-not'}, notLine(who.lookalike)) : null),
       // Empty when the token is not on the list; a phone card then leaves the cell and its label out.
-      h('td', {'data-label': 'Xeris list', className: 'market-list-cell' + (who.mark ? '' : ' is-empty')}, who.mark ? MARK_TEXT[who.mark] : null),
+      list ? h('td', {'data-label': 'Xeris list', className: 'market-list-cell' + (who.mark ? '' : ' is-empty')}, who.mark ? MARK_TEXT[who.mark] : null) : null,
       h('td', {'data-label': 'ID'}, readable
         ? link(tokenPath(id), h('code', {className: 'market-id', translate: 'no', title: id}, middleId(id)), {className: 'market-id-link', 'aria-label': id})
         : h('code', {className: 'market-id is-odd', translate: 'no', title: JSON.stringify(id)}, id)),
       variant ? null : h('td', {'data-label': 'Total supply', className: 'is-numeric'}, row ? amount(row.current_supply, decimals, null, {zero: 'None yet'}) : figure('—')),
       h('td', {'data-label': 'Created'}, slot === null ? figure('—') : slot === 0 ? 'At the start of the chain' : h(React.Fragment ?? 'span', null,
-        link(`/block/${slot}`, `Block ${count(slot)}`), createdDate(row?.created_time_ms))),
+        link(`/block/${slot}`, `Block ${count(slot)}`, {className: 'market-block-link'}), createdDate(row?.created_time_ms))),
       variant === 'maker' ? launchCell(row?.launch) : null,
       variant === 'search' ? starterCell(row) : null,
       receivers ? h('td', {'data-label': 'Lifetime receiving wallets', className: 'is-numeric'},
@@ -786,17 +787,21 @@ export function createTokenViews(React, tools = {}) {
     search: ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-created', 'market-col-starter']};
   /**
    * A table of tokens. `receivers` adds the archive's "Lifetime receiving wallets" (its rows carry the count);
-   * `variant` ('maker' or 'search', see TokenRow) puts its own column in place of "Total supply".
+   * `variant` ('maker' or 'search', see TokenRow) puts its own column in place of "Total supply", and leaves out the
+   * Xeris list column when no row on the page is on the list. The lists' own table always keeps it, so tables stacked
+   * on one page line up.
    */
   function TokenTable({rows, caption = 'Tokens, 25 per page', added = false, receivers = false, variant = null}) {
-    const columns = variant ? VARIANT_COLUMNS[variant] : TOKEN_COLUMNS;
+    const whos = variant ? rows.map(item => item.row ? identity(item.row, item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot}) : null) : [];
+    const list = !variant || whos.some(who => who?.mark);
+    const columns = (variant ? VARIANT_COLUMNS[variant] : TOKEN_COLUMNS).filter(name => list || name !== 'market-col-list');
     return h('div', {className: 'history-table-wrap market-table-wrap'},
-      h('table', {className: 'history-table market-table market-tokens' + (variant ? ' is-' + variant : '') + (added ? ' has-added' : '') + (receivers ? ' has-receivers' : '')},
+      h('table', {className: 'history-table market-table market-tokens' + (variant ? ' is-' + variant : '') + (list ? '' : ' no-list') + (added ? ' has-added' : '') + (receivers ? ' has-receivers' : '')},
         h('caption', {className: 'sr-only'}, caption),
         h('colgroup', null, ...[...columns, ...(receivers ? ['market-col-receivers'] : []), ...(added ? ['market-col-added'] : [])].map(name => h('col', {key: name, className: name}))),
         h('thead', null, h('tr', null,
           h('th', {scope: 'col'}, 'Token'),
-          h('th', {scope: 'col'}, term('xeris-list', 'Xeris list')),
+          list ? h('th', {scope: 'col'}, term('xeris-list', 'Xeris list')) : null,
           h('th', {scope: 'col'}, term('token-id', 'ID')),
           variant ? null : h('th', {scope: 'col', className: 'is-numeric'}, term('total-supply', 'Total supply')),
           h('th', {scope: 'col'}, 'Created'),
@@ -804,8 +809,8 @@ export function createTokenViews(React, tools = {}) {
           variant === 'search' ? h('th', {scope: 'col'}, term('launch-starter', 'Started by')) : null,
           receivers ? h('th', {scope: 'col', className: 'is-numeric'}, term('receiving-wallets', 'Lifetime receiving wallets')) : null,
           added ? h('th', {scope: 'col'}, 'Added to the list') : null)),
-        h('tbody', null, ...rows.map(item => h(TokenRow, {key: item.row?.token_id ?? item.entry?.token_id, row: item.row, entry: item.entry, added,
-          receivers, variant, ...(item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot})})))));
+        h('tbody', null, ...rows.map((item, index) => h(TokenRow, {key: item.row?.token_id ?? item.entry?.token_id, row: item.row, entry: item.entry, added,
+          receivers, variant, list, who: whos[index] ?? null, ...(item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot})})))));
   }
 
   /**
