@@ -443,7 +443,7 @@ test('links never loosen validation and never lead outside this explorer',()=>{
 test('the search field explains itself and an error takes the place of the hint',()=>{
   const harness=navigationHarness();let tree=harness.render(),prevented=0;
   const input=()=>one(tree,node=>node.type==='input'),assist=()=>one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||''));
-  assert.equal(input().props.placeholder,'Search by wallet address, transaction, block or token name');
+  assert.equal(input().props.placeholder,'Search by address, transaction, block number or token name');
   assert.equal(input().props['aria-label'],input().props.placeholder);
   assert.equal(input().props.type,'search');assert.equal(input().props['aria-describedby'],undefined);
   assert.deepEqual(one(tree,node=>node.type==='select').children.map(option=>[option.props.value,text(option)]),
@@ -539,7 +539,7 @@ test('on a narrow screen the field shows a hint short enough to fit, and still s
     const input=one(navigationHarness().render(),node=>node.type==='input');
     return [input.props.placeholder,input.props['aria-label']];
   };
-  const full='Search by wallet address, transaction, block or token name';
+  const full='Search by address, transaction, block number or token name';
   try {
     assert.deepEqual(shown(query=>({matches:query==='(max-width: 520px)'})),['Address or token name',full]);
     // The narrowest phones have room for one word.
@@ -645,7 +645,7 @@ test('every phrase the header shows or speaks is listed for language catalogs',(
   }
   for(const phrase of seen)assert.ok(HEADER_TEXT.includes(phrase),`not listed: ${phrase}`);
   assert.ok(seen.size>=45,`only ${seen.size} phrases were exercised`);
-  for(const phrase of ['Overview','Transactions','Blocks','Wallets','Tokens','Pools','Validators','Contracts','Network','Search by wallet address, transaction, block or token name',
+  for(const phrase of ['Overview','Transactions','Blocks','Wallets','Tokens','Pools','Validators','Contracts','Network','Search by address, transaction, block number or token name',
     'Looks like a wallet address — press Enter','Wallet addresses are 32–44 characters.'])assert.ok(seen.has(phrase),phrase);
 });
 
@@ -670,7 +670,7 @@ test('the search hint is the longest wording that fits the field, whatever the l
   const tree = navigationHarness().render();
   const copies = one(tree, node => node.props.className === 'explorer-search-hints');
   assert.equal(copies.props.hidden, true); assert.equal(copies.props['aria-hidden'], 'true');
-  assert.deepEqual(copies.children.map(text), ['Search by wallet address, transaction, block or token name', 'Address or token name', 'Search']);
+  assert.deepEqual(copies.children.map(text), ['Search by address, transaction, block number or token name', 'Address or token name', 'Search']);
   // Both worded hints say a token can be found by its name, and the short one stays no longer than the phrase it replaced.
   for (const hint of copies.children.slice(0, 2).map(text)) assert.match(hint, /token name/);
   assert.ok(text(copies.children[1]).length <= 'Search the network'.length + 3);
@@ -820,7 +820,7 @@ test('typing a name reads nothing; Enter opens the name search with focus and ar
     assert.equal(text(one(tree,node=>node.props.role==='status')),NAME_HINT);
     assert.equal(one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||'')).props.className,'explorer-search-assist is-ready');
     assert.equal(input().props['aria-describedby'],'explorer-search-hint');assert.equal(input().props.type,'search');
-    assert.equal(input().props['aria-label'],'Search by wallet address, transaction, block or token name');assert.equal(input().props['aria-keyshortcuts'],'/');
+    assert.equal(input().props['aria-label'],'Search by address, transaction, block number or token name');assert.equal(input().props['aria-keyshortcuts'],'/');
     assert.equal(one(tree,node=>node.type==='form').props.role,'search');
     assert.equal(nodes(tree,node=>node.type==='kbd').length,1);
     assert.deepEqual(asked,[]);assert.deepEqual(harness.navigations,[]);

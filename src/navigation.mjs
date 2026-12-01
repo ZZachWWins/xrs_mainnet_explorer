@@ -156,7 +156,7 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
-  field: 'Search by wallet address, transaction, block or token name', fieldShort: 'Address or token name',
+  field: 'Search by address, transaction, block number or token name', fieldShort: 'Address or token name',
   // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
   typeShort: 'Type',
   // Said in the help under the field while it is empty, on a device with a keyboard.
