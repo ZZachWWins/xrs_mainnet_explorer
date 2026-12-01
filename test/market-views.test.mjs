@@ -976,6 +976,17 @@ test('a launch contract\'s own page: the Launch card first, naming its token, th
   shown.unmount();
 });
 
+test('a launch contract of a hidden token shows no maker\'s text, whether or not its token could be read', async () => {
+  const verified = createVerifiedTokens({networks: {mainnet: []}, hidden: {mainnet: [{token_id: 'lp_big', added: '2026-11-30'}]}});
+  for (const token of [id => Promise.resolve(id === 'lp_big' ? BIG : null), () => Promise.reject(new Error('down')), () => Promise.resolve(null)]) {
+    const shown = await settleMore('contract', {params: {id: 'big_launch'}, api: fakeApi({contract: () => Promise.resolve(LAUNCH_CONTRACT), token}), verified});
+    const card = words(all(shown.tree, cls('market-launch'))[0]);
+    assert.match(card, /Token: lp_big/);
+    assert.doesNotMatch(card, /What the maker wrote|The biggest launch|BIG|Big Launch/);
+    shown.unmount();
+  }
+});
+
 test('a trade is a five-line card on a phone: what and when first, the table\'s own When and What cells hidden', () => {
   const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const [desktop, phone] = css.split('@media(max-width:767px)');

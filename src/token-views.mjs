@@ -1799,7 +1799,8 @@ export function createTokenViews(React, tools = {}) {
   function launchSection({launch, who = null, decimals = null, units = null, token = null}, {selfContract = false, tokenLine = false, updated = null} = {}) {
     const tokenId = launch.tokenId;
     const known = plain(token) && token.token_id === tokenId ? token : null;
-    who ??= known ? identity(known, {description: launch.description ?? null}) : {hidden: false, describedMarkWords: false, symbol: '', name: ''};
+    // Whether Xeris hid the token needs only its ID, so it is asked even when the token's row could not be read.
+    who ??= identity(known ?? {token_id: tokenId}, {description: launch.description ?? null});
     const shown = known && !who.hidden ? who.symbol || who.name : '';
     units ??= shown || middleId(tokenId ?? '');
     const description = !who.hidden && typeof launch.description === 'string' ? clean(launch.description, DESCRIPTION_MAX) : '';
