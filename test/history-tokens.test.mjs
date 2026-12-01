@@ -260,7 +260,7 @@ test('an archive older than its token routes is relayed as not_deployed; a token
 
 test('the CDN may share the listed first pages, a pool\'s first prices page among them, for 15 seconds; every other answer stays no-store', async () => {
   const {handle} = fn(path => path.startsWith('/tokens/search?q=') ? reply(envelope([], {more: false})) : archive()(path));
-  const shared = ['/api/history/tokens/receivers', '/api/history/tokens/newest', '/api/history/token/lp_mvmnt_764612',
+  const shared = ['/api/history/tokens/receivers', '/api/history/tokens/newest', `/api/history/tokens/maker/${ADDRESS}`, '/api/history/token/lp_mvmnt_764612',
     '/api/history/token/lp_mvmnt_764612/moves', '/api/history/pool/xrs-xusdc-mainnet-v1/prices', '/api/history/tokens/search?q=MVMNT', '/.netlify/functions/history/tokens/search?q=Wrapped+XRS',
     '/api/history/tokens/search?q=%E3%83%9A%E3%83%9A', '/api/history/tokens/search?' + new URLSearchParams({q: 'नमस्ते'})];
   for (const path of shared) {
@@ -272,7 +272,7 @@ test('the CDN may share the listed first pages, a pool\'s first prices page amon
   }
   const first = await call(handle, '/api/history/tokens/receivers');
   const moves = await call(handle, '/api/history/token/lp_mvmnt_764612/moves');
-  const notShared = [`/api/history/tokens/maker/${ADDRESS}`, '/api/history/tokens/meta?ids=lp_mvmnt_764612,xeris_usdc',
+  const notShared = ['/api/history/tokens/meta?ids=lp_mvmnt_764612,xeris_usdc',
     `/api/history/address/${ADDRESS}/tokens`, '/api/history/coverage',
     '/api/history/tokens/receivers?cursor=' + first.body.cursor, '/api/history/token/lp_mvmnt_764612/moves?cursor=' + moves.body.cursor,
     // Not yet in its one shared spelling: answered, but not shared, so no second copy of a search is kept.
@@ -901,4 +901,317 @@ test('tokenRoutesKnown is null again once a kept or failed coverage answer has r
   await odd.client.tokenRoutesAvailable();
   broken = true;
   assert.equal(odd.client.tokenRoutesKnown(), null);
+});
+
+// ---- Launch-day routes and fields (coverage.tokens.wire.routes 2) ----
+const LAUNCH_WALLET = base58(Uint8Array.from({length: 32}, (_, n) => 7 + n));
+const SIGNATURE_B = base58(Uint8Array.from({length: 64}, (_, n) => 100 + n));
+const routes2 = () => coverage({wire: {status: 'ready', through_slot: 5000, routes: 2}, mirror: {status: 'ready', swept_through_slot: 4990}, search_mode: 'trigram'});
+const envelope4 = (data, extra = {}) => ({generation, coverage: routes2(), data, ...extra});
+const trade = (slot, kind, reserves, amounts = {}, extra = {}) => ({slot, position: 0, ix: 0, kind, signature: SIGNATURE, side: null, in_a: null, in_b: null,
+  out_a: null, out_b: null, reserve_a: reserves[0], reserve_b: reserves[1], signer: ADDRESS, block_time_ms: now - (5000 - slot) * 1000, ...amounts, ...extra});
+// A pool made at 4000, liquidity added, a trade paying wXRS (a) in, a trade paying xUSDC (b) in; newest first.
+const tradeRowsFixture = () => [
+  trade(4300, 'swap', ['983000', '511'], {side: 'b', in_b: '10', out_a: '19000'}, {signature: SIGNATURE_B}),
+  trade(4200, 'swap', ['1002000', '501'], {side: 'a', in_a: '1000', out_b: '0'}),
+  trade(4100, 'liquidity_added', ['1001000', '501'], {in_a: '1000', in_b: '1'}),
+  trade(4000, 'pool_created', ['1000000', '500'], {in_a: '1000000', in_b: '500'}),
+];
+const RUNNING = {status: 'running', through_slot: 5000, waiting_signature: null, stopped_reason: null};
+const recentFixture = (extra = {}) => ({since_slot: 4100, through_slot: 5000, through_ms: now - 4000, swaps: 412, unknown: 0,
+  open: {slot: 4050, reserve_a: '1000000', reserve_b: '500'}, ...extra});
+const answers4 = () => ({
+  ...answers(),
+  '/tokens/receivers': envelope4([registry('lp_mvmnt_764612')], {cursor: null, truncated: false}),
+  [`/tokens/maker/${ADDRESS}`]: envelope4([
+    registry('lp_mvmnt_764612', {mint_authority: 'launch_mvmnt', launch: {contract_id: 'launch_mvmnt', finalized: true, dex_pool_id: 'pool_mvmnt', read_at_slot: 4990}}),
+    registry('own_token', {created_slot: 1100, launch: null})], {cursor: null, truncated: false}),
+  '/tokens/search?q=MVMNT': envelope4([registry('lp_mvmnt_764612', {launch_creator: LAUNCH_WALLET}), registry('mvmnt_copy', {created_slot: 1300, launch_creator: null})],
+    {more: false, same_symbol_count: 31, equal_order: 'oldest'}),
+  '/tokens/symbol?q=MVMNT': envelope4([registry('lp_mvmnt_764612', {launch_creator: LAUNCH_WALLET}), registry('mvmnt_b', {created_slot: 1300}),
+    registry('mvmnt_a', {created_slot: 1300})], {cursor: innerCursor([1300, 'mvmnt_a']), truncated: true, total: 31}),
+  '/token/lp_mvmnt_764612': envelope4(record({activity: {...record().activity, last_confirmed_slot: 4700, last_confirmed_time_ms: now - 300_000,
+    last_confirmed_signature: SIGNATURE}})),
+  '/pool/xrs-xusdc-mainnet-v1/prices': envelope4([event(4900, 1, 0), event(4000, 0, 0, {kind: 'pool_created', amount_in: null, side: null})],
+    {cursor: null, truncated: false, replay: {...RUNNING}, complete_through_slot: 5000, recent: recentFixture()}),
+  '/pool/xrs-xusdc-mainnet-v1/trades': envelope4(tradeRowsFixture(), {cursor: null, truncated: false, replay: {...RUNNING}, complete_through_slot: 5000}),
+});
+const archive4 = (table = answers4()) => path => path === '/coverage' ? reply({generation, coverage: routes2(), data: null})
+  : table[path] ? reply(table[path]) : reply({generation, coverage: routes2(), data: null}, 404);
+
+test('every route still passes its answer from an archive without the launch-day fields, and passes them on from one with them', async () => {
+  for (const table of [answers(), answers4()]) {
+    const {handle} = fn(archive(table));
+    for (const path of Object.keys(table)) assert.equal((await call(handle, '/api/history' + path)).status, 200, path);
+  }
+  const {handle} = fn(archive(answers4()));
+  const prices = (await call(handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices')).body;
+  assert.deepEqual(prices.recent, recentFixture());
+  assert.equal(prices.complete_through_slot, 5000);
+  const search = (await call(handle, '/api/history/tokens/search?q=MVMNT')).body;
+  assert.equal(search.same_symbol_count, 31);
+  assert.equal(search.equal_order, 'oldest');
+  assert.equal(search.data[0].launch_creator, LAUNCH_WALLET);
+  const symbol = (await call(handle, '/api/history/tokens/symbol?q=MVMNT')).body;
+  assert.equal(symbol.total, 31);
+  assert.deepEqual(JSON.parse(Buffer.from(symbol.cursor, 'base64url').toString()), {v: 1, source: 'cloud', key: 'tokens/symbol:MVMNT', cursor: innerCursor([1300, 'mvmnt_a'])});
+  const trades = (await call(handle, '/api/history/pool/xrs-xusdc-mainnet-v1/trades')).body;
+  assert.equal(trades.data.length, 4);
+  assert.equal(trades.complete_through_slot, 5000);
+  assert.equal(trades.replay.status, 'running');
+  const maker = (await call(handle, `/api/history/tokens/maker/${ADDRESS}`)).body;
+  assert.deepEqual(maker.data.map(row => row.launch?.finalized ?? null), [true, null]);
+  assert.equal((await call(handle, '/api/history/token/lp_mvmnt_764612')).body.data.activity.last_confirmed_slot, 4700);
+});
+
+test('each launch-day key is refused on a route it does not belong to, and where it belongs only in its own shape', async () => {
+  const cases = {
+    'recent on moves': ['/token/lp_mvmnt_764612/moves', body => { body.recent = recentFixture(); }],
+    'recent on trades': ['/pool/xrs-xusdc-mainnet-v1/trades', body => { body.recent = recentFixture(); }],
+    'complete_through_slot on moves': ['/token/lp_mvmnt_764612/moves', body => { body.complete_through_slot = 5000; }],
+    'same_symbol_count on newest': ['/tokens/newest', body => { body.same_symbol_count = 3; }],
+    'equal_order on the symbol list': ['/tokens/symbol?q=MVMNT', body => { body.equal_order = 'oldest'; }],
+    'total on a search': ['/tokens/search?q=MVMNT', body => { body.total = 2; }],
+    'launch_creator on newest': ['/tokens/newest', body => { body.data[0].launch_creator = LAUNCH_WALLET; }],
+    'launch_creator on receivers': ['/tokens/receivers', body => { body.data[0].launch_creator = LAUNCH_WALLET; }],
+    'launch_creator on a maker row': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch_creator = LAUNCH_WALLET; }],
+    'launch on a newest row': ['/tokens/newest', body => { body.data[0].launch = null; }],
+    'launch on a search row': ['/tokens/search?q=MVMNT', body => { body.data[0].launch = null; }],
+    'last moved on a maker row': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].last_moved_slot = 4700; }],
+    'launch_creator not an address': ['/tokens/search?q=MVMNT', body => { body.data[0].launch_creator = 'launch_mvmnt'; }],
+    'launch_creator of 31 bytes': ['/tokens/search?q=MVMNT', body => { body.data[0].launch_creator = base58(Uint8Array.from({length: 31}, (_, n) => n + 1)); }],
+    'same symbol count past its cap': ['/tokens/search?q=MVMNT', body => { body.same_symbol_count = 1002; }],
+    'another equal order': ['/tokens/search?q=MVMNT', body => { body.equal_order = 'newest'; }],
+    'launch outcome with an extra key': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch.raised = '1'; }],
+    'launch outcome finalized as 1': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch.finalized = 1; }],
+    'launch outcome read above the tip': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch.read_at_slot = 5001; }],
+    'launch outcome of another contract': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch.contract_id = 'launch_other'; }],
+    'launch outcome pool not an ID': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch.dex_pool_id = 'a pool'; }],
+    'symbol rows newest first': ['/tokens/symbol?q=MVMNT', body => { body.data.reverse(); }],
+    'symbol rows of one block, lower ID first': ['/tokens/symbol?q=MVMNT', body => { body.data.splice(1, 2, body.data[2], body.data[1]); }],
+    'symbol row without a block': ['/tokens/symbol?q=MVMNT', body => { body.data[2].created_slot = null; }],
+    'symbol total below the page': ['/tokens/symbol?q=MVMNT', body => { body.total = 2; }],
+    'symbol total past its cap': ['/tokens/symbol?q=MVMNT', body => { body.total = 1002; }],
+    'symbol without a total': ['/tokens/symbol?q=MVMNT', body => { delete body.total; }],
+    'last confirmed half set': ['/token/lp_mvmnt_764612', body => { body.data.activity.last_confirmed_signature = null; }],
+    'last confirmed key missing': ['/token/lp_mvmnt_764612', body => { delete body.data.activity.last_confirmed_time_ms; }],
+    'last confirmed above the last move': ['/token/lp_mvmnt_764612', body => { body.data.activity.last_confirmed_slot = 4801; }],
+    'last confirmed below the first': ['/token/lp_mvmnt_764612', body => { body.data.activity.last_confirmed_slot = 1199; }],
+    'last confirmed signature not one': ['/token/lp_mvmnt_764612', body => { body.data.activity.last_confirmed_signature = ADDRESS; }],
+    'last confirmed time without a slot': ['/token/lp_mvmnt_764612', body => { Object.assign(body.data.activity, {last_confirmed_slot: null, last_confirmed_signature: null}); }],
+    'recent swaps past the cap': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.swaps = 10_002; }],
+    'recent through past the tip': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.through_slot = 5001; }],
+    'recent since after through': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.since_slot = 5000; body.recent.through_slot = 4999; }],
+    'recent unknown as 2': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.unknown = 2; }],
+    'recent extra key': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.trades = 1; }],
+    'recent open at its since block': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.open.slot = 4100; }],
+    'recent open with a zero reserve': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.open.reserve_b = '0'; }],
+    'recent through time not a time': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.through_ms = 0; }],
+    'complete through past the tip': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.complete_through_slot = 5001; }],
+    'replay start with an extra key': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.replay.start = {from: 'later', from_slot: 4000, checked_through_slot: 4900, launch_id: 'mvmnt', note: 1}; }],
+    'replay start from elsewhere': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.replay.start = {from: 'middle', from_slot: 4000, checked_through_slot: 4900, launch_id: 'mvmnt'}; }],
+    'replay start checked past the tip': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.replay.start = {from: 'later', from_slot: 4000, checked_through_slot: 5001, launch_id: 'mvmnt'}; }],
+    'waiting for a check while running': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.replay.waiting_for = 'check'; }],
+    'waiting for something else': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { Object.assign(body.replay, {status: 'waiting', waiting_for: 'node'}); }],
+    'earliest figures not the oldest': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { Object.assign(body.data[0], {kind: 'first_known', signature: null, amount_in: null}); }],
+    'earliest figures with a transaction': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { Object.assign(body.data[1], {kind: 'first_known'}); }],
+    'earliest figures with an amount': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { Object.assign(body.data[1], {kind: 'first_known', signature: null, amount_in: '5'}); }],
+  };
+  for (const [name, [path, change]] of Object.entries(cases)) {
+    const table = answers4(); change(table[path]);
+    const result = await call(fn(archive4(table)).handle, '/api/history' + path);
+    assert.equal(result.status, 503, name);
+    assert.equal(result.body.error.code, 'archive_unavailable', name);
+  }
+  // What the rules allow passes: a search row without a starter, a maker row of a launch still open or of
+  // unknown outcome, no move that went through yet, nothing to count in the last 24 hours.
+  for (const [name, [path, change]] of Object.entries({
+    'starter not known': ['/tokens/search?q=MVMNT', body => { body.data[0].launch_creator = null; }],
+    'launch open': [`/tokens/maker/${ADDRESS}`, body => { Object.assign(body.data[0].launch, {finalized: false, dex_pool_id: null}); }],
+    'outcome not known': [`/tokens/maker/${ADDRESS}`, body => { body.data[0].launch.finalized = null; }],
+    'no confirmed move': ['/token/lp_mvmnt_764612', body => { Object.assign(body.data.activity, {last_confirmed_slot: null, last_confirmed_time_ms: null, last_confirmed_signature: null}); }],
+    'confirmed move without a time': ['/token/lp_mvmnt_764612', body => { body.data.activity.last_confirmed_time_ms = null; }],
+    'recent null': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent = null; }],
+    'recent without a start price': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.open = null; }],
+    'recent at the cap': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.recent.swaps = 10_001; }],
+    'complete through unknown': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.complete_through_slot = null; }],
+    'waiting for a check': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { Object.assign(body.replay, {status: 'waiting', waiting_for: 'check',
+      start: {from: 'creation', from_slot: 4000, checked_through_slot: 4900, launch_id: 'mvmnt_764612'}}); }],
+    'being checked': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { body.data = []; body.replay = {status: 'stopped', through_slot: null, waiting_signature: null,
+      stopped_reason: 'not_proven', start: null, waiting_for: null}; }],
+    'earliest exact figures last': ['/pool/xrs-xusdc-mainnet-v1/prices', body => { Object.assign(body.data[1], {kind: 'first_known', signature: null, amount_in: null}); }],
+  })) {
+    const table = answers4(); change(table[path]);
+    assert.equal((await call(fn(archive4(table)).handle, '/api/history' + path)).status, 200, name);
+  }
+});
+
+test('the last 24 hours come with a first prices page only', async () => {
+  const table = answers4(), prices = table['/pool/xrs-xusdc-mainnet-v1/prices'];
+  Object.assign(prices, {cursor: innerCursor([4000, 0, 0]), truncated: true});
+  prices.data[1].kind = 'swap';
+  const later = innerCursor([3999, 0, 0]);
+  const {handle} = fn(path => path.startsWith('/pool/xrs-xusdc-mainnet-v1/prices?cursor=')
+    ? reply(envelope4([event(3000, 0, 0)], {cursor: null, truncated: false, replay: RUNNING, recent: path.endsWith(later) ? recentFixture() : null}))
+    : archive4(table)(path));
+  const first = await call(handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices');
+  assert.equal(first.status, 200);
+  assert.equal(first.body.recent.swaps, 412);
+  // A later page with `recent` in any form, even null, is refused.
+  const wrap = cursor => Buffer.from(JSON.stringify({v: 1, source: 'cloud', key: 'pool/prices:xrs-xusdc-mainnet-v1', cursor})).toString('base64url');
+  assert.equal((await call(handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices?cursor=' + first.body.cursor)).status, 503);
+  assert.equal((await call(handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices?cursor=' + wrap(later))).status, 503);
+  // The browser's own check says the same.
+  assert.throws(() => validateTokenAnswer('pool/prices', {...prices, recent: recentFixture()}, {id: 'xrs-xusdc-mainnet-v1', cursor: true}), HistoryError);
+  assert.equal(validateTokenAnswer('pool/prices', {...prices, recent: recentFixture()}, {id: 'xrs-xusdc-mainnet-v1'}).recent.swaps, 412);
+});
+
+test('a trades page must follow from row to row and each row must be what its kind says', async () => {
+  const launchStart = {from: 'creation', from_slot: 4000, checked_through_slot: 4900, launch_id: 'mvmnt_764612'};
+  const cases = {
+    'a pair that does not balance': body => { body.data[1].in_a = '1001'; },
+    'a trade with both sides in': body => { body.data[1].in_b = '1'; },
+    'a trade with nothing out': body => { body.data[1].out_b = null; },
+    'a trade out on its own side': body => { body.data[1].out_a = '0'; },
+    'a trade without a side': body => { body.data[1].side = null; },
+    'liquidity with an out': body => { body.data[2].out_a = '0'; },
+    'liquidity with one side': body => { body.data[2].in_b = null; },
+    'a creation not last': body => { body.data.splice(2, 0, {...body.data[3], slot: 4150}); },
+    'a creation on a page with a next one': body => { Object.assign(body, {cursor: innerCursor([4000, 0, 0]), truncated: true}); },
+    'a creation that is not its reserves': body => { body.data[3].in_a = '999999'; },
+    'a creation with an out': body => { body.data[3].out_b = '0'; },
+    'a signer of 31 bytes': body => { body.data[0].signer = base58(Uint8Array.from({length: 31}, (_, n) => n + 1)); },
+    'a row without a transaction': body => { body.data[0].signature = null; },
+    'a creation without a transaction in a deployed pool': body => { body.data[3].signature = null; body.data[3].signer = null; },
+    'a launch contract on a deployed pool': body => { body.data[3].launch_contract = 'mvmnt_764612'; },
+    'a zero reserve': body => { body.data[1].reserve_b = '0'; },
+    'rows oldest first': body => { body.data.reverse(); },
+    'a row above the tip': body => { body.data[0].slot = 5001; },
+    'a row of another pool': body => { body.data[0].pool_id = 'pool_mvmnt'; },
+    'a kind not known': body => { body.data[1].kind = 'remove_liquidity'; },
+    'an unknown row key': body => { body.data[1].amount_in = '1000'; },
+    'a page too long': body => { body.data = Array.from({length: 26}, (_, n) => trade(4900 - n, 'swap', ['1000', '1000'], {side: 'a', in_a: '0', out_b: '0'})); },
+    'earliest figures with amounts': body => { Object.assign(body.data[3], {kind: 'first_known', signature: null, signer: null}); },
+    'earliest figures not last': body => { Object.assign(body.data[2], {kind: 'first_known', signature: null, signer: null, in_a: null, in_b: null}); },
+    'a launch creation naming another launch': body => { body.replay.start = launchStart; Object.assign(body.data[3], {signature: null, signer: null, launch_contract: 'other_launch'}); },
+    'a launch creation with a signer and no transaction': body => { body.replay.start = launchStart; Object.assign(body.data[3], {signature: null}); },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const table = answers4(); change(table['/pool/xrs-xusdc-mainnet-v1/trades']);
+    const result = await call(fn(archive4(table)).handle, '/api/history/pool/xrs-xusdc-mainnet-v1/trades');
+    assert.equal(result.status, 503, name);
+  }
+  for (const [name, change] of Object.entries({
+    'a launch pool proven from its creation': body => { body.replay.start = launchStart; Object.assign(body.data[3], {signature: null, signer: null, launch_contract: 'mvmnt_764612'}); },
+    'a launch creation that does not name its launch': body => { body.replay.start = launchStart; Object.assign(body.data[3], {signature: null, signer: null}); },
+    'a launch pool proven from later': body => { body.replay.start = {...launchStart, from: 'later', from_slot: 4100};
+      body.data.splice(3, 1); Object.assign(body.data[2], {kind: 'first_known', signature: null, signer: null, in_a: null, in_b: null}); },
+    'a trade that fetched nothing': body => { body.data[1].out_b = '0'; },
+    'a signer that is not a wallet': body => { body.data[0].signer = null; },
+    'a time not known': body => { body.data[0].block_time_ms = null; },
+  })) {
+    const table = answers4(); change(table['/pool/xrs-xusdc-mainnet-v1/trades']);
+    assert.equal((await call(fn(archive4(table)).handle, '/api/history/pool/xrs-xusdc-mainnet-v1/trades')).status, 200, name);
+  }
+});
+
+test('the trades and symbol routes check their identifiers and query keys before anything is read', async () => {
+  const {urls, handle} = fn(archive4());
+  for (const path of ['/api/history/pool/' + 'a'.repeat(129) + '/trades', '/api/history/pool/bad.id/trades', '/api/history/pool/x/trades?limit=5',
+    '/api/history/pool/x/trades?cursor=bad!', '/api/history/tokens/symbol', '/api/history/tokens/symbol?q=', '/api/history/tokens/symbol?q=%24MVMNT',
+    '/api/history/tokens/symbol?q=%20MVMNT', '/api/history/tokens/symbol?q=a&q=b', '/api/history/tokens/symbol?q=MVMNT&sort=new',
+    '/api/history/tokens/symbol?cursor=abc', '/api/history/tokens/symbol?q=' + 'a'.repeat(65)])
+    assert.equal((await call(handle, path)).status, 400, path);
+  assert.deepEqual(urls, []);
+  // A symbol page's cursor is bound to its text: another text's, or a search's, is refused.
+  const first = await call(handle, '/api/history/tokens/symbol?q=MVMNT');
+  assert.equal(urls.at(-1), CLOUD + '/tokens/symbol?q=MVMNT');
+  const reads = urls.length;
+  const wrap = (key, cursor) => Buffer.from(JSON.stringify({v: 1, source: 'cloud', key, cursor})).toString('base64url');
+  for (const cursor of [wrap('tokens/symbol:PEPE', innerCursor([1300, 'mvmnt_a'])), wrap('tokens/search:', innerCursor([1300, 'mvmnt_a'])),
+    wrap('tokens/symbol:MVMNT', innerCursor([4000, 0, 0]))])
+    assert.equal((await call(handle, '/api/history/tokens/symbol?q=MVMNT&cursor=' + cursor)).status, 400);
+  assert.equal(urls.length, reads);
+  await call(handle, '/api/history/tokens/symbol?q=MVMNT&cursor=' + first.body.cursor);
+  assert.equal(urls.at(-1), CLOUD + '/tokens/symbol?q=MVMNT&cursor=' + innerCursor([1300, 'mvmnt_a']));
+});
+
+test('first pages of trades, a symbol\'s tokens and a maker\'s tokens are shared for 15 seconds; later pages are not', async () => {
+  const table = answers4();
+  Object.assign(table['/pool/xrs-xusdc-mainnet-v1/trades'], {cursor: innerCursor([4100, 0, 0]), truncated: true});
+  table['/pool/xrs-xusdc-mainnet-v1/trades'].data.splice(3, 1);
+  const {handle} = fn(path => path.includes('cursor=') ? reply(envelope4([], {cursor: null, truncated: false, ...(path.startsWith('/tokens/symbol') ? {total: 31} : {})}))
+    : archive4(table)(path));
+  const firsts = {};
+  for (const path of ['/api/history/pool/xrs-xusdc-mainnet-v1/trades', '/api/history/tokens/symbol?q=MVMNT', `/api/history/tokens/maker/${ADDRESS}`]) {
+    const result = await call(handle, path);
+    assert.equal(result.status, 200, path);
+    assert.equal(result.headers.get('netlify-cdn-cache-control'), 'public, s-maxage=15', path);
+    firsts[path] = result.body.cursor;
+  }
+  const trades = await call(handle, '/api/history/pool/xrs-xusdc-mainnet-v1/trades?cursor=' + firsts['/api/history/pool/xrs-xusdc-mainnet-v1/trades']);
+  assert.equal(trades.status, 200);
+  assert.equal(trades.headers.get('netlify-cdn-cache-control'), null);
+  const symbol = await call(handle, '/api/history/tokens/symbol?q=MVMNT&cursor=' + firsts['/api/history/tokens/symbol?q=MVMNT']);
+  assert.equal(symbol.status, 200);
+  assert.equal(symbol.headers.get('netlify-cdn-cache-control'), null);
+  // A symbol text in another spelling than the browser client writes is answered but not shared.
+  const spelled = await call(handle, '/api/history/tokens/symbol?q=Wrapped%20XRS');
+  assert.equal(spelled.headers.get('netlify-cdn-cache-control'), null);
+});
+
+test('stage4() is true only with token routes served at level 2; below it the new methods ask nothing at all', async () => {
+  for (const wire of [{status: 'ready', through_slot: 5000}, {status: 'ready', through_slot: 5000, routes: 1}, {status: 'ready', through_slot: 5000, routes: 3}]) {
+    const tokens = {wire, mirror: {status: 'ready', swept_through_slot: 4990}};
+    const {client, asked} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(tokens), data: null}) : archive4()(path));
+    assert.equal(client.stage4Known(), null);
+    assert.equal(await client.stage4(), false, JSON.stringify(wire));
+    assert.equal(client.stage4Known(), false);
+    assert.equal(await client.poolTrades('xrs-xusdc-mainnet-v1'), null);
+    assert.equal(await client.tokensBySymbol('MVMNT'), null);
+    assert.deepEqual(asked, ['/coverage'], JSON.stringify(wire));
+  }
+  for (const serve of [withoutTokens, path => path === '/coverage' ? reply({error: 'down'}, 503) : archive4()(path)]) {
+    const {client, asked} = browser(serve);
+    assert.equal(await client.stage4(), false);
+    assert.equal(await client.poolTrades('xrs-xusdc-mainnet-v1'), null);
+    assert.equal(await client.tokensBySymbol('MVMNT'), null);
+    assert.deepEqual(asked, ['/coverage']);
+  }
+  const testnet = browser(archive4(), {network: 'testnet'});
+  assert.equal(await testnet.client.stage4(), false);
+  assert.equal(await testnet.client.poolTrades('xrs-xusdc-mainnet-v1'), null);
+  assert.deepEqual(testnet.asked, []);
+  const {client} = browser(archive4());
+  assert.equal(await client.stage4(), true);
+  assert.equal(client.stage4Known(), true);
+});
+
+test('with routes at level 2 the client reads trades and a symbol\'s tokens, and passes the new fields on', async () => {
+  const {client, asked} = browser(archive4());
+  const trades = await client.poolTrades('xrs-xusdc-mainnet-v1');
+  assert.deepEqual(trades.data.map(row => row.kind), ['swap', 'swap', 'liquidity_added', 'pool_created']);
+  assert.equal(trades.complete_through_slot, 5000);
+  assert.equal(trades.replay.status, 'running');
+  assert.equal(trades.next, null);
+  const symbol = await client.tokensBySymbol('$MVMNT');
+  assert.equal(symbol.total, 31);
+  assert.equal(typeof symbol.next, 'string');
+  const prices = await client.poolPrices('xrs-xusdc-mainnet-v1');
+  assert.deepEqual(prices.recent, recentFixture());
+  assert.equal(prices.complete_through_slot, 5000);
+  const search = await client.tokenSearch('MVMNT');
+  assert.equal(search.same_symbol_count, 31);
+  assert.equal(search.equal_order, 'oldest');
+  assert.equal(await client.tokensBySymbol('MVMNT', symbol.next), null, 'the stand-in holds no second page');
+  assert.deepEqual(asked, ['/coverage', '/pool/xrs-xusdc-mainnet-v1/trades', '/tokens/symbol?q=MVMNT', '/pool/xrs-xusdc-mainnet-v1/prices',
+    '/tokens/search?q=MVMNT', '/tokens/symbol?q=MVMNT&cursor=' + symbol.next]);
+  // Arguments the archive could never hold ask nothing.
+  const reads = asked.length;
+  for (const answer of [client.poolTrades('bad id'), client.poolTrades('x', 'bad cursor'), client.tokensBySymbol('a/b'), client.tokensBySymbol('MVMNT', 'bad!')])
+    assert.equal(await answer, null);
+  assert.equal(asked.length, reads);
+  // An archive older than the trades route makes it null, never an error.
+  const older = browser(path => path.endsWith('/trades') ? reply({error: 'Unknown history endpoint'}, 404) : archive4()(path));
+  assert.equal(await older.client.poolTrades('xrs-xusdc-mainnet-v1'), null);
 });

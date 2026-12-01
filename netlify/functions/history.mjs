@@ -31,11 +31,12 @@ const slot=id=>/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Number(id));
 const tokenId=id=>ID.test(id);
 // Token routes: the path after /api/history/, the kind it names and which identifier it holds.
 const TOKEN_ROUTES=[
-  [/^tokens\/(receivers|newest|search|meta)$/,match=>({kind:'tokens/'+match[1]})],
+  [/^tokens\/(receivers|newest|search|meta|symbol)$/,match=>({kind:'tokens/'+match[1]})],
   [/^tokens\/maker\/([^/]+)$/,match=>({kind:'tokens/maker',id:match[1],check:address})],
   [/^token\/([^/]+)$/,match=>({kind:'token',id:match[1],check:tokenId})],
   [/^token\/([^/]+)\/moves$/,match=>({kind:'token/moves',id:match[1],check:tokenId})],
   [/^pool\/([^/]+)\/prices$/,match=>({kind:'pool/prices',id:match[1],check:tokenId})],
+  [/^pool\/([^/]+)\/trades$/,match=>({kind:'pool/trades',id:match[1],check:tokenId})],
   [/^address\/([^/]+)\/tokens$/,match=>({kind:'address/tokens',id:match[1],check:address})],
 ];
 // Inside a token route's cursor: the archive's own base64 JSON, bound to one order. Its
@@ -62,10 +63,16 @@ function tokenRoute(url,rest){
   let selected=null;
   for(const [pattern,make] of TOKEN_ROUTES){const match=pattern.exec(rest);if(match){selected=make(match);break;}}
   if(!selected)return null;
-  const {kind,id,check}=selected,rule=TOKEN_KINDS[kind];
+  const {kind,check}=selected,rule=TOKEN_KINDS[kind];let {id}=selected;
   if(id!==undefined)need(ID.test(id)&&check(id),'Invalid identifier.');
-  const allowed=rule.paged?['cursor']:kind==='tokens/search'?['q']:kind==='tokens/meta'?['ids']:[];
+  const allowed=kind==='tokens/symbol'?['q','cursor']:rule.paged?['cursor']:kind==='tokens/search'?['q']:kind==='tokens/meta'?['ids']:[];
   for(const key of url.searchParams.keys())need(allowed.includes(key)&&url.searchParams.getAll(key).length===1,'Unknown or repeated query parameter.');
+  // Every token with one symbol: the text as a search takes it, strictly; its pages' cursors are bound to that text.
+  let symbolText=null;
+  if(kind==='tokens/symbol'){
+    symbolText=tokenSearchText(url.searchParams.get('q'));need(symbolText!==null,'Unsupported search text.');
+    id=symbolText;
+  }
   const result={url,kind,id,token:true,continuation:null,shared:false};
   if(kind==='tokens/search'){
     // Only text already in its searched form is taken (the site's one rule, searchText in
@@ -91,9 +98,17 @@ function tokenRoute(url,rest){
       &&value.key===kind+':'+(id||'')&&tokenCursor(kind,value.cursor),'Mismatched cursor.');
     url.search='?cursor='+value.cursor;
   }
+  if(symbolText!==null){
+    const spelled='?'+new URLSearchParams({q:symbolText});
+    // Only the one spelling the browser client writes is shared, as for a search.
+    result.shared=!result.continuation&&url.search===spelled;
+    url.search=spelled+(result.continuation?'&cursor='+result.continuation.cursor:'');
+  }
   // Shared by the CDN: first pages of the busiest token reads only (and searches, above). A pool's first prices
-  // page is the same for every visitor of a traded token's page, and the largest answer the page reads.
-  if(['tokens/receivers','tokens/newest','token','token/moves','pool/prices'].includes(kind))result.shared=!result.continuation;
+  // page is the same for every visitor of a traded token's page, and the largest answer the page reads; its first
+  // trades page, a maker's first page of tokens and the first page of a symbol's tokens are read by every visitor
+  // of those pages alike.
+  if(['tokens/receivers','tokens/newest','tokens/maker','token','token/moves','pool/prices','pool/trades'].includes(kind))result.shared=!result.continuation;
   return result;
 }
 function route(request){
@@ -156,7 +171,7 @@ function tokenBody(body,selected){
   if(selected.status===404&&body.data===null)
     return {generation:body.generation,coverage:body.coverage,data:null,error:{code:'not_found',message:'Not in the archive\'s token tables.'}};
   if(selected.status!==200)throw new Error('Unexpected token answer');
-  const clean=validateTokenAnswer(selected.kind,body,{id:selected.id,ids:selected.ids});
+  const clean=validateTokenAnswer(selected.kind,body,{id:selected.id,ids:selected.ids,cursor:Boolean(selected.continuation)});
   if(clean.cursor!==undefined&&clean.cursor!==null&&!tokenCursor(selected.kind,clean.cursor))throw new Error('Invalid upstream token cursor');
   return clean;
 }

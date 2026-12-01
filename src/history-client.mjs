@@ -38,7 +38,7 @@ const holdable={block:id=>/^[1-9][0-9]{0,15}$/.test(id)&&Number.isSafeInteger(Nu
   transaction:id=>base58Size(id,64),address:id=>base58Size(id,32)};
 const RECORD_PATH=/^\/(block|transaction|address)\/([^/?]+)/;
 // Token routes as this client asks for them (q is written the way URLSearchParams writes it).
-const TOKEN_PATH=/^\/(?:tokens\/(?:receivers|newest|maker\/[^/?]+)(?:\?cursor=[A-Za-z0-9_-]+)?|tokens\/search\?q=[A-Za-z0-9%+._*-]{1,1024}|tokens\/meta\?ids=[A-Za-z0-9_,-]{1,1024}|token\/[^/?]+|(?:token\/[^/?]+\/moves|pool\/[^/?]+\/prices|address\/[^/?]+\/tokens)(?:\?cursor=[A-Za-z0-9_-]+)?)$/;
+const TOKEN_PATH=/^\/(?:tokens\/(?:receivers|newest|maker\/[^/?]+)(?:\?cursor=[A-Za-z0-9_-]+)?|tokens\/search\?q=[A-Za-z0-9%+._*-]{1,1024}|tokens\/symbol\?q=[A-Za-z0-9%+._*-]{1,1024}(?:&cursor=[A-Za-z0-9_-]+)?|tokens\/meta\?ids=[A-Za-z0-9_,-]{1,1024}|token\/[^/?]+|(?:token\/[^/?]+\/moves|pool\/[^/?]+\/(?:prices|trades)|address\/[^/?]+\/tokens)(?:\?cursor=[A-Za-z0-9_-]+)?)$/;
 const retryAfterMilliseconds=(value,clock)=>{if(typeof value!=='string'||value.length>128)return 0;
   const delay=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-clock;
   // A reader would not wait longer than a minute; a larger value from upstream is not obeyed.
@@ -110,6 +110,8 @@ export function validateDaily(body) {
 // One check per answer, run by the Function before it passes an answer on and again by the
 // browser. Every row has known keys only, each of a fixed type and bound; a wrong shape is
 // refused whole (the section is then left out), never trimmed into something that looks right.
+/** The level of `coverage.tokens.wire.routes` that serves the launch-day routes and fields. */
+export const STAGE4_ROUTES=2;
 const U64=18446744073709551615n,U128=(1n<<128n)-1n,TOKEN_ID=/^[A-Za-z0-9_-]{1,128}$/,WIRE_CURSOR=/^[A-Za-z0-9_-]{1,1024}$/;
 const digitsWithin=max=>value=>typeof value==='string'&&/^(?:0|[1-9][0-9]{0,38})$/.test(value)&&BigInt(value)<=max;
 const u64=digitsWithin(U64),u128=digitsWithin(U128);
@@ -136,8 +138,28 @@ const REGISTRY=schema({token_id:listedId,symbol:maybe(chainText(20)),name:maybe(
   {current_supply:maybe(u64),max_supply:maybe(u64),mint_authority:maybe(authorityText),mint_policy:maybe(chainText(32)),created_slot:maybe(integer),
     created_time_ms:maybe(timeMs),fold_symbol:maybe(chainText(1024)),fold_name:maybe(chainText(4096)),odd_id:flag,rwa_hash:maybe(value=>typeof value==='string'&&HASH.test(value)),
     generation:integer,read_at_slot:integer,receivers_confirmed:integer});
+const address32=value=>typeof value==='string'&&base58Size(value,32);
+// A registry row as the search and symbol lists give it: also the wallet that started its launch, when
+// the archive could bind that launch to the token (its creator is its owner).
+const REGISTRY_FOUND=schema(REGISTRY.required,{...REGISTRY.optional,launch_creator:maybe(address32)});
+// A maker's row: also the outcome of the launch that made it, or null for a token a wallet made itself.
+const LAUNCH_OUTCOME=schema({contract_id:tokenId,finalized:value=>value===null||typeof value==='boolean',dex_pool_id:maybe(tokenId),read_at_slot:integer});
+const MADE=schema(REGISTRY.required,{...REGISTRY.optional,launch:maybe(value=>shaped(value,LAUNCH_OUTCOME))});
+// The last issue, send or burn that went through: three keys given together, or none (an older archive).
+const LAST_CONFIRMED=['last_confirmed_slot','last_confirmed_time_ms','last_confirmed_signature'];
 const ACTIVITY=schema({},{token_id:tokenId,first_seen_slot:maybe(integer),last_slot:maybe(integer),sends_confirmed:integer,sends_all:integer,mints_confirmed:integer,
-  mint_sum_raw:u128,burns_confirmed:integer,burn_sum_raw:u128,receivers_confirmed:integer});
+  mint_sum_raw:u128,burns_confirmed:integer,burn_sum_raw:u128,receivers_confirmed:integer,
+  last_confirmed_slot:maybe(value=>integer(value)&&value>=1),last_confirmed_time_ms:maybe(timeMs),last_confirmed_signature:maybe(signatureText)});
+const activityRow=value=>{
+  if(!shaped(value,ACTIVITY))return false;
+  const given=LAST_CONFIRMED.filter(key=>Object.hasOwn(value,key));
+  if(!given.length)return true;
+  if(given.length!==LAST_CONFIRMED.length)return false;
+  const slot=value.last_confirmed_slot;
+  // Slot and signature are set together; a time only with a slot.
+  if((slot===null)!==(value.last_confirmed_signature===null)||slot===null&&value.last_confirmed_time_ms!==null)return false;
+  return slot===null||integer(value.first_seen_slot)&&integer(value.last_slot)&&value.first_seen_slot<=slot&&slot<=value.last_slot;
+};
 const LAUNCH=schema({contract_id:tokenId},{token_id:maybe(tokenId),creator:maybe(tokenId),xrs_collected:maybe(u64),target:maybe(u64),tokens_remaining:maybe(u64),
   trade_count:maybe(integer),finalized:maybe(flag),dex_pool_id:maybe(tokenId),description:maybe(chainText(280)),read_at_slot:integer});
 const POOL=schema({pool_id:tokenId},{token_id:tokenId,quote_token:maybe(tokenId),quote_side_xrs:maybe(rankText),read_at_slot:integer,token_a:tokenId,token_b:tokenId,
@@ -145,11 +167,28 @@ const POOL=schema({pool_id:tokenId},{token_id:tokenId,quote_token:maybe(tokenId)
 const MOVE=schema({slot:integer,position:integer,ix:integer,signature:signatureText,kind:value=>['mint','send','burn'].includes(value),
   amount_raw:u64,outcome:value=>['confirmed','failed','unknown'].includes(value)},
   {token_id:tokenId,from_addr:maybe(tokenId),to_addr:maybe(tokenId),block_time_ms:maybe(timeMs)});
-const EVENT=schema({slot:integer,position:integer,ix:integer,kind:value=>['pool_created','liquidity_added','swap'].includes(value)},
+// `first_known`: the pool's state after a trade, the oldest figures that could be proven exactly (a
+// launch pool whose history starts after its creation). Only ever the oldest event.
+const EVENT_KINDS=['pool_created','liquidity_added','swap','first_known'];
+const EVENT=schema({slot:integer,position:integer,ix:integer,kind:value=>EVENT_KINDS.includes(value)},
   {pool_id:tokenId,signature:maybe(signatureText),amount_in:maybe(u64),side:maybe(anyOf(tokenId,value=>value===0||value===1)),reserve_a:maybe(u64),reserve_b:maybe(u64),
     total_lp_shares:maybe(u128),block_time_ms:maybe(timeMs)});
+// Where a launch pool's proven history starts, and the block of the node's figures it was checked against.
+const REPLAY_START=schema({from:value=>value==='creation'||value==='later',from_slot:integer,checked_through_slot:integer,launch_id:tokenId});
 const REPLAY=schema({status:value=>['running','waiting','stopped'].includes(value)},
-  {pool_id:tokenId,through_slot:maybe(integer),waiting_signature:maybe(signatureText),stopped_reason:maybe(chainText(128))});
+  {pool_id:tokenId,through_slot:maybe(integer),waiting_signature:maybe(signatureText),stopped_reason:maybe(chainText(128)),
+    start:maybe(value=>shaped(value,REPLAY_START)),waiting_for:value=>value===null||value==='outcome'||value==='check'});
+const positiveU64=value=>u64(value)&&value!=='0';
+// The last 24 hours of a pool, on the first prices page only.
+const RECENT_OPEN=schema({slot:integer,reserve_a:positiveU64,reserve_b:positiveU64});
+const RECENT=schema({since_slot:integer,through_slot:integer,through_ms:timeMs,swaps:upTo(10_001),unknown:value=>value===0||value===1,
+  open:maybe(value=>shaped(value,RECENT_OPEN))});
+// One row of a pool's trades: what went into and out of the pool, worked out from the replay.
+const TRADE_KINDS=['pool_created','liquidity_added','swap','first_known'];
+const TRADE=schema({slot:value=>integer(value)&&value>=1,position:integer,ix:integer,kind:value=>TRADE_KINDS.includes(value),signature:maybe(signatureText),
+  reserve_a:positiveU64,reserve_b:positiveU64},
+  {pool_id:tokenId,side:value=>value===null||value==='a'||value==='b',in_a:maybe(u64),in_b:maybe(u64),out_a:maybe(u64),out_b:maybe(u64),
+    signer:maybe(address32),block_time_ms:maybe(timeMs),launch_contract:tokenId});
 const HOLDING=schema({token_id:tokenId,first_slot:integer,last_slot:integer},{address:tokenId,received_moves:integer,moves:integer});
 const META=schema({token_id:tokenId,symbol:maybe(chainText(20)),name:maybe(chainText(64)),decimals:upTo(255)},{read_at_slot:integer});
 const PROGRESS=schema({status:statusWord},{complete_through_slot:maybe(integer),tip_slot:maybe(integer),swept_tokens:maybe(integer),registry_count:maybe(integer)});
@@ -158,7 +197,7 @@ const PROGRESS=schema({status:statusWord},{complete_through_slot:maybe(integer),
  * when the ID is printable ASCII outside the usual characters. Only such an odd row may carry an
  * ID, or a mint authority, that no link can hold; a usual row keeps both to the usual characters.
  */
-const registryRow=row=>shaped(row,REGISTRY)&&((row.odd_id===true||row.odd_id===1)
+const registryRow=(row,rule=REGISTRY)=>shaped(row,rule)&&((row.odd_id===true||row.odd_id===1)
   ?!tokenId(row.token_id)
   :tokenId(row.token_id)&&(row.mint_authority===undefined||maybe(tokenId)(row.mint_authority)));
 const shaped=(value,{required,optional})=>plainObject(value)&&Object.keys(value).every(key=>Object.hasOwn(required,key)||Object.hasOwn(optional,key))
@@ -170,10 +209,12 @@ export const TOKEN_KINDS=Object.freeze({
   'tokens/newest':{page:25,paged:true,before:'slot-listed'},
   'tokens/maker':{page:25,paged:true,before:'slot-listed'},
   'tokens/search':{page:25,paged:false},
+  'tokens/symbol':{page:25,paged:true,before:'slot-listed'},
   'tokens/meta':{page:25,paged:false},
   'token':{page:null,paged:false},
   'token/moves':{page:25,paged:true,before:'position'},
   'pool/prices':{page:500,paged:true,before:'position'},
+  'pool/trades':{page:25,paged:true,before:'position'},
   'address/tokens':{page:10,paged:true,before:'number-id'},
 });
 /**
@@ -213,7 +254,7 @@ function tokenRecordData(data,id,bad){
     for(const [key,value] of Object.entries(data))(RECORD_KEYS.includes(key)?record:record.token)[key]=value;
   }
   if(Object.keys(record).some(key=>!RECORD_KEYS.includes(key))||!registryRow(record.token)||record.token.token_id!==id)bad();
-  for(const [key,valid] of [['activity',maybe(value=>shaped(value,ACTIVITY))],['launch',maybe(value=>shaped(value,LAUNCH))],
+  for(const [key,valid] of [['activity',maybe(activityRow)],['launch',maybe(value=>shaped(value,LAUNCH))],
     ['pool_count',integer],['pools_complete',value=>typeof value==='boolean'],['same_symbol_count',upTo(1001)],['maker_count',upTo(1001)],['created_time_ms',maybe(timeMs)]])
     if(Object.hasOwn(record,key)&&!valid(record[key]))bad();
   if(record.activity?.token_id!==undefined&&record.activity.token_id!==id)bad();
@@ -228,6 +269,32 @@ function tokenRecordData(data,id,bad){
 }
 const descending=(rows,key)=>rows.every((row,n)=>{if(n===0)return true;const a=key(rows[n-1]),b=key(row);
   for(let i=0;i<a.length;i++){if(a[i]>b[i])return true;if(a[i]<b[i])return false;}return false;});
+// Envelope keys that belong to some routes only.
+const ENVELOPE_KEYS=[['recent',['pool/prices']],['complete_through_slot',['pool/prices','pool/trades']],
+  ['same_symbol_count',['tokens/search']],['equal_order',['tokens/search']],['total',['address/tokens','tokens/symbol']]];
+const none=value=>value===undefined||value===null;
+/**
+ * One trade row by its kind: a creation puts both reserves in, liquidity added puts both sides in,
+ * a trade puts one side in and takes the other out, and the earliest exact figures carry no amounts.
+ * Only a launch pool's creation, in a history proven from the node's figures, may have no
+ * transaction (and so no signer); it may then name the launch contract that made the pool.
+ */
+function tradeRow(row,replay){
+  const ins=[row.in_a,row.in_b],outs=[row.out_a,row.out_b];
+  if(row.kind==='first_known')return row.signature===null&&none(row.signer)&&none(row.side)&&[...ins,...outs].every(none)&&row.launch_contract===undefined;
+  const launchCreation=row.kind==='pool_created'&&replay?.start!=null;
+  if(row.signature===null&&(!launchCreation||!none(row.signer)))return false;
+  if(row.launch_contract!==undefined&&(!launchCreation||row.launch_contract!==replay.start.launch_id))return false;
+  switch(row.kind){
+    case 'pool_created':return none(row.side)&&row.in_a===row.reserve_a&&row.in_b===row.reserve_b&&outs.every(none);
+    case 'liquidity_added':return none(row.side)&&ins.every(value=>!none(value))&&outs.every(none);
+    case 'swap':{
+      if(row.side!=='a'&&row.side!=='b')return false;
+      const [paid,other,gave,kept]=row.side==='a'?[row.in_a,row.in_b,row.out_b,row.out_a]:[row.in_b,row.in_a,row.out_a,row.out_b];
+      return !none(paid)&&none(other)&&!none(gave)&&none(kept);}
+  }
+  return false;
+}
 /**
  * Checks one answer of a token route (after its coverage) and returns a clean copy that holds
  * the known envelope fields only. `request` names what was asked: `id` (token, pool or
@@ -258,20 +325,57 @@ export function validateTokenAnswer(kind,body,request={}){
     ||integer(row.created_slot)&&row.created_slot>0&&row.created_slot<=tipSlot;
   // A listed row always says the block it was read at (registry_out): a Xeris-list mark is measured
   // against it, so a row without it could otherwise keep a mark however old it is.
-  const listed=row=>registryRow(row)&&madeAt(row)&&integer(row.read_at_slot);
+  const listed=(row,rule=REGISTRY)=>registryRow(row,rule)&&madeAt(row)&&integer(row.read_at_slot);
+  // Envelope keys a route may carry; on any other route the answer is refused, so a key is only ever
+  // read where its rules were checked.
+  for(const [key,kinds] of ENVELOPE_KEYS)if(Object.hasOwn(body,key)&&!kinds.includes(kind))bad();
+  // A first page is one asked without a cursor; a caller that does not say counts as asking for one.
+  const firstPage=request.cursor===undefined||request.cursor===null||request.cursor===false;
+  const replayOf=()=>{
+    const replay=body.replay??body.pool_replay;
+    if(Object.hasOwn(body,'replay')&&Object.hasOwn(body,'pool_replay')||replay!==undefined&&replay!==null&&(!shaped(replay,REPLAY)
+      ||replay.pool_id!==undefined&&replay.pool_id!==request.id
+      // Waiting for something is said only by a replay that waits; a start is never past the tip.
+      ||replay.waiting_for!==undefined&&replay.waiting_for!==null&&replay.status!=='waiting'
+      ||replay.start!=null&&(replay.start.from_slot>tipSlot||replay.start.checked_through_slot>tipSlot)))bad();
+    return replay??null;
+  };
+  const completeThrough=()=>{
+    if(!Object.hasOwn(body,'complete_through_slot'))return;
+    const value=body.complete_through_slot;
+    if(value!==null&&!(integer(value)&&value<=tipSlot))bad();
+    out.complete_through_slot=value;
+  };
+  // A pool's creation, or its earliest exact figures, is its oldest event: nothing older can follow it.
+  const oldestOnly=kinds=>rows.every((row,n)=>!kinds.includes(row.kind)||n===rows.length-1&&out.cursor===null);
   switch(kind){
     case 'tokens/receivers':
       list(row=>listed(row)&&integer(row.receivers_confirmed));unique(row=>row.token_id);
       if(rows.some((row,n)=>n>0&&rows[n-1].receivers_confirmed<row.receivers_confirmed))bad();
       break;
-    case 'tokens/newest':case 'tokens/maker':
+    case 'tokens/newest':
       list(row=>listed(row)&&Object.hasOwn(row,'created_slot'));unique(row=>row.token_id);
       if(rows.some((row,n)=>n>0&&(rows[n-1].created_slot??-1)<(row.created_slot??-1)))bad();
       break;
+    case 'tokens/maker':
+      // A launch's outcome belongs to the launch that made the token: its contract is the token's mint authority.
+      list(row=>listed(row,MADE)&&Object.hasOwn(row,'created_slot')&&(row.launch===undefined||row.launch===null
+        ||row.launch.contract_id===row.mint_authority&&row.launch.read_at_slot<=tipSlot));unique(row=>row.token_id);
+      if(rows.some((row,n)=>n>0&&(rows[n-1].created_slot??-1)<(row.created_slot??-1)))bad();
+      break;
     case 'tokens/search':
-      list(listed);unique(row=>row.token_id);
+      list(row=>listed(row,REGISTRY_FOUND));unique(row=>row.token_id);
       if(body.more!==undefined){if(typeof body.more!=='boolean')bad();out.more=body.more;}
       if(body.search_mode!==undefined){if(!statusWord(body.search_mode))bad();out.search_mode=body.search_mode;}
+      if(body.same_symbol_count!==undefined){if(!upTo(1001)(body.same_symbol_count))bad();out.same_symbol_count=body.same_symbol_count;}
+      if(body.equal_order!==undefined){if(body.equal_order!=='oldest')bad();out.equal_order=body.equal_order;}
+      break;
+    case 'tokens/symbol':
+      // Oldest first: made in a known block, in block order, the higher ID first within one block.
+      list(row=>listed(row,REGISTRY_FOUND)&&integer(row.created_slot)&&row.created_slot<=tipSlot);unique(row=>row.token_id);
+      if(rows.some((row,n)=>n>0&&(rows[n-1].created_slot>row.created_slot||rows[n-1].created_slot===row.created_slot&&rows[n-1].token_id<=row.token_id)))bad();
+      if(!upTo(1001)(body.total)||body.total<rows.length)bad();
+      out.total=body.total;
       break;
     case 'tokens/meta':{
       const asked=new Set(request.ids||[]);
@@ -285,12 +389,28 @@ export function validateTokenAnswer(kind,body,request={}){
       if(!descending(rows,row=>[row.slot,row.position,row.ix]))bad();
       break;
     case 'pool/prices':
-      list(row=>shaped(row,EVENT)&&(row.pool_id===undefined||row.pool_id===request.id)&&row.slot<=tipSlot);
-      if(!descending(rows,row=>[row.slot,row.position,row.ix]))bad();
-      {const replay=body.replay??body.pool_replay;
-        if(Object.hasOwn(body,'replay')&&Object.hasOwn(body,'pool_replay')||replay!==undefined&&replay!==null&&(!shaped(replay,REPLAY)||replay.pool_id!==undefined&&replay.pool_id!==request.id))bad();
-        out.replay=replay??null;}
+      list(row=>shaped(row,EVENT)&&(row.pool_id===undefined||row.pool_id===request.id)&&row.slot<=tipSlot
+        &&(row.kind!=='first_known'||row.signature===null&&none(row.amount_in)));
+      if(!descending(rows,row=>[row.slot,row.position,row.ix])||!oldestOnly(['first_known']))bad();
+      out.replay=replayOf();
+      completeThrough();
+      if(Object.hasOwn(body,'recent')){
+        const recent=body.recent;
+        if(!firstPage||recent!==null&&(!shaped(recent,RECENT)||recent.since_slot>recent.through_slot||recent.through_slot>tipSlot
+          ||recent.open!==null&&recent.open.slot>=recent.since_slot))bad();
+        out.recent=recent;
+      }
       break;
+    case 'pool/trades':{
+      const replay=out.replay=replayOf();
+      completeThrough();
+      list(row=>shaped(row,TRADE)&&(row.pool_id===undefined||row.pool_id===request.id)&&row.slot<=tipSlot&&tradeRow(row,replay));
+      if(!descending(rows,row=>[row.slot,row.position,row.ix])||!oldestOnly(['first_known','pool_created']))bad();
+      // Each row follows from the one before it: the older reserves, plus what went in, less what came out.
+      for(let n=0;n+1<rows.length;n++){const newer=rows[n],older=rows[n+1];
+        for(const side of ['a','b'])
+          if(BigInt(older['reserve_'+side])+BigInt(newer['in_'+side]??0)-BigInt(newer['out_'+side]??0)!==BigInt(newer['reserve_'+side]))bad();}
+      break;}
     case 'address/tokens':
       list(row=>shaped(row,HOLDING)&&(row.address===undefined||row.address===request.id)&&row.first_slot<=row.last_slot&&row.first_slot<=tipSlot
         &&(row.received_moves===undefined||row.moves===undefined||row.received_moves<=row.moves));
@@ -430,7 +550,8 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // A copy from the stored snapshot is always marked stale (validateCoverage refuses one that is
   // not), as is a kept copy, so `stale` alone tells a fresh answer from the archive.
   const learnTokens=body=>{const c=body?.coverage;if(!c)return;
-    tokenGate={available:validTokenCoverage(c.tokens),settled:c.stale!==true,until:now()+60_000};};
+    const available=validTokenCoverage(c.tokens);
+    tokenGate={available,routes:available&&plainObject(c.tokens.wire)&&integer(c.tokens.wire.routes)?c.tokens.wire.routes:null,settled:c.stale!==true,until:now()+60_000};};
   // One /coverage read in flight at a time, shared by readiness() and the token gate, so a
   // page that starts both in the same moment asks once.
   const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});
@@ -467,6 +588,19 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       return tokenGate&&(tokenGate.settled||tokenGate.until>now())?tokenGate.available===true:null;
     }catch{return null;}
   }
+  /**
+   * Whether the archive serves the routes and fields its token tables gained for launch day: token routes
+   * served (tokenRoutesAvailable) and coverage saying `tokens.wire.routes` is 2. Every part of a page that
+   * needs them asks this first; while it is false the page is drawn as before and nothing new is asked.
+   */
+  async function stage4(){
+    return await tokenRoutesAvailable()===true&&!notDeployed&&tokenGate?.routes===STAGE4_ROUTES;
+  }
+  // The same answer without a read, as tokenRoutesKnown() gives it.
+  function stage4Known(){
+    const known=tokenRoutesKnown();
+    return known===true?tokenGate.routes===STAGE4_ROUTES:known;
+  }
   const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
   const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
   const tokenIdArgument=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -477,7 +611,8 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     try{
       const value=validateTokenAnswer(kind,await read(path,{persist,check:body=>validateTokenAnswer(kind,body,request)}),request);
       const answer={data:value.data,next:value.cursor??null,coverage:value.coverage};
-      for(const key of ['counted_through_slot','swept_through_slot','cycle_started_slot','snapshot_tip','more','search_mode','total','replay'])
+      for(const key of ['counted_through_slot','swept_through_slot','cycle_started_slot','snapshot_tip','more','search_mode','total','replay',
+        'recent','complete_through_slot','same_symbol_count','equal_order'])
         if(value[key]!==undefined)answer[key]=value[key];
       return answer;
     }catch(error){
@@ -486,10 +621,13 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       return null;
     }
   }
-  const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
+  const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);
+    return tokenRead(kind,query===null?null:base+query,{...request,cursor:Boolean(query)},{persist:query===''});};
+  // A route only an archive at launch-day level serves: null at once, without a read of its own, otherwise.
+  const stage4Read=(kind,path,request,options)=>stage4().then(ready=>ready?tokenRead(kind,path,request,options):null);
   return Object.freeze({network,
     readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
-    tokenRoutesAvailable,tokenRoutesKnown,archiveTip,learnArchiveTip,
+    tokenRoutesAvailable,tokenRoutesKnown,stage4,stage4Known,archiveTip,learnArchiveTip,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),
@@ -516,6 +654,13 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     tokenRecord:tokenId=>tokenIdArgument(tokenId)?tokenRead('token','/token/'+tokenId,{id:tokenId},{persist:true}):Promise.resolve(null),
     tokenMoves:(tokenId,cursor=null)=>tokenIdArgument(tokenId)?listed('token/moves','/token/'+tokenId+'/moves',cursor,{id:tokenId}):Promise.resolve(null),
     poolPrices:(poolId,cursor=null)=>tokenIdArgument(poolId)?listed('pool/prices','/pool/'+poolId+'/prices',cursor,{id:poolId}):Promise.resolve(null),
+    // A pool's trades, 25 a page, newest first: {data, next, coverage, replay, complete_through_slot, …} | {notReady} | null.
+    poolTrades:(poolId,cursor=null)=>{const query=tokenIdArgument(poolId)?cursorArgument(cursor):null;
+      return query===null?Promise.resolve(null):stage4Read('pool/trades','/pool/'+poolId+'/trades'+query,{id:poolId,cursor:Boolean(query)},{persist:query===''});},
+    // Every token whose symbol is the text, oldest first, 25 a page: {data, next, coverage, total} | {notReady} | null.
+    tokensBySymbol:(text,cursor=null)=>{const q=tokenSearchText(text,{loose:true}),query=cursorArgument(cursor);
+      if(q===null||query===null)return Promise.resolve(null);
+      return stage4Read('tokens/symbol','/tokens/symbol?'+new URLSearchParams({q})+(query?'&'+query.slice(1):''),{cursor:Boolean(query)},{persist:query===''});},
     addressTokens:(address,cursor=null)=>tokenAddress(address)?listed('address/tokens','/address/'+address+'/tokens',cursor,{id:address}):Promise.resolve(null),
     page:async(kind,cursor=null,address=null)=>{
       if(!['blocks','transactions','address'].includes(kind)||cursor!==null&&(typeof cursor!=='string'||cursor.length>1024||!/^[A-Za-z0-9_-]+$/.test(cursor)))throw new HistoryError('INVALID_REQUEST','Invalid history page.');
