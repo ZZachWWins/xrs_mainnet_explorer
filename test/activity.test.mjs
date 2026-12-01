@@ -419,8 +419,9 @@ test('a wallet with no transactions says so in words, and a validator is told wh
     const ui = view(address, archiveClient([]), liveApi([]));
     try {
       const tree = await ui.ready();
-      assert.match(summary(tree), /First activity No transactions yet/); assert.match(summary(tree), /Latest activity No transactions yet/);
-      assert.doesNotMatch(summary(tree), /None|—/);
+      // The heading says it in full; the facts say "None", so the page says "no transactions" only once.
+      assert.match(summary(tree), /First activity None/); assert.match(summary(tree), /Latest activity None/);
+      assert.doesNotMatch(summary(tree), /—/); assert.equal(text(tree).match(/no transactions/gi).length, 1);
       // Only a validator gets the sentence; nothing is said about where any other wallet's XRS came from.
       assert.equal(empty(tree), validator ? 'This wallet has no transactions ' + SENTENCE : 'This wallet has no transactions');
     } finally { ui.dispose(); }
@@ -430,7 +431,7 @@ test('a wallet with no transactions says so in words, and a validator is told wh
   const recent = view(WALLET, down, liveApi([]));
   try {
     const tree = await recent.ready();
-    assert.match(summary(tree), /First activity No recent transactions/); assert.doesNotMatch(summary(tree), /No transactions yet/);
+    assert.match(summary(tree), /First activity No recent transactions/); assert.doesNotMatch(summary(tree), /None/);
     assert.equal(empty(tree), 'No recent transactions ' + SENTENCE);
   } finally { recent.dispose(); }
   // A validator list that arrives after the page is drawn adds the sentence when it says it changed.

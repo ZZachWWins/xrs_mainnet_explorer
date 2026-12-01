@@ -785,7 +785,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       go:next=>setChoice(value=>({...value,index:Math.max(0,Math.min(next,filterPages-1))}))}):null;
     const fact=(label,value,note=null)=>h('div',null,h('dt',null,label),h('dd',null,value),note&&h('dd',{className:'activity-fact-note'},note));
     // A wallet with no transaction to its name says so in words, never with a dash that reads as missing data.
-    const nothing=result?.total===0?result.mode==='archive'?'No transactions yet':'No recent transactions':null;
+    // The heading below already says "This wallet has no transactions", so the facts say only "None" and the page says it once.
+    const nothing=result?.total===0?result.mode==='archive'?'None':'No recent transactions':null;
     const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:[nothing||'—',null];};
     const overview=summary&&result?h('dl',{className:'history-metrics activity-summary'},
       // The archive holds every transaction the wallet ever made, so its count is a lifetime count and says so.
