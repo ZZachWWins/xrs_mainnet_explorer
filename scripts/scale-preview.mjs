@@ -47,9 +47,7 @@ if (LOG) writeFileSync(LOG, '');
 const pad7 = i => String(i).padStart(7, '0');
 const json = text => new Response(text, {status: 200, headers: {'Content-Type': 'application/json'}});
 
-// The made-up Mainnet, built around the real node's own rows (read again once a minute). The
-// wallets seen in holder lists are kept from one build to the next, so their pages list their tokens.
-const learned = new Map();
+// The made-up Mainnet, built around the real node's own rows (read again once a minute).
 let world = null, worldAt = 0;
 async function registry() {
   if (world && Date.now() - worldAt < 60_000) return world;
@@ -58,7 +56,7 @@ async function registry() {
   }));
   if (!tokensText && world) return world;
   const rows = (text, key, field) => objects(text, key).map(row => ({id: JSON.parse(row)[field], text: row}));
-  world = createScaleWorld({tokens: N, pools: POOLS, ignoreLimit: IGNORE_LIMIT, learned, oddIds: process.env.SCALE_ODD_IDS !== 'off',
+  world = createScaleWorld({tokens: N, pools: POOLS, ignoreLimit: IGNORE_LIMIT, oddIds: process.env.SCALE_ODD_IDS !== 'off',
     realTokens: rows(tokensText, 'data', 'token_id'), realPools: rows(poolsText, 'pools', 'pool_id'), realContracts: rows(contractsText, 'contracts', 'contract_id')});
   worldAt = Date.now();
   return world;

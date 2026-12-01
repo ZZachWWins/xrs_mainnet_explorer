@@ -13,7 +13,8 @@
 // for, and no answer builds a list of every token:
 // - created slots: launch tokens 100,000-200,000 in ID order; the trouble tokens just after
 //   (newest first), except those whose IDs the archive keeps aside (odd_id), which are older;
-// - holders: the node's holder list; a token's moves are a mint to its first holder, a send to
+// - holders: the node's holder list (a launch token's holders have addresses that name the token,
+//   holderAddress, so a wallet's Tokens list needs no memory of earlier reads); a token's moves are a mint to its first holder, a send to
 //   each other holder, now and then a failed send and a burn, so mints minus burns equal the
 //   supply and each holder ends with the node's balance (the stand-in MVMNT keeps its node trap:
 //   three balances that add up to more than its supply);
@@ -61,6 +62,22 @@ export function address(seed) {
   return out.padStart(44, '2').slice(0, 44);
 }
 const signatureOf = seed => base58(createHash('sha512').update(seed).digest());
+/**
+ * Holder k of launch token i: the 32 bytes [1, i in 4 bytes, k in 2 bytes, 25 bytes of a hash], so a
+ * wallet page can tell from the address alone which launch token the wallet holds.
+ */
+export const holderAddress = (i, k) => base58(Buffer.concat([Buffer.from([1, (i >>> 24) & 255, (i >>> 16) & 255, (i >>> 8) & 255, i & 255, (k >> 8) & 255, k & 255]),
+  createHash('sha256').update(`holder:${i}:${k}`).digest().subarray(0, 25)]));
+// [i, k] of an address made by holderAddress, or null.
+function holderOf(text) {
+  if (typeof text !== 'string' || !ACCOUNT.test(text) || text[0] === '1') return null;
+  let n = 0n; for (const c of text) n = n * 58n + BigInt(B58.indexOf(c));
+  if (n >= 2n ** 256n) return null;
+  const raw = Buffer.from(n.toString(16).padStart(64, '0'), 'hex');
+  if (raw[0] !== 1) return null;
+  const i = raw.readUInt32BE(1), k = raw.readUInt16BE(5);
+  return holderAddress(i, k) === text ? [i, k] : null;
+}
 // Starts with "1" (a zero first byte), so it is the first of every holder list it is in.
 export const WHALE = base58(Buffer.concat([Buffer.from([0]), createHash('sha256').update('whale').digest().subarray(0, 31)]));
 export const MAKER_COUNT = 101;
@@ -174,12 +191,11 @@ function kept(limit) {
 
 /**
  * The made-up Mainnet. `realTokens`, `realPools` and `realContracts` are the real node's own rows
- * ({id, text}), kept beside the made-up ones; `learned` (a Map) carries the wallets seen in
- * holder answers from one registry to the next. `tailScan` is how many tokens one page of the
+ * ({id, text}), kept beside the made-up ones. `tailScan` is how many tokens one page of the
  * receiving-wallets order looks at in its tail (tokens no wallet has received) before it stops
  * and hands out a cursor to go on from there: 20,000, as the real archive's read_receivers.
  */
-export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], realPools = [], realContracts = [], ignoreLimit = false, learned = new Map(), oddIds = true, tailScan = TAIL_SCAN} = {}) {
+export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], realPools = [], realContracts = [], ignoreLimit = false, oddIds = true, tailScan = TAIL_SCAN} = {}) {
   const N = Math.max(0, Math.floor(Number(tokens) || 0));
   const POOLS = Math.max(0, Math.min(Math.floor(Number(pools) || 0), Math.ceil(N / 7)));
   const stats = {facts: 0};
@@ -274,7 +290,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
       if (t.id === 'lp_zmvmnt_764612') return ['h1', 'h2', 'h3'].map(address).sort();
       const count = holderCount(t); if (!count) return [];
       const whale = isWhaleToken(t);
-      const rest = Array.from({length: whale ? count - 1 : count}, (_, k) => address(t.id + ':' + (whale ? k + 1 : k))).sort();
+      const rest = Array.from({length: whale ? count - 1 : count}, (_, k) => t.kind === 'bulk' ? holderAddress(t.i, whale ? k + 1 : k) : address(t.id + ':' + (whale ? k + 1 : k))).sort();
       return whale ? [WHALE, ...rest] : rest;
     });
   }
@@ -315,21 +331,21 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     }
     return row;
   }
-  // Wallets of the trouble and real tokens, known from the start; launch-token holders are
-  // learned when a holder list or a moves page names them.
+  // The tokens a wallet holds: those of the trouble and real tokens, known from the start, and the
+  // one launch token its address names (holderAddress), if the node lists it as a holder of it.
   let fixedHolders = null;
   function walletTokens(wallet) {
     if (!fixedHolders) {
       fixedHolders = new Map();
       for (const t of [...specials, ...real]) if (TOKEN_ID.test(t.id)) for (const a of holders(t)) if (a !== WHALE) fixedHolders.set(a, [...(fixedHolders.get(a) || []), t.id]);
     }
-    return [...new Set([...(fixedHolders.get(wallet) || []), ...(learned.get(wallet) || [])])];
+    const out = [...(fixedHolders.get(wallet) || [])], named = holderOf(wallet);
+    if (named) {
+      const [i, k] = named, count = i < N ? bulkCount(i) : 0;
+      if (count && k < count && (k > 0 || !isWhaleToken({kind: 'bulk', i}))) out.push(tokenId(i));
+    }
+    return out;
   }
-  const learn = (wallet, id) => {
-    if (wallet === WHALE || !wallet) return;
-    const set = learned.get(wallet) || new Set(); set.add(id); learned.delete(wallet); learned.set(wallet, set);
-    if (learned.size > 200000) learned.delete(learned.keys().next().value);
-  };
   // ---- node answers ----
   const lists = (() => {
     const tokensList = layout([...real.map(t => ({id: t.id, text: t.text})), ...specials.map(f => ({id: f.id, text: tokenRow(f)}))],
@@ -374,7 +390,6 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     if (!t || t.kind === 'real') return empty;
     if (id === 'lp_zmvmnt_764612') {
       // The node's own Testnet answer for this token: three balances that add up to more than the supply.
-      holders(t).forEach(a => learn(a, id));
       return `{"holder_count":3,"holders":[{"address":"${address('h1')}","balance":90900000000000000},{"address":"${address('h2')}","balance":847003456447790863},` +
         `{"address":"${address('h3')}","balance":1000000000000000000}],"next_after":null,"success":true,"token_id":"${id}"}`;
     }
@@ -382,7 +397,6 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const asked = Number(query.get('limit') || 100), limit = Math.max(1, Math.min(100, Number.isFinite(asked) ? asked : 100));
     const from = query.has('after') ? all.findIndex(a => a > query.get('after')) : 0;
     const rows = from < 0 ? [] : all.slice(from, from + limit);
-    rows.forEach(a => learn(a, id));
     const more = from >= 0 && from + rows.length < all.length;
     const text = rows.map((a, k) => `{"address":"${a}","balance":${from + k === 0 ? each + t.supply - each * BigInt(count) : each}}`).join(',');
     return `{"holder_count":${count},"holders":[${text}],"next_after":${more ? JSON.stringify(rows.at(-1)) : 'null'},"success":true,"token_id":${JSON.stringify(id)}}`;
@@ -594,7 +608,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     }
     return {shown: ranked.slice(0, POOLS_SHOWN), count: Math.min(count, CAP)};
   }
-  return {N, POOLS, stats, lists, node, kindOf, realIds, token, launch, launchOf, pool, holders, moves, activity, holding, walletTokens, learn,
+  return {N, POOLS, stats, lists, node, kindOf, realIds, token, launch, launchOf, pool, holders, moves, activity, holding, walletTokens,
     events, newest, byMaker, makerCount, byReceivers, search, sameSymbolCount, poolsOf, receiversOf, bulkNewest, folds,
     tokenId, poolId, launchId, isWhaleToken, whaleCount: () => Math.min(CAP, countBelow(10, 2) + WHALE_SPECIALS.size)};
 }
@@ -790,7 +804,6 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
         const t = world.token(ident), list = t ? world.moves(t) : [];
         rows = [];
         for (let n = list.length - 1; n >= 0 && rows.length <= page; n--) if (list[n].slot <= tip.slot && below(list[n], before)) rows.push(moveOut(list[n]));
-        rows.forEach(row => { if (t) { world.learn(row.from_addr, t.id); world.learn(row.to_addr, t.id); } });
         extra = row => [row.slot, row.position, row.ix];
       } else if (kind === 'pool_prices') {
         const p = world.pool(ident), list = p ? world.events(p) : [];

@@ -366,3 +366,23 @@ test('the preview sends every archive path that is not a token route straight to
   assert.deepEqual(await (await ask('old', '/history/coverage')).json(), {real: true});
   assert.deepEqual(reads.real, ['/history/tokens/newest', '/history/coverage']);
 });
+
+test("any launch-token holder's wallet lists that token from the first request, as the node's holder list names it", async () => {
+  for (const i of [13, 22, 1003]) { // a plain launch token, one whose first holder is WHALE, another
+    // The holder list comes from one stand-in; the wallet is opened on a fresh one that has read
+    // nothing before, as after a restart of the preview.
+    const node = createScaleWorld({tokens: 5000, pools: 300, realTokens: REAL_TOKENS, realPools: REAL_POOLS, realContracts: REAL_CONTRACTS});
+    const {client} = stack();
+    const id = node.tokenId(i), holders = nodeHolders(node, id);
+    assert.ok(holders.size > 1, id);
+    for (const wallet of [...holders.keys()].filter(a => a !== WHALE).slice(0, 2)) {
+      const page = await client.addressTokens(wallet); answerShape(page);
+      assert.equal(page.total, 1, wallet); assert.deepEqual(ids(page), [id]);
+      assert.equal(page.data[0].received_moves, 1);
+    }
+  }
+  // An address that is not a holder lists nothing, even when it looks like one.
+  const {world, archive} = stack();
+  const stranger = archive.answer(`/history/address/${world.holders(world.token(world.tokenId(12)))[0].slice(0, -1)}2/tokens`, envelope()).body;
+  assert.equal(stranger.total, 0);
+});
