@@ -1435,7 +1435,7 @@ test('an archive that says it has token routes only after the node\'s list is dr
   chosen.unmount();
 });
 
-const GOOD = {token_id: 'good_tok', name: 'Good', symbol: 'GOOD', decimals: 0, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, mint_policy: 'Standard', created_slot: 5};
+const GOOD = {token_id: 'good_tok', name: 'Good', symbol: 'GOOD', decimals: 0, current_supply: '1000', max_supply: '2000', mint_authority: OTHER, mint_policy: 'Standard', created_slot: 5};
 const goodPool = (id, other, a, b) => ({pool_id: id, token_a: 'good_tok', token_b: other, reserve_a: a, reserve_b: b, fee_bps: 30, is_active: true});
 const goodHolders = {good_tok: {rows: Array.from({length: 12}, (_, index) => ({address: 'w' + index + 'x'.repeat(40), balance: index < 2 ? '200' : '30'})), next: null, total: 12, complete: true}};
 const goodRecord = (pools, extra = {}) => envelope({data: {token: archiveRow(GOOD), pools: pools.map(pool => ({...pool, quote_token: null, read_at_slot: TIP - 2})),
@@ -1460,6 +1460,9 @@ test('a pool the archive lists that was not read live is named but never priced 
   assert.equal(made.api.count('poolState'), 1, 'the one read of it found nothing');
   assert.doesNotMatch(words(all(made.tree, cls('market-price'))[0] ?? ''), /1 GOOD =/);
   assert.equal(all(made.tree, node => node.type === 'fiat').length, 0);
+  // A pool that could price it was not read now: the list of what prices it is not whole, so no "not traded" claim.
+  assert.equal(all(made.tree, cls('market-fact')).map(words).find(fact => fact.startsWith('Price')), 'PriceNo price found.');
+  assert.doesNotMatch(words(made.tree), /not traded in a pool/);
   made.unmount();
 });
 
@@ -1475,6 +1478,18 @@ test('"In pools" and the largest 10 wallets need every listed pool read live; on
     else assert.match(words(tree), /In pools: 30% of the total supply\..*Largest 10 wallets: 64% of the total supply\. In pools: 30%\./);
     unmount();
   }
+  // Every listed pool read live, but the archive counts one more pool than it lists: the share would leave it out.
+  let made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders, pools: [pools[0]], states}),
+    history: fakeHistory({answers: {tokenRecord: goodRecord(pools, {pool_count: pools.length + 1})}})});
+  assert.doesNotMatch(words(made.tree), /In pools:|Largest 10 wallets/);
+  made.unmount();
+  // Every pool read live, but the holders add up to more than exists: neither line.
+  const over = {good_tok: {rows: Array.from({length: 12}, (_, index) => ({address: 'w' + index + 'x'.repeat(40), balance: '200'})), next: null, total: 12, complete: true}};
+  made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: over, pools: [pools[0]], states}),
+    history: fakeHistory({answers: {tokenRecord: goodRecord(pools)}})});
+  assert.match(words(made.tree), /adds up to more than exists/);
+  assert.doesNotMatch(words(made.tree), /In pools:|Largest 10 wallets/);
+  made.unmount();
 });
 
 test('"Lifetime issued" is shown only when what the archive saw issued, less what it saw burned, reaches the supply now', async () => {
@@ -2320,4 +2335,62 @@ test('a token\'s movements are asked beside its record, not after the node\'s re
   made.render(); await flush(); made.render(); await flush();
   assert.deepEqual(history.asked().map(call => call[0]).sort(), ['tokenMoves', 'tokenRecord']);
   made.unmount();
+});
+
+// ---- The rules a token page's figures rest on ----------------------------------------------------
+
+test('the Tokens list says it could not be loaded when the node\'s read fails and the archive cannot answer, never "No tokens yet"', async () => {
+  const failing = () => fakeApi({overrides: {page: async () => { throw Object.assign(new Error('The network could not be reached.'), {retryable: true}); }}});
+  for (const history of [fakeHistory({open: false}), fakeHistory({answers: {tokensByReceivers: null}})]) {
+    forgetTrails();
+    const {tree, unmount} = await settle('tokens', {api: failing(), history});
+    const section = words(all(tree, cls('market-all'))[0]);
+    assert.match(section, /Tokens could not be loaded/);
+    assert.doesNotMatch(section, /No tokens yet/);
+    unmount();
+  }
+});
+
+test('a token page reads at most 3 of the archive\'s pools live, however many could price it', async () => {
+  const pools = Array.from({length: 6}, (_, index) => goodPool('gq_' + index, 'xrs_native', String(10 + index), '5000000000000'));
+  const api = fakeApi({extra: [GOOD], holders: goodHolders});
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: goodRecord(pools)}})});
+  assert.equal(api.count('poolState'), 3);
+  assert.equal(all(all(tree, node => node.type === 'table' && cls('market-pool-table')(node))[0], node => node.type === 'tr').length, 7, 'all six are named');
+  unmount();
+});
+
+test('"Largest 10 wallets" needs a holder list with no page after it', async () => {
+  const pool = goodPool('good_pool', 'xrs_native', '300', '5000000000000');
+  const holders = {good_tok: {...goodHolders.good_tok, next: 'w11' + 'x'.repeat(40), complete: false}};
+  const api = fakeApi({extra: [GOOD], holders, pools: [pool]});
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: goodRecord([pool])}})});
+  assert.match(words(tree), /In pools: 30% of the total supply\./);
+  assert.doesNotMatch(words(tree), /Largest 10 wallets/);
+  unmount();
+});
+
+test('a maker link whose text is not a wallet address opens All tokens; Testnet has no maker\'s list and shows its own', async () => {
+  assert.equal(tokensQuery('?maker=not-an-address').maker, null);
+  assert.equal(tokensQuery('?maker=' + CREATOR).maker, CREATOR);
+  forgetTrails();
+  let made = await settle('tokens', {history: fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}}), search: '?maker=not-an-address'});
+  assert.ok(all(made.tree, node => node.type === 'h2').map(words).includes('All tokens'));
+  assert.doesNotMatch(words(made.tree), /Tokens made by wallet/);
+  made.unmount();
+  made = await settle('tokens', {network: 'testnet', api: fakeApi({network: 'testnet'}), search: '?maker=' + CREATOR});
+  assert.ok(all(made.tree, node => node.type === 'h2').map(words).includes('All tokens'));
+  assert.doesNotMatch(words(made.tree), /This list is not available right now|Tokens made by wallet/);
+  assert.ok(all(tokenTables(made.tree).at(-1), node => node.type === 'tr').length > 1);
+  made.unmount();
+});
+
+test('an archive search row is measured against the archive\'s tip: one read long ago keeps its figures but not the mark', async () => {
+  for (const [readAt, mark] of [[TIP - 2, 'Made by the Xeris network'], [TIP - 5000, '']]) {
+    forgetTrails();
+    const history = fakeHistory({answers: {tokenSearch: envelope({data: [archiveRow(NETWORK[0], {read_at_slot: readAt})], cycle_started_slot: TIP})}});
+    const {tree, unmount} = await settle('tokens', {history, search: '?q=Xeris%20USD'});
+    assert.equal(listColumn(tree, 'xeris_usdc'), mark, String(readAt));
+    unmount();
+  }
 });
