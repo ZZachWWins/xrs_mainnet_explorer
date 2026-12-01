@@ -1508,8 +1508,10 @@ export function createTokenViews(React, tools = {}) {
     const words = others > 1000 ? `Other tokens with this symbol: more than ${count(1000)}` : `Other tokens with this symbol: ${count(others)}`;
     const folded = fold(clean(token.symbol, SYMBOL_MAX));
     const listedOne = attempt(() => trust.listed(network), []).find(entry => entry.token_id !== id && fold(clean(entry.symbol, SYMBOL_MAX)) === folded);
-    // With the archive's launch-day lists, every token with the symbol, oldest first; otherwise the search for it.
-    const listed = symbolList ? attempt(() => searchText(who.symbol)) : null;
+    // With the archive's launch-day lists, every token with the symbol, oldest first; otherwise the search for it. The
+    // list matches on the folded symbol, so a symbol the search text refuses (a dot, a space, an emoji) is sent folded:
+    // the readable symbol where it can be, the folded one where it cannot.
+    const listed = symbolList ? attempt(() => searchText(who.symbol)) ?? attempt(() => searchText(folded)) : null;
     return [note([link(listed ? '/tokens?symbol=' + enc(listed) : '/tokens?q=' + enc(who.symbol), words, {className: 'market-sentence-link'}), hint('token-id')], 'same'),
       countedUpTo(countedTo, 'same-counted'),
       listedOne ? note(translated('The one on the Xeris list is {id}.', {id: listedLink(listedOne.token_id)}), 'same-listed') : null];

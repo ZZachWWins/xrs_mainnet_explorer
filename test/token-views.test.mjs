@@ -2846,6 +2846,19 @@ test('the shared-symbol line on a token\'s page leads to every token with the sy
   }
 });
 
+test('the shared-symbol line leads to every token with a symbol the search cannot take, by its folded form', async () => {
+  // A dot, a space or an emoji in a symbol is refused by the search text; the archive matches on the folded symbol.
+  for (const [symbol, fourth, to] of [['PEPE.AI', true, '/tokens?symbol=pepeai'], ['X.COM', true, '/tokens?symbol=xcom'], ['PEPE 2.0', true, '/tokens?symbol=pepe2o'],
+    ['DOGE🚀', true, '/tokens?symbol=doge'], ['MVMNT', true, '/tokens?symbol=MVMNT'], ['PEPE.AI', false, '/tokens?q=PEPE.AI']]) {
+    const token = {...MVMNT, symbol};
+    const history = fakeHistory({fourth, answers: {tokenRecord: mvmntRecord({token: archiveRow(token), same_symbol_count: 40})}});
+    const api = fakeApi({extra: [token], launches: {mvmnt_764612: MVMNT_LAUNCH}, states: {lp_mvmnt_764612_xrs_pool: MVMNT_POOL}});
+    const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api, history, PoolChart: () => null});
+    assert.deepEqual(links(tree).filter(item => item.text === 'Other tokens with this symbol: 40').map(item => item.to), [to], symbol + ' ' + fourth);
+    unmount();
+  }
+});
+
 const tooLarge = () => Object.assign(new Error('too large'), {code: 'TOO_LARGE_REGISTRY'});
 test('the whole Xeris list says how a token comes onto it, once, under its heading, in every state; nowhere else', async () => {
   const LEDE = 'The Xeris team adds each token by hand, after checking its ID against what its maker published.';
