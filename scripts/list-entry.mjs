@@ -9,13 +9,14 @@
 // given. The line it prints is then checked by build.py's own checker, with the line added to the real
 // file, so a line it prints is one the build accepts. Every line it prints holds only printable ASCII:
 // chain text is written as JSON, with every other character as \uXXXX, so a name cannot drive or
-// reorder the terminal. Exit codes: 0 the line is printed, 1 refused, 2 the network could not be read.
+// reorder the terminal. Exit codes: 0 the line is printed, 1 refused (also when the site refuses the
+// read itself, as a site older than this script does), 2 the network could not be read.
 // English only, and never part of the published site.
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {justBelow} from '../src/token-ids.mjs';
+import {justBelow, sortsBefore} from '../src/token-ids.mjs';
 import {SITE_ORIGIN} from '../src/link-preview.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,6 +27,8 @@ const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1):[1-9]\d{0,4}$/;
 /** How long one read may take, in ms. */
 export const READ_LIMIT_MS = 20000;
 const UNREACHABLE = 'The network could not be reached. Nothing was checked.';
+/** How many rows the exact read takes past IDs that sit between its cursor and the token (explorer-api.mjs's EXACT_SCAN). */
+export const EXACT_SCAN = 100;
 
 /** True for 32 bytes written in base58 (build.py's is_wallet_address). */
 export function isWalletAddress(text) {
@@ -58,6 +61,11 @@ function argumentProblem({network, id, maker, date, origin}) {
 }
 
 class Unreachable extends Error {}
+/** The site answered a read with a refusal of its own (a 4xx other than 404 or 429): no network read was made. */
+class SiteRefused extends Error {
+  constructor(status) { super(`HTTP ${status}`); this.status = status; }
+}
+const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * Checks one token and builds its line for the Xeris list.
@@ -76,9 +84,12 @@ export async function listEntry({network, id, maker, date, origin = SITE_ORIGIN,
     try {
       response = await fetch(`${origin}/networks/${network}${path}`, {cache: 'no-store', signal: AbortSignal.timeout(READ_LIMIT_MS)});
       if (missingIsNull && response.status === 404) return null;
+      const status = Number(response.status);
+      if (status >= 400 && status < 500 && status !== 404 && status !== 429) throw new SiteRefused(status);
       if (!response.ok) throw new Unreachable();
       body = await response.json();
-    } catch {
+    } catch (cause) {
+      if (cause instanceof SiteRefused) throw cause;
       throw new Unreachable();
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Unreachable();
@@ -90,10 +101,31 @@ export async function listEntry({network, id, maker, date, origin = SITE_ORIGIN,
     const answer = await read(network === 'testnet' ? `/v2/tokens?token_id=${encodeURIComponent(id)}`
       : `/v2/tokens?limit=1&after=${encodeURIComponent(justBelow(id))}`);
     if (!Array.isArray(answer.data)) throw new Unreachable();
-    const row = network === 'testnet' ? answer.data.find(entry => entry?.token_id === id) : answer.data[0];
-    if (!row || typeof row !== 'object' || row.token_id !== id) {
-      return refused(`No token with the ID "${id}" on ${network}.`, 'If it was made in the last minute, try again in 30 seconds.');
+    const missing = () => refused(`No token with the ID "${id}" on ${network}.`, 'If it was made in the last minute, try again in 30 seconds.');
+    let row;
+    if (network === 'testnet') {
+      row = answer.data.find(entry => entry?.token_id === id);
+      if (!row) return missing();
+    } else {
+      // As the site's exact read: the first row after the cursor just below the ID is the token, or it does not exist.
+      if (!answer.data.length) return missing();
+      row = answer.data[0];
+      if (!plainObject(row) || typeof row.token_id !== 'string') throw new Unreachable();
+      if (row.token_id !== id) {
+        // A first row that sorts before the ID sits in the room the cursor leaves: the token may still follow it, so
+        // one page of rows is read before the token is called missing.
+        if (!sortsBefore(row.token_id, id)) return missing();
+        const wide = await read(`/v2/tokens?limit=${EXACT_SCAN}&after=${encodeURIComponent(justBelow(id))}`);
+        if (!Array.isArray(wide.data) || !wide.data.every(entry => plainObject(entry) && typeof entry.token_id === 'string')) throw new Unreachable();
+        row = wide.data.find(entry => entry.token_id === id);
+        if (!row) {
+          // A row past the ID proves it absent, and so does a short page when the node says nothing follows.
+          if (wide.data.some(entry => !sortsBefore(entry.token_id, id)) || wide.data.length < EXACT_SCAN && wide.next_after == null) return missing();
+          return refused(`The network lists more than ${EXACT_SCAN} IDs just below ${id}, so it could not be read exactly. Check this token by hand.`);
+        }
+      }
     }
+    if (!plainObject(row)) throw new Unreachable();
     const {symbol, name, decimals, mint_authority: authority} = row;
     if (typeof symbol !== 'string' || typeof name !== 'string' || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) {
       return refused(`The network's answer for ${id} has no readable symbol, name or decimals. Check this token by hand.`);
@@ -149,6 +181,10 @@ export async function listEntry({network, id, maker, date, origin = SITE_ORIGIN,
     ].map(ascii)};
   } catch (cause) {
     if (cause instanceof Unreachable) return {status: 'unreachable', lines: [UNREACHABLE]};
+    if (cause instanceof SiteRefused) {
+      return refused(`The site at ${origin} refused the read (answer ${cause.status}); it may be older than this script. Deploy main first.`,
+        'Nothing was checked.');
+    }
     throw cause;
   }
 }

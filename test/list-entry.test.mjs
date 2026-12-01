@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {listEntry, main, buildCheck, isWalletAddress, READ_LIMIT_MS} from '../scripts/list-entry.mjs';
+import {listEntry, main, buildCheck, isWalletAddress, READ_LIMIT_MS, EXACT_SCAN} from '../scripts/list-entry.mjs';
 import {justBelow} from '../src/token-ids.mjs';
 
 const ORIGIN = 'https://explorer.xerisweb.com';
@@ -205,4 +205,53 @@ test('the command line prints the lines and exits 0, 1 or 2', async () => {
   const none = standIn({});
   assert.equal(await main(['mainnet', 'lp_vg_7e6d59', '--maker', MAKER], {print, env: {SITE_ORIGIN: 'https://evil.example'}, fetch: none.fetch}), 1);
   assert.equal(none.reads.length, 0);
+});
+
+test('a first row in the room just below the ID: one page of rows is read before the token is called missing', async () => {
+  const id = 'lp_vg_7e6d59';
+  const gap = 'lp_vg_7e6d58' + '\u{10FFFF}'.repeat(40);
+  const widePath = `/v2/tokens?limit=${EXACT_SCAN}&after=${encodeURIComponent(justBelow(id))}`;
+  // The token follows the row in the gap: it is found, in two reads.
+  const found = standIn({[tokenPath(id)]: {data: [tokenRow({token_id: gap})]}, [widePath]: {data: [tokenRow({token_id: gap}), tokenRow({mint_authority: MAKER})]}});
+  const ok = await listEntry(ask({fetch: found.fetch}));
+  assert.equal(ok.status, 'ok');
+  assert.equal(ok.entry.token_id, id);
+  assert.equal(found.reads.length, 2);
+  // A row past the ID, or a short page with nothing after it, proves it absent.
+  for (const wide of [{data: [tokenRow({token_id: gap}), tokenRow({token_id: 'lp_vg_7e6d5a'})], next_after: 'x'}, {data: [tokenRow({token_id: gap})], next_after: null}]) {
+    const {fetch} = standIn({[tokenPath(id)]: {data: [tokenRow({token_id: gap})]}, [widePath]: wide});
+    assert.deepEqual((await listEntry(ask({fetch}))).lines, ['No token with the ID "lp_vg_7e6d59" on mainnet.', 'If it was made in the last minute, try again in 30 seconds.']);
+  }
+  // A full page of rows in the gap that goes on: never "no such token", which trying again would not change.
+  const wall = Array.from({length: EXACT_SCAN}, (_, i) => tokenRow({token_id: gap + String(i).padStart(3, '0')}));
+  const {fetch} = standIn({[tokenPath(id)]: {data: [tokenRow({token_id: gap})]}, [widePath]: {data: wall, next_after: wall.at(-1).token_id}});
+  const result = await listEntry(ask({fetch, check: () => assert.fail('nothing is checked')}));
+  assert.equal(result.status, 'refused');
+  assert.match(result.lines.at(-1), /Check this token by hand\.$/);
+  assert.doesNotMatch(result.lines.join(' '), /No token with the ID|try again/);
+  // A first row that sorts after the ID is the only read.
+  const after = standIn({[tokenPath(id)]: {data: [tokenRow({token_id: 'lp_vg_7e6d5a'})]}});
+  assert.equal((await listEntry(ask({fetch: after.fetch}))).status, 'refused');
+  assert.equal(after.reads.length, 1);
+});
+
+test('a site that refuses the read itself (an older build) is told apart from a network that cannot be reached', async () => {
+  for (const status of [400, 403, 405, 414]) {
+    const {fetch} = standIn({[tokenPath('lp_vg_7e6d59')]: json({error: 'Unsupported read-only explorer request'}, status)});
+    const result = await listEntry(ask({fetch, check: () => assert.fail('nothing is checked')}));
+    assert.equal(result.status, 'refused');
+    assert.deepEqual(result.lines, [`The site at ${ORIGIN} refused the read (answer ${status}); it may be older than this script. Deploy main first.`, 'Nothing was checked.']);
+  }
+  // The launch contract's read is held to the same rule.
+  const {fetch} = standIn({[tokenPath('lp_vg_7e6d59')]: {data: [tokenRow()]}, '/v2/contract/vg_7e6d59': json({error: 'no'}, 400)});
+  assert.match((await listEntry(ask({fetch}))).lines[0], /refused the read \(answer 400\)/);
+  // A busy site (429) or a missing route (404) is still "could not be reached", exit 2.
+  for (const status of [404, 429]) {
+    const busy = standIn({[tokenPath('lp_vg_7e6d59')]: json({error: 'busy'}, status)});
+    assert.equal((await listEntry(ask({fetch: busy.fetch}))).status, 'unreachable');
+  }
+  const printed = [];
+  const old = standIn(() => json({error: 'Unsupported read-only explorer request'}, 400));
+  assert.equal(await main(['mainnet', 'xrs_native', '--maker', MAKER], {print: line => printed.push(line), env: {}, fetch: old.fetch}), 1);
+  assert.match(printed[0], /Deploy main first\.$/);
 });
