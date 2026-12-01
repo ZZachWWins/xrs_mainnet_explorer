@@ -228,10 +228,143 @@ test('symbols are read once per token for the whole visit, a few at a time, neve
   assert.deepEqual([...(await reader.read(['gone', 'a'])).keys()], ['a'], 'a failed read leaves the amount in raw units and never rejects');
   assert.deepEqual(asked.at(-1), ['gone', 'node']);
   assert.equal(reader.known('a').symbol, 'A'); assert.equal(reader.known('zzz'), null);
-  // The archive's one-read route plugs in at one seam; until it is wired the node answers.
+  // The archive's one-read route plugs in at one seam; a history client without its gate gives none, and the node answers.
   assert.equal(archiveMetaRoute({tokenMeta: async () => ({data: []})}), null);
+  assert.equal(archiveMetaRoute(null), null);
   const withArchive = createTokenMetaReader(api, {archive: async ids => ({data: ids.map(id => meta(id, 'X'))})});
   fail = false; await withArchive.read(['q']);
   assert.deepEqual(asked.at(-1), ['q', 'archive']);
   assert.deepEqual([...(await createTokenMetaReader(null).read(['a'])).keys()], [], 'no API, no reads');
+});
+
+// ---- Stage 3: the archive names every token on a page in one read ----
+
+// A history client in miniature: its gate, its meta method, and every call it was given.
+function fakeHistory({available = true, answer = ids => ({data: ids.map(id => ({...meta(id, id.toUpperCase()), read_at_slot: 900}))}), delayMs = 0} = {}) {
+  const calls = [];
+  return {calls, client: {
+    async tokenRoutesAvailable() { calls.push('gate'); return typeof available === 'function' ? available() : available; },
+    async tokenMeta(ids) {
+      calls.push(['meta', ...ids]);
+      if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
+      return typeof answer === 'function' ? answer(ids) : answer;
+    }}};
+}
+const metaCalls = calls => calls.filter(call => Array.isArray(call)).length;
+
+test('the archive seam asks only once the archive serves token routes, 25 IDs a read, and gives the node back every other case', async () => {
+  // Not redeployed yet (or Testnet): the gate says no, so the meta route is never asked.
+  const old = fakeHistory({available: false});
+  assert.equal(await archiveMetaRoute(old.client)(['a', 'b']), null);
+  assert.deepEqual(old.calls, ['gate']);
+  // Ready: one read of the IDs asked for (at most 25, distinct, well formed); rows for other tokens are dropped.
+  const ready = fakeHistory({answer: ids => ({data: [...ids.map(id => ({...meta(id, 'S' + id), read_at_slot: 900})), meta('stranger', 'X'), {token_id: 't1', decimals: 40}]})});
+  const ids = Array.from({length: 30}, (_, i) => 't' + i);
+  const answer = await archiveMetaRoute(ready.client)([...ids, 't0', 'bad id']);
+  assert.deepEqual(ready.calls, ['gate', ['meta', ...ids.slice(0, 25)]]);
+  assert.deepEqual(answer.data.map(row => row.token_id), ids.slice(0, 25));
+  assert.equal(answer.data[0].read_at_slot, 900, 'the archive read slot is kept, so no mark is given from it without a tip slot');
+  assert.equal(await archiveMetaRoute(ready.client)([]), null);
+  assert.equal(ready.calls.length, 2, 'nothing asked for no IDs');
+  // A failure, a malformed answer, or no answer at all: the node answers instead.
+  for (const bad of [null, {data: 'x'}, () => { throw new Error('down'); }])
+    assert.equal(await archiveMetaRoute(fakeHistory({answer: bad}).client)(['a']), null);
+  assert.equal(await archiveMetaRoute(fakeHistory({available: () => { throw new Error('down'); }}).client)(['a']), null);
+  // An archive slower than the wait is not waited for.
+  const slow = fakeHistory({delayMs: 200});
+  assert.equal(await archiveMetaRoute(slow.client, {waitMs: 20})(['a']), null);
+});
+
+test('while the archive is still counting its token tables, the meta route is left alone for a minute', async () => {
+  let clock = 1000;
+  const counting = fakeHistory({answer: {notReady: {through: 5, tip: 9}}});
+  const route = archiveMetaRoute(counting.client, {now: () => clock});
+  assert.equal(await route(['a']), null);
+  assert.equal(metaCalls(counting.calls), 1);
+  // Another seam over the same client (another page of the visit) knows it too.
+  assert.equal(await archiveMetaRoute(counting.client, {now: () => clock})(['b']), null);
+  clock += 59_000; assert.equal(await route(['c']), null);
+  assert.equal(metaCalls(counting.calls), 1, 'no read while it is being counted');
+  clock += 2000; await route(['d']);
+  assert.equal(metaCalls(counting.calls), 2, 'asked again after the minute');
+});
+
+// The made-up Mainnet of scripts/scale-preview.mjs: its node answers and its archive behind the real history Function,
+// with the real browser client and the real explorer API in front, wired as src/bootstrap.mjs wires them.
+const AUTHORITY = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL';
+const REAL_TOKENS = [
+  {id: 'xeris_usdc', text: `{"created_slot":0,"current_supply":35101886,"decimals":6,"max_supply":1000000000000000,"mint_authority":"${AUTHORITY}","mint_policy":"Standard","name":"Xeris USD Coin","rwa_metadata":null,"symbol":"xUSDC","token_id":"xeris_usdc"}`},
+  {id: 'xrs_native', text: `{"created_slot":0,"current_supply":2466055293455,"decimals":9,"max_supply":700000000000000000,"mint_authority":"${AUTHORITY}","mint_policy":"Standard","name":"Wrapped XRS","rwa_metadata":null,"symbol":"wXRS","token_id":"xrs_native"}`},
+];
+async function scaleStack(state) {
+  const {CHAIN, archiveResponse, createScaleArchive, createScaleWorld} = await import('../scripts/scale-archive.mjs');
+  const {createHistoryFunction} = await import('../netlify/functions/history.mjs');
+  const {createHistoryClient} = await import('../src/history-client.mjs');
+  const {createExplorerAPI} = await import('../src/explorer-api.mjs');
+  const {NETWORKS} = await import('../src/network.mjs');
+  const NOW = 1796100000000, TIP = {slot: 212901, hash: 'c'.repeat(64)};
+  const world = createScaleWorld({tokens: 5000, pools: 300, realTokens: REAL_TOKENS});
+  const archive = createScaleArchive(world, {state});
+  const envelope = () => {
+    const coverage = {chain_id: CHAIN, indexed_from: 1, tip: {...TIP}, counts: {blocks: TIP.slot, transactions: 158}, gaps: [], list_page_size: 100,
+      block_shard_size: 1000, revision: 0, stale: false, verified_at_ms: NOW - 5000};
+    return {generation: 'a'.repeat(64), coverage, data: coverage};
+  };
+  const headers = {'content-type': 'application/json', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': CHAIN};
+  const archiveAsked = [], nodeAsked = [];
+  const handle = createHistoryFunction({adapter: {readCurrent: async () => null, readGeneration: async () => null, readJSON: async () => null},
+    clock: () => NOW, edgeCache: false, fetchImpl: async url => {
+      const path = String(url).slice('https://mainnetrpc.xerisweb.com'.length); archiveAsked.push(path);
+      if (path === '/history/coverage') return archiveResponse({status: 200, body: archive.coverage(envelope()), headers});
+      const answer = state === 'old' ? null : archive.answer(path, envelope());
+      return answer ? archiveResponse(answer) : new Response(JSON.stringify({error: 'Unknown history endpoint'}), {status: 404, headers});
+    }});
+  const history = createHistoryClient('mainnet', {cacheStorage: null, fetchImpl: path => handle(new Request('https://explorer.example' + path))});
+  const node = (body, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body),
+    {status, headers: {'content-type': 'application/json', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': NETWORKS.mainnet.chainId}});
+  const api = createExplorerAPI('mainnet', {cacheStorage: null, archiveMeta: archiveMetaRoute(history), fetchImpl: async url => {
+    const path = String(url).slice('/networks/mainnet'.length);
+    if (path === '/identity/checkpoint') return node({success: true, data: {slot: 27201, hash: NETWORKS.mainnet.checkpointHash}});
+    nodeAsked.push(path);
+    const target = new URL(path, 'https://node.invalid'), text = world.node(decodeURIComponent(target.pathname), target.searchParams);
+    return text === null ? node({success: false, error: 'Not found'}, 404) : node(text);
+  }});
+  return {history, api, archiveAsked, nodeAsked};
+}
+
+test('a page of 25 token rows is named by one archive read when the archive is ready, and by the node exactly as before when it is not', async () => {
+  for (const state of ['ready', 'counting', 'old']) {
+    const stack = await scaleStack(state);
+    // The page's tokens: 24 launch tokens of the made-up registry and the network's own xUSDC.
+    const first = await stack.api.page('tokens', {limit: 25, after: 'lp_n0001000'});
+    stack.nodeAsked.length = 0;
+    const ids = [...first.rows.slice(0, 24).map(row => row.token_id), 'xeris_usdc'];
+    assert.equal(new Set(ids).size, 25);
+    const reader = createTokenMetaReader(stack.api, {archive: archiveMetaRoute(stack.history)});
+    const named = await reader.read(ids);
+    assert.deepEqual([...named.keys()].sort(), [...ids].sort(), state + ': every token is named');
+    for (const id of ids) assert.equal(named.get(id).symbol, first.rows.find(row => row.token_id === id)?.symbol ?? 'xUSDC', state);
+    const metaReads = stack.archiveAsked.filter(path => path.startsWith('/history/tokens/meta'));
+    const exactReads = stack.nodeAsked.filter(path => path.startsWith('/v2/tokens'));
+    if (state === 'ready') {
+      assert.equal(metaReads.length, 1, 'one archive read names the whole page');
+      assert.deepEqual(exactReads, [], 'and the node is not asked');
+      // The archive's copy carries its read slot: no Xeris-list mark from it without the tip, even with the right authority.
+      const usdc = named.get('xeris_usdc');
+      assert.equal(Number.isSafeInteger(usdc.read_at_slot), true);
+      const list = createVerifiedTokens();
+      assert.equal(list.markOf({...usdc, mint_authority: AUTHORITY}, 'mainnet'), null);
+      assert.equal(list.markOf({...usdc, mint_authority: AUTHORITY}, 'mainnet', {tipSlot: usdc.read_at_slot + 1}), 'network');
+    } else {
+      // Counting: asked once and told to wait; before the redeploy: never asked. Either way the node names each token, as before.
+      assert.equal(metaReads.length, state === 'counting' ? 1 : 0, state);
+      assert.ok(exactReads.length >= 25 && exactReads.length <= 50, `${state}: ${exactReads.length} exact reads`);
+      assert.ok(exactReads.every(path => /^\/v2\/tokens\?limit=\d+&after=/.test(path)), state);
+      // The next page of the visit does not ask the archive again.
+      const more = (await stack.api.page('tokens', {limit: 5, after: 'lp_n0004000'})).rows.map(row => row.token_id);
+      await reader.read(more);
+      assert.equal(stack.archiveAsked.filter(path => path.startsWith('/history/tokens/meta')).length, metaReads.length, state);
+    }
+    assert.ok(stack.archiveAsked.filter(path => path === '/history/coverage').length <= 1, state + ': coverage is read once');
+  }
 });

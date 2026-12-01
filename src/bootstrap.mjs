@@ -7,6 +7,8 @@ const BUNDLE_DEADLINE_MS = 30_000;
 // The bundle waits at most this long for the optional layer; a later module still
 // upgrades the views (see experience.mjs).
 const EXPERIENCE_WAIT_MS = 300, LANGUAGE_WAIT_MS = 1500;
+// A page waits at most this long for the archive to say whether it names tokens, then asks the node.
+const ARCHIVE_META_WAIT_MS = 2500;
 // The network buttons work before any other module has loaded, so the two names
 // are known here too (network.mjs holds their details).
 const NETWORK_NAMES = Object.freeze(['mainnet', 'testnet']);
@@ -279,7 +281,23 @@ if (network) {
     else if (notice.dataset.transient === 'true') { notice.hidden = true; notice.replaceChildren(); delete notice.dataset.transient; }
   };
   const io = {...(fetchImpl ? {fetchImpl} : {}), ...(storage !== undefined ? {cacheStorage: storage} : {})};
-  const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context});
+  const historyClient = createHistoryClient(network, io);
+  // Every page's api.tokenMeta() asks the archive first: one read names every token on a page (src/token-amounts.mjs
+  // archiveMetaRoute). It is asked only once it has said it serves token routes; until then, on Testnet, and whenever it
+  // cannot answer in time, the node answers exactly as before. The module holding the seam loads only after that answer,
+  // so nothing at start-up waits for it and a page before the archive's redeploy loads nothing new.
+  let metaRoute = null;
+  const archiveMeta = async ids => {
+    if (network !== 'mainnet') return null;
+    try {
+      if (await withDeadline(Promise.resolve().then(() => historyClient.tokenRoutesAvailable()), ARCHIVE_META_WAIT_MS, timers) !== true) return null;
+      const route = await (metaRoute ??= withDeadline(Promise.resolve().then(() => importModule('./token-amounts.mjs')), ARCHIVE_META_WAIT_MS, timers)
+        .then(module => module.archiveMetaRoute(historyClient, {setTimer: setTimeout, clearTimer: clearTimeout}))
+        .catch(error => { metaRoute = null; throw error; }));
+      return typeof route === 'function' ? await route(ids) : null;
+    } catch { return null; }
+  };
+  const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context, archiveMeta});
   window.XerisExplorerAPI = api;
   window.XerisExplorerFormat = rawUnits;
   // A whole number in the reader's writing once the number writer is there; English grouping until then.
@@ -287,7 +305,6 @@ if (network) {
   window.XerisExplorerUSD = compactUSD;
   window.XerisExplorerViews = views;
   window.XerisExplorerNavigation = (...args) => createNavigation(...args, {network});
-  const historyClient = createHistoryClient(network, io);
   const mountArchiveFallback = async (error, epoch) => {
     // The archive stands in for a delayed live node, not for an interface that failed to load.
     if (network !== 'mainnet' || error?.retryable !== true || error?.code === 'UI_LOAD_ERROR') return false;

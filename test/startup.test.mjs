@@ -322,6 +322,41 @@ test('an address that names no network starts on Mainnet', async t => {
   assert.deepEqual(pressed, {mainnet: 'true', testnet: 'false'});
 });
 
+test('every page\'s token names come from the archive first once it serves token routes, and the startup loads nothing for it before', async t => {
+  for (const [path, gate] of [['/', false], ['/', true], ['/?network=testnet', true]]) {
+    const seen = {options: null, gate: 0, meta: [], imports: []};
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const core = async specifier => {
+      seen.imports.push(specifier);
+      const module = await real(specifier);
+      if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        tokenRoutesAvailable: async () => { seen.gate++; return gate && network === 'mainnet'; },
+        tokenMeta: async ids => { seen.meta.push(ids); return {data: ids.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 6, read_at_slot: 7})), next: null, coverage: {}}; }})};
+      return module;
+    };
+    const ui = page(t, {path, core, bundle: renderingBundle()}); if (!ui) return;
+    await ui.started; await ui.clock.advance(400);
+    assert.ok(mounted(ui));
+    const {archiveMeta} = seen.options;
+    assert.equal(typeof archiveMeta, 'function', 'the API is given the archive at creation');
+    assert.ok(!seen.imports.includes('./token-amounts.mjs'), 'nothing is loaded for it at start-up');
+    const answer = await archiveMeta(['tok_a', 'tok_b']);
+    if (path === '/?network=testnet') {
+      assert.equal(answer, null); assert.equal(seen.gate, 0, 'Testnet has no archive and asks nothing');
+    } else if (!gate) {
+      // Before the archive's redeploy: the node answers, no names read is made and the seam's module is not even loaded.
+      assert.equal(answer, null); assert.equal(seen.gate, 1); assert.deepEqual(seen.meta, []);
+      assert.ok(!seen.imports.includes('./token-amounts.mjs'));
+    } else {
+      assert.deepEqual(answer.data.map(row => row.token_id), ['tok_a', 'tok_b']);
+      assert.deepEqual(seen.meta, [['tok_a', 'tok_b']], 'one read names both');
+      await archiveMeta(['tok_c']);
+      assert.equal(seen.imports.filter(name => name === './token-amounts.mjs').length, 1, 'the seam is loaded once');
+    }
+  }
+});
+
 test('one core module that fails or never answers ends in a message with a working Refresh', async t => {
   for (const mode of ['fails', 'stalls']) {
     const ui = page(t, {core: specifier => specifier === './history-views.mjs'
