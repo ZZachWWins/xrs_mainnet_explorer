@@ -784,8 +784,6 @@ export function createTokenViews(React, tools = {}) {
   // A maker's tokens and a search name what tells tokens apart in place of the supply: a launch's outcome, its starter.
   const VARIANT_COLUMNS = {maker: ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-created', 'market-col-launch'],
     search: ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-created', 'market-col-starter']};
-  // Bubble ids named once; Term draws the plain words while the glossary has no entry for an id.
-  const STARTER_BUBBLE = 'launch-starter', ORDER_BUBBLE = 'search-order';
   /**
    * A table of tokens. `receivers` adds the archive's "Lifetime receiving wallets" (its rows carry the count);
    * `variant` ('maker' or 'search', see TokenRow) puts its own column in place of "Total supply".
@@ -803,7 +801,7 @@ export function createTokenViews(React, tools = {}) {
           variant ? null : h('th', {scope: 'col', className: 'is-numeric'}, term('total-supply', 'Total supply')),
           h('th', {scope: 'col'}, 'Created'),
           variant === 'maker' ? h('th', {scope: 'col'}, term('launchpad', 'Launch')) : null,
-          variant === 'search' ? h('th', {scope: 'col'}, term(STARTER_BUBBLE, 'Started by')) : null,
+          variant === 'search' ? h('th', {scope: 'col'}, term('launch-starter', 'Started by')) : null,
           receivers ? h('th', {scope: 'col', className: 'is-numeric'}, term('receiving-wallets', 'Lifetime receiving wallets')) : null,
           added ? h('th', {scope: 'col'}, 'Added to the list') : null)),
         h('tbody', null, ...rows.map(item => h(TokenRow, {key: item.row?.token_id ?? item.entry?.token_id, row: item.row, entry: item.entry, added,
@@ -1240,7 +1238,7 @@ export function createTokenViews(React, tools = {}) {
           note('Only the ID tells them apart: get it from the project itself, then compare.', 'apart'),
           onList ? note(translated('The one on the Xeris list is {id}.', {id: listedLink(onList.entry?.token_id ?? onList.row.token_id)}), 'listed') : null) : null,
         // How equal matches are ordered, said only where they are ordered oldest first (Testnet's filter always is).
-        state.value.oldest && rows.length > 1 ? quiet(term(ORDER_BUBBLE, 'Xeris list first, then exact matches, oldest first.'), {className: 'market-order-line'}) : null,
+        state.value.oldest && rows.length > 1 ? quiet(term('search-order', 'Xeris list first, then exact matches, oldest first.'), {className: 'market-order-line'}) : null,
         h(TokenTable, {rows, caption: 'Tokens found', ...(fourth ? {variant: 'search', receivers: state.value.receivers} : {})}),
         more ? quiet('More than 25 match. Add more letters.') : null,
         // Every token sharing the symbol, oldest first, past the 25 a search shows.

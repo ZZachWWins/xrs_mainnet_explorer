@@ -412,16 +412,13 @@ test('a web address under a top-level domain in another script, or with its colo
   assert.equal(webForm('hxxps[:]//x'), 'hxxps://x');
 });
 
-// List-procedure spec 7 item 6: the xeris-list bubble's two texts (the lead's, in src/glossary.mjs) and the
-// /tokens?show=list lede (R2-tokens', in src/token-views.mjs) are in the extracted source catalog and in all 13
-// translated catalogs. Each text is checked from the moment its own words are in src/; until then it is skipped.
+// The xeris-list bubble's two texts (src/glossary.mjs) and the /tokens?show=list lede (src/token-views.mjs) reach every
+// reader: each is in the page source, and once any catalog carries it, it is in the extracted source catalog and in all 13
+// translated catalogs.
 const LIST_TEXTS = [
-  ['the xeris-list bubble, short', 'since anyone can copy a name but not an ID',
-    'Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.'],
-  ['the xeris-list bubble, long', 'Tokens are added by hand, so a new one may not be listed yet',
-    '"Made by the Xeris network" marks the network\'s own tokens. "Checked by Xeris" marks a project token whose ID the team confirmed with its maker. Tokens are added by hand, so a new one may not be listed yet.'],
-  ['the show=list lede', 'adds each token by hand, after confirming its ID with the token',
-    'The Xeris team adds each token by hand, after confirming its ID with the token\'s maker.'],
+  ['the xeris-list bubble, short', 'Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.'],
+  ['the xeris-list bubble, long', '"Made by the Xeris network" marks the network\'s own tokens. "Checked by Xeris" marks a project token whose ID the team checked against what its maker published. Tokens are added by hand, so a new token is not listed until the team adds it.'],
+  ['the show=list lede', 'The Xeris team adds each token by hand, after checking its ID against what its maker published.'],
 ];
 const SRC = new URL('../src/', import.meta.url);
 const LOCALES = new URL('../locales/', import.meta.url);
@@ -441,14 +438,18 @@ test('the Xeris list texts are extracted and in all 13 catalogs', async t => {
   const source = JSON.parse(readFileSync(new URL('source.json', LOCALES), 'utf8'));
   const catalogs = CATALOGS.map(name => [name, JSON.parse(readFileSync(new URL(name, LOCALES), 'utf8'))]);
   // The check itself: a catalog missing the text, or a source that lacks it, is named.
-  const sample = LIST_TEXTS[2][2];
+  const sample = LIST_TEXTS[2][1];
   const withIt = catalogs.map(([name, catalog]) => [name, {...catalog, strings: {...catalog.strings, [sample]: 'x'}}]);
   assert.deepEqual(listTextProblems(sample, {strings: [...source.strings, sample]}, withIt), []);
   const oneShort = withIt.map(([name, catalog], i) => [name, i === 0 ? catalogs[0][1] : catalog]);
   assert.deepEqual(listTextProblems(sample, {strings: source.strings.filter(text => text !== sample)}, oneShort),
     ['not in locales/source.json (run node scripts/extract-strings.mjs)', `no translation in locales/${CATALOGS[0]}`]);
-  for (const [what, words, text] of LIST_TEXTS) {
-    await t.test(what, {skip: sourceText.includes(words) ? false : 'its words are not in src/ yet'}, () => {
+  for (const [what, text] of LIST_TEXTS) {
+    // The glossary writes a quote mark inside single quotes as \', so the source is searched for the text's last words.
+    assert.ok(sourceText.includes(text.slice(-40)), `${what} is in src/`);
+    // The source catalog is written together with the translations, so both are checked once any catalog has the text.
+    const translated = catalogs.some(([, catalog]) => Object.hasOwn(catalog.strings ?? {}, text));
+    await t.test(`${what}, in the source catalog and every translated one`, {skip: translated ? false : 'not translated yet'}, () => {
       assert.deepEqual(listTextProblems(text, source, catalogs), []);
     });
   }

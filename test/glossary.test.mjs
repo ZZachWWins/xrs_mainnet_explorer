@@ -219,27 +219,43 @@ test('the token pages\' words each have an entry, and every id those pages ask f
   // The token pages' entries: new, reused and changed.
   for (const id of ['lifetime-tokens', 'token-order', 'xeris-list', 'network-token', 'lookalike-token', 'lifetime-issued', 'supply-limit',
     'mint-authority', 'launchpad', 'launch-goal', 'pool-price', 'price-floor', 'token-value', 'holders-count', 'in-pools', 'token-movements',
-    'wallet-tokens', 'receiving-wallets', 'total-supply', 'token-id', 'decimals']) assert.ok(Object.hasOwn(GLOSSARY, id), `missing glossary entry: ${id}`);
+    'wallet-tokens', 'receiving-wallets', 'total-supply', 'token-id', 'decimals', 'lifetime-sends', 'lifetime-burned', 'last-moved', 'day-change',
+    'pool-trades', 'trade-wallet', 'search-order', 'launch-starter', 'last-visit']) assert.ok(Object.hasOwn(GLOSSARY, id), `missing glossary entry: ${id}`);
   // The ids the pages pass to term(), hint() or a header's hint, read from their source, so a new bubble cannot point at nothing.
   const asked = new Set();
-  for (const file of ['token-views.mjs', 'market-views.mjs', 'money-views.mjs', 'wallet-views.mjs', 'history-views.mjs', 'navigation.mjs']) {
+  for (const file of ['token-views.mjs', 'market-views.mjs', 'money-views.mjs', 'wallet-views.mjs', 'wallets-views.mjs', 'history-views.mjs', 'navigation.mjs']) {
     const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
-    for (const match of source.matchAll(/\b(?:term|hint)\(\s*'([a-z0-9-]+)'|\bhint:\s*'([a-z0-9-]+)'/g)) asked.add(match[1] ?? match[2]);
+    for (const match of source.matchAll(/\b(?:term|hint)\(\s*'([a-z0-9-]+)'|\bhint:\s*'([a-z0-9-]+)'|\bHint,\s*\{id:\s*'([a-z0-9-]+)'/g)) asked.add(match[1] ?? match[2] ?? match[3]);
   }
-  assert.ok(asked.has('xeris-list') && asked.has('holders-count'), 'the scan finds the token pages\' ids');
+  for (const id of ['xeris-list', 'holders-count', 'launch-starter', 'search-order', 'last-moved', 'last-visit', 'pool-trades', 'day-change'])
+    assert.ok(asked.has(id), `the scan finds the id ${id}`);
   for (const id of asked) assert.ok(Object.hasOwn(GLOSSARY, id), `a page asks for the glossary id ${id}, which has no entry`);
   // The design's own words for these entries.
-  assert.deepEqual(GLOSSARY['xeris-list'].short, 'Tokens the Xeris team has checked.');
-  assert.match(GLOSSARY['xeris-list'].long, /"Made by the Xeris network" marks the network's own tokens\. "Checked by Xeris" marks a project token whose ID the team has confirmed\. Anyone can copy a name or a symbol, but no one can copy an ID\.$/);
+  assert.deepEqual(GLOSSARY['xeris-list'].short, 'Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.');
+  assert.match(GLOSSARY['xeris-list'].long, /^"Made by the Xeris network" marks the network's own tokens\. "Checked by Xeris" marks a project token whose ID the team checked against what its maker published\. Tokens are added by hand/);
+  // The list is kept by hand: the bubble offers no way to ask for a place on it and no time it takes.
+  assert.doesNotMatch(GLOSSARY['xeris-list'].long, /\b(?:apply|request|submit|form|contact|within)\b/i);
   assert.deepEqual(GLOSSARY['receiving-wallets'], {term: 'Lifetime receiving wallets', short: 'How many different wallets have ever received this token.',
-    long: "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here."});
+    long: "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launches are not counted here."});
   assert.deepEqual(GLOSSARY['lifetime-issued'], {term: 'Lifetime issued', short: 'All the units of this token ever issued.',
     long: 'It includes any units burned since. Total supply is what exists now.'});
-  assert.deepEqual(GLOSSARY['token-value'], {term: 'Token value', short: "What this amount would fetch in the token's pool right now.",
-    long: "It is counted after the pool's fee. A large amount moves the price, so it is worth less per token than a small one."});
-  // Trades inside pools and launch buys are listed on no other page yet, so the bubble sends the reader nowhere.
+  assert.deepEqual(GLOSSARY['token-value'], {term: 'Token value', short: 'What this amount would fetch right now.',
+    long: "Most tokens are counted at what their pool would pay for the whole amount right now, after the pool's fee. A large amount moves the price, so it fetches less per token than a small one. wXRS is counted at the XRS price and xUSDC as dollars."});
+  // A pool's page lists its trades and a launch contract's page its figures, so the bubble says where they are.
   assert.deepEqual(GLOSSARY['token-movements'], {term: 'Movements', short: 'Every issue, send and burn of this token.',
-    long: 'Trades inside pools and buys during a launch are not listed here.'});
+    long: "Trades in a pool are listed on the pool's page. A launch contract's page shows how much it has raised and how many trades it has had."});
+  // What the archive does not count is named one way everywhere: trades in pools and launches.
+  for (const id of ['receiving-wallets', 'wallet-tokens', 'lifetime-sends', 'last-moved']) {
+    assert.match(words(GLOSSARY[id]), /trades in pools and launches/i, id);
+    assert.doesNotMatch(words(GLOSSARY[id]), /launch buys|buys during a launch/i, id);
+  }
+  assert.equal(GLOSSARY['last-moved'].short, 'The last issue, send or burn of this token that went through.');
+  assert.match(GLOSSARY['search-order'].long, /Being older does not make a token the real one: only the ID tells them apart\.$/);
+  assert.equal(GLOSSARY['launch-starter'].short, "The wallet that started this token's launch.");
+  assert.equal(GLOSSARY['day-change'].short, 'How the price in this pool moved, and how many trades the pool had, in the last 24 hours.');
+  assert.equal(GLOSSARY['pool-trades'].short, 'Every trade in this pool that went through.');
+  assert.equal(GLOSSARY['trade-wallet'].short, 'The wallet that signed the trade.');
+  assert.equal(GLOSSARY['last-visit'].short, 'When you last opened this page.');
   assert.equal(GLOSSARY['holders-count'].long, 'It counts the holders the network lists. Tokens sitting in a pool are not counted as held by a wallet.');
   assert.match(GLOSSARY['token-id'].long, /^Anyone can copy a name or a symbol\. No one can copy an ID/);
   // The bubble sits on every "Right to issue more" row, whatever the token's issuing rule, so it says only what the node
@@ -248,7 +264,7 @@ test('the token pages\' words each have an entry, and every id those pages ask f
     'The network names this wallet or contract as the one that may issue new units. "No one" means the network names nobody with this right.');
   assert.doesNotMatch(words(GLOSSARY['mint-authority']), /\bonly\b|up to the supply limit/i);
   // Whole-life counts say "Lifetime".
-  for (const id of ['lifetime-tokens', 'lifetime-issued', 'receiving-wallets']) assert.match(GLOSSARY[id].term, /^Lifetime /, id);
+  for (const id of ['lifetime-tokens', 'lifetime-issued', 'receiving-wallets', 'lifetime-sends', 'lifetime-burned']) assert.match(GLOSSARY[id].term, /^Lifetime /, id);
 });
 
 test('token amounts are explained in whole tokens, with raw units only as the fallback', () => {
