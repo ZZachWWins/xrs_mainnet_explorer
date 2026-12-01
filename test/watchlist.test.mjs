@@ -212,7 +212,7 @@ test('a hundred tokens at most, and a full list of the longest entries still fit
   tokens.remove(long(0)); assert.equal(tokens.add(reading('one_more', '1')), 'added');
 });
 
-test('a version 2 record that is off in any way is dropped whole, and only the version 2 key is removed', () => {
+test('a version 2 record that is off in any way is dropped whole, and only the version 2 key is emptied', () => {
   const good = entry('good_one'), priced = {pool: 'pool_1', quote: 'xrs_native'};
   const broken = [
     'nope', v2Text([good]).replace('"version":2', '"version":3'), JSON.stringify({version: 2, items: [good]}),
@@ -237,9 +237,12 @@ test('a version 2 record that is off in any way is dropped whole, and only the v
   const old = v1Text([v1Entry('kept_by_old_tab')]);
   for (const text of broken) {
     assert.equal(readTokenRecord(text, T0), null, text.slice(0, 120));
-    const storage = memory({[MAIN]: text, [OLD]: old});
-    assert.deepEqual(createTokenWatchlist({storage, now: () => T0}).list(), [], text.slice(0, 120));
-    assert.equal(storage.data.has(MAIN), false, 'removed: ' + text.slice(0, 120));
+    const storage = memory({[MAIN]: text, [OLD]: old}), tokens = createTokenWatchlist({storage, now: () => T0});
+    assert.deepEqual(tokens.list(), [], text.slice(0, 120));
+    // An empty version 2 record takes its place, so the version 1 list is never converted again over it.
+    assert.equal(storage.data.get(MAIN), '{"version":2,"visit":null,"items":[]}', 'emptied: ' + text.slice(0, 120));
+    assert.deepEqual(tokens.list(), [], 'a second read: ' + text.slice(0, 120));
+    assert.deepEqual(createTokenWatchlist({storage, now: () => T0}).list(), []);
     assert.equal(storage.data.get(OLD), old, 'the version 1 key is never touched');
     assert.deepEqual(storage.log.filter(([, key]) => key === OLD), []);
   }
@@ -248,6 +251,21 @@ test('a version 2 record that is off in any way is dropped whole, and only the v
     {started: T0, last: T0, previous: T0 - HOUR}), T0);
   assert.deepEqual(record.items.map(item => item.token_id), ['b', 'a']); assert.ok(Object.isFrozen(record.items[0].now));
   assert.deepEqual(record.visit, {started: T0, last: T0, previous: T0 - HOUR});
+});
+
+test('a version 2 record dropped after the clock moved back never brings the version 1 list back', () => {
+  let clock = T0;
+  const storage = memory({[OLD]: v1Text([v1Entry('old_a', {added: T0 - 2}), v1Entry('old_b', {added: T0 - 1})])});
+  const tokens = createTokenWatchlist({storage, now: () => clock});
+  assert.deepEqual(tokens.list().map(item => item.token_id), ['old_b', 'old_a']);
+  tokens.remove('old_a'); tokens.remove('old_b'); tokens.add(reading('new_c', '5'));
+  assert.deepEqual(tokens.list().map(item => item.token_id), ['new_c']);
+  // The computer's clock moves back two days: every moment stored is more than a day ahead, so the record is dropped.
+  clock = T0 - 2 * 86_400_000;
+  assert.deepEqual(tokens.list(), []);
+  assert.deepEqual(tokens.list(), [], 'the removed tokens never come back');
+  clock = T0;
+  assert.deepEqual(tokens.list(), [], 'nor once the clock is right again');
 });
 
 test('a version 1 list is converted once, its supply line carries on, and the version 1 key is never written or removed', () => {

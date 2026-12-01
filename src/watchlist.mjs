@@ -149,7 +149,9 @@ export function createWatchlist({storage = null, now = () => Date.now(), network
 // The record is version 2, under `...:tokenwatch:v2:<network>`. A version 1 record (key
 // `...:tokenwatch:v1:<network>`) is converted once, when there is no version 2 record; the version 1
 // key is never written or removed, so a tab still running the older page keeps its own copy. A
-// version 2 record that fails its check is removed (its own key only), never repaired. Every write
+// version 2 record that fails its check is dropped, never repaired: an empty version 2 record takes
+// its place under its own key (removing the key would let the version 1 list be converted again,
+// bringing back what the reader removed since). Every write
 // reads the stored record again first, so what another tab wrote is kept: figures are replaced only
 // by newer ones (`at`). Chain text (symbol, name) is kept cut to its shown length and is never
 // trusted: the views clean it again and name the token by the shared rules of src/token-amounts.mjs.
@@ -386,6 +388,7 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
   const clock = () => { try { const value = now(); return Number.isSafeInteger(value) ? value : Date.now(); } catch { return Date.now(); } };
   const usable = () => Boolean(storage) && typeof storage.getItem === 'function' && typeof storage.setItem === 'function';
   const EMPTY = Object.freeze({visit: null, items: Object.freeze([])});
+  const EMPTY_TEXT = JSON.stringify({version: TOKEN_VERSION, visit: null, items: []});
   // The store's own copy, used only after a write was refused.
   let unsaved = null;
   function stored() {
@@ -395,8 +398,10 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
     if (text !== null && text !== undefined) {
       const record = readTokenRecord(text, clock());
       if (record) return record;
-      // A version 2 record that fails its check: its own key is removed, nothing else.
-      try { storage.removeItem?.(key); } catch { /* it is read as empty either way */ }
+      // A version 2 record that fails its check is dropped: an empty version 2 record takes its place
+      // under its own key, nothing else is touched. (Removing the key would let the version 1 list,
+      // weeks old, be converted again on the next read.)
+      try { storage.setItem(key, EMPTY_TEXT); } catch { /* it is read as empty either way */ }
       return EMPTY;
     }
     // No version 2 record: a version 1 record that passes its check is converted, and the version 1
@@ -415,9 +420,10 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
     const items = newestFirst(record.items);
     const value = {version: TOKEN_VERSION, visit: record.visit === null ? null : Object.fromEntries(VISIT_KEYS.map(name => [name, record.visit[name]])),
       items: items.map(item => Object.fromEntries(ITEM_KEYS.map(name => [name, FIGURE_SETS.includes(name) ? plainFigures(item[name]) : item[name]])))};
+    const text = JSON.stringify(value);
     try {
       if (!usable()) throw new Error('no storage');
-      storage.setItem(key, JSON.stringify(value));
+      storage.setItem(key, text);
       unsaved = null;
       return true;
     } catch {
