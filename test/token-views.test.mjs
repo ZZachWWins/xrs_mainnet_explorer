@@ -2509,3 +2509,28 @@ test('pool reserves kept from an earlier visit never say no wallet holds a token
   assert.match(words(all(made.tree, cls('market-holders-section'))[0]), /adds up to more than exists/, 'read now, the same pool trips it');
   made.unmount();
 });
+
+// ---- The form's fields are named by their labels ---------------------------------------------------
+
+test('every field of the Tokens form is named by its own label, and no label holds a button', async () => {
+  forgetTrails();
+  const {tree, unmount} = await settle('tokens', {history: fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}})});
+  const form = all(tree, node => node.type === 'form')[0];
+  const fields = all(form, node => node.type === 'input' && node.props.type !== 'hidden' || node.type === 'select');
+  assert.deepEqual(fields.map(field => field.props.name), ['q', 'order', 'show']);
+  const labels = all(form, node => node.type === 'label');
+  for (const label of labels) {
+    assert.deepEqual(terms(label), [], words(label) + ': no explanation button inside a label');
+    assert.equal(all(label, node => node.type === 'button').length, 0);
+  }
+  const nameOf = field => {
+    const around = labels.find(label => all(label, node => node === field).length);
+    const by = labels.find(label => label.props.htmlFor && label.props.htmlFor === field.props.id);
+    // A label around its field is named by its own words, without the field's (a select's options).
+    return around ? words(around).slice(0, words(around).length - words(field).length) : words(by ?? '');
+  };
+  assert.deepEqual(fields.map(nameOf), ['Find a token', 'Order', 'Show']);
+  // The explanation of the order stays beside its label.
+  assert.ok(terms(form).includes('token-order'));
+  unmount();
+});

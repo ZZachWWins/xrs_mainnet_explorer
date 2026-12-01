@@ -788,8 +788,10 @@ export function createTokenViews(React, tools = {}) {
       h('label', {className: 'market-field market-field-text'}, h('span', {className: 'market-field-label'}, 'Find a token'),
         h('input', {type: 'search', name: 'q', value: text, placeholder: 'Name, symbol or ID', maxLength: 128, autoComplete: 'off', spellCheck: false,
           onChange: event => setText(String(event.target.value ?? ''))})),
-      orders ? h('label', {className: 'market-field'}, h('span', {className: 'market-field-label'}, term('token-order', 'Order')),
-        h('select', {name: 'order', value: sort, onChange: event => setSort(ORDERS.includes(event.target.value) ? event.target.value : 'receivers')},
+      // A label names only its first field, so the explanation's button sits beside the label, never inside it, and the
+      // label names its select by id.
+      orders ? h('div', {className: 'market-field'}, h('span', {className: 'market-field-label'}, h('label', {htmlFor: 'market-order'}, 'Order'), hint('token-order')),
+        h('select', {id: 'market-order', name: 'order', value: sort, onChange: event => setSort(ORDERS.includes(event.target.value) ? event.target.value : 'receivers')},
           h('option', {value: 'receivers'}, 'Most receiving wallets'), h('option', {value: 'newest'}, 'Newest first'),
           h('option', {value: 'id'}, 'In order of token ID'))) : null,
       h('label', {className: 'market-field'}, h('span', {className: 'market-field-label'}, 'Show'),
