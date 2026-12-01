@@ -1206,6 +1206,8 @@ export function createTokenViews(React, tools = {}) {
     // pools is never taken as whole, and its counts (Lifetime issued, the maker's and the shared symbol's) are left out.
     const current = archived?.coverage?.stale !== true;
     const counts = current ? data : null;
+    // The block the archive's registry holds every token up to, said beside its counts (the maker's and the shared symbol's).
+    const countedTo = counts ? countedThrough(archived, 'newest') : null;
     // The archive's list of pools is the whole list only when it says so (pools_complete), it was read now, and, when it
     // lists every pool it counted, every pool the node's own reads found is on it. A list cut to the largest pools
     // (pool_count above the pools listed) leaves small pools out by design: a small pool the node found proves nothing
@@ -1258,7 +1260,7 @@ export function createTokenViews(React, tools = {}) {
       // Only when the name or the symbol uses the words; words in the maker's description are said beside it.
       who.markWords ? note('This token\'s name uses the words of a Xeris mark. It is not on the Xeris list.', 'marks') : null,
       !who.hidden && (WEB_ADDRESS.test(clean(token.name, 200)) || WEB_ADDRESS.test(clean(token.symbol, 200))) ? note('This token\'s name contains a web address.', 'web') : null,
-      ...sharedSymbolNotes({data: counts, who, id, token}),
+      ...sharedSymbolNotes({data: counts, who, id, token, countedTo}),
     ].filter(Boolean);
     const chartPool = priced.pool ? live.get(priced.pool.id) ?? priced.pool : null;
     // Watch / Watching beside the token's ID, as on a wallet's page. It is handed what this page read, with the real
@@ -1275,7 +1277,8 @@ export function createTokenViews(React, tools = {}) {
         h('div', {className: 'market-column'},
           h('section', {className: 'market-card market-lead market-summary', 'aria-label': 'Token'},
             h('p', {className: 'market-summary-text'}, ...summary({token, who, id, symbol: units, decimals, supply, limit, launch: ready.launch, contract: ready.contract})),
-            makerLine({data: counts, token, launch: ready.launch})),
+            makerLine({data: counts, token, launch: ready.launch, countedTo,
+              named: summaryNames({token, who, supply, limit, launch: ready.launch, contract: ready.contract})})),
           ready.launch ? launchSection({launch: ready.launch, who, decimals, units}) : null),
         h('section', {className: 'market-card', 'aria-label': 'Details'},
           h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null, current})),
@@ -1313,30 +1316,51 @@ export function createTokenViews(React, tools = {}) {
   /** True when a pool's other side is wXRS or xUSDC: a pool that may price the token. */
   const quotes = (pool, tokenId) => [XRS_TOKEN, USDC_TOKEN].includes(pool.token_a === tokenId ? pool.token_b : pool.token_a);
 
+  /** "Tokens counted up to block N.": the block an archive count of tokens holds every token up to; null without one. */
+  const countedWords = countedTo => countedTo === null ? null : h('span', {className: 'market-counted'}, `Tokens counted up to block ${count(countedTo)}.`);
+
   /**
-   * "Other tokens with this symbol: 2", linked to the search for it (or "more than 1,000"), and which one is on the
-   * Xeris list when one is: from the archive's capped count. Nothing for a hidden token or one with no symbol.
+   * "Other tokens with this symbol: 2", linked to the search for it (or "more than 1,000"), then the explanation of
+   * the token ID beside the link (never inside it: a link holds no button) and the block the count was counted up
+   * to, and which one is on the Xeris list when one is: from the archive's capped count. Nothing for a hidden token
+   * or one with no symbol.
    */
-  function sharedSymbolNotes({data, who, id, token}) {
+  function sharedSymbolNotes({data, who, id, token, countedTo = null}) {
     const others = data?.same_symbol_count;
     if (!Number.isSafeInteger(others) || others < 1 || who.hidden || !who.symbol) return [];
     const words = others > 1000 ? `Other tokens with this symbol: more than ${count(1000)}` : `Other tokens with this symbol: ${count(others)}`;
     const folded = fold(clean(token.symbol, SYMBOL_MAX));
     const listedOne = attempt(() => trust.listed(network), []).find(entry => entry.token_id !== id && fold(clean(entry.symbol, SYMBOL_MAX)) === folded);
-    return [note(link('/tokens?q=' + enc(who.symbol), term('token-id', words), {className: 'market-sentence-link'}), 'same'),
+    const counted = countedWords(countedTo);
+    return [note([link('/tokens?q=' + enc(who.symbol), words, {className: 'market-sentence-link'}), hint('token-id'), counted ? ' ' : null, counted], 'same'),
       listedOne ? note(translated('The one on the Xeris list is {id}.', {id: listedLink(listedOne.token_id)}), 'same-listed') : null];
   }
 
   /**
-   * "Tokens made by this wallet: 21", linked to that wallet's tokens: the archive's capped count of the tokens whose
-   * launch the wallet started or whose right to issue more it holds. Only when exactly one wallet made the token.
+   * The wallets the summary names: the launch's starter when it says who started the launch, and the wallet holding
+   * the right to issue more when it says who holds it. summary() writes its sentences by these same answers.
    */
-  function makerLine({data, token, launch}) {
+  function summaryNames({token, who, supply, limit, launch, contract}) {
+    const slot = slotOf(token.created_slot);
+    const starter = who.mark !== 'network' && Boolean(launch && contract && launch.creator) && slot !== null && slot > 0;
+    const reached = supply !== null && limit !== null && supply >= limit && limit > 0n;
+    const issuer = !reached && token.mint_policy === 'Standard' && supply !== null && limit !== null && supply < limit;
+    return {starter, issuer, wallets: new Set([starter ? launch.creator : null, issuer ? token.mint_authority : null].filter(isAddress))};
+  }
+
+  /**
+   * "Tokens made by this wallet: 21", linked to that wallet's tokens: the archive's capped count of the tokens whose
+   * launch the wallet started or whose right to issue more it holds, with the block it was counted up to. Only when
+   * exactly one wallet made the token, and the summary above names that wallet: "this wallet" is always one the
+   * reader has just been shown.
+   */
+  function makerLine({data, token, launch, named, countedTo = null}) {
     const made = data?.maker_count;
     const makers = [...new Set([launch?.creator, token.mint_authority].filter(isAddress))];
-    if (!Number.isSafeInteger(made) || made < 1 || makers.length !== 1) return null;
+    if (!Number.isSafeInteger(made) || made < 1 || makers.length !== 1 || !named?.wallets?.has(makers[0])) return null;
     const words = made > 1000 ? `Tokens made by this wallet: more than ${count(1000)}` : `Tokens made by this wallet: ${count(made)}`;
-    return quiet(link('/tokens?maker=' + makers[0], words, {className: 'market-sentence-link'}), {className: 'market-maker-line'});
+    const counted = countedWords(countedTo);
+    return quiet([link('/tokens?maker=' + makers[0], words, {className: 'market-sentence-link'}), counted ? ' ' : null, counted], {className: 'market-maker-line'});
   }
 
   /**
@@ -1406,9 +1430,10 @@ export function createTokenViews(React, tools = {}) {
   function summary({token, who, id, symbol, decimals, supply, limit, launch, contract}) {
     const name = chain(who.hidden ? middleId(id) : symbol || middleId(id), {className: 'market-strong'});
     const slot = slotOf(token.created_slot);
+    const said = summaryNames({token, who, supply, limit, launch, contract});
     const parts = [];
     if (who.mark === 'network') parts.push(translated("{token} is one of the Xeris network's own tokens.", {token: name}));
-    else if (launch && contract && launch.creator && slot !== null && slot > 0)
+    else if (said.starter)
       parts.push(translated('{token} was made through launch contract {contract}, started by wallet {wallet}, in block {block}.',
         {token: name, contract: contractLink(contract), wallet: walletLink(launch.creator), block: blockLink(slot)}));
     else if (slot !== null && slot > 0) parts.push(translated('{token} was made in block {block}.', {token: name, block: blockLink(slot)}));
@@ -1417,7 +1442,7 @@ export function createTokenViews(React, tools = {}) {
     else if (supply !== null && limit !== null && decimals !== null)
       parts.push(translated('Total supply now: {amount}, out of a limit of {limit}.', {amount: amount(supply, decimals, symbol), limit: amount(limit, decimals, symbol)}));
     if (supply !== null && limit !== null && supply >= limit && limit > 0n) parts.push('Total supply has reached the limit.');
-    else if (token.mint_policy === 'Standard' && supply !== null && limit !== null && supply < limit) {
+    else if (said.issuer) {
       const authority = token.mint_authority;
       const holder = isAddress(authority) ? translated('Wallet {wallet}', {wallet: walletLink(authority)})
         : contract ? (launch ? translated('Launch contract {contract}', {contract: contractLink(contract)}) : translated('Contract {contract}', {contract: contractLink(contract)})) : null;

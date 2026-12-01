@@ -2337,7 +2337,60 @@ test('a token\'s movements are asked beside its record, not after the node\'s re
   made.unmount();
 });
 
-// ---- The rules a token page's figures rest on ----------------------------------------------------
+// ---- What the token page's lines point at, count up to, and rest on ----------------------------
+
+test('"Tokens made by this wallet" is drawn only under a summary that names that wallet', async () => {
+  const record = token => envelope({data: {token: archiveRow(token), maker_count: 4}});
+  const makerLine = tree => all(tree, cls('market-maker-line')).map(words)[0];
+  // At its limit, and under an issuing rule other than Standard, the summary names no wallet: no line.
+  for (const token of [{...GOOD, max_supply: '1000'}, {...GOOD, mint_policy: 'Fixed'}]) {
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [token]}), history: fakeHistory({answers: {tokenRecord: record(token)}})});
+    assert.doesNotMatch(words(all(tree, cls('market-summary-text'))[0]), /holds the right to issue more/);
+    assert.equal(makerLine(tree), undefined, JSON.stringify(token));
+    assert.ok(!links(tree).some(item => item.to.startsWith('/tokens?maker=')));
+    unmount();
+  }
+  // Below its limit the summary says which wallet holds the right to issue more, and the line names that one.
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD]}), history: fakeHistory({answers: {tokenRecord: record(GOOD)}})});
+  assert.ok(links(all(tree, cls('market-summary-text'))[0]).some(item => item.to === '/account/' + OTHER));
+  assert.equal(makerLine(tree), 'Tokens made by this wallet: 4');
+  unmount();
+  // A launch token: the summary names the wallet that started its launch, which the line links.
+  const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({answers: {tokenRecord: mvmntRecord()}}), PoolChart: () => null});
+  assert.ok(links(all(made.tree, cls('market-summary-text'))[0]).some(item => item.to === '/account/' + CREATOR));
+  assert.ok(links(made.tree).some(item => item.to === '/tokens?maker=' + CREATOR && item.text === 'Tokens made by this wallet: 21'));
+  made.unmount();
+});
+
+test('the shared-symbol line keeps its explanation beside the link, never inside it', async () => {
+  const copy = {token_id: 'copy_usdc', name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6, current_supply: '1', max_supply: '1', mint_authority: OTHER, created_slot: 900};
+  const {tree, unmount} = await settle('token', {params: {id: 'copy_usdc'}, api: fakeApi({extra: [copy]}),
+    history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(copy), same_symbol_count: 2}})}})});
+  const line = all(tree, node => node.type === 'p' && node.props.role === 'note').find(node => /Other tokens with this symbol/.test(words(node)));
+  const anchor = all(line, node => node.type === 'Link')[0];
+  assert.equal(anchor.props.to, '/tokens?q=xUSDC');
+  assert.equal(words(anchor), 'Other tokens with this symbol: 2', 'the link is named by its own words alone');
+  assert.deepEqual(terms(anchor), [], 'no explanation button inside the link');
+  assert.deepEqual(terms(line), ['token-id'], 'the explanation sits beside it');
+  unmount();
+});
+
+test('the maker\'s and the shared symbol\'s counts say the block the archive counted tokens up to', async () => {
+  // The archive's last whole sweep of the token list started at 212,000: the counts hold every token made up to it.
+  const history = fakeHistory({answers: {tokenRecord: {...mvmntRecord(), swept_through_slot: 212950, cycle_started_slot: 212000}}});
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null});
+  assert.equal(words(all(tree, cls('market-maker-line'))[0]), 'Tokens made by this wallet: 21 Tokens counted up to block 212,000.');
+  const same = all(tree, node => node.type === 'p' && node.props.role === 'note').map(words).find(line => /Other tokens with this symbol/.test(line));
+  assert.equal(same, 'Other tokens with this symbol: 2 Tokens counted up to block 212,000.');
+  // The node's own block stays the line under the facts.
+  assert.match(words(tree), /Figures read at block 207,128/);
+  unmount();
+  // A record that does not say where its sweep started gives the counts without a block, never the node's.
+  const bare = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({answers: {tokenRecord: mvmntRecord()}}), PoolChart: () => null});
+  assert.equal(words(all(bare.tree, cls('market-maker-line'))[0]), 'Tokens made by this wallet: 21');
+  assert.doesNotMatch(words(bare.tree), /Tokens counted up to/);
+  bare.unmount();
+});
 
 test('the Tokens list says it could not be loaded when the node\'s read fails and the archive cannot answer, never "No tokens yet"', async () => {
   const failing = () => fakeApi({overrides: {page: async () => { throw Object.assign(new Error('The network could not be reached.'), {retryable: true}); }}});
