@@ -1374,7 +1374,9 @@ export function createTokenViews(React, tools = {}) {
           const ra = amountOf(pool.reserve_a), rb = amountOf(pool.reserve_b);
           // A pool holding more of the token than exists (token page only, where the supply is known) gives no price.
           const impossible = supplyOf !== null && holdsMoreThanExists(pool, supplyOf.id, supplyOf.raw);
-          const ratio = impossible || a.decimals === null || b.decimals === null || !ra || rb === null ? null
+          // The archive's copy of a pool not read live (`mirrored`) is named, never priced or measured: its reserves are old.
+          const copy = pool.mirrored === true;
+          const ratio = copy || impossible || a.decimals === null || b.decimals === null || !ra || rb === null ? null
             : poolRatioText(rb * 10n ** BigInt(a.decimals), ra * 10n ** BigInt(b.decimals));
           return h('tr', {key: pool.id},
             h('td', {'data-label': 'Pair', className: 'market-token-cell'},
@@ -1385,7 +1387,7 @@ export function createTokenViews(React, tools = {}) {
               pool.is_active === false ? h('span', {className: 'market-quiet'}, 'Inactive') : null),
             h('td', {'data-label': 'Price in the pool', className: 'is-numeric'}, ratio === null ? figure('—')
               : h('span', {className: 'market-amount', translate: 'no'}, '1 ', h('bdi', null, a.symbol), ' = ', h('span', {className: 'market-num'}, localText(ratio)), unit(b.symbol))),
-            h('td', {'data-label': 'In the pool', className: 'is-numeric'}, h('span', {className: 'market-stack'},
+            h('td', {'data-label': 'In the pool', className: 'is-numeric'}, copy ? figure('—') : h('span', {className: 'market-stack'},
               amount(pool.reserve_a, a.decimals, a.symbol), amount(pool.reserve_b, b.decimals, b.symbol))),
             h('td', {'data-label': 'Fee', className: 'is-numeric'}, figure(percentText(feeFraction(pool.fee_bps)))));
         }))));

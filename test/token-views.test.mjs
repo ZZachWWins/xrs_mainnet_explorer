@@ -1372,3 +1372,76 @@ test('names of other tokens come from one archive read when it serves them, the 
   assert.ok(history.calls.some(call => call[0] === 'tokenMeta'));
   made.unmount();
 });
+
+const GOOD = {token_id: 'good_tok', name: 'Good', symbol: 'GOOD', decimals: 0, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, mint_policy: 'Standard', created_slot: 5};
+const goodPool = (id, other, a, b) => ({pool_id: id, token_a: 'good_tok', token_b: other, reserve_a: a, reserve_b: b, fee_bps: 30, is_active: true});
+const goodHolders = {good_tok: {rows: Array.from({length: 12}, (_, index) => ({address: 'w' + index + 'x'.repeat(40), balance: index < 2 ? '200' : '30'})), next: null, total: 12, complete: true}};
+const goodRecord = (pools, extra = {}) => envelope({data: {token: archiveRow(GOOD), pools: pools.map(pool => ({...pool, quote_token: null, read_at_slot: TIP - 2})),
+  pool_count: pools.length, pools_complete: true, ...extra}});
+
+test('a pool the archive lists that was not read live is named but never priced or measured, on the table or the price row', async () => {
+  // The other side's decimals are known; the archive's copy of the pool still gives no ratio and no reserves.
+  const FOO = {token_id: 'foo_tok', name: 'Foo', symbol: 'FOO', decimals: 0, current_supply: '9000', max_supply: '9000', mint_authority: OTHER, created_slot: 6};
+  const copy = goodPool('good_foo_pool', 'foo_tok', '200', '100');
+  const api = fakeApi({extra: [GOOD, FOO], holders: goodHolders});
+  const history = fakeHistory({answers: {tokenRecord: goodRecord([copy])}});
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history});
+  const row = words(all(all(tree, node => node.type === 'table' && cls('market-pool-table')(node))[0], node => node.type === 'tr')[1]);
+  assert.match(row, /^GOOD \/ FOO/);
+  assert.doesNotMatch(row, /1 GOOD =|200 GOOD|100 FOO/);
+  assert.match(row, /——0\.3%$/);
+  unmount();
+  // A copy of a pool with wXRS on its other side that could not be read live never sets the price.
+  const xrs = goodPool('good_xrs_pool', 'xrs_native', '300', '5000000000000');
+  const made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}),
+    history: fakeHistory({answers: {tokenRecord: goodRecord([xrs])}})});
+  assert.equal(made.api.count('poolState'), 1, 'the one read of it found nothing');
+  assert.doesNotMatch(words(all(made.tree, cls('market-price'))[0] ?? ''), /1 GOOD =/);
+  assert.equal(all(made.tree, node => node.type === 'fiat').length, 0);
+  made.unmount();
+});
+
+test('"In pools" and the largest 10 wallets need every listed pool read live; one archive copy among them leaves both out', async () => {
+  const pools = [goodPool('gp_a', 'xrs_native', '100', '5000000000000'), goodPool('gp_b', 'xrs_native', '100', '4000000000000'),
+    goodPool('gp_c', 'xeris_usdc', '50', '4000000000'), goodPool('gp_d', 'xeris_usdc', '50', '3000000000')];
+  const states = Object.fromEntries(pools.map(pool => [pool.pool_id, pool]));
+  for (const unread of [null, 'gp_d']) {
+    // The first is on the first page of pools; the other three are each read live, unless one cannot be.
+    const api = fakeApi({extra: [GOOD], holders: goodHolders, pools: [pools[0]], states: unread ? {...states, [unread]: null} : states});
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: goodRecord(pools)}})});
+    if (unread) assert.doesNotMatch(words(tree), /In pools:|Largest 10 wallets/);
+    else assert.match(words(tree), /In pools: 30% of the total supply\..*Largest 10 wallets: 64% of the total supply\. In pools: 30%\./);
+    unmount();
+  }
+});
+
+test('the shared-symbol lines name the listed token only on another token\'s page; a date is given only for the node\'s own block', async () => {
+  const usdc = await settle('token', {params: {id: 'xeris_usdc'}, history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(NETWORK[0]),
+    same_symbol_count: 3, created_time_ms: Date.UTC(2026, 0, 1)}})}})});
+  assert.match(words(usdc.tree), /Other tokens with this symbol: 3/);
+  assert.doesNotMatch(words(usdc.tree), /The one on the Xeris list is/);
+  usdc.unmount();
+  const copy = {token_id: 'copy_usdc', name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6, current_supply: '1', max_supply: '1', mint_authority: OTHER, created_slot: 900};
+  const other = await settle('token', {params: {id: 'copy_usdc'}, api: fakeApi({extra: [copy]}), history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(copy),
+    same_symbol_count: 3, created_time_ms: Date.UTC(2026, 0, 1)}})}})});
+  assert.match(words(other.tree), /The one on the Xeris list is xeris_usdc\./);
+  assert.match(all(other.tree, cls('market-fact')).map(words).find(item => item.startsWith('Created')), /^CreatedBlock 900Jan 1, 2026/);
+  other.unmount();
+  // The archive's record names another block for the token: its date is not this token's, so none is given.
+  const moved = await settle('token', {params: {id: 'copy_usdc'}, api: fakeApi({extra: [copy]}), history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(copy, {created_slot: 901}),
+    created_time_ms: Date.UTC(2026, 0, 1)}})}})});
+  assert.equal(all(moved.tree, cls('market-fact')).map(words).find(item => item.startsWith('Created')), 'CreatedBlock 900');
+  moved.unmount();
+});
+
+test('the line to a maker\'s tokens needs one maker wallet: a token no wallet may issue more of and with no launch has none', async () => {
+  const unowned = {...GOOD, mint_authority: null};
+  const record = envelope({data: {token: archiveRow(unowned), maker_count: 4}});
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [unowned]}), history: fakeHistory({answers: {tokenRecord: record}})});
+  assert.doesNotMatch(words(tree), /Tokens made by this wallet/);
+  assert.ok(!links(tree).some(item => item.to.startsWith('/tokens?maker=')));
+  unmount();
+  const one = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD]}), history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(GOOD), maker_count: 4}})}})});
+  assert.ok(links(one.tree).some(item => item.to === '/tokens?maker=' + OTHER && item.text === 'Tokens made by this wallet: 4'));
+  one.unmount();
+});
