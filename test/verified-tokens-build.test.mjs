@@ -137,6 +137,18 @@ test('the build reads the mark words from the module, and stops if how the modul
   }
 });
 
+test('the example line in the README\'s "On launch day" passes the build', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const section = readme.slice(readme.indexOf('### On launch day'));
+  assert.ok(readme.includes('### On launch day'));
+  const line = section.match(/^ *(\{"token_id": .*\})$/m);
+  assert.ok(line, 'the section shows the line the helper prints');
+  const entry = JSON.parse(line[1]);
+  assert.equal(entry.kind, 'checked');
+  const [result] = check([file({mainnet: [entry]})], {today: entry.added});
+  assert.equal(result.ok, true, result.error);
+});
+
 test('a web address, a control character or a wrong length in a symbol, name or note is refused', () => {
   refuses([
     [file({mainnet: [checked({name: 'Dr.Pepe'})]}), /mainnet entry 3 \(vg_123\): the name 'Dr.Pepe' looks like a web address/],
