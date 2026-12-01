@@ -316,7 +316,7 @@ function fittedWith(title, opening, endings) {
  * is not known, which leaves out every figure). Null when the row cannot be used, the network is
  * not Mainnet, the token is hidden, or no whole list is given and it is not one of the network's own tokens:
  * the plain card stands. In this order:
- * - on the Xeris list: "Token ⁨S⁩ (⁨N⁩)", and the list's mark with its day when the live row still matches its entry;
+ * - on the Xeris list: "Token ⁨S⁩ (⁨N⁩)", and the list's mark when the live row still matches its entry;
  * - a copy of xUSDC or wXRS, of the XRS coin, or a name with the words of a Xeris mark: the plain title, and a
  *   description that says what it is not, with no symbol, name or figure from the token;
  * - a symbol that cannot be shown (blank, a web address, the site's words): the plain title, amounts named by the ID;
@@ -335,7 +335,8 @@ export function tokenPreview(row, {network = 'mainnet', list, observedAt = null}
     const entry = known.entryOf(network, id);
     if (entry) {
       const mark = known.markOf(row, network);
-      const marked = mark && date ? `${mark === 'network' ? 'Made by the Xeris network' : 'Checked by Xeris'} on ${date} (UTC).` : '';
+      // The mark carries no day: the entry was checked on its own day, and a network token was not made on the read day.
+      const marked = mark && date ? (mark === 'network' ? 'Made by the Xeris network.' : 'Checked by Xeris.') : '';
       const meta = {token_id: id, symbol: entry.symbol, name: entry.name, decimals: entry.decimals};
       const supply = row.decimals === entry.decimals ? supplySentences(row, meta, date, known) : [];
       return fittedWith(titled(`Token ${symbolAndName(entry.symbol, entry.name)}`, network), [intro, marked], supply);

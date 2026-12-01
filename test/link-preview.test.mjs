@@ -600,12 +600,12 @@ test('hostile chain text is cleaned, isolated, cut and escaped in every line of 
   }
 });
 
-test('a token on the Xeris list is named from its entry, with its mark and the day it was read', async () => {
+test('a token on the Xeris list is named from its entry, with its mark (which carries no day) and the day it was read', async () => {
   const card = pick(await shared(edgeWith(fakeNode({tokens: [SNACK]})), '/token/snack_aaaaaa'));
   assert.deepEqual(card, {title: `Token ${S('SNACK')} (${S('Snack Token')}) · Xeris Explorer`,
-    description: `Token on Xeris Mainnet Beta, ID snack_aaaaaa. Checked by Xeris on 1 December 2026 (UTC). Total supply on 1 December 2026 (UTC): 2,500 ${S('SNACK')}.`});
+    description: `Token on Xeris Mainnet Beta, ID snack_aaaaaa. Checked by Xeris. Total supply on 1 December 2026 (UTC): 2,500 ${S('SNACK')}.`});
   assert.deepEqual(pick(await shared(edgeWith(fakeNode({tokens: [USDC]})), '/token/xeris_usdc')), {title: `Token ${S('xUSDC')} (${S('Xeris USD Coin')}) · Xeris Explorer`,
-    description: `Token on Xeris Mainnet Beta, ID xeris_usdc. Made by the Xeris network on 1 December 2026 (UTC). Total supply on 1 December 2026 (UTC): 5 ${S('xUSDC')}.`});
+    description: `Token on Xeris Mainnet Beta, ID xeris_usdc. Made by the Xeris network. Total supply on 1 December 2026 (UTC): 5 ${S('xUSDC')}.`});
   // A live row that no longer matches its entry gets no mark.
   assert.equal(tokenPreview({...SNACK, mint_authority: 'Someone'}, {list: LIST, observedAt: NOW}).description,
     `Token on Xeris Mainnet Beta, ID snack_aaaaaa. Total supply on 1 December 2026 (UTC): 2,500 ${S('SNACK')}.`);
@@ -793,7 +793,7 @@ test('the longest possible cards stay within 100 characters of title and 300 of 
     assert.ok(card, 'a card is written');
     assert.ok(card.title.length <= TITLE_MAX && card.description.length <= DESCRIPTION_MAX, JSON.stringify(card));
   }
-  assert.match(cards[0].description, /Checked by Xeris on 30 September 2026 \(UTC\)\./);
+  assert.match(cards[0].description, /\. Checked by Xeris\. Total supply on 30 September 2026 \(UTC\): /);
   assert.match(cards[1].title, /^Token ⁨€{19}…⁩ · /);
   // Where the limit would make the description too long, the limit is left out rather than the whole card.
   assert.match(cards[1].description, /^Not on the Xeris list\. .*: 18,446,744,073,709,551,615 ⁨€{19}…⁩ y{19}…_7654321\.$/);
