@@ -175,9 +175,11 @@ function kept(limit) {
 /**
  * The made-up Mainnet. `realTokens`, `realPools` and `realContracts` are the real node's own rows
  * ({id, text}), kept beside the made-up ones; `learned` (a Map) carries the wallets seen in
- * holder answers from one registry to the next.
+ * holder answers from one registry to the next. `tailScan` is how many tokens one page of the
+ * receiving-wallets order looks at in its tail (tokens no wallet has received) before it stops
+ * and hands out a cursor to go on from there: 20,000, as the real archive's read_receivers.
  */
-export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], realPools = [], realContracts = [], ignoreLimit = false, learned = new Map(), oddIds = true} = {}) {
+export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], realPools = [], realContracts = [], ignoreLimit = false, learned = new Map(), oddIds = true, tailScan = TAIL_SCAN} = {}) {
   const N = Math.max(0, Math.floor(Number(tokens) || 0));
   const POOLS = Math.max(0, Math.min(Math.floor(Number(pools) || 0), Math.ceil(N / 7)));
   const stats = {facts: 0};
@@ -488,15 +490,15 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     }
     let resume = null;
     if (rows.length <= page) {
-      // Tokens no wallet has received yet, in ID order, looking at no more than 20,000 a page.
+      // Tokens no wallet has received yet, in ID order, looking at no more than tailScan (20,000) a page.
       let after = before ? before[1] : '', scanned = 0, index = after ? lists.tokens.firstAfter(after) : 0;
-      while (index < lists.tokens.total && scanned < TAIL_SCAN) {
+      while (index < lists.tokens.total && scanned < tailScan) {
         const id = lists.tokens.idAt(index++); if (!archivedId(id)) continue;
         scanned++; after = id;
         const t = token(id); if (!t || receiversFast(t) > 0) continue;
         rows.push({t, receivers: 0}); if (rows.length > page) break;
       }
-      if (rows.length <= page && scanned === TAIL_SCAN) resume = [0, after];
+      if (rows.length <= page && scanned === tailScan) resume = [0, after];
     }
     return {rows, resume};
   }

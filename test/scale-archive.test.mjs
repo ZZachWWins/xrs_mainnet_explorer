@@ -188,13 +188,42 @@ test('a million-token registry answers every route without building a list of it
       target = path + '?cursor=' + answer.body.next;
     }
   }
-  // The deepest tail of the receiving-wallets order: a page that looks at 20,000 tokens goes on from where it stopped.
+  // The deepest tail of the receiving-wallets order answers at this size too (its bound and cursor are checked on their own below).
   const deep = Buffer.from(JSON.stringify({address: null, before: [0, world.tokenId(10)], kind: 'tokens_receivers', revision: 0, tip_hash: TIP.hash, tip_slot: TIP.slot})).toString('base64url');
   const tail = archive.answer('/history/tokens/receivers?cursor=' + deep, envelope());
   assert.equal(tail.status, 200); assert.equal(tail.body.data.length, 25);
   assert.ok(tail.body.data.every(row => row.receivers_confirmed === 0));
   const names = archive.answer('/history/tokens/search?q=Moon+Cat+999992', envelope()).body.data;
   assert.equal(names[0].token_id, world.tokenId(999992));
+});
+
+const receiversCursor = before => Buffer.from(JSON.stringify({address: null, before, kind: 'tokens_receivers', revision: 0, tip_hash: TIP.hash, tip_slot: TIP.slot})).toString('base64url');
+const decoded = cursor => JSON.parse(Buffer.from(cursor, 'base64url').toString()).before;
+
+test('a receivers tail page stops after looking at its bound of tokens and its cursor goes on from the last one looked at', () => {
+  const world = createScaleWorld({tokens: 1000, realTokens: REAL_TOKENS, tailScan: 30}), archive = createScaleArchive(world);
+  // What the tail holds: every kept token after tokenId(0), in ID order, and those no wallet has received.
+  const looked = [];
+  for (let n = world.lists.tokens.firstAfter(world.tokenId(0)); n < world.lists.tokens.total; n++) {
+    const id = world.lists.tokens.idAt(n); if (/^[\x20-\x7e]{1,128}$/.test(id)) looked.push(id);
+  }
+  const empty = looked.filter(id => world.receiversOf(world.token(id)) === 0);
+  assert.ok(empty.length > 100);
+  const first = archive.answer('/history/tokens/receivers?cursor=' + receiversCursor([0, world.tokenId(0)]), envelope()).body;
+  assert.ok(first.data.length < 25, `${first.data.length} rows from 30 tokens looked at`);
+  assert.deepEqual(first.data.map(row => row.token_id), empty.filter(id => looked.indexOf(id) < 30));
+  assert.equal(typeof first.next, 'string'); assert.equal(first.truncated, true);
+  assert.deepEqual(decoded(first.next), [0, looked[29]], 'goes on from the last token looked at, not the last row');
+  // Following the cursors walks the whole tail: no row repeated, none skipped, and it ends.
+  const walked = [...first.data.map(row => row.token_id)];
+  let page = first, pages = 1;
+  while (page.next) {
+    page = archive.answer('/history/tokens/receivers?cursor=' + page.next, envelope()).body;
+    assert.ok(page.data.every(row => row.receivers_confirmed === 0));
+    walked.push(...page.data.map(row => row.token_id));
+    assert.ok(++pages < 100, 'the tail ends');
+  }
+  assert.deepEqual(walked, empty);
 });
 
 test('SCALE_ARCHIVE=counting: coverage says how far the tables are counted and every token route is not ready yet', async () => {
