@@ -2394,3 +2394,65 @@ test('an archive search row is measured against the archive\'s tip: one read lon
     unmount();
   }
 });
+
+// ---- Copies kept from an earlier visit never decide the add-up guard -----------------------------
+
+test('a holder list or token row kept from an earlier visit leaves the add-up guard undecided: no balances, and never "adds up to more"', async () => {
+  // Holders that add up to more than the supply: from a kept list, or set against a kept supply, that proves nothing.
+  const over = {rows: [{address: HOLDER, balance: '900'}, {address: OTHER, balance: '900'}], next: null, total: 2, complete: true};
+  const keptToken = api => { const token = api.token; api.token = async (...args) => { const row = await token(...args); return row ? {...row, stale: true} : row; }; return api; };
+  for (const [kind, api] of [['list', fakeApi({extra: [GOOD], holders: {good_tok: {...over, complete: false, stale: true}}})],
+    ['token', keptToken(fakeApi({extra: [GOOD], holders: {good_tok: over}}))]]) {
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api});
+    const section = all(tree, cls('market-holders-section'))[0];
+    assert.doesNotMatch(words(section), /adds up to more than exists/, kind);
+    const balances = all(section, node => node.props?.['data-label'] === 'Balance');
+    assert.equal(balances.length, 2, kind);
+    for (const cell of balances) assert.equal(words(cell), '—', kind);
+    assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Wallet', 'Balance'], kind);
+    unmount();
+  }
+  // The same list read now, against the supply read now, says it adds up to more.
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: {good_tok: over}})});
+  assert.match(words(all(tree, cls('market-holders-section'))[0]), /adds up to more than exists/);
+  unmount();
+});
+
+test('a kept holder list never draws "Largest 10 wallets", even with every pool read live', async () => {
+  const pool = goodPool('good_pool', 'xrs_native', '300', '5000000000000');
+  for (const stale of [false, true]) {
+    const holders = {good_tok: {...goodHolders.good_tok, complete: !stale, ...(stale ? {stale: true} : {})}};
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders, pools: [pool]}),
+      history: fakeHistory({answers: {tokenRecord: goodRecord([pool])}})});
+    if (stale) assert.doesNotMatch(words(tree), /Largest 10 wallets|In pools:/);
+    else assert.match(words(tree), /Largest 10 wallets: 64% of the total supply\. In pools: 30%\./);
+    unmount();
+  }
+});
+
+test('pool reserves kept from an earlier visit never say no wallet holds a token outside its pool, nor trip the add-up guard', async () => {
+  const price = {pool_id: 'xrs-xusdc-mainnet-v1', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true};
+  const keptPage = api => { const page = api.page; api.page = async (kind, options) => { const answer = await page(kind, options); return kind === 'pools' ? {...answer, stale: true} : answer; }; return api; };
+  let made = await settle('token', {params: {id: 'xeris_usdc'}, api: keptPage(fakeApi({pools: [price], holders: {xeris_usdc: {rows: [], next: null, total: 0, complete: true}}}))});
+  assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0Tokens sitting in a pool are not counted as held by a wallet.');
+  made.unmount();
+  // Nor does a holder list kept from an earlier visit, or a supply kept from one, beside a pool read now.
+  const keptRow = api => { const token = api.token; api.token = async (...args) => { const row = await token(...args); return row ? {...row, stale: true} : row; }; return api; };
+  for (const api of [fakeApi({pools: [price], holders: {xeris_usdc: {rows: [], next: null, total: 0, complete: false, stale: true}}}),
+    keptRow(fakeApi({pools: [price], holders: {xeris_usdc: {rows: [], next: null, total: 0, complete: true}}}))]) {
+    made = await settle('token', {params: {id: 'xeris_usdc'}, api});
+    assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0Tokens sitting in a pool are not counted as held by a wallet.');
+    made.unmount();
+  }
+  // Wallets holding 800 of 1,000 beside a kept pool of 300: the guard counts only the reserves read now.
+  const pool = goodPool('good_pool', 'xrs_native', '300', '5000000000000');
+  const holders = {good_tok: {rows: [{address: HOLDER, balance: '500'}, {address: OTHER, balance: '300'}], next: null, total: 2, complete: true}};
+  made = await settle('token', {params: {id: 'good_tok'}, api: keptPage(fakeApi({extra: [GOOD], holders, pools: [pool]}))});
+  const section = words(all(made.tree, cls('market-holders-section'))[0]);
+  assert.doesNotMatch(section, /adds up to more than exists/);
+  assert.match(section, /500 GOOD/);
+  made.unmount();
+  made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders, pools: [pool]})});
+  assert.match(words(all(made.tree, cls('market-holders-section'))[0]), /adds up to more than exists/, 'read now, the same pool trips it');
+  made.unmount();
+});

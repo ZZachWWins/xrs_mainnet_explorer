@@ -1239,13 +1239,14 @@ export function createTokenViews(React, tools = {}) {
     const supply = amountOf(token.current_supply), limit = amountOf(token.max_supply);
     // Amounts carry the symbol; a token with no visible symbol or a hidden one carries its ID, never a bare figure.
     const units = symbol || middleId(id);
-    const reserves = livePools.map(pool => pool.token_a === id ? pool.reserve_a : pool.reserve_b);
+    // The reserves read now: a pool kept from an earlier visit never counts toward the add-up guard or "outside its pool".
+    const reserves = [...fresh.values()].map(pool => pool.token_a === id ? pool.reserve_a : pool.reserve_b);
     // The price, by the live reserves only; "No price." rather than "No price found." needs the whole list, each pool that
     // could price it read live.
     const priceComplete = complete && mirrored.filter(pool => quotes(pool, id)).every(pool => fresh.has(pool.id));
     const priced = priceAnswer({token, who, id, decimals, pools: livePools, complete: priceComplete, ready, money});
     const holders = holdersRead[0].status === 'ready' && plain(holdersRead[0].value) ? holdersRead[0].value : null;
-    const guard = holders ? holdersCheck(token.current_supply, (holders.rows || []).map(row => row?.balance ?? row?.amount), reserves) : 'unreadable';
+    const guard = addUp(token, holders, reserves);
     const pooled = allLive ? mirrored.reduce((sum, pool) => sum + (amountOf(fresh.get(pool.id)[pool.token_a === id ? 'reserve_a' : 'reserve_b']) ?? 0n), 0n) : null;
     const inPools = pooled !== null && guard === 'adds-up' ? shareFraction(pooled, supply) : null;
     const notes = [
@@ -1539,6 +1540,16 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /**
+   * The one add-up guard: holdersCheck() over the page of holders and the pool reserves read now. A holder list or a
+   * token record that is a copy kept from an earlier visit (`stale`) leaves it undecided ('unreadable'): a list from
+   * then set against a supply from now, or the other way round, proves neither that it adds up nor that it does not.
+   */
+  function addUp(token, holders, reserves) {
+    if (!holders || holders.stale === true || token?.stale === true) return 'unreadable';
+    return holdersCheck(token.current_supply, (holders.rows || []).map(row => row?.balance ?? row?.amount), reserves);
+  }
+
+  /**
    * Holders: the count, one page of 25 with each balance and share, all under the add-up guard. Its
    * read (`read`, [state, retry]) is TokenView's, started beside the record's, so moving between
    * holder pages never reads the token again; it has its own Try again when that read fails.
@@ -1549,7 +1560,7 @@ export function createTokenViews(React, tools = {}) {
     const holders = state.status === 'ready' && plain(state.value) ? state.value : null;
     const total = Number.isSafeInteger(holders?.total) ? holders.total : null;
     const rows = (holders?.rows || []).filter(row => plain(row) && isTokenId(row.address));
-    const guard = holders ? holdersCheck(token.current_supply, (holders.rows || []).map(row => row?.balance ?? row?.amount), reserves) : 'unreadable';
+    const guard = addUp(token, holders, reserves);
     const show = guard === 'adds-up';
     const paging = holders ? cursorPaging('holders:' + id, {after, result: holders, path: tokenPath(id)}) : null;
     const authority = token.mint_authority, starter = launch?.creator ?? null;
@@ -1563,7 +1574,7 @@ export function createTokenViews(React, tools = {}) {
         h('button', {type: 'button', onClick: retry}, 'Try again'));
     // With no pool found that holds it (a pool past the first page, or a read that failed), the general sentence still says why.
     else if (!rows.length) body = total === 0 && supply !== null && supply > 0n
-      ? quiet(inPools.length && pooled === supply
+      ? quiet(inPools.length && pooled === supply && holders.stale !== true && token.stale !== true
         ? translated(inPools.length > 1 ? 'No wallet holds {token} outside its pools.' : 'No wallet holds {token} outside its pool.', {token: chain(units)})
         : 'Tokens sitting in a pool are not counted as held by a wallet.')
       : null;
@@ -1598,6 +1609,8 @@ export function createTokenViews(React, tools = {}) {
   function topTen({holders, after, show, supply, pooled}) {
     if (!show || after !== null || pooled === null || supply === null || supply === 0n) return null;
     const rows = Array.isArray(holders?.rows) ? holders.rows : [];
+    // A holder list kept from an earlier visit is never the whole list now, whatever its length.
+    if (holders?.stale === true) return null;
     if (!(holders?.complete === true || rows.length === holders?.total && holders?.next == null)) return null;
     const balances = rows.map(row => amountOf(row?.balance ?? row?.amount)).filter(value => value !== null).sort((a, b) => a > b ? -1 : a < b ? 1 : 0);
     if (balances.length !== rows.length) return null;
