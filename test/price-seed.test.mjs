@@ -1,11 +1,54 @@
 // The committed price seed: every change of the XRS/xUSDC pool from its creation,
 // rebuilt from the archive. These checks replay it again with the same arithmetic,
-// and run the builder against a stand-in preview so its refusals are covered too.
+// and run the builder against a stand-in preview so its refusals are covered too. The
+// archive's replay of the same pool, as the token pages chart any pool, must draw the
+// same steps as the seed wherever both cover the same events.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import SEED from '../data/price-seed.json' with {type: 'json'};
-import {applyPoolEvent, checkSeed, swapOutput} from '../src/market-samples.mjs';
+import {applyPoolEvent, checkSeed, servedSeed, swapOutput} from '../src/market-samples.mjs';
 import {buildSeed, replayPool} from '../scripts/build-price-seed.mjs';
+import {loadPoolPriceHistory, readPriceSample} from '../src/price-history.mjs';
+import {samplePrice} from '../src/market-views.mjs';
+
+test('the archive\'s replay of the XRS / xUSDC pool draws exactly the seed\'s steps where both cover the same events', async () => {
+  // The archive's pool_event rows, rebuilt from the seed's instructions alone (the amounts paid
+  // in and the deploy), never from its stored reserves: constant product, fee from the input.
+  let reserves = null;
+  const rows = SEED.entries.map(entry => {
+    const amounts = entry.amounts;
+    let side = null, paid = null;
+    if (entry.event === 'pool_created') reserves = [BigInt(amounts.amount_a), BigInt(amounts.amount_b)];
+    else if (entry.event === 'liquidity_added') reserves = [reserves[0] + BigInt(amounts.amount_a), reserves[1] + BigInt(amounts.amount_b)];
+    else {
+      side = amounts.direction === 'a_to_b' ? 'a' : 'b'; paid = BigInt(amounts.amount_in);
+      const [given, taken] = side === 'a' ? [0, 1] : [1, 0], out = swapOutput(reserves[given], reserves[taken], paid, 30);
+      reserves = [...reserves]; reserves[given] += paid; reserves[taken] -= out;
+    }
+    return {slot: entry.slot, position: 0, ix: 0, kind: entry.event, amount_in: paid === null ? null : String(paid), side,
+      reserve_a: String(reserves[0]), reserve_b: String(reserves[1]), total_lp_shares: null, block_time_ms: entry.time_ms, signature: entry.signature};
+  });
+  const archive = {tokenRoutesAvailable: async () => true,
+    poolPrices: async (pool, cursor) => pool === 'xrs-xusdc-mainnet-v1' && cursor === null
+      ? {data: [...rows].reverse(), next: null, coverage: {}, replay: {status: 'running', through_slot: rows.at(-1).slot, waiting_signature: null, stopped_reason: null}}
+      : null};
+  const result = await loadPoolPriceHistory(archive, 'xrs-xusdc-mainnet-v1', {decimals: {a: 9, b: 6},
+    live: {reserve_a: SEED.checked.reserve_a, reserve_b: SEED.checked.reserve_b}, now: SEED.checked.observed_at_ms});
+  assert.equal(result.status, 'ready');
+  assert.deepEqual(result.ending, {complete: true, throughSlot: SEED.entries.at(-1).slot, reason: 'live'});
+  // What the price history Function serves from the seed, read as the page reads it.
+  const seeded = SEED.entries.map(entry => readPriceSample({...servedSeed(entry, 30), gap_before: false}));
+  const drawn = ['timeMs', 'kind', 'slot', 'signature', 'event', 'numerator', 'denominator', 'reserveA', 'reserveB', 'gapBefore'];
+  const pick = sample => Object.fromEntries(drawn.map(key => [key, sample[key]]));
+  assert.deepEqual(result.value.samples.map(pick), seeded.map(pick));
+  // The same height on the chart: the seed's dollars per XRS (cut at 9 places) and the pool chart's xUSDC per whole XRS.
+  result.points.forEach((point, index) => assert.ok(Math.abs(point.y - samplePrice(seeded[index])) <= 1e-9, String(point.y)));
+  // A replay that ends anywhere else would not be the seed.
+  const bent = structuredClone(rows); bent[1].reserve_a = String(BigInt(bent[1].reserve_a) - 1n); bent[2].reserve_a = String(BigInt(bent[2].reserve_a) - 1n);
+  const other = await loadPoolPriceHistory({...archive, poolPrices: async () => ({data: [...bent].reverse(), next: null, coverage: {}, replay: {status: 'running'}})},
+    'xrs-xusdc-mainnet-v1', {decimals: {a: 9, b: 6}, now: SEED.checked.observed_at_ms});
+  assert.notDeepEqual(other?.value.samples.map(pick) ?? null, seeded.map(pick));
+});
 
 test('the seed ends exactly on the reserves it was checked against', () => {
   const last = SEED.entries.at(-1);
