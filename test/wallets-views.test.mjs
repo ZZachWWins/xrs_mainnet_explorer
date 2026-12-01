@@ -20,6 +20,9 @@ const made = index => { let n = (1n << 255n) + BigInt(index), text = ''; while (
 // ---- A small React: function components with hooks per instance, effects run after each render.
 function createReact() {
   const stores = new Map(), effects = [], cleanups = [];
+  // Object refs are attached to the drawn node (which can take focus) and cleared once that node is gone, before effects run.
+  const focus = {node: null};
+  let attached = new Set(), drawing = new Set();
   let current = null;
   const React = {
     Fragment: 'fragment',
@@ -53,10 +56,19 @@ function createReact() {
       try { out = type(props); } finally { current = previous; }
       return render(out, key);
     }
-    return {type, props, children: kids(props.children).map((child, index) => render(child, path + '/' + index)).flat().filter(child => child !== null)};
+    const out = {type, props, children: []};
+    if (props?.ref && typeof props.ref === 'object') {
+      Object.defineProperty(out, 'focus', {value: () => { focus.node = out; }});
+      props.ref.current = out; drawing.add(props.ref);
+    }
+    out.children = kids(props.children).map((child, index) => render(child, path + '/' + index)).flat().filter(child => child !== null);
+    return out;
   }
-  return {React, render(element) {
+  return {React, focused: () => focus.node, render(element) {
+    drawing = new Set();
     const tree = render(element);
+    for (const ref of attached) if (!drawing.has(ref)) ref.current = null;
+    attached = drawing;
     while (effects.length) { const cleanup = effects.shift()(); if (typeof cleanup === 'function') cleanups.push(cleanup); }
     return tree;
   }, unmount() { while (cleanups.length) cleanups.pop()(); }};
@@ -87,12 +99,12 @@ function balances(extra = 0) {
   return map;
 }
 function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet', storage = memory(), watchlist, now = () => T0} = {}) {
-  const {React, render, unmount} = createReact();
+  const {React, render, unmount, focused} = createReact();
   let reads = 0;
   const live = {balances: async () => { reads++; return balances(); }, accountAges: async () => { throw new Error('archive unavailable'); }, ...api};
   const store = watchlist || createWatchlist({storage, now: () => T0, network});
   const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now, events: null, watchlist: store});
-  return {React, store, reads: () => reads, draw: () => render(React.createElement(Route, {view, Fallback: () => 'compiled list'})),
+  return {React, store, focused, reads: () => reads, draw: () => render(React.createElement(Route, {view, Fallback: () => 'compiled list'})),
     async settled() { this.draw(); await tick(); await tick(); this.draw(); await tick(); return this.draw(); }, unmount};
 }
 const rowsOf = tree => all(tree, node => node.type === 'tr').slice(1);
@@ -821,4 +833,57 @@ test('a token priced in an xUSDC pool keeps its price when the XRS price arrives
     assert.equal(words(all(price, cls('wallets-amount'))[0]), '25 xUSDC');
     assert.equal(words(all(price, cls('token-follow-change'))[0]), 'Since you started watching it: up 25%');
   } finally { ui.unmount(); }
+});
+
+test('after a round started by a button, focus stays on the button, or goes to the status line once no button is left', async () => {
+  setNumberLocale('en-US');
+  const storage = memory(), rows = sevenWatched(storage);
+  let down = true;
+  const node = tokenNode({rows, fail: () => down});
+  const ui = page({view: 'watchlist', storage, api: node.api});
+  try {
+    await ui.settled();
+    node.releaseBalances();
+    let tree = await until(ui, drawn => statusOf(drawn) === 'The network could not be reached.');
+    assert.equal(ui.focused(), null, 'the round a visit starts by itself moves no focus');
+    // Try again, and every check fails again: the Try again button is still there, and keeps focus.
+    moreButton(tree).props.onClick();
+    tree = await until(ui, drawn => node.asked.exact.length === 10 && statusOf(drawn) === 'The network could not be reached.');
+    assert.equal(words(moreButton(tree)), 'Try again');
+    assert.equal(ui.focused(), moreButton(tree));
+    // Try again works, then Check more tokens checks the last two: no button is left, so focus goes to the status line.
+    down = false;
+    moreButton(tree).props.onClick();
+    tree = await until(ui, drawn => statusOf(drawn) === '' && words(moreButton(drawn) ?? '') === 'Check more tokens');
+    assert.equal(ui.focused(), moreButton(tree));
+    moreButton(tree).props.onClick();
+    tree = await until(ui, drawn => statusOf(drawn) === '' && !moreButton(drawn) && node.asked.exact.length === 17);
+    assert.equal(moreButton(tree), undefined);
+    assert.equal(ui.focused(), all(tokenSection(tree), cls('token-follow-status'))[0]);
+  } finally { ui.unmount(); }
+});
+
+test('the Watch button hands over a price the token\'s page reads after its first paint', () => {
+  let clock = T0;
+  const storage = memory(), tokens = followed(storage, () => clock);
+  const handed = [];
+  const store = {...tokens, seen: reading => { handed.push(reading); return tokens.seen(reading); }};
+  const {React, render} = createReact();
+  const Button = createTokenWatchButton(React, {tokens: store});
+  const read = {token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 0, current_supply: '1000', holder_count: 3};
+  let tree = render(React.createElement(Button, {token: read}));
+  all(tree, node => node.type === 'button')[0].props.onClick();
+  tree = render(React.createElement(Button, {token: read}));
+  const before = handed.length;
+  // A moment later, the same figures, now with the pool's price.
+  const price = {pool: 'pool_mvmnt', quote: 'xrs_native', rt: '1000', rq: XRS_UNITS(2000)};
+  clock += 1000;
+  render(React.createElement(Button, {token: {...read, price}}));
+  assert.equal(handed.length, before + 1, 'the price is handed over');
+  assert.deepEqual(handed.at(-1).price, price);
+  const entry = tokens.list()[0];
+  assert.deepEqual([entry.pool, entry.now.rt, entry.now.rq], ['pool_mvmnt', '1000', XRS_UNITS(2000)]);
+  // Drawn again with nothing new: nothing more is handed over.
+  render(React.createElement(Button, {token: {...read, price: {...price}}}));
+  assert.equal(handed.length, before + 1);
 });
