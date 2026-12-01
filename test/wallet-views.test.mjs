@@ -1031,8 +1031,13 @@ test('while the archive is counting a wallet\'s tokens it is asked again, waitin
     removeEventListener: (name, run) => listeners.delete(run)};
   const deps = {doc, wait: (run, ms) => { const timer = {run, ms, cancelled: false}; timers.push(timer); return timer; }, cancel: timer => { timer.cancelled = true; }};
   // Counting for five answers, then the wallet's page.
-  const ui = tokensWorld({deps, answer: () => ++calls <= 5 ? {notReady: {through: 100, tip: 200}}
-    : {data: [touched('tok_held', 900)], next: null, coverage: {tip: {slot: TIP}}, total: 1, counted_through_slot: TIP}});
+  // The second ask is answered by hand, so the page can be seen while it is still waiting.
+  let release = null;
+  const ui = tokensWorld({deps, answer: () => {
+    const answer = ++calls <= 5 ? {notReady: {through: 100, tip: 200}}
+      : {data: [touched('tok_held', 900)], next: null, coverage: {tip: {slot: TIP}}, total: 1, counted_through_slot: TIP};
+    return calls === 2 ? new Promise(resolve => { release = () => resolve(answer); }) : answer;
+  }});
   const waits = () => timers.filter(timer => COUNTING_RETRY_MS.includes(timer.ms) && !timer.cancelled);
   const fire = async () => { const timer = waits().at(-1); timers.splice(timers.indexOf(timer), 1); timer.run(); return ui.ready(); };
   const sentence = tree => find(tree, withClass('wallet-tokens-state')).map(clean);
@@ -1040,7 +1045,14 @@ test('while the archive is counting a wallet\'s tokens it is asked again, waitin
     let tree = await ui.ready();
     assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
     assert.deepEqual(waits().map(timer => timer.ms), [15_000]);
+    // While the archive is asked again, the sentence stays and the section does not go away.
     tree = await fire();
+    assert.equal(calls, 2); assert.equal(typeof release, 'function');
+    assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.'], 'the sentence stays while the archive is asked again');
+    assert.equal(find(tree, withClass('wallet-tokens')).length, 1);
+    assert.deepEqual(waits().map(timer => timer.ms), []);
+    release();
+    tree = await ui.ready();
     assert.equal(calls, 2); assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
     assert.deepEqual(waits().map(timer => timer.ms), [30_000]);
     // A wait that ends while the page is hidden asks nothing until the page is shown again.
