@@ -1356,6 +1356,8 @@ ROUTES = {
     'tokens_receivers': 'both', 'tokens_newest': 'mirror', 'tokens_maker': 'mirror', 'tokens_search': 'mirror',
     'tokens_meta': 'mirror', 'token': 'mirror', 'token_moves': 'wire', 'pool_prices': 'wire', 'address_tokens': 'wire'}
 CURSOR_ROUTES = ('tokens_receivers', 'tokens_newest', 'tokens_maker', 'token_moves', 'pool_prices', 'address_tokens')
+# The routes that answer registry rows: each row also carries the block time its token was made.
+REGISTRY_ROUTES = ('tokens_receivers', 'tokens_newest', 'tokens_maker', 'tokens_search')
 
 
 def match(path, params):
@@ -1543,8 +1545,21 @@ def answer(index, coverage, kind, ident, query, cursor):
             result.update(next=encode_cursor(kind, ident, revision, tip, resume[0]), truncated=True)
     elif kind == 'tokens_search':
         result['more'] = extra
+    if kind in REGISTRY_ROUTES:
+        with Guard(db):
+            made_times(db, data, tip)
     result['data'] = data
     return result
+
+
+def made_times(db, rows, tip):
+    """Sets created_time_ms on a page of registry rows, from one stamps() read of the page's
+    created slots: None for the first block, a block above the answer's tip, or one whose time
+    is not known (as the token record has it)."""
+    made = lambda row: row['created_slot'] if type(row['created_slot']) is int and 0 < row['created_slot'] <= tip['slot'] else None
+    times = stamps(db, [made(row) for row in rows])
+    for row in rows:
+        row['created_time_ms'] = times.get(made(row))
 
 
 def receivers_of(db, ids, wired):

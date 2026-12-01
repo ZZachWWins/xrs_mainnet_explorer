@@ -1307,6 +1307,49 @@ class RouteTests(unittest.TestCase):
                 self.assertNotIn('receivers_confirmed', rows[0], kind)
         self.assertEqual(self.answer('tokens_newest')['data'][0]['receivers_confirmed'], 0)
 
+    def grow(self, blocks):
+        for _ in range(blocks):
+            self.index.block([])
+        with history.atomic(self.index.db):
+            tokens.update_token_wire(self.index, budget=60)
+
+    def test_list_rows_carry_the_block_time_their_token_was_made_from_one_read_a_page(self):
+        self.grow(4)
+        self.assertEqual(coverage(self.index)['tip']['slot'], 5)
+        self.put([('a1', 'A', 'Alpha', 2), ('b1', 'B', 'Beta', 4), ('c1', 'C', 'Gamma', 7), ('d1', 'D', 'Delta', 0),
+                  ('e1', 'E', 'Epsilon', None)])
+        real, reads = tokens.stamps, []
+
+        def stamps(db, slots):
+            # Block 4's time is not known.
+            slots = list(slots)
+            reads.append(slots)
+            return {s: t for s, t in real(db, slots).items() if s != 4}
+        time = lambda slot: 1_800_000_000_000 + slot
+        expected = {'a1': time(2), 'b1': None, 'c1': None, 'd1': None, 'e1': None}
+        with patch.object(tokens, 'stamps', stamps):
+            for kind, ident, query, ids in (('tokens_newest', None, None, ['b1', 'a1', 'd1']),
+                                            ('tokens_maker', wallet(9), None, ['b1', 'a1', 'd1']),
+                                            ('tokens_receivers', None, None, ['a1', 'b1', 'c1', 'd1', 'e1']),
+                                            ('tokens_search', None, {'q': 'Gamma'}, ['c1'])):
+                reads.clear()
+                rows = self.answer(kind, ident, query)['data']
+                self.assertEqual([r['token_id'] for r in rows], ids, kind)
+                self.assertEqual({r['token_id']: r['created_time_ms'] for r in rows}, {i: expected[i] for i in ids}, kind)
+                # One lookup for the page, of the page's own slots at or below the tip only.
+                self.assertEqual(len(reads), 1, kind)
+                self.assertTrue(all(s is None or 0 < s <= 5 for s in reads[0]), kind)
+            # The record and the names read keep their own shapes.
+            self.assertEqual(self.answer('token', 'a1')['data']['created_time_ms'], time(2))
+            self.assertNotIn('created_time_ms', self.answer('tokens_meta', query={'ids': 'a1'})['data'][0])
+        # Once the chain has reached block 7, Gamma has its time; a page that goes on from a
+        # cursor made at block 5 still gives none, as its rows are read at that tip.
+        older = self.cursor('tokens_receivers', [0, 'b1'])
+        self.grow(2)
+        self.assertEqual(self.answer('tokens_search', query={'q': 'Gamma'})['data'][0]['created_time_ms'], time(7))
+        body = tokens.route_answer(self.index, coverage(self.index), 'tokens_receivers', None, {}, older)
+        self.assertEqual({r['token_id']: r['created_time_ms'] for r in body['data']}, {'c1': None, 'd1': None, 'e1': None})
+
     def test_a_token_without_a_created_slot_leaves_its_maker_records_working(self):
         self.put([('a1', 'A', 'Alpha', 1), ('nodate', 'N', 'No date', None)])
         self.assertEqual(self.answer('token', 'nodate')['data']['maker_count'], 1)
