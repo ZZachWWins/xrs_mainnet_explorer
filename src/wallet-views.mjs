@@ -603,7 +603,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
   return Object.freeze({WalletCharts, WalletTokens: tokens.WalletTokens});
 }
 
-/* ---- A wallet's tokens (design 1.6) ------------------------------------------------- */
+/* ---- A wallet's tokens ------------------------------------------------------------- */
 
 /** Tokens on one page of a wallet's Tokens section, as the archive serves them. */
 export const WALLET_TOKENS_PAGE = 10;
@@ -633,21 +633,59 @@ async function eachAtMost(items, size, work) {
 }
 
 /**
+ * Whether the archive's copy of a token's supply and of its listed pools' reserves may stand in for
+ * the node's live figures in the add-up check against the node's live holder list. The mix can only
+ * err one way. A mint, or a wallet buying from a listed pool, since the copy makes the live list
+ * larger against an older, smaller supply or larger reserve: the sum then fails and the live figures
+ * are read, so nothing wrong is shown. A burn, or a sale or deposit into a listed pool, since the copy
+ * goes the other way: the copied supply or reserve is larger than now, and a list overstated by up to
+ * that amount (a node fault, not just a list that is behind) would pass on the copies while the live
+ * figures catch it. The archive cannot tell a burn from a send in its counts, so the copies decide
+ * only when it shows that nothing of either kind came after them:
+ *  - no move of the token at all, of any kind or outcome, after its supply was copied
+ *    (`activity.last_slot` below the record's `read_at_slot`; with no activity row, only when the
+ *    moves are known to be counted, which `pools_complete` implies);
+ *  - no pool event of the token after any listed pool was copied (`pools_complete`: every listed
+ *    pool was read after the token's newest pool event), or no pool listed.
+ * The one case left is a burn or a pool trade in blocks after the archive's tip, which it has not
+ * counted yet: only there could live figures differ, and only for a list overstated by no more than
+ * that one recent amount. The archive's next refresh counts it and sends the token to the live check.
+ */
+export function archiveFiguresCurrent(record) {
+  const token = record?.token, activity = record?.activity ?? null;
+  if (!token || !Number.isSafeInteger(token.read_at_slot)) return false;
+  const pools = Array.isArray(record.pools) ? record.pools.slice(0, WALLET_POOL_READS) : [];
+  if (pools.length && record.pools_complete !== true) return false;
+  if (activity === null) return record.pools_complete === true;
+  if (typeof activity !== 'object') return false;
+  return activity.last_slot == null || Number.isSafeInteger(activity.last_slot) && activity.last_slot < token.read_at_slot;
+}
+
+/** The token's side of a pool's reserves, or null when the pool row does not say which side it is. */
+function tokenSide(pool, tokenId) {
+  if (!pool || typeof pool !== 'object') return null;
+  return pool.token_a === tokenId ? pool.reserve_a ?? null : pool.token_b === tokenId ? pool.reserve_b ?? null : null;
+}
+
+/**
  * How much of one token a wallet holds now, as far as the network's own lists allow:
  *  - {state: 'held', raw} or {state: 'zero'}: the token's holder list is complete (as many rows as
- *    its holder count, no next page, at most HOLDER_LIST_MAX rows) and adds up (holdersCheck() with
- *    the node's own total supply now and the node's live reserves of the pools the archive's record
- *    lists for it, the first WALLET_POOL_READS of them, as the token page counts only the pools it found);
+ *    its holder count, no next page, at most HOLDER_LIST_MAX rows) and adds up (holdersCheck());
  *  - {state: 'too-many'}: the read shows more holders than one read of HOLDER_LIST_MAX rows holds
  *    ("Too many holders to look this up here.");
- *  - {state: 'guard'}: the list adds up to more than exists, on live figures only (the guard's sentence);
- *  - {state: 'unknown'}: a read failed, a figure was not readable, or the list is short of its own
- *    count for another reason (no count, rows missing with no next page, a read cut or stopped).
- * The archive's record is used only for the pool IDs and the Xeris list's words: its supply and
- * reserves are a copy read earlier and never decide the guard (design 5.1 item 2). Every read
- * runs one after the other, so a page's HOLDER_READS_AT_ONCE workers never have more node reads
- * in flight than that. `token` is the record's registry row when it was read (for the Xeris list
- * words), `tipSlot` the archive's tip then.
+ *  - {state: 'guard'}: the list adds up to more than exists, on live figures (the guard's sentence);
+ *  - {state: 'unknown'}: a read failed or was a kept copy, a figure was not readable, or the list is
+ *    short of its own count for another reason (no count, rows missing with no next page, a read cut
+ *    or stopped).
+ * The order of evidence keeps node reads few. The live holder list is first checked against the
+ * archive record's own supply and the reserves of its first WALLET_POOL_READS listed pools; when
+ * those copies are current (archiveFiguresCurrent()) and the sum adds up, the answer is given with
+ * no further read. Otherwise the node is read for the supply now (one exact read) and the live
+ * reserves of the same pools, and those decide: adds up, a balance; does not, the guard's sentence;
+ * any of them missing, failed or a kept copy, undecided. The guard's sentence is never given on the
+ * archive's copies alone. Every read runs one after the other, so a page's HOLDER_READS_AT_ONCE
+ * workers never have more node reads in flight than that. `token` is the record's registry row when
+ * it was read (for the Xeris list's words), `tipSlot` the archive's tip then.
  */
 export async function walletTokenBalance({api, history, address, tokenId}) {
   let holders;
@@ -662,12 +700,25 @@ export async function walletTokenBalance({api, history, address, tokenId}) {
   try { record = typeof history?.tokenRecord === 'function' ? await history.tokenRecord(tokenId) : null; } catch { record = null; }
   const token = record?.data?.token, tipSlot = record?.coverage?.tip?.slot ?? null;
   if (!token || token.token_id !== tokenId) return {state: 'unknown'};
-  // The total supply now, from the node in one exact read.
+  const balances = holders.rows.map(row => row?.balance ?? row?.amount);
+  const decided = check => {
+    if (check !== 'adds-up') return {state: 'unknown', token, tipSlot};
+    const mine = holders.rows.find(row => row?.address === address);
+    if (!mine) return {state: 'zero', token, tipSlot};
+    const raw = unitsOf(mine.balance ?? mine.amount);
+    return raw === null ? {state: 'unknown', token, tipSlot} : {state: 'held', raw, token, tipSlot};
+  };
+  const pools = (Array.isArray(record.data.pools) ? record.data.pools : []).filter(pool => typeof pool?.pool_id === 'string').slice(0, WALLET_POOL_READS);
+  // First the archive's own copies: when they are current and the sum adds up, no node read is needed.
+  if (archiveFiguresCurrent(record.data)) {
+    const copied = pools.map(pool => tokenSide(pool, tokenId));
+    if (!copied.includes(null) && holdersCheck(token.current_supply, balances, copied) === 'adds-up') return decided('adds-up');
+  }
+  // Then the node's live figures: the total supply now, in one exact read.
   let live = null;
   try { live = typeof api?.token === 'function' ? await api.token(tokenId, {optional: true}) : null; } catch { live = null; }
-  if (!live || live.token_id !== tokenId) return {state: 'unknown', token, tipSlot};
-  // Each listed pool's reserves now, from the node; a pool that cannot be read live leaves the check undecided.
-  const pools = (Array.isArray(record.data.pools) ? record.data.pools : []).filter(pool => typeof pool?.pool_id === 'string').slice(0, WALLET_POOL_READS);
+  if (!live || live.token_id !== tokenId || live.stale === true) return {state: 'unknown', token, tipSlot};
+  // Each listed pool's reserves now; a pool that cannot be read live leaves the check undecided.
   const reserves = [];
   for (const pool of pools) {
     let state = null;
@@ -675,13 +726,8 @@ export async function walletTokenBalance({api, history, address, tokenId}) {
     if (!state || state.stale === true) return {state: 'unknown', token, tipSlot};
     reserves.push(state.token_a === tokenId ? state.reserve_a : state.token_b === tokenId ? state.reserve_b : '0');
   }
-  const check = holdersCheck(live.current_supply, holders.rows.map(row => row?.balance ?? row?.amount), reserves);
-  if (check === 'too-many') return {state: 'guard', token, tipSlot};
-  if (check !== 'adds-up') return {state: 'unknown', token, tipSlot};
-  const mine = holders.rows.find(row => row?.address === address);
-  if (!mine) return {state: 'zero', token, tipSlot};
-  const raw = unitsOf(mine.balance ?? mine.amount);
-  return raw === null ? {state: 'unknown', token, tipSlot} : {state: 'held', raw, token, tipSlot};
+  const check = holdersCheck(live.current_supply, balances, reserves);
+  return check === 'too-many' ? {state: 'guard', token, tipSlot} : decided(check);
 }
 
 /**
@@ -691,8 +737,9 @@ export async function walletTokenBalance({api, history, address, tokenId}) {
  * archive has no token tables (history answers null), for a wallet with no tokens, and until the
  * first page has arrived; it says so in plain words while the archive is still counting.
  * Each page costs one archive page, one names read, and for each of its tokens one holder read
- * (plus, when the holder list is complete, the token's archive record, one exact read of the token
- * and the live state of up to WALLET_POOL_READS of its pools). The names are read first, then the
+ * (plus, when the holder list is complete, the token's archive record; and only when the record's
+ * own figures do not settle it, one exact read of the token and the live state of up to
+ * WALLET_POOL_READS of its pools). The names are read first, then the
  * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
  */
 export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet'} = {}) {
