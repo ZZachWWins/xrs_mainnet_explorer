@@ -13,7 +13,7 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
 import {NETWORKS} from './network.mjs';
-import {isTokenId, isCursorText, searchText} from './token-ids.mjs';
+import {isTokenId, isShownId, isCursorText, searchText} from './token-ids.mjs';
 import {fold} from './token-fold.mjs';
 import * as siteList from './verified-tokens.mjs';
 const {WEB_ADDRESS, shownText, NETWORK_TOKENS} = siteList;
@@ -270,6 +270,12 @@ export function createTokenViews(React, tools = {}) {
   const count = value => localCount(value);
   const tokenPath = id => `/token/${enc(id)}`;
   const isListed = id => trust.listed(network).some(entry => entry.token_id === id);
+  /**
+   * True for a row whose ID no route can carry: the node's own (an ID outside the usual characters, or `unlinked`
+   * from the Testnet filter) and the archive's (`odd_id`, an ID of printable characters such as "odd id 7"). Such a
+   * token is written out, never linked and never opened.
+   */
+  const oddRow = row => !isTokenId(row?.token_id) || row?.unlinked === true || row?.odd_id === true || row?.odd_id === 1;
   // The archive's token routes (src/history-client.mjs), on Mainnet only. Every part they feed is optional: it
   // is left out, or the node's own part stands, until the archive answers.
   const history = mainnet && tools.history && typeof tools.history.tokenRoutesAvailable === 'function' ? tools.history : null;
@@ -530,7 +536,7 @@ export function createTokenViews(React, tools = {}) {
   function TokenRow({row, entry = null, added = false, tipSlot, receivers = false}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
-    const readable = isTokenId(id) && row?.unlinked !== true;
+    const readable = row ? !oddRow(row) : isTokenId(id);
     // An archive row carries read_at_slot: its mark needs the tip it was read at (tipSlot), and is left out when that row is old.
     const who = row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null};
     const decimals = row ? decimalsOf(row) : null, slot = row ? slotOf(row.created_slot) : null;
@@ -750,7 +756,8 @@ export function createTokenViews(React, tools = {}) {
   /** One page of an archive list of tokens: the line above it, the table with receiving wallets, and the pager by the archive's cursor. */
   function archiveTable({answer, list, after, path, extra = '', lifetime = null, counted = null, caption = 'Tokens, 25 per page'}) {
     const tipSlot = tipOf(answer) ?? undefined;
-    const rows = answer.data.filter(row => plain(row) && typeof row.token_id === 'string').map(row => ({row, tipSlot}));
+    // A row whose ID cannot be shown as it is (broken text, or too long) is left out; an odd one is written out unlinked.
+    const rows = answer.data.filter(row => plain(row) && isShownId(row.token_id)).map(row => ({row, tipSlot}));
     const paging = cursorPaging(list, {after, result: {next: answer.next}, path, extra, param: 'cursor'});
     return h(React.Fragment ?? 'div', null,
       hints(paging.pageNumber !== null && paging.pageNumber > 1 ? h('span', null, `Page ${count(paging.pageNumber)}`) : null,
@@ -811,12 +818,12 @@ export function createTokenViews(React, tools = {}) {
       const tipSlot = archived ? tipOf(archived) ?? undefined : undefined;
       if (found?.timeout) return {timeout: true};
       const first = Array.isArray(found?.rows) ? found.rows[0] : null;
-      if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && first.unlinked !== true) return {open: typed};
+      if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && !oddRow(first)) return {open: typed};
       const seen = new Set(listed.rows.map(item => item.entry.token_id));
       const rows = [...listed.rows];
       for (const row of Array.isArray(found?.rows) ? found.rows : []) {
         if (rows.length >= PAGE_SIZE) break;
-        if (!plain(row) || typeof row.token_id !== 'string' || seen.has(row.token_id)) continue;
+        if (!plain(row) || !isShownId(row.token_id) || seen.has(row.token_id)) continue;
         seen.add(row.token_id); rows.push(tipSlot === undefined ? {row} : {row, tipSlot});
       }
       return {rows, searched: Boolean(found), more: found?.more === true, counted: archived ? countedThrough(archived, 'newest') : null};

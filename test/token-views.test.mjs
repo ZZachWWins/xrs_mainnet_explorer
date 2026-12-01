@@ -1508,3 +1508,64 @@ test('"more than 1,000" is written with the reader\'s own grouping, on the pools
     unmount();
   } finally { setNumberLocale('en-US'); }
 });
+
+// ---- Rows of the archive whose ID no route can carry --------------------------------------------
+
+const ODD = archiveRow({token_id: 'odd id 7', name: 'Odd One', symbol: 'ODD', decimals: 9, current_supply: 1000000000, max_supply: 1000000000,
+  mint_authority: CREATOR, created_slot: 90001}, {odd_id: true});
+const SQUAT = archiveRow({token_id: 'xeris_usdb~squat', name: 'Squat', symbol: 'ODD', decimals: 6, current_supply: 5, max_supply: 5,
+  mint_authority: CREATOR, created_slot: 90002}, {odd_id: true});
+/** The row of a token table whose ID cell shows `id`, and every link to a token's page in a tree. */
+const rowOf = (tree, id) => all(tree, node => node.type === 'tr').find(row => all(row, node => node.type === 'code').some(code => words(code) === id || code.props?.title === id));
+const tokenLinks = tree => links(tree).filter(item => item.to.startsWith('/token/'));
+
+test('an archive row with an odd ID is written out and never linked, in every order of All tokens and in a maker\'s list', async () => {
+  for (const [search, method] of [['', 'tokensByReceivers'], ['?order=newest', 'tokensNewest'], ['?maker=' + CREATOR, 'tokensByMaker']]) {
+    forgetTrails();
+    const history = fakeHistory({answers: {[method]: envelope({data: [archiveRow(bulkRow(3)), ODD, SQUAT], swept_through_slot: 212000})}});
+    const {tree, api, unmount} = await settle('tokens', {history, search});
+    for (const odd of [ODD, SQUAT]) {
+      const row = rowOf(tree, odd.token_id);
+      assert.ok(row, search + ': ' + odd.token_id + ' is listed');
+      assert.match(words(row), new RegExp('^ODD' + odd.name));
+      assert.deepEqual(tokenLinks(row), [], search + ': not linked');
+      assert.equal(words(all(row, cls('is-odd'))[0]), odd.token_id, 'its ID is written out whole');
+      for (const cell of all(row, node => node.type === 'td')) assert.ok(cell.props['data-label']);
+    }
+    assert.equal(tokenLinks(rowOf(tree, 'lp_n0000003')).length, 2, 'a usual ID stays linked');
+    assert.ok(!api.calls.some(call => call[0] === 'token' && /odd|~/.test(call[1])), 'never read');
+    unmount();
+  }
+  // The flag alone is enough: a row the archive marks odd is not linked whatever its ID looks like.
+  forgetTrails();
+  const flagged = archiveRow(bulkRow(4), {odd_id: true});
+  const {tree, unmount} = await settle('tokens', {history: fakeHistory({answers: {tokensByReceivers: envelope({data: [flagged]})}})});
+  assert.ok(rowOf(tree, 'lp_n0000004'));
+  assert.deepEqual(tokenLinks(rowOf(tree, 'lp_n0000004')), []);
+  unmount();
+});
+
+test('a Mainnet search that finds odd IDs shows them unlinked, never opens one, and counts them among the tokens sharing the symbol', async () => {
+  for (const q of ['odd id 7', 'ODD']) {
+    const navigated = [];
+    const history = fakeHistory({answers: {tokenSearch: envelope({data: [ODD, SQUAT, archiveRow(bulkRow(6), {symbol: 'ODD'})]})}});
+    const {tree, api, unmount} = await settle('tokens', {history, search: '?q=' + encodeURIComponent(q), navigate: (...args) => navigated.push(args)});
+    assert.deepEqual(navigated, [], q + ': nothing is opened');
+    // 'ODD' is ID-shaped and is tried as an ID first; an odd ID is never read.
+    assert.deepEqual(api.calls.filter(call => call[0] === 'token').map(call => call[1]), q === 'ODD' ? ['ODD'] : [], q);
+    for (const odd of [ODD, SQUAT]) assert.deepEqual(tokenLinks(rowOf(tree, odd.token_id)), []);
+    if (q === 'ODD') assert.match(words(tree), /Tokens with this symbol: 3Only the ID tells them apart/);
+    unmount();
+  }
+});
+
+test('a Testnet search never opens a row its filter marks as one no route can carry, even when its ID is the text searched', async () => {
+  const navigated = [];
+  const flagged = {...bulkRow(8), odd_id: true};
+  const api = fakeApi({network: 'testnet', overrides: {searchTokens: async () => ({rows: [flagged], more: false, total: 64000})}});
+  const {tree, unmount} = await settle('tokens', {network: 'testnet', api, search: '?q=' + flagged.token_id, navigate: (...args) => navigated.push(args)});
+  assert.deepEqual(navigated, []);
+  assert.ok(rowOf(tree, flagged.token_id));
+  assert.deepEqual(tokenLinks(rowOf(tree, flagged.token_id)), []);
+  unmount();
+});
