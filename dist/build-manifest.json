@@ -24,7 +24,7 @@
     "charts.mjs": "4bfe0c936e1169f6bd7ce4795e3096764ff292ef541707377a93a48d12ca9aed",
     "connection-recovery.mjs": "e0e42a04fd28671e433aa55289ce7696433fae6852ba32702c83d296d4f311b3",
     "currencies.mjs": "8e15adefd19d44e0be2201336d74df8066776be893c63368ae37b163781fbfa7",
-    "experience.css": "8c71ebcada720c86f9e87e136c88460f44f44feb7d39b1d2f13b35a95a231b3f",
+    "experience.css": "7d8436f2202129b8f7375f261ad07e61f951227a7c05362febd7ea431f80d159",
     "experience.mjs": "b3e7bef538f3bfb07c84750c1e396d0e74ad7c8e6cecec93cd041bdff690cb50",
     "explorer-api.mjs": "887afc95d49b395d7ba0df197948600be72c1aaf2d7914642ddb6768fd8a3324",
     "explorer.css": "70a632f84c466e3e9085dceb9ffac1ce9a5f31b4265173fb1430a0978f119261",
@@ -96,8 +96,8 @@
     "verified-tokens.mjs": "04372771344827e0ae06753ebf5863f1c5c1e18e05515b42f4ba9d5afa5f3501",
     "view-loaders.mjs": "a870ec40a73bef434933235db5c3dfb43782af91903e94327c47c675e5560c70",
     "wallet-insights.mjs": "1d70ec42d682e34cfee050ac1173b22695dd367ae3e7a4cd4942f93a06d0dad7",
-    "wallet-views.mjs": "0b38efc601d1b85993ee5e2834ea8acb9ab18d4a083e36fd2266041185d2cc92",
-    "wallets-views.mjs": "78e72f625eb7ea64d73c7903ec8d2ae4311e6b952e3ecac3e68274faf2662f13",
-    "watchlist.mjs": "e7821c30f6d937256208bcfe0460ff59cc6a3341eda0d5e6f891ed0947c1fc99"
+    "wallet-views.mjs": "db773f5d180adf9f4b83846f0973eebb2d707e40cfd667dc13625b02feb20ddc",
+    "wallets-views.mjs": "818ce3598eaeee2ba078979e2463585230f0f1edcc7e00bab6b6b076ec8258ff",
+    "watchlist.mjs": "efb3e8ae5992ec74b56ac56ba1178e04dedaf0a8b8961dc1d70375edcdcfbdee"
   }
 }

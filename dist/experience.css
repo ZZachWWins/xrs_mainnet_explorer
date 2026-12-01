@@ -2043,6 +2043,8 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:right}
 .wallet-token-num{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap}
 .wallet-token-missing{color:var(--x-text-faint)}
+/* Why a dash: heard by screen readers and given as the dash's title on wide screens, seen under the dash on a phone's card. */
+.wallet-token-reason{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .wallet-token-waiting{display:inline-flex;justify-content:flex-end}
 .wallet-token-waiting .loading-circle{width:14px;height:14px;border-width:2px}
 .wallet-token-fiat{font:600 15px/1.5 Inter,system-ui,sans-serif;white-space:nowrap}
@@ -2089,6 +2091,9 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value{grid-column:auto}
   .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:start}
   .wallet-token-waiting{justify-content:flex-start}
+  .wallet-tokens-table .wallet-token-missing{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%}
+  .wallet-tokens-table .wallet-token-reason{position:static;width:auto;height:auto;margin:0;overflow:visible;clip:auto;white-space:normal;
+    overflow-wrap:anywhere;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
   .token-follow-table td.token-follow-cell-token,.token-follow-table td.wallets-cell-action{grid-column:1/-1}
   /* Total supply and Holders share a line, then Price in the pool and Checked. */
   #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
