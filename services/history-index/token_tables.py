@@ -2182,7 +2182,19 @@ def anchor_state(index):
             'epoch': value.get('epoch') if type(value.get('epoch')) is int else 0,
             'lost': value.get('lost') if type(value.get('lost')) is int else 0,
             'checks_after': value.get('checks_after') if type(value.get('checks_after')) is int else 0,
+            'bind_after': value.get('bind_after') if type(value.get('bind_after')) is int else 0,
+            'walk_after': value.get('walk_after') if type(value.get('walk_after')) is int else 0,
             'counts': value.get('counts') if type(value.get('counts')) is dict else {}}
+
+
+def anchors_in_turn(db, where, after):
+    """Up to ANCHOR_POOLS anchors matching where, taken round from the rowid after: a pool that
+    cannot go on (no clean read yet, an outcome not known) never keeps the others from their turn."""
+    sql = 'SELECT rowid AS turn,* FROM pool_anchor WHERE ' + where + ' AND rowid>? AND rowid<=? ORDER BY rowid LIMIT ?'
+    rows = db.execute(sql, (after, 2**62, ANCHOR_POOLS)).fetchall()
+    if len(rows) < ANCHOR_POOLS and after > 0:
+        rows += db.execute(sql, (0, after, ANCHOR_POOLS - len(rows))).fetchall()
+    return rows
 
 
 def bind(db, anchor, serving, through, epoch):
@@ -2678,17 +2690,16 @@ def update_pool_anchors(index, budget=None):
                 reanchor(db, row[0], tuple(stop), 'stop')
         # (b) Binding.
         if type(serving) is int:
-            for anchor in db.execute("SELECT * FROM pool_anchor WHERE status IN ('binding','recheck') "
-                                     'ORDER BY rowid LIMIT ?', (ANCHOR_POOLS,)).fetchall():
+            for anchor in anchors_in_turn(db, "status IN ('binding','recheck')", state['bind_after']):
                 if time.monotonic() >= deadline:
                     break
                 if anchor['status'] == 'recheck':
                     unserve(db, anchor['pool_id'])
                 bind(db, anchor, serving, through, epoch)
+                state['bind_after'] = anchor['turn']
         # (c) Walks back from the earliest clean read after each pool's lower bound.
         left, first = ANCHOR_STEPS, True
-        for anchor in db.execute("SELECT * FROM pool_anchor WHERE status='walking' "
-                                 'ORDER BY fails,rowid LIMIT ?', (ANCHOR_POOLS,)).fetchall():
+        for anchor in anchors_in_turn(db, "status='walking'", state['walk_after']):
             if time.monotonic() >= deadline or left <= 0:
                 break
             pool = anchor['pool_id']
@@ -2709,11 +2720,13 @@ def update_pool_anchors(index, budget=None):
                         read = found
                         break
             if read is None:
+                state['walk_after'] = anchor['turn']
                 continue
             result = walk_back(db, pool, key_of(anchor, 'bound_'), read, read['fee_bps'], left, first)
             first = False
             if result is None:
                 break
+            state['walk_after'] = anchor['turn']
             left -= result['steps']
             if result.get('contradiction'):
                 failed_pair(db, anchor, None)

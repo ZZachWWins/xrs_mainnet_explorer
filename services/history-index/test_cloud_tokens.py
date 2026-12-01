@@ -3252,6 +3252,58 @@ class AnchorBudgetTests(unittest.TestCase):
             statuses = dict(db.execute('SELECT status,count(*) FROM pool_anchor GROUP BY status').fetchall())
             self.assertLessEqual(5000 - statuses.get('binding', 0) - statuses.get('walking', 0), 2 * tokens.ANCHOR_POOLS)
 
+    def stuck_pools_then_one_that_can_go_on(self, stuck_status):
+        """Eight launch pools that cannot go on (stuck_status), added first, then a quiet pool with
+        a clean read and one swap since its lower bound."""
+        synthetic = Synthetic()
+        index = synthetic.__enter__()
+        self.addCleanup(synthetic.__exit__, None, None, None)
+        for _ in range(5):
+            index.block([])
+        db = index.db
+        with history.atomic(db):
+            tokens.update_token_wire(index)
+            epoch = json.loads(index.meta('tokens_wire_state'))['epoch']
+            db.executemany("INSERT INTO pool_anchor(pool_id,status,bound_slot,bound_position,bound_ix,epoch,rules_version,launch_id) "
+                           'VALUES(?,?,1,-1,-1,?,?,?)', [('lp_busy%d_xrs_pool' % n, stuck_status, epoch, tokens.ANCHOR_RULES, 'busy%d' % n)
+                                                       for n in range(8)]
+                           + [('lp_quiet_xrs_pool', 'walking', epoch, tokens.ANCHOR_RULES, 'quiet')])
+            if stuck_status == 'binding':
+                # Each busy pool has a deploy to its ID whose outcome is not known: binding waits for it.
+                for n in range(8):
+                    db.execute("INSERT INTO launch(contract_id,generation,contract_type,finalized,dex_pool_id,token_id,total_supply,"
+                               "xrs_collected,read_at_slot) VALUES(?,1,'Launchpad',1,?,?,'5','5',1)", ('busy%d' % n, 'lp_busy%d_xrs_pool' % n, 'lp_busy%d' % n))
+                    db.execute("INSERT INTO pool_registry(pool_id,generation,token_a,token_b,fee_bps,owner,created_slot,read_at_slot) "
+                               "VALUES(?,1,?,'xrs_native',30,?,2,1)", ('lp_busy%d_xrs_pool' % n, 'lp_busy%d' % n, tokens.LAUNCH_HOLDER))
+                    db.execute("INSERT INTO call_index VALUES(?,1,0,0,'d','deploy','unknown')", ('lp_busy%d_xrs_pool' % n,))
+            db.execute("INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,hi_slot,node_slot,token_a,token_b,fee_bps,reserve_a,reserve_b,"
+                       "verdict,hi_hash) VALUES('lp_quiet_xrs_pool',1,'list',3,4,3,'lp_quiet','xrs_native',30,'1000000','1000000','clean',?)",
+                       (tokens.block_hash_at(db, 4),))
+            db.execute("INSERT INTO pool_call VALUES('lp_quiet_xrs_pool',2,0,0,'s2','swap_a_to_b',?,'confirmed')",
+                       (json.dumps({'amount': 10**4, 'min_output': 0}),))
+            db.execute("INSERT OR REPLACE INTO metadata VALUES('tokens_mirror_state',?)", (history.canonical(
+                {'serving_generation': 1, 'generation': 1}),))
+        return index
+
+    def test_eight_walking_pools_with_no_clean_read_never_keep_another_pool_from_being_worked_out(self):
+        index = self.stuck_pools_then_one_that_can_go_on('walking')
+        for _ in range(2):
+            with history.atomic(index.db):
+                tokens.update_pool_anchors(index)
+        self.assertEqual(index.db.execute("SELECT status,from_kind FROM pool_anchor WHERE pool_id='lp_quiet_xrs_pool'").fetchone()[:],
+                         ('derived', 'later'))
+
+    def test_eight_pools_whose_binding_waits_never_keep_another_pool_from_being_bound(self):
+        index = self.stuck_pools_then_one_that_can_go_on('binding')
+        db = index.db
+        with history.atomic(db):
+            db.execute("UPDATE pool_anchor SET status='recheck' WHERE pool_id='lp_quiet_xrs_pool'")
+        for _ in range(2):
+            with history.atomic(db):
+                tokens.update_pool_anchors(index)
+        self.assertEqual(db.execute("SELECT count(*) FROM pool_anchor WHERE status='binding'").fetchone()[0], 8)
+        self.assertNotEqual(db.execute("SELECT status FROM pool_anchor WHERE pool_id='lp_quiet_xrs_pool'").fetchone()[0], 'recheck')
+
     def test_a_walk_takes_at_most_the_step_budget(self):
         with Synthetic() as index:
             index.block([])
