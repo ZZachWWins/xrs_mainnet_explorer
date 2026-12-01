@@ -2804,6 +2804,85 @@ class LaunchPoolGateTests(LaunchPoolTests):
         self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
 
 
+class LaunchPoolBarrierTests(LaunchPoolTests):
+    """A gate or a call the walk cannot step back over, before the pool's first clean read."""
+
+    def assert_nothing_below(self, slot):
+        served = self.served()
+        self.assertTrue(served)
+        self.assertTrue(all(row[0] >= slot for row in served), served)
+        self.assertFalse(self.query('SELECT 1 FROM pool_event WHERE pool_id=? AND slot<?', (self.pool_id, slot)))
+
+    def test_a_state_known_only_after_a_gate_is_drawn_at_the_gate_not_at_the_creation(self):
+        self.finish_launch()
+        # A send of the launch token to the pool's ID just after creation changes the pool, and no
+        # call of the pool lies between the creation and that gate.
+        gate = self.block(tx(self.next_seed(), 41, send('lp_' + self.launch_id, wallet(41), self.pool_id, 5)))
+        self.true[0] += 5
+        self.quiet(10)
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
+        self.assert_nothing_below(gate)
+        body = self.answer()
+        first = body['data'][-1]
+        self.assertEqual((first['slot'], first['kind']), (gate, 'first_known'))
+        self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), tuple(map(str, self.true)))
+        self.assertEqual((body['replay']['start']['from'], body['replay']['start']['from_slot']), ('later', gate))
+
+
+class WalkBarrierTests(unittest.TestCase):
+    """In the backward walk a gate is a barrier, and the walk says where it stopped."""
+
+    def setUp(self):
+        self.context = Synthetic()
+        self.index = self.context.__enter__()
+        self.addCleanup(self.context.__exit__, None, None, None)
+        for _ in range(8):
+            self.index.block([])
+
+    def walk(self, gates=(), calls=()):
+        """walk_back from a read at block 8 over swaps put directly: the true state is 10**15 on each
+        side at block 1, a sell of 10**13 at block 2, a gate at block 4 that adds 777 raw units of
+        XRS, and a sell of 10**13 at block 6."""
+        pool, db = 'lp_w_xrs_pool', self.index.db
+        sells = [(2, 's2'), (6, 's6')]
+        state = (10**15, 10**15)
+        with history.atomic(db):
+            for slot, signature in sells:
+                db.execute("INSERT INTO pool_call VALUES(?,?,0,0,?,'swap_a_to_b',?,'confirmed')",
+                           (pool, slot, signature, json.dumps({'amount': 10**13, 'min_output': 0})))
+            for slot, position, ident, outcome in gates:
+                db.execute("INSERT INTO pool_gate VALUES(?,?,?,0,'g','launch_call',?,0)", (ident, slot, position, outcome))
+            for slot, method in calls:
+                db.execute("INSERT INTO pool_call VALUES(?,?,0,0,'c',?,NULL,'confirmed')", (pool, slot, method))
+        rows = [dict(r) for r in db.execute('SELECT * FROM pool_call WHERE pool_id=? ORDER BY slot', (pool,))]
+        state = tokens.forward_step(state, rows[0], 30)
+        state = (state[0], state[1] + 777)
+        state = tokens.forward_step(state, rows[-1], 30)
+        read = {'lo_slot': 8, 'reserve_a': str(state[0]), 'reserve_b': str(state[1]), 'fee_bps': 30}
+        return tokens.walk_back(db, pool, (1, -1, -1), read, 30, tokens.ANCHOR_STEPS, True)
+
+    def test_the_walk_stops_at_the_last_gate_before_the_read_and_never_steps_over_it(self):
+        for ident in ('lp_w_xrs_pool', tokens.EVERY_LAUNCH_POOL):
+            with self.subTest(ident=ident):
+                with history.atomic(self.index.db):
+                    self.index.db.execute('DELETE FROM pool_call')
+                    self.index.db.execute('DELETE FROM pool_gate')
+                result = self.walk(gates=[(4, 0, ident, 'confirmed'), (3, 0, ident, 'confirmed')])
+                self.assertFalse(result.get('contradiction'))
+                self.assertEqual((result['reached'], result['stop_key'], [c['slot'] for c in result['calls']]),
+                                 (False, (4, 0, 0), [6]))
+
+    def test_a_failed_gate_is_no_barrier(self):
+        result = self.walk(gates=[(4, 0, 'lp_w_xrs_pool', 'failed')])
+        self.assertEqual((result['reached'], result['stop_key'], [c['slot'] for c in result['calls']]), (True, None, [2, 6]))
+
+    def test_a_call_the_walk_cannot_step_back_over_is_where_it_stopped(self):
+        result = self.walk(gates=[(3, 0, 'lp_w_xrs_pool', 'confirmed')], calls=[(5, 'remove_liquidity')])
+        self.assertEqual((result['reached'], result['stop_key'], [c['slot'] for c in result['calls']]),
+                         (False, (5, 0, 0), [6]))
+
+
 class LaunchPoolInvalidationTests(LaunchPoolTests):
     def proven(self):
         return LaunchPoolGateTests.proven(self)

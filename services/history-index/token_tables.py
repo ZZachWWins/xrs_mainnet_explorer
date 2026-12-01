@@ -929,6 +929,12 @@ def gates_between(db, pool, after, before, limit=None):
     return found if limit is None else found[:limit]
 
 
+def last_gate(db, pool, after, before):
+    """The last gate of a launch pool with after < key < before (as gates_between), or None."""
+    found = gates_between(db, pool, after, before)
+    return found[-1] if found else None
+
+
 NEVER = (2**53, 0, 0)
 
 
@@ -2030,31 +2036,35 @@ def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier):
     """Steps back from a clean read over the pool's calls, to its lower bound or the first barrier.
 
     Returns None when the step budget ran out and is not to be taken as a barrier (the walk is
-    taken again next refresh), else {'m', 'state', 'calls', 'reached', 'members', 'steps'}:
-    calls are the calls walked over, oldest first; m is how many of them come before the proven
-    point (the state after calls[m - 1], or at the lower bound for 0); reached is True when the
-    walk got to the lower bound itself; members are C (every state there that lands exactly on
-    the read), or None when it did not get there; 'contradiction' when no state leads to the read.
+    taken again next refresh), else {'m', 'state', 'calls', 'reached', 'stop_key', 'members',
+    'steps'}: calls are the calls walked over, oldest first; m is how many of them come before the
+    proven point (the state after calls[m - 1], or for 0 the state at the lower bound when the walk
+    reached it, else the state right after the barrier it stopped at); reached is True when the
+    walk got to the lower bound itself; stop_key is the key of that barrier (the last gate before
+    the read, or the call it could not step back over), None when it reached the lower bound;
+    members are C (every state there that lands exactly on the read), or None when it did not get
+    there; 'contradiction' when no state leads to the read.
     """
     before = (read['lo_slot'], -1, -1)
-    gates = gates_between(db, pool, lower, before)
-    stop = key_of(gates[-1]) if gates else lower
-    reached = not gates
+    # In the backward walk a gate is a barrier: only the last one before the read is needed.
+    gate = last_gate(db, pool, lower, before)
+    stop = key_of(gate) if gate is not None else lower
+    reached, stop_key = gate is None, None if gate is None else stop
     target = read_state(read)
     states, walked, single, steps = {target}, [], (0, target), 0
     for call in calls_in(db, pool, stop, before):
         if call['outcome'] == 'unknown' or followable(call) is None:
-            reached = False
+            reached, stop_key = False, key_of(call)
             break
         if steps + len(states) > limit:
             if not budget_is_barrier:
                 return None
-            reached = False
+            reached, stop_key = False, key_of(call)
             break
         steps += len(states)
         earlier = back_step(states, call, fee)
         if earlier is None:
-            reached = False
+            reached, stop_key = False, key_of(call)
             break
         if not earlier:
             return {'contradiction': True, 'steps': steps}
@@ -2080,7 +2090,8 @@ def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier):
     # The proven state, replayed forward with the archive's own arithmetic, must land on the read.
     if forward(state, calls[m:], fee) != target:
         return {'contradiction': True, 'steps': steps}
-    return {'m': m, 'state': state, 'calls': calls, 'reached': reached, 'members': members, 'steps': steps}
+    return {'m': m, 'state': state, 'calls': calls, 'reached': reached, 'stop_key': stop_key, 'members': members,
+            'steps': steps}
 
 
 def anchor_state(index):
@@ -2178,11 +2189,14 @@ def derive(db, anchor, read, result, epoch):
         kind, first = 'pool_created', lower
     else:
         kind = 'first_known'
-        if m == 0 and lower[1] < 0:
+        # A state proven only after a barrier (a gate, or a call the walk could not step back over)
+        # is drawn at that barrier, never at the lower bound below it.
+        start = lower if result['reached'] else tuple(result['stop_key'])
+        if m == 0 and start[1] < 0:
             if not calls:
                 return False
             m, state = 1, forward_step(state, calls[0], read['fee_bps'])
-        first = lower if m == 0 else key_of(calls[m - 1])
+        first = start if m == 0 else key_of(calls[m - 1])
     ensure_replay(db, pool, first[0])
     db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix)>=(?,?,?)', (pool, *first))
     db.execute('INSERT INTO pool_event VALUES(?,?,?,?,NULL,?,NULL,NULL,?,?,NULL)', (pool, *first, kind, str(state[0]), str(state[1])))
