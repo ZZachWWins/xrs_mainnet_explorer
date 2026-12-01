@@ -91,8 +91,9 @@ function tokenRoute(url,rest){
       &&value.key===kind+':'+(id||'')&&tokenCursor(kind,value.cursor),'Mismatched cursor.');
     url.search='?cursor='+value.cursor;
   }
-  // Shared by the CDN: first pages of the busiest token reads only (and searches, above).
-  if(['tokens/receivers','tokens/newest','token','token/moves'].includes(kind))result.shared=!result.continuation;
+  // Shared by the CDN: first pages of the busiest token reads only (and searches, above). A pool's first prices
+  // page is the same for every visitor of a traded token's page, and the largest answer the page reads.
+  if(['tokens/receivers','tokens/newest','token','token/moves','pool/prices'].includes(kind))result.shared=!result.continuation;
   return result;
 }
 function route(request){

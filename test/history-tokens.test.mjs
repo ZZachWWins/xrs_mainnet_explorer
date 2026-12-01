@@ -258,10 +258,10 @@ test('an archive older than its token routes is relayed as not_deployed; a token
   assert.deepEqual(adapter.calls, []);
 });
 
-test('the CDN may share the listed first pages for 15 seconds; every other answer stays no-store', async () => {
+test('the CDN may share the listed first pages, a pool\'s first prices page among them, for 15 seconds; every other answer stays no-store', async () => {
   const {handle} = fn(path => path.startsWith('/tokens/search?q=') ? reply(envelope([], {more: false})) : archive()(path));
   const shared = ['/api/history/tokens/receivers', '/api/history/tokens/newest', '/api/history/token/lp_mvmnt_764612',
-    '/api/history/token/lp_mvmnt_764612/moves', '/api/history/tokens/search?q=MVMNT', '/.netlify/functions/history/tokens/search?q=Wrapped+XRS',
+    '/api/history/token/lp_mvmnt_764612/moves', '/api/history/pool/xrs-xusdc-mainnet-v1/prices', '/api/history/tokens/search?q=MVMNT', '/.netlify/functions/history/tokens/search?q=Wrapped+XRS',
     '/api/history/tokens/search?q=%E3%83%9A%E3%83%9A', '/api/history/tokens/search?' + new URLSearchParams({q: 'नमस्ते'})];
   for (const path of shared) {
     const result = await call(handle, path);
@@ -273,7 +273,7 @@ test('the CDN may share the listed first pages for 15 seconds; every other answe
   const first = await call(handle, '/api/history/tokens/receivers');
   const moves = await call(handle, '/api/history/token/lp_mvmnt_764612/moves');
   const notShared = [`/api/history/tokens/maker/${ADDRESS}`, '/api/history/tokens/meta?ids=lp_mvmnt_764612,xeris_usdc',
-    '/api/history/pool/xrs-xusdc-mainnet-v1/prices', `/api/history/address/${ADDRESS}/tokens`, '/api/history/coverage',
+    `/api/history/address/${ADDRESS}/tokens`, '/api/history/coverage',
     '/api/history/tokens/receivers?cursor=' + first.body.cursor, '/api/history/token/lp_mvmnt_764612/moves?cursor=' + moves.body.cursor,
     // Not yet in its one shared spelling: answered, but not shared, so no second copy of a search is kept.
     '/api/history/tokens/search?q=Wrapped%20XRS', '/api/history/tokens/search?q=%4DVMNT'];
@@ -282,6 +282,27 @@ test('the CDN may share the listed first pages for 15 seconds; every other answe
     assert.ok([200, 404].includes(result.status), path);
     assert.equal(result.headers.get('netlify-cdn-cache-control'), null, path);
     assert.equal(result.headers.get('cache-control'), 'no-store', path);
+  }
+  // A later prices page, a pool the archive does not hold, a table still being counted and an archive that is down
+  // are never shared.
+  const table = answers(), prices = table['/pool/xrs-xusdc-mainnet-v1/prices'];
+  Object.assign(prices, {cursor: innerCursor([4000, 0, 0]), truncated: true});
+  const paged = fn(archive(table));
+  const firstPrices = await call(paged.handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices');
+  assert.equal(firstPrices.headers.get('netlify-cdn-cache-control'), 'public, s-maxage=15');
+  assert.equal(typeof firstPrices.body.cursor, 'string');
+  const later = await call(paged.handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices?cursor=' + firstPrices.body.cursor);
+  assert.equal(later.headers.get('netlify-cdn-cache-control'), null, 'a later prices page');
+  const progress = {status: 'building', complete_through_slot: 4000, tip_slot: 5000, swept_tokens: 3, registry_count: 2};
+  for (const [label, serve] of [
+    ['not held', path => path === '/coverage' ? archive()(path) : reply({generation, coverage: coverage(), data: null}, 404)],
+    ['not ready', () => reply({generation, coverage: coverage(), data: null, progress, error: {code: 'not_ready'}}, 503, {'retry-after': '5'})],
+    ['down', () => reply({error: 'Archive busy'}, 503)],
+    ['wrong shape', () => reply({...prices, replay: {status: 'done'}})]]) {
+    const result = await call(fn(serve).handle, '/api/history/pool/xrs-xusdc-mainnet-v1/prices');
+    assert.notEqual(result.status, 200, label);
+    assert.equal(result.headers.get('netlify-cdn-cache-control'), null, label);
+    assert.equal(result.headers.get('cache-control'), 'no-store', label);
   }
   // The site owner's switch turns sharing off.
   const off = fn(archive(), {edgeCache: false});
