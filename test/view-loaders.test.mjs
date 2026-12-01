@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBlockTimes} from '../src/chain-time.mjs';
-import {loadAccountView, enrichTransactionTimes, loadTransactionsView, dashboardLoader, loadPoolsView, archiveNames} from '../src/view-loaders.mjs';
+import {loadAccountView, enrichTransactionTimes, loadTransactionsView, dashboardLoader, loadPoolsView} from '../src/view-loaders.mjs';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => {resolve=a;reject=b;}); return {promise,resolve,reject}; };
 // dashboardLoader catches every callback's throw inside Promise.allSettled, so an assert.fail
@@ -119,20 +119,13 @@ test('a pools page that arrives after the view has gone emits nothing', async ()
   cancel(); pending.resolve({rows: []}); for (let i = 0; i < 6; i++) await tick(); assert.deepEqual(seen, []);
 });
 
-test('with the archive\'s client the compiled Pools view names its tokens through the archive, which is asked only once it serves token routes', async () => {
-  for (const open of [true, false]) {
-    const asked = [], options = [];
-    const history = {tokenRoutesAvailable: async () => open, tokenMeta: async ids => { asked.push(ids); return {data: [{token_id: 'lp_a', symbol: 'A', name: 'A', decimals: 6}]}; }};
-    const api = {...NO_WHOLE_LIST, page: async () => ({rows: [{pool_id: 'p1', token_a: 'xrs_native', token_b: 'lp_a'}]}),
-      tokenMeta: async (ids, given) => { options.push(given); const answer = await given.archive(ids); return new Map((answer?.data || []).map(row => [row.token_id, row])); }};
-    let seen = null;
-    loadPoolsView(api, {pools: () => {}, error: assert.fail, decimals: value => { seen = {...value}; }}, {history});
-    for (let i = 0; i < 8; i++) await tick();
-    assert.equal(typeof options[0]?.archive, 'function');
-    assert.deepEqual(asked, open ? [['lp_a']] : [], 'no archive request while it has no token routes');
-    assert.equal(seen.lp_a, open ? 6 : undefined);
-  }
-  assert.equal(archiveNames(null), null);
-  assert.equal(archiveNames({tokenMeta: async () => null}), null, 'a client without the routes question is never asked');
-  assert.equal(await archiveNames({tokenRoutesAvailable: async () => { throw Error('offline'); }, tokenMeta: assert.fail})(['x']), null);
+test('the compiled Pools view names its tokens by the API\'s own tokenMeta, whose default asks the archive first', async () => {
+  const calls = [];
+  const api = {...NO_WHOLE_LIST, page: async () => ({rows: [{pool_id: 'p1', token_a: 'xrs_native', token_b: 'lp_a'}]}),
+    tokenMeta: async (...args) => { calls.push(args); return new Map([['lp_a', {token_id: 'lp_a', symbol: 'A', name: 'A', decimals: 6}]]); }};
+  let seen = null;
+  loadPoolsView(api, {pools: () => {}, error: assert.fail, decimals: value => { seen = {...value}; }});
+  for (let i = 0; i < 8; i++) await tick();
+  assert.deepEqual(calls, [[['lp_a']]], 'one call, with no seam of its own in place of the API\'s');
+  assert.equal(seen.lp_a, 6);
 });
