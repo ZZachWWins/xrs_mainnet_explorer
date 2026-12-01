@@ -157,20 +157,32 @@ export const DEEP_POOL = 'zdeep_pool', DEEP_EVERY = 62, DEEP_EVENTS = 1200, DEEP
   DEEP_FROM = DEEP_TIP - (DEEP_EVENTS - 1) * DEEP_EVERY;
 // Pool slots come after their tokens' moves (a token's moves run for up to about 1,500 blocks).
 // Pools whose ID starts with lp_ are made by a launch when it finishes (owner __launchpad_pool__,
-// no contract_deploy): the archive keeps their calls but cannot replay them.
+// no contract_deploy): the archive keeps their calls, and replays one only from a state the node's
+// own reads prove (token_tables.update_pool_anchors). `proof` says how far that went for the five
+// that show each case (release 4): 'creation' (proven from its creation, its history served),
+// 'later' (proven from a later trade on, the oldest row its earliest exact figures), 'gate' (served
+// up to a call that could have changed the pool, waiting for a read to check it), 'checking' (not
+// proven yet: nothing served) and 'unprovable' (the node's reads disagree with every history).
+// Every other launch pool is not bound to its launch and is not replayed (no_deploy).
 export const SPECIAL_POOLS = Object.freeze([
-  {id: 'lp_zbig_aaaaaa_xrs_pool', a: 'lp_zbig_aaaaaa', b: XRS, ra: 800000000000000000n, rb: 250000n * 1000000000n, slot: SPECIAL_FROM + 1600, shares: 14142135623730950n, fee: 30, events: 1200, every: 62},
-  {id: 'lp_zmvmnt_764612_xrs_pool', a: 'lp_zmvmnt_764612', b: XRS, ra: E18, rb: 321212100000000n, slot: SPECIAL_FROM + 1601, shares: 17922391023521387n, fee: 30, events: 3, every: 900},
+  // A swap every 62 blocks from the block after its creation, for ever: its reserves at the creation
+  // are the launch's own figures (total supply, XRS collected); the node's are those after the newest.
+  {id: 'lp_zbig_aaaaaa_xrs_pool', a: 'lp_zbig_aaaaaa', b: XRS, ra: E18, rb: 250000n * 1000000000n, slot: SPECIAL_FROM + 1600, shares: 14142135623730950n, fee: 30, events: 0, every: 62, grid: true, proof: 'creation'},
+  {id: 'lp_zmvmnt_764612_xrs_pool', a: 'lp_zmvmnt_764612', b: XRS, ra: E18, rb: 321212100000000n, slot: SPECIAL_FROM + 1601, shares: 17922391023521387n, fee: 30, events: 4, every: 900, proof: 'later'},
   {id: 'pool_copy_xusdc_xrs', a: 'copy_xusdc', b: XRS, ra: 500000000000n, rb: 9000n * 1000000000n, slot: SPECIAL_FROM + 1602, shares: 2121320343559n, fee: 30, events: 20},
   {id: 'pool_fake_xrs_usdc', a: 'fake_xrs', b: USDC, ra: 5000000000000n, rb: 3000000n, slot: SPECIAL_FROM + 1603, shares: 3872983346n, fee: 30, events: 6},
-  {id: 'lp_zsnack_cccccc_xrs_pool', a: 'lp_zsnack_cccccc', b: XRS, ra: 400000000000000000n, rb: 5000n * 1000000000n, slot: 199990 + 1600, shares: 44721359549995n, fee: 30, events: 3},
+  {id: 'lp_zsnack_cccccc_xrs_pool', a: 'lp_zsnack_cccccc', b: XRS, ra: 400000000000000000n, rb: 5000n * 1000000000n, slot: 199990 + 1600, shares: 44721359549995n, fee: 30, events: 3, proof: 'gate'},
   {id: 'lp_zdollar_dddddd_usdc_pool', a: 'lp_zdollar_dddddd', b: USDC, ra: 300000000000000000n, rb: 2000n * 1000000n, slot: 199991 + 1600, shares: 774596669241n, fee: 30, events: 3},
-  {id: 'lp_ztwin_eeeeee_xrs_pool', a: 'lp_ztwin_eeeeee', b: XRS, ra: 200000000000000000n, rb: 3000n * 1000000000n, slot: 199992 + 1600, shares: 24494897427831n, fee: 30, events: 3},
+  {id: 'lp_ztwin_eeeeee_xrs_pool', a: 'lp_ztwin_eeeeee', b: XRS, ra: 200000000000000000n, rb: 3000n * 1000000000n, slot: 199992 + 1600, shares: 24494897427831n, fee: 30, events: 3, proof: 'checking'},
   {id: 'pool_ztwin_usdc', a: 'lp_ztwin_eeeeee', b: USDC, ra: 100000000000000000n, rb: 1500n * 1000000n, slot: 199992 + 1601, shares: 387298334620n, fee: 30, events: 12},
-  {id: 'lp_zsmall_gggggg_xrs_pool', a: 'lp_zsmall_gggggg', b: XRS, ra: 500000000000000000n, rb: 40n * 1000000000n, slot: 199993 + 1600, shares: 4472135954999n, fee: 30, events: 3},
+  {id: 'lp_zsmall_gggggg_xrs_pool', a: 'lp_zsmall_gggggg', b: XRS, ra: 500000000000000000n, rb: 40n * 1000000000n, slot: 199993 + 1600, shares: 4472135954999n, fee: 30, events: 3, proof: 'unprovable'},
   {id: 'lp_zodd_ffffff_xrs_pool', a: 'lp_zodd_ffffff', b: XRS, ra: 400000000000000000n, rb: 5000n * 1000000000n, slot: 199994 + 1600, shares: 44721359549995n, fee: 30, events: 3},
   {id: DEEP_POOL, a: 'zdeep_aaaaaa', b: XRS, ra: 50000000000000000n, rb: 25000n * 1000000000n, slot: DEEP_FROM, shares: 1118033988749894n, fee: 30, events: 0, periodic: true},
 ].map(p => Object.freeze({...p, launchPool: p.id.startsWith('lp_')})));
+/** A launch pool whose proven history is served (release 4): from its creation, from a later trade, or up to a gate. */
+export const servedProof = p => ['creation', 'later', 'gate'].includes(p?.proof);
+// The launch pool waiting at a gate: the call that could have changed it comes this many blocks after its newest event.
+export const GATE_AFTER = 30;
 const LAUNCH_DEFAULTS = {creator: makerAddress(1), target: 10000000000000n, trades: 0, description: ''};
 const SPECIAL_LAUNCHES = new Map([
   ['zbig_aaaaaa', {token: 'lp_zbig_aaaaaa', name: 'Big Launch', symbol: 'BIG', finalized: true, pool: 'lp_zbig_aaaaaa_xrs_pool', collected: 250000n * 1000000000n, remaining: 0n, trades: 412, description: 'The biggest launch in this stand-in registry.'}],
@@ -352,11 +364,33 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     return deepEvents.slice(first, count).map((e, n) => ({...e, ...(n === 0 ? {kind: 'pool_created', amount_in: null, side: null} : {}),
       slot: DEEP_FROM + (first + n) * DEEP_EVERY, position: 0, ix: 0, signature: signatureOf(DEEP_POOL + '#' + (first + n))}));
   }
+  // ---- a launch pool on a grid (lp_zbig_aaaaaa_xrs_pool): created with the launch's figures, then a
+  // swap every p.every blocks from the block after, worked out forwards; two in three buy the token
+  // for a day and sell it the next. The node's reserves are those after the newest swap at the tip.
+  const gridEvents = new Map();
+  function gridThrough(p, slot) {
+    if (!Number.isSafeInteger(slot)) slot = tipHint;
+    if (slot < p.slot) return [];
+    const list = gridEvents.get(p.id) ?? [{kind: 'pool_created', amount_in: null, side: null, ra: p.ra, rb: p.rb}];
+    gridEvents.set(p.id, list);
+    const count = slot === p.slot ? 1 : Math.floor((slot - p.slot - 1) / p.every) + 2;
+    while (list.length < count) {
+      const k = list.length, last = list[k - 1];
+      let A = last.ra, B = last.rb;
+      const buying = k % 828 < 414, side = (k % 3 === 0) === buying ? 'a' : 'b';
+      const x = (side === 'a' ? A : B) / 2000n, net = x - x * BigInt(p.fee) / 10000n;
+      if (side === 'a') { const out = B * net / (A + net); A += x; B -= out; } else { const out = A * net / (B + net); B += x; A -= out; }
+      list.push({kind: 'swap', amount_in: x, side, ra: A, rb: B});
+    }
+    return list.slice(0, count).map((e, n) => ({...e, slot: n === 0 ? p.slot : p.slot + 1 + (n - 1) * p.every, position: 0, ix: 0,
+      signature: signatureOf(p.id + '#' + n)}));
+  }
   const namedPools = new Map([...SPECIAL_POOLS.map(p => ({...p, kind: 'special', active: true})), ...realPoolFacts.map(p => ({...p, launchPool: false}))].map(p => [p.id, p]));
   function pool(id) {
     if (typeof id !== 'string') return null;
     const i = bulkIndex(id); if (i >= 0 && hasPool(i) && poolId(i / 7) === id) return bulkPool(i / 7);
     const p = namedPools.get(id) ?? null;
+    if (p?.grid) { const now = gridThrough(p, Math.max(tipHint, p.slot)).at(-1); return {...p, ra: now.ra, rb: now.rb}; }
     if (!p?.periodic) return p;
     const history = deepThrough(Math.max(tipHint, DEEP_FROM)), now = history.at(-1);
     return {...p, ra: now.ra, rb: now.rb, slot: history[0].slot};
@@ -514,6 +548,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
    */
   function events(p, tipSlot = tipHint) {
     if (p.periodic) return deepThrough(tipSlot);
+    if (p.grid) return gridThrough(p, tipSlot);
     return eventMemo(p.id, () => {
       const fee = BigInt(p.fee), back = [];
       let A = p.ra, B = p.rb;
@@ -708,10 +743,11 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
   /**
    * What the archive's 24-hour window finds in a pool between two blocks: its confirmed swap calls
    * (capped at 10,001), whether a call's outcome is not known yet, and the reserves after its last
-   * event before the window. A launch's pool has calls and no events (it is not replayed).
+   * event before the window. A launch's pool that is not replayed has calls and no events; one whose
+   * proven history is served is counted as a replayed pool is (its calls are its events).
    */
   function recentOf(p, since, through) {
-    if (p.launchPool) {
+    if (p.launchPool && !servedProof(p)) {
       const start = p.slot + 1, every = p.every ?? 1200;
       const n0 = Math.max(0, Math.ceil((since - start) / every)), n1 = Math.floor((through - start) / every);
       return {swaps: Math.min(RECENT_CAP, Math.max(0, n1 - n0 + 1)), unknown: p.unknown && n1 >= n0 ? 1 : 0, open: null};
@@ -836,16 +872,23 @@ const firstAtTime = ms => 100000 + Math.ceil((ms - timeOf(100000)) / 3362);
  * it; release 4 keeps its calls, so its replay says stopped (no_deploy) and recent counts them.
  * Answers are built on an envelope ({generation, coverage}) of the real archive's /history/coverage.
  */
-export function createScaleArchive(world, {state = 'ready', stage = 4} = {}) {
+export function createScaleArchive(world, {state = 'ready', stage = 4, anchors: withAnchors = false} = {}) {
   if (!ARCHIVE_STATES.includes(state)) throw new Error(`SCALE_ARCHIVE must be one of ${ARCHIVE_STATES.join(', ')}`);
   if (!ARCHIVE_STAGES.includes(stage)) throw new Error(`the archive stage must be one of ${ARCHIVE_STAGES.join(', ')}`);
   const four = stage >= 4;
   const readAt = tip => Math.max(0, tip.slot - 2);
+  // Release 4's count of launch pools bound and proven (coverage.tokens.anchors), as SPECIAL_POOLS' proof says.
+  // The archive always sends it; it is for the operator and no page reads it, so the stand-in adds it
+  // only when asked (withAnchors), as a browser client that does not know the key refuses the coverage.
+  const proofs = SPECIAL_POOLS.map(p => p.proof).filter(Boolean);
+  const anchors = {status: state === 'ready' ? 'ready' : 'building', bound: proofs.filter(proof => proof !== 'unprovable').length, derived: 0,
+    confirmed: proofs.filter(proof => ['creation', 'later', 'gate'].includes(proof)).length, unprovable: proofs.filter(proof => proof === 'unprovable').length,
+    h1_differs: 0, disagreements: 0, diverged: 0, lost: 0};
   const tokensPart = coverage => {
-    const tip = coverage.tip.slot, routes = four ? {routes: 2} : {};
+    const tip = coverage.tip.slot, routes = four ? {routes: 2} : {}, more = four && withAnchors ? {anchors: {...anchors}} : {};
     return state === 'ready'
-      ? {wire: {status: 'ready', through_slot: tip, tip_slot: tip, ...routes}, mirror: {status: 'ready', swept_through_slot: readAt(coverage.tip), cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram'}
-      : {wire: {status: 'building', through_slot: Math.floor(tip * 0.62), tip_slot: tip, ...routes}, mirror: {status: 'building', swept_through_slot: null, cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram'};
+      ? {wire: {status: 'ready', through_slot: tip, tip_slot: tip, ...routes}, mirror: {status: 'ready', swept_through_slot: readAt(coverage.tip), cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram', ...more}
+      : {wire: {status: 'building', through_slot: Math.floor(tip * 0.62), tip_slot: tip, ...routes}, mirror: {status: 'building', swept_through_slot: null, cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram', ...more};
   };
   /** The real /history/coverage answer with the `tokens` part this state gives it. */
   function coverage(body) {
@@ -883,7 +926,8 @@ export function createScaleArchive(world, {state = 'ready', stage = 4} = {}) {
   // The wallet that signed a pool's event n: a 32-byte address, none for one in ten.
   const signerOf = (p, n) => n % 10 === 9 ? null : base58(createHash('sha256').update(`signer:${p.id}#${n}`).digest());
   // A trades row: what went into and came out of the pool, from the event before it; a pool's
-  // creation (no event before it) put in both its reserves.
+  // creation (no event before it) put in both its reserves. A launch pool's creation has no
+  // transaction of its own (no signature or signer) and names the launch that made the pool.
   function tradeOut(p, e, previous, n) {
     let ins = [String(e.ra), String(e.rb)], outs = [null, null];
     if (previous) {
@@ -893,16 +937,54 @@ export function createScaleArchive(world, {state = 'ready', stage = 4} = {}) {
         outs = e.side === 'a' ? [null, loss(e.rb, previous.rb)] : [loss(e.ra, previous.ra), null];
       } else ins = [gain(e.ra, previous.ra), gain(e.rb, previous.rb)];
     }
+    const launched = four && p.launchPool && e.kind === 'pool_created';
     return {signature: e.signature, slot: e.slot, position: e.position, ix: e.ix, kind: e.kind, side: e.side, in_a: ins[0], in_b: ins[1], out_a: outs[0], out_b: outs[1],
-      reserve_a: String(e.ra), reserve_b: String(e.rb), signer: signerOf(p, n), block_time_ms: timeOf(e.slot)};
+      reserve_a: String(e.ra), reserve_b: String(e.rb), signer: launched ? null : signerOf(p, n), block_time_ms: timeOf(e.slot),
+      ...(launched ? {launch_contract: launchOfPool(p)} : {})};
+  }
+  const launchOfPool = p => /^lp_([A-Za-z0-9_-]+)_xrs_pool$/.exec(p.id)?.[1] ?? null;
+  /**
+   * The events a pool's answers are drawn from: a deployed pool's every event; release 4's proven
+   * launch pools theirs (a pool proven from a later trade starts at its earliest exact figures, and
+   * a launch pool's creation has no signature); every other launch pool none.
+   */
+  function servedEvents(p, tipSlot) {
+    if (!p || (p.launchPool && !(four && servedProof(p)))) return [];
+    const list = world.events(p, tipSlot);
+    if (!p.launchPool) return list;
+    return list.map((e, n) => n > 0 ? e : p.proof === 'later'
+      ? {...e, kind: 'first_known', amount_in: null, side: null, signature: null} : {...e, signature: null});
   }
   const below = (row, before) => !before || row.slot < before[0] || (row.slot === before[0] && (row.position < before[1] || (row.position === before[1] && row.ix < before[2])));
   // A pool's replay as the archive keeps it: none for an unknown pool; for a launch's pool none
-  // before release 4 (its calls were not kept), stopped (no_deploy) from it; else running to its newest event.
-  function replayOf(p, list) {
+  // before release 4 (its calls were not kept); from release 4 as its proof says (no_deploy for one
+  // not bound to its launch); else running to its newest event. Release 4 adds start (where a
+  // launch pool's proven history starts) and waiting_for to every replay.
+  function replayOf(p, list, tip) {
     if (!p) return null;
-    if (p.launchPool) return four ? {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'no_deploy'} : null;
-    return {status: 'running', through_slot: list.at(-1)?.slot ?? null, waiting_signature: null, stopped_reason: null};
+    const plain = {start: null, waiting_for: null};
+    if (!p.launchPool) return {status: 'running', through_slot: list.at(-1)?.slot ?? null, waiting_signature: null, stopped_reason: null, ...(four ? plain : {})};
+    if (!four) return null;
+    if (!servedProof(p)) {
+      const reason = p.proof === 'checking' ? 'not_proven' : p.proof === 'unprovable' ? 'node_disagrees' : 'no_deploy';
+      return {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: reason, ...plain};
+    }
+    const newest = list.at(-1)?.slot ?? null;
+    const start = {from: p.proof === 'later' ? 'later' : 'creation', from_slot: list[0]?.slot ?? p.slot,
+      // The block of the node's read that last matched: before the gate for a pool waiting at one.
+      checked_through_slot: p.proof === 'gate' ? newest ?? p.slot : Math.max(list[0]?.slot ?? p.slot, tip.slot - 6), launch_id: launchOfPool(p)};
+    if (p.proof === 'gate') {
+      return {status: 'waiting', through_slot: newest, waiting_signature: signatureOf(p.id + '#gate'), stopped_reason: null, start, waiting_for: 'check'};
+    }
+    return {status: 'running', through_slot: newest, waiting_signature: null, stopped_reason: null, start, waiting_for: null};
+  }
+  // The block up to which every call of a pool is in its history (release 4): the tip for a
+  // replay that runs, the block before the gate for a launch pool waiting at one, else none.
+  function completeOf(p, list, tip) {
+    const replay = replayOf(p, list, tip);
+    if (!replay || replay.status === 'stopped') return null;
+    if (replay.waiting_for === 'check') return Math.min(tip.slot, (list.at(-1)?.slot ?? p.slot) + GATE_AFTER - 1);
+    return tip.slot;
   }
   // The last 24 hours of a pool, measured back from the tip's time. The tip's time is the real
   // archive's own verified time when the envelope has one within a day of the made-up block time,
@@ -1025,16 +1107,20 @@ export function createScaleArchive(world, {state = 'ready', stage = 4} = {}) {
         for (let n = list.length - 1; n >= 0 && rows.length <= page; n--) if (list[n].slot <= tip.slot && below(list[n], before)) rows.push(moveOut(list[n]));
         extra = row => [row.slot, row.position, row.ix];
       } else if (kind === 'pool_prices' || kind === 'pool_trades') {
-        const p = world.pool(ident), list = p && !p.launchPool ? world.events(p, tip.slot) : [];
+        const p = world.pool(ident), list = servedEvents(p, tip.slot);
         rows = [];
         for (let n = list.length - 1; n >= 0 && rows.length <= page; n--) {
-          if (list[n].slot <= tip.slot && below(list[n], before)) rows.push(kind === 'pool_prices' ? eventOut(list[n]) : tradeOut(p, list[n], list[n - 1] ?? null, n));
+          if (list[n].slot > tip.slot || !below(list[n], before)) continue;
+          // The earliest exact figures are a price, not a trade: the trades route only reads them as the row before the first trade.
+          if (kind === 'pool_trades' && list[n].kind === 'first_known') continue;
+          rows.push(kind === 'pool_prices' ? eventOut(list[n]) : tradeOut(p, list[n], list[n - 1] ?? null, n));
         }
         extra = row => [row.slot, row.position, row.ix];
-        result.replay = replayOf(p, list.filter(e => e.slot <= tip.slot));
+        const upTo = list.filter(e => e.slot <= tip.slot);
+        result.replay = replayOf(p, upTo, tip);
         if (four) {
-          // Every call of a replayed pool is replayed up to the tip; a pool not replayed has no such block.
-          result.complete_through_slot = result.replay?.status === 'running' ? tip.slot : null;
+          // Every call of a replayed pool is replayed up to the tip, or up to the gate a launch pool waits at; a pool not replayed has no such block.
+          result.complete_through_slot = completeOf(p, upTo, tip);
           if (kind === 'pool_prices' && !position) result.recent = recentOf(p, tip, envelope);
         }
       } else {
@@ -1080,7 +1166,7 @@ export function tokenRoute(pathname) {
  * release answered (4, or 3 for the one before). Each answer also tells the world the archive's
  * tip, so the node's zdeep_pool holds what the archive's history ends on.
  */
-export function createArchiveHost({state = 'ready', stage = 4, world, coverage, real, onRead = () => {}}) {
+export function createArchiveHost({state = 'ready', stage = 4, anchors = false, world, coverage, real, onRead = () => {}}) {
   if (!ARCHIVE_STATES.includes(state)) throw new Error(`SCALE_ARCHIVE must be one of ${ARCHIVE_STATES.join(', ')}`);
   if (!ARCHIVE_STAGES.includes(stage)) throw new Error(`the archive stage must be one of ${ARCHIVE_STAGES.join(', ')}`);
   return async function archiveHost(href, input = href, init = undefined) {
@@ -1097,7 +1183,7 @@ export function createArchiveHost({state = 'ready', stage = 4, world, coverage, 
     }
     const current = await world();
     current.setTip?.(envelope.body.coverage.tip.slot);
-    const archive = createScaleArchive(current, {state, stage});
+    const archive = createScaleArchive(current, {state, stage, anchors});
     if (isCoverage) {
       onRead(envelope.status, target);
       return archiveResponse({status: envelope.status, body: archive.coverage(envelope.body), headers: {...JSON_HEADERS,

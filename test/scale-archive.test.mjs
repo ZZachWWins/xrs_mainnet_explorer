@@ -504,6 +504,8 @@ test('release 3 answers carry none of the keys or routes release 4 adds, and rel
     const out = JSON.parse(JSON.stringify({...value, data: undefined}));
     for (const key of NEW_ENVELOPE) delete out[key];
     delete out.coverage.tokens.wire.routes;
+    delete out.coverage.tokens.anchors;
+    if (out.replay) { delete out.replay.start; delete out.replay.waiting_for; }
     out.data = JSON.parse(JSON.stringify(value.data, (key, item) => NEW_ROW.includes(key) ? undefined : item));
     return out;
   };
@@ -523,7 +525,11 @@ test('release 3 answers carry none of the keys or routes release 4 adds, and rel
       if (old.more) { assert.equal(bare.data.length, old.data.length, path); bare.data = old.data = []; }
       bare.data.sort(byId); old.data.sort(byId);
     }
-    if (path.includes('lp_zbig_aaaaaa_xrs_pool')) { assert.equal(old.replay, null); bare.replay = null; }
+    if (path.includes('lp_zbig_aaaaaa_xrs_pool')) {
+      // Release 4 serves the history it proved for this launch pool; release 3 kept nothing of it.
+      assert.deepEqual([old.replay, old.data], [null, []]);
+      Object.assign(bare, {replay: null, data: [], next: null, truncated: false});
+    }
     assert.deepEqual(bare, old, path);
   }
   // The two new routes are not routes of release 3: it refuses them as it refuses any unknown token path.
@@ -533,27 +539,22 @@ test('release 3 answers carry none of the keys or routes release 4 adds, and rel
   }
 });
 
-test("a launch's pool is kept as calls: no prices or trades, replay stopped (no_deploy), and its last 24 hours counted from the calls", () => {
+test("a launch's pool not bound to its launch is kept as calls: no prices or trades, replay stopped (no_deploy), and its last 24 hours counted from the calls", () => {
   const {archive, world} = release(4);
-  const prices = ok(archive, '/history/pool/lp_zbig_aaaaaa_xrs_pool/prices');
+  const id = world.poolId(0), prices = ok(archive, `/history/pool/${id}/prices`);
   assert.deepEqual(prices.data, []); assert.equal(prices.next, null);
-  assert.deepEqual(prices.replay, {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'no_deploy'});
+  assert.deepEqual(prices.replay, {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'no_deploy', start: null, waiting_for: null});
   assert.equal(prices.complete_through_slot, null);
   const {recent} = prices;
   assert.deepEqual(Object.keys(recent).sort(), ['open', 'since_slot', 'swaps', 'through_ms', 'through_slot', 'unknown']);
   assert.equal(recent.through_slot, TIP.slot); assert.equal(recent.through_ms, NOW - 5000, "the tip's time is the archive's verified time");
   assert.ok(recent.since_slot < recent.through_slot);
   assert.ok(timeOf(recent.since_slot) >= recent.through_ms - 86400000 && timeOf(recent.since_slot - 1) < recent.through_ms - 86400000);
-  // One swap every 62 blocks from the block after the pool was made: about 412 a day (the pool is
-  // younger than the day at this tip, so fewer).
-  const made = SPECIALS.find(f => f.id === 'lp_zbig_aaaaaa').slot + 1600 + 1;
-  let calls = 0; for (let slot = made; slot <= TIP.slot; slot += 62) if (slot >= recent.since_slot) calls++;
-  assert.equal(recent.swaps, calls); assert.ok(recent.swaps > 150 && recent.swaps < 415, String(recent.swaps));
-  assert.equal(recent.unknown, 0); assert.equal(recent.open, null, 'nothing replayed, so no price a day ago');
-  const trades = ok(archive, '/history/pool/lp_zbig_aaaaaa_xrs_pool/trades');
+  assert.equal(recent.open, null, 'nothing replayed, so no price a day ago');
+  const trades = ok(archive, `/history/pool/${id}/trades`);
   assert.deepEqual(trades.data, []); assert.equal(trades.replay.stopped_reason, 'no_deploy');
   assert.equal(trades.complete_through_slot, null); assert.ok(!Object.hasOwn(trades, 'recent'), 'the trades route never carries recent');
-  // Every launch's pool, bulk ones too; every tenth bulk pool has a call whose outcome is not known yet.
+  // Every tenth bulk pool has a call whose outcome is not known yet.
   for (const j of [0, 9]) {
     const bulk = ok(archive, `/history/pool/${world.poolId(j)}/prices`);
     assert.equal(bulk.replay.stopped_reason, 'no_deploy'); assert.equal(bulk.recent.unknown, j === 9 ? 1 : 0);
@@ -561,6 +562,77 @@ test("a launch's pool is kept as calls: no prices or trades, replay stopped (no_
   // An unknown pool: no replay, nothing counted.
   const none = ok(archive, '/history/pool/no_such_pool/prices');
   assert.equal(none.replay, null); assert.equal(none.complete_through_slot, null); assert.equal(none.recent.swaps, 0);
+});
+
+// Every trades page of a pool, newest first.
+function allTrades(archive, id) {
+  const rows = []; let body = ok(archive, `/history/pool/${id}/trades`);
+  for (;;) { rows.push(...body.data); if (!body.next) return rows; body = ok(archive, `/history/pool/${id}/trades?cursor=${body.next}`); }
+}
+const balanced = rows => {
+  const n = value => BigInt(value ?? 0);
+  for (let k = 0; k + 1 < rows.length; k++) for (const side of ['a', 'b'])
+    assert.equal(n(rows[k + 1]['reserve_' + side]) + n(rows[k]['in_' + side]) - n(rows[k]['out_' + side]), n(rows[k]['reserve_' + side]), String(rows[k].slot));
+};
+
+test('launch pools in each state of their proof: from the creation, from a later trade, waiting at a gate, being checked, and not provable', () => {
+  const {archive, world} = release(4);
+  const anchors = createScaleArchive(world, {anchors: true}).coverage(envelope()).coverage.tokens.anchors;
+  assert.ok(!Object.hasOwn(archive.coverage(envelope()).coverage.tokens, 'anchors'), 'only when asked');
+  assert.deepEqual(anchors, {status: 'ready', bound: 4, derived: 0, confirmed: 3, unprovable: 1, h1_differs: 0, disagreements: 0, diverged: 0, lost: 0});
+  // From the creation: a trade every 62 blocks since, the oldest row the creation with the launch's own figures and no transaction.
+  const big = 'lp_zbig_aaaaaa_xrs_pool', bigPrices = ok(archive, `/history/pool/${big}/prices`);
+  const made = world.pool(big).slot;
+  assert.deepEqual(bigPrices.replay, {status: 'running', through_slot: bigPrices.data[0].slot, waiting_signature: null, stopped_reason: null,
+    start: {from: 'creation', from_slot: made, checked_through_slot: TIP.slot - 6, launch_id: 'zbig_aaaaaa'}, waiting_for: null});
+  assert.equal(bigPrices.complete_through_slot, TIP.slot);
+  const created = bigPrices.data.at(-1);
+  assert.deepEqual([created.kind, created.slot, created.signature, created.reserve_a, created.reserve_b],
+    ['pool_created', made, null, String(10n ** 18n), String(250000n * 1000000000n)]);
+  const live = bigNumbers(world.node(`/v2/contract/${big}`, new URLSearchParams())).contract.state.Swap;
+  assert.deepEqual([bigPrices.data[0].reserve_a, bigPrices.data[0].reserve_b], [String(live.reserve_a), String(live.reserve_b)]);
+  const bigTrades = allTrades(archive, big);
+  assert.equal(ok(archive, `/history/pool/${big}/trades`).replay.start.from, 'creation');
+  assert.equal(bigTrades.length, bigPrices.data.length);
+  balanced(bigTrades);
+  const creation = bigTrades.at(-1);
+  assert.deepEqual([creation.kind, creation.signature, creation.signer, creation.launch_contract], ['pool_created', null, null, 'zbig_aaaaaa']);
+  assert.ok(bigTrades.slice(0, -1).every(row => row.kind === 'swap' && row.signature && !Object.hasOwn(row, 'launch_contract')));
+  // Its last 24 hours: every trade since it was made (younger than the day), and no price from before it.
+  assert.equal(bigPrices.recent.swaps, bigPrices.data.length - 1); assert.ok(bigPrices.recent.swaps > 150 && bigPrices.recent.swaps < 415);
+  assert.equal(bigPrices.recent.open, null);
+  // From a later trade: the oldest row is the earliest exact figures, which the trades list does not show.
+  const later = 'lp_zmvmnt_764612_xrs_pool', laterPrices = ok(archive, `/history/pool/${later}/prices`);
+  const earliest = laterPrices.data.at(-1);
+  assert.deepEqual([earliest.kind, earliest.signature, earliest.amount_in], ['first_known', null, null]);
+  assert.deepEqual(laterPrices.replay.start, {from: 'later', from_slot: earliest.slot, checked_through_slot: TIP.slot - 6, launch_id: 'zmvmnt_764612'});
+  const laterTrades = ok(archive, `/history/pool/${later}/trades`).data;
+  assert.equal(laterTrades.length, laterPrices.data.length - 1);
+  assert.ok(laterTrades.every(row => row.kind !== 'first_known' && row.kind !== 'pool_created'));
+  balanced([...laterTrades, {...earliest, in_a: null, in_b: null, out_a: null, out_b: null}]);
+  // Waiting at a gate: served up to it, waiting for a read to check it.
+  const gated = ok(archive, '/history/pool/lp_zsnack_cccccc_xrs_pool/prices');
+  assert.equal(gated.replay.status, 'waiting'); assert.equal(gated.replay.waiting_for, 'check');
+  assert.equal(gated.replay.start.from, 'creation'); assert.match(gated.replay.waiting_signature, /^[1-9A-HJ-NP-Za-km-z]{64,90}$/);
+  assert.equal(gated.complete_through_slot, gated.data[0].slot + 29);
+  assert.ok(gated.data.length > 1);
+  // Being checked, and not provable: nothing drawn.
+  for (const [id, reason] of [['lp_ztwin_eeeeee_xrs_pool', 'not_proven'], ['lp_zsmall_gggggg_xrs_pool', 'node_disagrees']]) {
+    for (const route of ['prices', 'trades']) {
+      const body = ok(archive, `/history/pool/${id}/${route}`);
+      assert.deepEqual(body.data, [], id);
+      assert.deepEqual(body.replay, {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: reason, start: null, waiting_for: null});
+      assert.equal(body.complete_through_slot, null);
+    }
+  }
+  // Release 3 draws none of them, and its replays keep their four keys.
+  const three = release(3).archive;
+  for (const id of [big, later, 'lp_zsnack_cccccc_xrs_pool', 'lp_ztwin_eeeeee_xrs_pool']) {
+    const body = ok(three, `/history/pool/${id}/prices`);
+    assert.deepEqual([body.data, body.replay], [[], null], id);
+  }
+  assert.ok(!Object.hasOwn(three.coverage(envelope()).coverage.tokens, 'anchors'));
+  assert.deepEqual(Object.keys(ok(three, `/history/pool/${DEEP_POOL}/prices`).replay).sort(), ['status', 'stopped_reason', 'through_slot', 'waiting_signature']);
 });
 
 test('zdeep_pool, made by a contract_deploy, replays to the tip: 48 trade pages that balance pair by pair, and a day with a price to compare', () => {

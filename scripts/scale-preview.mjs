@@ -29,6 +29,12 @@
 //   3         the release before it: the same answers without any of those keys or routes, so a
 //             site can be looked at as it is before the archive is redeployed with them.
 //   SCALE_TOKENS=1000000 node scripts/scale-preview.mjs --stage 3
+// In release 4 five launch pools show each state of a launch pool's proven history (their pool
+// pages): lp_zbig_aaaaaa_xrs_pool proven from its creation, lp_zmvmnt_764612_xrs_pool from a later
+// trade, lp_zsnack_cccccc_xrs_pool waiting at a gate for the node's figures, lp_ztwin_eeeeee_xrs_pool
+// still being checked and lp_zsmall_gggggg_xrs_pool not provable. SCALE_ANCHORS=on adds the counts
+// of them to coverage (tokens.anchors), as the archive sends them; a site whose client does not
+// know that key then treats the token routes as unavailable.
 // SCALE_ODD_IDS=off leaves the tokens whose IDs hold a space or another unusual printable
 // character out of the archive's answers. By default they are in them, marked odd_id, as the
 // real archive keeps them, and the pages show them written out with no link.
@@ -85,7 +91,7 @@ async function realCoverage() {
 // Only /history/coverage and the token routes are the stand-in's; every other archive path goes
 // straight to the real archive, without reading the coverage or the registry.
 let reads = 0;
-const archiveHost = createArchiveHost({state: STATE, stage: STAGE, world: registry, coverage: realCoverage, real,
+const archiveHost = createArchiveHost({state: STATE, stage: STAGE, anchors: process.env.SCALE_ANCHORS === 'on', world: registry, coverage: realCoverage, real,
   onRead: (status, target) => { reads++; if (LOG) appendFileSync(LOG, `${Date.now()} archive ${status} ${target}\n`); }});
 
 // ---- Testnet. Its node answers over plain HTTP, which many networks and build machines cannot
