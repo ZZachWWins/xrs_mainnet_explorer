@@ -1355,12 +1355,13 @@ def update_token_mirror(index, staged, reorg_slot=None):
                     if (type(ident) is str and TOKEN_ID.fullmatch(ident) and kind == 'Launchpad'
                             and not db.execute('SELECT 1 FROM launch WHERE contract_id=? AND generation=?',
                                                (ident, state['generation'])).fetchone()):
-                        # A launch an older generation holds is carried into the one being built
-                        # (reads write every generation kept, so it is as fresh); one never read is queued.
-                        if not db.execute(f'INSERT INTO launch(contract_id,generation,{LAUNCH_KEPT}) SELECT contract_id,?,'
-                                          f'{LAUNCH_KEPT} FROM launch WHERE contract_id=? ORDER BY generation DESC LIMIT 1',
-                                          (state['generation'], ident)).rowcount:
-                            queue(db, 'contract', ident, tip)
+                        # A launch an older generation holds is carried into the one being built, so
+                        # none is missing at the switch; every one is also queued, and that read
+                        # (written to every generation kept) replaces the copy in the new form.
+                        db.execute(f'INSERT INTO launch(contract_id,generation,{LAUNCH_KEPT}) SELECT contract_id,?,'
+                                   f'{LAUNCH_KEPT} FROM launch WHERE contract_id=? ORDER BY generation DESC LIMIT 1',
+                                   (state['generation'], ident))
+                        queue(db, 'contract', ident, tip)
             if item['next'] is None:
                 # This list's sweep is complete; the next one starts now.
                 status.update(after=None, completed_start=status['started_slot'], completed_end=tip, started_slot=tip)

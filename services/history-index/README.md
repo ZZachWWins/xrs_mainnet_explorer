@@ -156,7 +156,8 @@ metadata keys, so neither can clear the other.
   contract lists, and launches still open. A revision change never clears the mirror; a
   version change builds a new generation that is served only once it has finished a whole
   pass; launches the served generation holds are carried into the new one as its contract
-  pass meets them, so none is missing at the switch. One token is read as the site's `token()` reads it: after `just_below(id)` (the ID
+  pass meets them, so none is missing at the switch, and each carried launch is also read
+  again so the new generation holds it in the new form. One token is read as the site's `token()` reads it: after `just_below(id)` (the ID
   with its last character lowered by one byte, then U+10FFFF 32 times), looking past a
   first row that sorts before it with one read of 100 rows; it goes into `token_absent` only
   when a row after it shows it, or the end of the list (fewer than 100 rows and the node's

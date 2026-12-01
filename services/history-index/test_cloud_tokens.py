@@ -1193,6 +1193,26 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(self.rows('SELECT contract_id,generation FROM launch'), [('lp1', 2)])
         self.assertEqual(self.answer('tokens_maker', wallet(40))['data'][0]['token_id'], 'lp_lp1')
 
+    def test_a_launch_carried_into_a_new_generation_is_read_again_in_the_new_form(self):
+        self.node.contracts['lp1'] = {'contract_id': 'lp1', 'type': 'Launchpad', 'created_slot': 1, 'is_active': True,
+                                      'owner': wallet(40), 'state': {'Launchpad': {
+                                          'creator': wallet(40), 'description': 'd' * 200, 'token_id': 'lp_lp1',
+                                          'target_liquidity_xrs': 10, 'xrs_collected': 10, 'tokens_remaining': 0,
+                                          'trade_count': 4, 'finalized': True, 'dex_pool_id': None}}}
+        self.node.token('lp_lp1', 'LP', 'Launch one', created=1, authority='lp1')
+        for _ in range(3):
+            self.refresh()
+        self.assertEqual(self.rows('SELECT generation,length(description) FROM launch'), [(1, 200)])
+        # A new version stands for any change to how a launch is stored: here, a shorter description.
+        with patch.object(tokens, 'TOKENS_MIRROR_VERSION', 2), patch.object(tokens, 'DESCRIPTION_MAX', 50):
+            state = self.refresh()
+            while state['serving_generation'] == 1:
+                state = self.refresh()
+            for _ in range(5):
+                self.refresh()
+        self.assertEqual(self.rows('SELECT generation,length(description) FROM launch'), [(2, 50)])
+        self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [])
+
     def test_text_is_cut_and_the_metadata_is_only_hashed(self):
         self.node.tokens['tok_a'].update(name='N' * 100, symbol='S' * 40, mint_policy='P' * 50, rwa_metadata={'doc': 'x'})
         self.refresh()
