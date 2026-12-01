@@ -16,7 +16,8 @@
 // pool for a minute, so changing the range asks nothing again). It resolves to
 //   null                          no chart and no sentence: the archive has no token routes
 //                                 (tokenRoutesAvailable() false: nothing is asked), is not
-//                                 ready, not deployed, answers null or a wrong shape;
+//                                 ready, not deployed, answers null or a wrong shape, or
+//                                 answers only with a page kept from an earlier visit;
 //   {status: 'not-replayable'}    the archive is ready and knows no replay of this pool (a
 //                                 pool made without a contract deploy on the wire, as Testnet's
 //                                 graduations are, or one stopped before its first event):
@@ -219,7 +220,9 @@ export async function readPoolEvents(historyClient, poolId, {maxPages = POOL_PAG
     let replay = null, cursor = null, pagesRead = 0, olderLeftOut = false, tipSlot = null;
     while (true) {
       const answer = await historyClient.poolPrices(poolId, cursor);
-      const good = answer && !answer.notReady && Array.isArray(answer.data) && (answer.next === null || typeof answer.next === 'string' && answer.next.length > 0);
+      // A page kept from an earlier visit (coverage.stale) is not a chart of the pool now: as if the archive had not answered.
+      const good = answer && !answer.notReady && answer.coverage?.stale !== true && Array.isArray(answer.data) &&
+        (answer.next === null || typeof answer.next === 'string' && answer.next.length > 0);
       if (!good) { if (pagesRead === 0) return null; olderLeftOut = true; break; }
       const page = answer.data;
       // Newest first, and every page older than the one before it.

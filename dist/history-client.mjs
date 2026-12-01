@@ -309,6 +309,25 @@ function validateRecord(kind,row,coverage) {
   }else if(typeof row.signature!=='string'||typeof row.signer!=='string'||!Array.isArray(row.instructions)||row.instructions.some(v=>!v||typeof v!=='object'||!integer(v.index))||typeof row.wire_base64!=='string')throw new HistoryError('INVALID_ARCHIVE','Historical transaction is malformed.');
   return row;
 }
+/** How long a names read waits for the archive's token gate when the client does not know it yet. */
+export const TOKEN_GATE_WAIT_MS=400;
+/**
+ * Whether token routes may be asked now, waiting at most `waitMs` for the answer: true or false at once when
+ * `history.tokenRoutesKnown()` knows it (a client without that method counts as not knowing), otherwise
+ * `tokenRoutesAvailable()` raced against the wait, false when it is later. The read it starts goes on, so a later
+ * call knows. Never rejects.
+ */
+export async function tokenRoutesWithin(history,waitMs=TOKEN_GATE_WAIT_MS,{setTimer=globalThis.setTimeout,clearTimer=globalThis.clearTimeout}={}){
+  let known=null;
+  try{known=typeof history?.tokenRoutesKnown==='function'?history.tokenRoutesKnown():null;}catch{known=null;}
+  if(known===true||known===false)return known;
+  if(typeof history?.tokenRoutesAvailable!=='function')return false;
+  let timer;
+  const late=new Promise(resolve=>{timer=setTimer(()=>resolve(false),waitMs);});
+  const asked=Promise.resolve().then(()=>history.tokenRoutesAvailable()).then(value=>value===true,()=>false);
+  try{return await Promise.race([asked,late]);}finally{clearTimer(timer);}
+}
+
 export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,cacheStorage,now=Date.now}={}) {
   if (!['mainnet','testnet'].includes(network)) throw new Error('Unknown network');
   if(cacheStorage===undefined){try{cacheStorage=globalThis.localStorage}catch{cacheStorage=null}}
@@ -415,11 +434,38 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // One /coverage read in flight at a time, shared by readiness() and the token gate, so a
   // page that starts both in the same moment asks once.
   const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});
+  // The archive's tip, learnt when it is not known from the /coverage read the page shares (joined while one is on
+  // its way, never a second at once, and at most one a minute of its own). Null when it is still not known (the
+  // archive is down and nothing was kept): a caller then leaves the block to the live node.
+  // An answer marked stale (the Function's stored snapshot, or a copy kept from an earlier visit) does not change
+  // archiveTip(), but it still says the archive holds every block up to the tip it reports, as the snapshot does:
+  // for a minute it is the floor below which a block's time is asked of the archive, so older blocks keep their
+  // dates while the node's window has aged past them.
+  let tipAskedAt=null,tipFloor=null;
+  const floorTip=()=>tipFloor&&now()-tipFloor.at<60_000?tipFloor.slot:null;
+  async function learnArchiveTip(){
+    if(network!=='mainnet')return null;
+    const known=archiveTip()??floorTip();if(known!==null)return known;
+    if(!coverageRead){if(tipAskedAt!==null&&now()-tipAskedAt<60_000)return null;tipAskedAt=now();}
+    let value=null;try{value=await readCoverage();}catch{}
+    const fresh=archiveTip();if(fresh!==null)return fresh;
+    const slot=value?.coverage?.tip?.slot;
+    if(Number.isSafeInteger(slot))tipFloor={slot,at:now()};
+    return floorTip();
+  }
   async function tokenRoutesAvailable(){
     if(network!=='mainnet'||notDeployed)return false;
     if(tokenGate&&(tokenGate.settled||tokenGate.until>now()))return tokenGate.available;
     await readCoverage().catch(()=>{tokenGate={available:false,settled:false,until:now()+60_000};});
     return !notDeployed&&tokenGate.available;
+  }
+  // The same answer without a read: true or false while the client knows it, null when only a
+  // new /coverage read could tell (none made yet, one still on its way, or the kept answer has run out).
+  function tokenRoutesKnown(){
+    try{
+      if(network!=='mainnet'||notDeployed)return false;
+      return tokenGate&&(tokenGate.settled||tokenGate.until>now())?tokenGate.available===true:null;
+    }catch{return null;}
   }
   const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
   const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
@@ -443,7 +489,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
     readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
-    tokenRoutesAvailable,archiveTip,
+    tokenRoutesAvailable,tokenRoutesKnown,archiveTip,learnArchiveTip,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),

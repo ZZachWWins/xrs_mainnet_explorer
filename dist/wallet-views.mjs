@@ -8,7 +8,7 @@ import {createCharts, lineLayout, linearScale, niceNumberTicks, keyStep, barPath
 import {formatDateTime, formatUTC} from './chain-time.mjs';
 import {formatRawXrs, shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
-import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf} from './token-amounts.mjs';
+import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf, archiveMetaRoute} from './token-amounts.mjs';
 import {markOf, entryOf} from './verified-tokens.mjs';
 import {holdersCheck} from './token-value.mjs';
 import {isTokenId} from './token-ids.mjs';
@@ -232,7 +232,7 @@ export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '9
  * @param {object} deps.api The explorer API (account).
  */
 export function createWalletViews(React, {kit, link, feedFor, collect, times, api = null, history = null, network = history?.network ?? 'mainnet', now = () => Date.now(), timeZone,
-  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), ResizeObserver: Observer = globalThis.ResizeObserver} = {}) {
+  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), ResizeObserver: Observer = globalThis.ResizeObserver, doc = globalThis.document ?? null} = {}) {
   const h = React.createElement, K = kit || {};
   const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
   // One locale for every figure and date on the page: the same one the rest of the explorer writes numbers in.
@@ -599,7 +599,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         parties('Sent to', insights.counterparties.sent, 'Nothing sent in this range.', 1)));
   }
 
-  const tokens = createWalletTokens(React, {kit, link, api, history, network});
+  const tokens = createWalletTokens(React, {kit, link, api, history, network, wait, cancel, doc});
   return Object.freeze({WalletCharts, WalletTokens: tokens.WalletTokens});
 }
 
@@ -613,6 +613,11 @@ export const HOLDER_LIST_MAX = 100;
 export const HOLDER_READS_AT_ONCE = 3;
 /** Pools of a token whose live reserves are read for the add-up guard on a wallet's page. */
 export const WALLET_POOL_READS = 3;
+/**
+ * While the archive is still counting a wallet's tokens, it is asked again after each of these waits in turn,
+ * and then after the last one each time. A wait that ends while the page is hidden asks once the page is shown.
+ */
+export const COUNTING_RETRY_MS = Object.freeze([15_000, 30_000, 60_000, 120_000]);
 const GUARD_SENTENCE = 'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.';
 const TOO_MANY_HOLDERS = 'Too many holders to look this up here.';
 const MARK_WORDS_SHOWN = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
@@ -629,7 +634,7 @@ export const VALUED_TOKENS = Object.freeze(['xrs_native', 'xeris_usdc']);
  */
 export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has received, sent or burned.', 'Token', 'Balance now', 'Value',
   'Last moved', TOO_MANY_HOLDERS, GUARD_SENTENCE, 'This wallet\'s tokens are still being counted.', 'Made by the Xeris network', 'Checked by Xeris',
-  'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
+  'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'First', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
   'Try again', 'Loading…', 'Not available right now']);
 
 async function eachAtMost(items, size, work) {
@@ -652,8 +657,8 @@ async function eachAtMost(items, size, work) {
  *    moves are known to be counted, which `pools_complete` implies);
  *  - no pool event of the token after any listed pool was copied (`pools_complete`: every listed
  *    pool was read after the token's newest pool event), or no pool listed.
- * Wrapped XRS (`xrs_native`) never qualifies: wrapping and unwrapping change its supply without a
- * token move, so the archive's counts cannot show an unwrap (a burn of it) after the copy.
+ * Wrapped XRS (`xrs_native`) follows the same rule: the archive counts wrapping XRS as an issue of
+ * it and unwrapping as a burn, so its activity shows either one after the copy.
  * The one case left is a burn or a pool trade in blocks after the archive's tip, which it has not
  * counted yet: only there could live figures differ, and only for a list overstated by no more than
  * that one recent amount. The archive's next refresh counts it and sends the token to the live check.
@@ -663,7 +668,6 @@ async function eachAtMost(items, size, work) {
 export function archiveFiguresCurrent(record) {
   const token = record?.token, activity = record?.activity ?? null;
   if (!token || !Number.isSafeInteger(token.read_at_slot)) return false;
-  if (token.token_id === 'xrs_native') return false;
   const pools = Array.isArray(record.pools) ? record.pools.slice(0, WALLET_POOL_READS) : [];
   if (pools.length && record.pools_complete !== true) return false;
   if (activity === null) return record.pools_complete === true;
@@ -751,17 +755,20 @@ export async function walletTokenBalance({api, history, address, tokenId, networ
 
 /**
  * The Tokens section of a wallet's page (Mainnet). `deps`: {kit, link(to, children, props),
- * api (tokenMeta, holdersPage, token, poolState), history (addressTokens, tokenMeta, tokenRecord), network}.
+ * api (tokenMeta, holdersPage, token, poolState), history (addressTokens, tokenMeta, tokenRoutesAvailable, tokenRecord), network,
+ * wait(run, ms) and cancel(id), the timers, doc, the page's document (whether it is hidden)}.
  * Returns {WalletTokens}, a component taking {address}. It draws nothing on Testnet, while the
  * archive has no token tables (history answers null), for a wallet with no tokens, and until the
- * first page has arrived; it says so in plain words while the archive is still counting.
+ * first page has arrived; it says so in plain words while the archive is still counting, and asks again after
+ * the waits of COUNTING_RETRY_MS, so the section appears once the archive is ready.
  * Each page costs one archive page, one names read, and for each of its tokens one holder read
  * (plus, when the holder list is complete or the token is on the Xeris list, the token's archive record; and only when the record's
  * own figures do not settle it, one exact read of the token and the live state of up to
  * WALLET_POOL_READS of its pools). The names are read first, then the
  * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
  */
-export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet'} = {}) {
+export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet',
+  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), doc = globalThis.document ?? null} = {}) {
   const h = React.createElement, K = kit || {};
   const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
   const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
@@ -775,8 +782,12 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     h('span', {'aria-hidden': 'true'}, '—'), hidden(title || 'Not available right now'));
   const mainnet = network === 'mainnet';
   // Each address keeps its own place in its pages; the Charts module may be shared by every wallet page.
+  // The names come through the one archive seam every list uses (archiveMetaRoute): it asks only once the archive has
+  // said it serves token routes, gives the node the names after ARCHIVE_META_WAIT_MS at most, and leaves a route that
+  // is still counting alone for a while. Without it, api.tokenMeta() keeps its own seam.
+  const archiveMeta = attempt(() => archiveMetaRoute(history, {setTimer: wait, clearTimer: cancel}));
   const metaRead = ids => typeof api?.tokenMeta === 'function'
-    ? Promise.resolve(api.tokenMeta(ids, typeof history?.tokenMeta === 'function' ? {archive: list => history.tokenMeta(list)} : {})).catch(() => new Map())
+    ? Promise.resolve().then(() => api.tokenMeta(ids, typeof archiveMeta === 'function' ? {archive: archiveMeta} : {})).catch(() => new Map())
     : Promise.resolve(new Map());
 
   function TokenName({row, meta, shared, balance}) {
@@ -817,18 +828,38 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     const [pages, setPages] = React.useState({address, stack: [null], index: 0});
     const [state, setState] = React.useState({key: null, status: 'loading'}), [retry, setRetry] = React.useState(0);
     const shown = React.useRef(null), heading = React.useRef(null), moved = React.useRef(false);
+    // How many answers in a row said the archive is still counting this wallet's tokens, and whether the last one did.
+    const counting = React.useRef({address, times: 0, now: false});
     const place = pages.address === address ? pages : {address, stack: [null], index: 0};
     const cursor = place.stack[place.index] ?? null, key = address + '\n' + (cursor ?? '') + '\n' + retry;
     React.useEffect(() => {
-      let alive = true;
+      let alive = true, timer = null, onShown = null;
       const set = change => { if (alive) setState(previous => previous.key === key ? {...previous, ...change} : {key, ...change}); };
+      const hidden = () => attempt(() => doc?.visibilityState === 'hidden', false);
+      const forget = () => { if (onShown) attempt(() => doc.removeEventListener('visibilitychange', onShown)); onShown = null; };
+      const again = () => { if (alive) setRetry(value => value + 1); };
+      // Still counting: ask again after the next wait, or, when the wait ends on a hidden page, once it is shown.
+      const later = () => {
+        if (counting.current.address !== address) counting.current = {address, times: 0, now: false};
+        const delay = COUNTING_RETRY_MS[Math.min(counting.current.times, COUNTING_RETRY_MS.length - 1)];
+        counting.current = {address, times: counting.current.times + 1, now: true};
+        timer = wait(() => {
+          timer = null;
+          if (!alive) return;
+          if (!hidden()) return again();
+          onShown = () => { if (!hidden()) { forget(); again(); } };
+          if (!attempt(() => { doc.addEventListener('visibilitychange', onShown); return true; }, false)) { onShown = null; again(); }
+        }, delay);
+      };
+      const settled = () => { counting.current = {address, times: 0, now: false}; };
       setState({key, status: 'loading'});
       if (!mainnet || typeof history?.addressTokens !== 'function') { set({status: 'absent'}); return () => { alive = false; }; }
       (async () => {
         const answer = await history.addressTokens(address, cursor);
         if (!alive) return;
-        if (!answer) return set({status: cursor === null ? 'absent' : 'error'});
-        if (answer.notReady) return set({status: 'counting'});
+        if (!answer) { settled(); return set({status: cursor === null ? 'absent' : 'error'}); }
+        if (answer.notReady) { later(); return set({status: 'counting'}); }
+        settled();
         const rows = (Array.isArray(answer.data) ? answer.data : []).filter(row => isTokenId(row?.token_id) && Number.isSafeInteger(row.last_slot));
         set({status: 'ready', rows, next: answer.next ?? null, total: Number.isSafeInteger(answer.total) ? answer.total : null,
           through: Number.isSafeInteger(answer.counted_through_slot) ? answer.counted_through_slot : null, meta: new Map(), balances: new Map()});
@@ -844,8 +875,8 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
           if (alive) setState(previous => previous.key === key ? {...previous, balances: new Map(previous.balances).set(id, balance)} : previous);
         });
         return undefined;
-      })().catch(() => set({status: cursor === null ? 'absent' : 'error'}));
-      return () => { alive = false; };
+      })().catch(() => { settled(); set({status: cursor === null ? 'absent' : 'error'}); });
+      return () => { alive = false; if (timer !== null) attempt(() => cancel(timer)); forget(); };
     }, [key]);
     // After Previous or Next, the reader is taken to the top of the section, where the new page begins.
     React.useEffect(() => { if (moved.current && state.key === key && state.status === 'ready') { moved.current = false; attempt(() => heading.current?.focus()); } }, [state.key, state.status]);
@@ -865,10 +896,15 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has received, sent or burned.');
     const frame = (...children) => h('section', {className: 'history-view activity-embedded wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede, ...children);
 
-    if (current.status === 'counting') return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
+    // While the archive is asked again, the counting sentence stays.
+    if (current.status === 'counting' || current.status === 'loading' && counting.current.now && counting.current.address === address) return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
+    // A later page that cannot be read (its cursor cut, or no longer valid after the chain changed) offers the first page too.
+    const restart = () => { moved.current = true; setPages({address, stack: [null], index: 0}); };
     if (current.status === 'error') return frame(h('div', {className: 'history-state', role: 'alert'},
       h('h3', null, 'Tokens could not be loaded'), h('p', null, 'The network could not be reached.'),
-      h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again')));
+      h('div', {className: 'history-state-actions'},
+        h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again'),
+        place.index > 0 ? h('button', {type: 'button', onClick: restart}, 'First') : null)));
     // Nothing is said on Testnet, without the archive's token tables, before the first page, or for a wallet with no tokens.
     if (!view || (place.index === 0 && !view.rows.length && !view.next)) return null;
     const busy = view !== current, index = busy ? kept.place.index : place.index;

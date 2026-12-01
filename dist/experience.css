@@ -1118,10 +1118,13 @@ html[data-theme="light"]{
 #root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 #root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
 .chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}
-.chart-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* The controls may be narrower than their buttons, so the range group's 100% is the head's width, not the buttons' own. */
+.chart-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
 
 /* Range: ordinary buttons side by side; the chosen one is filled and ticked. */
-.chart-ranges{display:inline-flex;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+/* On a phone narrower than the buttons, the group keeps to its box and the buttons give up space, never under 44px. */
+.chart-ranges{display:inline-flex;max-width:100%;min-width:0;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.chart-frame .chart-range{flex:0 1 auto}
 .chart-frame .chart-range,.chart-frame .chart-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0 14px;
   border:0;border-radius:0;background:transparent;color:var(--x-text-body);font:500 14px/1.2 Inter,system-ui,sans-serif;text-transform:none;white-space:nowrap;cursor:pointer;
   transition:background-color .15s ease,color .15s ease}
@@ -1215,6 +1218,9 @@ html[data-theme="light"]{
 @media(max-width:640px){
   .chart-frame{padding:16px 16px 18px}
   .chart-frame-head{margin-bottom:10px}
+}
+@media(max-width:359px){
+  .chart-frame .chart-range{padding-inline:8px}
 }
 @media(prefers-reduced-motion:reduce){
   .chart-frame .chart-range,.chart-frame .chart-toggle{transition:none}
@@ -1540,6 +1546,9 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .market-outcome.is-failed{color:var(--x-negative)}
 .market-outcome.is-unknown{color:var(--x-text-dim)}
 .market-maker-line{margin-top:14px}
+/* "Tokens counted up to block N." sits on its own line under the count it dates, close to it. */
+.market-maker .market-counted{margin-top:2px}
+.market-notes .market-counted{margin:-6px 0 0}
 .market-pool-chart .market-quiet-line{margin-top:10px}
 .market-table .market-token-cell{max-width:22rem}
 .market-tokens td,.market-tokens th{white-space:normal}
@@ -1675,6 +1684,14 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .market-pair-id{font-size:13px}
 
 @media(max-width:1023px){
+  /* A tablet: with the receiving wallets the supply column still holds "999,999,999.9999" on one line; the ID, which
+     wraps anyway, and the Xeris list words give it the room. The table without that column keeps its widths. */
+  .market-tokens.has-receivers .market-col-token{width:21%}
+  .market-tokens.has-receivers .market-col-list{width:14%}
+  .market-tokens.has-receivers .market-col-id{width:15%}
+  .market-tokens.has-receivers .market-col-supply{width:21%}
+  .market-tokens.has-receivers .market-col-created{width:15%}
+  .market-tokens.has-receivers .market-col-receivers{width:14%}
   .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
   .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}
@@ -1911,7 +1928,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 @media print{.wallets-switch,.wallets-phone-sort,.watch-toggle-wrap,.wallets-cell-action{display:none}}
 
 /* A wallet's tokens (src/wallet-views.mjs, the Tokens section on a wallet's page) and the tokens
-   a reader follows (src/wallets-views.mjs, the watchlist). Both are the maintained lists' tables
+   a reader watches (src/wallets-views.mjs, the watchlist). Both are the maintained lists' tables
    (history-table in explorer.css); this sheet only adds what a list of tokens needs. Every color
    is a design token, every corner a shape token. A symbol is chain text: it sits in its own
    isolated element and may be long, so it wraps rather than pushing the row wider. */
@@ -1945,7 +1962,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .wallet-token-moved{white-space:nowrap}
 .wallet-tokens-pager{margin-top:12px}
 
-/* The watchlist: "Wallets you watch" and "Tokens you follow" are headings of the same size,
+/* The watchlist: "Wallets you watch" and "Tokens you watch" are headings of the same size,
    each over its own table. */
 .wallets-watchlist:focus{outline:none}
 #root .wallets-section-title{margin:0 0 12px;color:var(--x-text);font:700 20px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
@@ -1970,6 +1987,9 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   .token-follow-supply{align-items:flex-start}
   .token-follow-change{text-align:start}
   .token-follow{margin-top:32px}
+  /* Two figures share a line here, and a supply of twenty digits is legal: a long figure breaks inside its own
+     cell rather than running over the one beside it. */
+  .token-follow-table .wallets-amount,.token-follow-table .token-follow-delta,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
 }
 @media(max-width:380px){
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,

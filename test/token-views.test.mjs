@@ -1613,7 +1613,7 @@ test('the Watch button is drawn on Testnet too, and not at all for a token the p
   made.unmount();
 });
 
-test('the real Watch button on a token page keeps the token in this browser, for "Tokens you follow"', async () => {
+test('the real Watch button on a token page keeps the token in this browser, for "Tokens you watch"', async () => {
   const storage = memoryStorage();
   const importModule = specifier => import(new URL('../src/' + specifier.replace(/^\.\//, ''), import.meta.url).href);
   const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), importModule, storage});

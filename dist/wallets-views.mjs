@@ -117,7 +117,7 @@ export const WALLETS_TEXT = Object.freeze([
  */
 export const TOKEN_CHANGE_TEMPLATE = 'Total supply changed since your last visit: {amount}';
 export const TOKEN_WATCH_TEXT = Object.freeze([
-  'Tokens you follow', 'What each token\'s own page showed when you last opened it, kept in this browser only.', 'Tokens you follow, newest first',
+  'Tokens you watch', 'What each token\'s own page showed when you last opened it, kept in this browser only.', 'Tokens you watch, newest first',
   'The wallets and tokens you watch, kept in this browser only and never sent anywhere.',
   'Token', 'Total supply', 'Holders', 'Name hidden by Xeris', 'Stop watching', 'Watch', 'Watching', 'Watch this token',
   'Your list of tokens is full. Stop watching a token to add this one.', 'This browser could not save your watchlist.', 'Not available right now',
@@ -413,7 +413,7 @@ export function createWalletsViews(React, tools = {}) {
       pager);
   }
 
-  /* ---- Tokens you follow ---------------------------------------------------------- */
+  /* ---- Tokens you watch ---------------------------------------------------------- */
 
   const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
   // Chain text: its own element, never translated, isolated so its direction cannot move its neighbours.
@@ -471,11 +471,11 @@ export function createWalletsViews(React, tools = {}) {
     if (!items.length) return null;
     const changeOf = item => supplyChange({supply: item.supply, shown: baseline.current.has(item.token_id) ? baseline.current.get(item.token_id) : item.shown});
     return h('section', {className: 'token-follow', 'aria-labelledby': 'token-follow-title'},
-      h('h2', {className: 'wallets-section-title', id: 'token-follow-title'}, 'Tokens you follow'),
+      h('h2', {className: 'wallets-section-title', id: 'token-follow-title'}, 'Tokens you watch'),
       h('p', {className: 'wallets-section-lede'}, 'What each token\'s own page showed when you last opened it, kept in this browser only.'),
       h('div', {className: 'history-table-wrap history-list-wrap wallets-table-wrap', tabIndex: 0, role: 'region', 'aria-labelledby': 'token-follow-title'},
         h('table', {className: 'history-table wallets-table token-follow-table'},
-          h('caption', {className: 'sr-only'}, 'Tokens you follow, newest first'),
+          h('caption', {className: 'sr-only'}, 'Tokens you watch, newest first'),
           h('thead', null, h('tr', null,
             h('th', {scope: 'col'}, 'Token'),
             h('th', {scope: 'col', className: 'history-number'}, h(K.Term, {id: 'total-supply'}, 'Total supply')),
