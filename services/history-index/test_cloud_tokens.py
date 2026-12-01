@@ -2921,6 +2921,24 @@ class LaunchPoolGateTests(LaunchPoolTests):
         self.block(tx(self.next_seed(), 41, call('mystery_program', 'run', {})))
         self.assertEqual(self.answer()['replay']['status'], 'running')
 
+    def test_a_program_deployed_at_an_id_shaped_like_a_launch_pool_is_one_the_archive_does_not_know(self):
+        self.proven()
+        self.block(tx(self.next_seed(), 41, deploy('lp_evil_xrs_pool', {}, kind='token_vault')))
+        gate = self.block(tx(self.next_seed(), 41, call('lp_evil_xrs_pool', 'run', {}),
+                             send('lp_' + self.launch_id, wallet(41), wallet(42), 5)))
+        self.assertIn((gate, 'program', 'confirmed', 0), self.gates())
+        self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
+
+    def test_a_swap_on_the_launch_pool_next_to_a_move_of_its_token_is_no_gate(self):
+        self.proven()
+        both = tx(self.next_seed(), 41, call(self.pool_id, 'swap_b_to_a', {'amount': SMALL_BUY, 'min_output': 0}),
+                  send('lp_' + self.launch_id, wallet(41), wallet(42), 5))
+        out = self.rule(self.true[1], self.true[0], SMALL_BUY, 30)
+        self.true = [self.true[0] - out, self.true[1] + SMALL_BUY]
+        slot = self.block(both)
+        self.assertNotIn('program', [g[1] for g in self.gates() if g[0] == slot])
+        self.assertEqual(self.answer()['replay']['status'], 'running')
+
     def test_a_program_once_sent_a_failed_swap_call_is_still_one_the_archive_does_not_know(self):
         self.proven()
         poke = tx(self.next_seed(), 41, call('mystery_program', 'swap_a_to_b', {'amount': 1, 'min_output': 0}))

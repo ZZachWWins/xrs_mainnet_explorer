@@ -749,8 +749,12 @@ def known_contract(db, contract_id):
     """A contract this archive knows the kind of: a pool (replayed, listed or a launch's) or a launch.
 
     A pool_replay row alone is not enough: any call with a pool's method, failed ones included,
-    keeps a stopped 'no_deploy' row for its contract, whatever that contract is."""
-    return (launch_of(contract_id) is not None
+    keeps a stopped 'no_deploy' row for its contract, whatever that contract is. An ID shaped like a
+    launch's pool is one only while no deploy to it went through (a launch makes its pool without
+    one, and anyone can send one to such an ID with a program of their own)."""
+    return ((launch_of(contract_id) is not None
+             and db.execute("SELECT 1 FROM call_index WHERE target=? AND kind='deploy' AND outcome!='failed' LIMIT 1",
+                            (contract_id,)).fetchone() is None)
             or db.execute("SELECT 1 FROM pool_replay WHERE pool_id=? AND (proof IS NOT NULL OR NOT (status='stopped' "
                           "AND stopped_reason IN ('no_deploy','not_proven')))", (contract_id,)).fetchone() is not None
             or db.execute('SELECT 1 FROM pool_registry WHERE pool_id=? LIMIT 1', (contract_id,)).fetchone() is not None
