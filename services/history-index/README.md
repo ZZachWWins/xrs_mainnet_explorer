@@ -155,7 +155,8 @@ metadata keys, so neither can clear the other.
   tokens or contracts the chain has just named, the next pages of the token, pool and
   contract lists, and launches still open. A revision change never clears the mirror; a
   version change builds a new generation that is served only once it has finished a whole
-  pass. One token is read as the site's `token()` reads it: after `just_below(id)` (the ID
+  pass; launches the served generation holds are carried into the new one as its contract
+  pass meets them, so none is missing at the switch. One token is read as the site's `token()` reads it: after `just_below(id)` (the ID
   with its last character lowered by one byte, then U+10FFFF 32 times), looking past a
   first row that sorts before it with one read of 100 rows; it goes into `token_absent` only
   when a row after it shows it, or the end of the list (fewer than 100 rows and the node's
@@ -184,6 +185,15 @@ metadata keys, so neither can clear the other.
 Routes, each with the usual `generation` and `coverage` plus `data`, `next`, `truncated`
 and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` and
 `cycle_started_slot` (mirror):
+
+- `cycle_started_slot` is the tip when the last whole pass over the node's token list
+  began: every token made at or below it is in the mirror (a token made while the pass ran
+  may sit behind it until the next one). `swept_through_slot` is the tip when that pass
+  ended. Both describe the generation being served: while a version change builds a new
+  generation beside it, they keep the served generation's last values and change only when
+  the new one is served. An answer leaves either key out when it is not known, never `null`;
+  the coverage's `tokens.mirror` part says `null`. The token record's `pools_complete` is
+  likewise measured against the served generation's last whole pool pass.
 
 | Route | `data` |
 | --- | --- |

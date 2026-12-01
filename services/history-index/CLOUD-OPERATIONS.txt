@@ -272,6 +272,8 @@ finished. A revision change never clears it; rows read above a reorganisation
 are read again. A change of TOKENS_MIRROR_VERSION builds a new generation
 beside the one being served, which stays served until the new one has
 finished a pass; the old rows are then removed, at most 10,000 a refresh.
+Launches the served generation holds are copied into the new one as its
+contract pass meets them, so none is missing at the switch.
 Names, symbols, the issuing rule and launch descriptions are stored cut to 64,
 20, 32 and 280 characters; rwa_metadata is kept only as a SHA-256 hash.
 
@@ -302,7 +304,13 @@ error.code "not_ready" and a "progress" object (status, complete_through_slot,
 tip_slot, swept_tokens, registry_count), without reading the tables. Each
 answer has the usual generation and coverage plus data, next, truncated and
 snapshot_tip, and says how far it was counted: counted_through_slot (wire)
-and swept_through_slot and cycle_started_slot (mirror). Search, meta and the
+and swept_through_slot and cycle_started_slot (mirror). cycle_started_slot is
+the tip when the last whole pass over the node's token list began (every token
+made up to that block is in the mirror) and swept_through_slot the tip when it
+ended. Both belong to the generation being served: while a new generation is
+built they keep the served one's last values, and they move only when the new
+one is served. An answer leaves out a value it does not know; coverage says
+null. Search, meta and the
 token record are single answers: next is always null and truncated false
 (search says "more" when it was cut). A paged answer can be shorter than a
 page with a next cursor: the receiving-wallets order looks at no more than
