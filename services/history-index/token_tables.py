@@ -28,8 +28,9 @@ import urllib.request
 import wire
 
 # Raise the mirror's number whenever token_fold.json changes on a host that already holds token
-# tables: the folded names and symbols kept there were written with the old map.
-TOKENS_WIRE_VERSION = 1
+# tables: the folded names and symbols kept there were written with the old map. Raise the
+# wire's number whenever what a transaction adds to the wire tables changes.
+TOKENS_WIRE_VERSION = 2
 TOKENS_MIRROR_VERSION = 1
 # The wire keeper's work per refresh, checked between chunks.
 WIRE_STEP_BLOCKS = 20_000
@@ -408,6 +409,10 @@ def queue_token(db, token_id, slot, supply=False):
 # ---- The wire keeper ---------------------------------------------------------------
 
 KINDS = {'token_mint': 'mint', 'token_transfer': 'send', 'token_burn': 'burn'}
+# Wrapping XRS issues wXRS (xrs_native) to the signer and unwrapping burns it from the
+# signer, the same raw amount: the instruction names only the amount, and the node's
+# receipt names the signer. On Mainnet the wraps less the unwraps equal wXRS's supply.
+WRAPS = {'wrap_xrs': 'mint', 'unwrap_xrs': 'burn'}
 
 
 def participants(kind, sender, receiver):
@@ -576,6 +581,12 @@ def ingest(db, tx, slot, position, activity, touched, state):
                 state['odd_ids'] += 1
                 continue
             add(token_id, ix, KINDS[kind], decoded.get('from'), decoded.get('to'), raw, outcome)
+        elif kind in WRAPS:
+            signer, raw = tx.get('signer'), amount(decoded.get('amount_raw'))
+            if type(signer) is not str or not ACCOUNT.fullmatch(signer) or raw is None:
+                continue
+            wrap = WRAPS[kind] == 'mint'
+            add(XRS, ix, WRAPS[kind], None if wrap else signer, signer if wrap else None, raw, outcome)
         elif kind == 'contract_deploy':
             contract = decoded.get('contract_id')
             if type(contract) is not str or not TOKEN_ID.fullmatch(contract):

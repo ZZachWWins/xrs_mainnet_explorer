@@ -51,6 +51,10 @@ def deploy(contract, params, kind='swap'):
     return struct.pack('<I', 5) + string(contract) + string(kind) + string(json.dumps(params))
 
 
+def wrap(amount, unwrap=False):
+    return struct.pack('<I', 14 if unwrap else 13) + struct.pack('<Q', amount)
+
+
 def native(sender, receiver, amount):
     return struct.pack('<I', 11) + string(sender) + string(receiver) + struct.pack('<Q', amount)
 
@@ -164,6 +168,11 @@ def oracle(path):
                     moves.append((decoded['token_id'], row['slot'], row['position'], ix, value['signature'],
                                   tokens.KINDS[decoded['type']], decoded.get('from'), decoded.get('to'),
                                   decoded['amount_raw'], outcome))
+                elif decoded.get('type') in ('wrap_xrs', 'unwrap_xrs'):
+                    wrapped = decoded['type'] == 'wrap_xrs'
+                    moves.append(('xrs_native', row['slot'], row['position'], ix, value['signature'],
+                                  'mint' if wrapped else 'burn', None if wrapped else value['signer'],
+                                  value['signer'] if wrapped else None, decoded['amount_raw'], outcome))
     finally:
         db.close()
     activity, held = {}, {}
@@ -1628,6 +1637,43 @@ class SupplyRereadTests(TokenService):
         self.grow(range(9, 11), {10: [failed]})
         self.settle(1)
         self.assertFalse(self.query('SELECT 1 FROM token_queue'))
+
+
+class WrapTests(TokenService):
+    """Wrapping XRS issues wXRS to the signer; unwrapping burns it from the signer."""
+
+    def test_wraps_and_unwraps_are_counted_as_issues_and_burns_of_wxrs(self):
+        failed = tx(86, 15, wrap(9))
+        self.outcomes[signature_of(failed)] = [False]
+        self.grow(range(9, 12), {9: [tx(84, 14, wrap(500))], 10: [tx(85, 14, wrap(200, unwrap=True))], 11: [failed]})
+        self.settle()
+        self.assertEqual(self.query("SELECT slot,kind,from_addr,to_addr,amount_raw,outcome FROM token_move "
+                                    "WHERE token_id='xrs_native' ORDER BY slot"),
+                         [(9, 'mint', None, wallet(14), '500', 'confirmed'), (10, 'burn', wallet(14), None, '200', 'confirmed'),
+                          (11, 'mint', None, wallet(15), '9', 'failed')])
+        self.assertEqual(self.query("SELECT mints_confirmed,mint_sum_raw,burns_confirmed,burn_sum_raw,receivers_confirmed "
+                                    "FROM token_activity WHERE token_id='xrs_native'"), [(1, '500', 1, '200', 1)])
+        self.assertEqual(self.query("SELECT address,received_moves,moves FROM address_token WHERE token_id='xrs_native'"),
+                         [(wallet(14), 1, 2)])
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+        moves = self.get('/history/token/xrs_native/moves')['data']
+        self.assertEqual([(m['kind'], m['amount_raw']) for m in moves], [('mint', '9'), ('burn', '200'), ('mint', '500')])
+
+    def test_a_wrap_reads_wxrs_again_for_its_new_supply(self):
+        self.grow(range(9, 10), {9: [tx(87, 14, wrap(500))]})
+        self.assertEqual(self.query('SELECT kind,id FROM token_queue'), [('supply', 'xrs_native')])
+
+    def test_the_mainnet_wraps_less_the_unwraps_give_the_supply_the_node_reports(self):
+        # Every wrap_xrs and unwrap_xrs on Mainnet up to block 215,256, all confirmed, against
+        # wXRS's current_supply on the node at that time.
+        wraps = [709_700_000_000, 33_383_761_746, 702_542_079_735, 1_053_813_119_603, 10_000_000]
+        unwraps = [33_383_761_746, 9_905_883]
+        txs = {9 + n: [tx(90 + n, 14, wrap(value))] for n, value in enumerate(wraps)}
+        txs.update({14 + n: [tx(95 + n, 14, wrap(value, unwrap=True))] for n, value in enumerate(unwraps)})
+        self.grow(range(9, 16), txs)
+        self.settle()
+        row = self.query("SELECT mint_sum_raw,burn_sum_raw FROM token_activity WHERE token_id='xrs_native'")[0]
+        self.assertEqual(int(row[0]) - int(row[1]), 2_466_055_293_455)
 
 
 class CoverageTests(TokenService):

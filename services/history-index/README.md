@@ -135,7 +135,9 @@ metadata keys, so neither can clear the other.
 
 - **Wire tables** (`tokens_wire_state`), counted from the archived transactions, whose
   instructions are decoded again from their stored bytes: `token_move` (every issue, send
-  and burn, with its outcome), `token_activity` (running totals per token, including
+  and burn, with its outcome; a `wrap_xrs` is counted as an issue of wXRS, `xrs_native`, to
+  the signer and an `unwrap_xrs` as a burn of it from the signer, the same raw amount, which
+  is how the node's receipt names them and how wXRS's supply moves on Mainnet), `token_activity` (running totals per token, including
   lifetime receiving wallets), `address_token` (each wallet's tokens), `pool_call`,
   `pool_event` and `pool_replay` (each pool created on the chain, replayed from its
   confirmed instructions with the constant-product rule; it waits at an instruction whose
