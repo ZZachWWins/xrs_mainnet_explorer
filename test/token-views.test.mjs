@@ -1427,6 +1427,15 @@ test('"Lifetime issued" is shown only when what the archive saw issued, less wha
   }
 });
 
+test('the archive\'s pool count stops at 1,001: past 1,000 the line says "more than 1,000"', async () => {
+  for (const [poolCount, line] of [[1000, 'Pools: 1,000. Showing the 20 largest.'], [1001, 'Pools: more than 1,000. Showing the 20 largest.']]) {
+    const history = fakeHistory({answers: {tokenRecord: mvmntRecord({pool_count: poolCount})}});
+    const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null});
+    assert.equal(words(all(tree, cls('market-section-lede')).find(node => /^Pools:/.test(words(node)))), line);
+    unmount();
+  }
+});
+
 test('the shared-symbol lines name the listed token only on another token\'s page; a date is given only for the node\'s own block', async () => {
   const usdc = await settle('token', {params: {id: 'xeris_usdc'}, history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(NETWORK[0]),
     same_symbol_count: 3, created_time_ms: Date.UTC(2026, 0, 1)}})}})});

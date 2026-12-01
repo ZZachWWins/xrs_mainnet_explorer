@@ -1024,7 +1024,9 @@ export function createTokenViews(React, tools = {}) {
       shownPools.length ? h('section', {className: 'market-section', 'aria-labelledby': 'market-pools-title'},
         h('h2', {className: 'market-section-title', id: 'market-pools-title'}, term('pool', complete ? 'Pools' : 'Pools found')),
         complete && Number.isSafeInteger(data.pool_count) && data.pool_count > mirrored.length
-          ? h('p', {className: 'market-section-lede'}, `Pools: ${count(data.pool_count)}. Showing the ${count(mirrored.length)} largest.`) : null,
+          // The archive's count stops at 1,001: past 1,000 it is no longer exact.
+          ? h('p', {className: 'market-section-lede'}, data.pool_count > 1000 ? `Pools: more than 1,000. Showing the ${count(mirrored.length)} largest.`
+            : `Pools: ${count(data.pool_count)}. Showing the ${count(mirrored.length)} largest.`) : null,
         h(PoolTable, {pools: shownPools, meta: new Map([...meta, [id, token]]), caption: complete ? 'Pools' : 'Pools found for this token', from: 'tokens', supplyOf: {id, raw: token.current_supply}}),
         inPools !== null ? quiet(term('in-pools', `In pools: ${percentText(inPools)} of the total supply.`)) : null) : null,
       h(Holders, {id, after: holdersAfter, read: holdersRead, token, decimals, units, supply, launch: ready.launch, reserves, pooledAll: inPools !== null ? pooled : null}),
