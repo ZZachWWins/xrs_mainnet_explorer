@@ -626,7 +626,9 @@ test('a pool that is not the price pool: its prices over time from the archive i
   assert.deepEqual({pool: made.asked[0].poolId, base: made.asked[0].given.base, decimals: made.asked[0].given.decimals, live: made.asked[0].given.live, created: made.asked[0].given.createdSlot, client: made.asked[0].client},
     {pool: 'pool_fake_xrs', base: 'a', decimals: {a: 9, b: 9}, live: {reserve_a: '5000000000000', reserve_b: '9000000000000'}, created: 90, client: true});
   const text = words(tree);
-  assert.match(text, /Price over timeRebuilt from every confirmed trade in this pool\./);
+  // The replay stopped at block 500: the chart holds the trades before it, never "every" trade.
+  assert.match(text, /Price over timePrice of 1 XRS fake_xrs in wXRS\. Rebuilt from confirmed trades in this pool\./);
+  assert.doesNotMatch(text, /every confirmed trade/);
   assert.match(text, /Prices up to block 500\./);
   assert.doesNotMatch(text, /Pool history/, 'the events are in the chart\'s own table view');
   unmount();
@@ -649,4 +651,39 @@ test('a pool the archive cannot rebuild says so; with no token routes nothing is
   shown = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule, network: 'testnet'});
   assert.deepEqual(made.asked, []);
   shown.unmount();
+});
+
+test('a pool\'s chart says "every confirmed trade" only when it holds every one from the pool\'s start to its live reserves', async () => {
+  const live = {...READY, ending: {complete: true, throughSlot: 500, reason: 'live'}};
+  for (const [result, every, lines] of [
+    [live, true, []],
+    [{...live, olderLeftOut: true, start: {complete: false, fromSlot: 100}}, false, ['Prices from block 100 on.']],
+    [{...READY, ending: {complete: false, throughSlot: 500, reason: 'waiting'}}, false, ['Prices up to block 500.']],
+    [{...READY, ending: {complete: false, throughSlot: 500, reason: 'behind'}}, false, ['Prices up to block 500.']],
+    [READY, false, ['Prices up to block 500.']]]) {
+    const made = archivePool({result});
+    const {tree, unmount} = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+    const summary = words(all(tree, cls('chart-summary'))[0]);
+    assert.equal(summary, 'Price of 1 XRS fake_xrs in wXRS. ' + (every ? 'Rebuilt from every confirmed trade in this pool.' : 'Rebuilt from confirmed trades in this pool.'), JSON.stringify(result.ending));
+    for (const line of lines) assert.ok(all(tree, cls('market-quiet-line')).map(words).includes(line), line);
+    unmount();
+  }
+});
+
+test('a pool\'s chart says what is priced in what: its words, its accessible name and its pointer, each symbol named by the pool table\'s rule', async () => {
+  const made = archivePool({result: READY});
+  const shown = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule,
+    wording: {'Price of 1 {base} in {quote}.': 'Preis von 1 {base} in {quote}.'}});
+  const {tree, unmount} = shown;
+  const pair = all(tree, cls('market-chart-pair'))[0];
+  assert.equal(words(pair), 'Preis von 1 XRS fake_xrs in wXRS.');
+  // Each symbol sits in its own isolated place, never translated.
+  assert.deepEqual(all(pair, node => node.type === 'bdi').map(node => [words(node), node.props.translate]), [['XRS fake_xrs', 'no'], ['wXRS', 'no']]);
+  const plot = all(tree, cls('chart-plot'))[0];
+  assert.equal(plot.props['aria-label'], 'Preis von 1 XRS fake_xrs in wXRS.');
+  // The pointer says the price of one base token in the quote token.
+  plot.props.onKeyDown({key: 'End', preventDefault() {}});
+  const tip = words(all(shown.render(), cls('chart-tip'))[0]);
+  assert.match(tip, /1 XRS fake_xrs = [\d.,]+ wXRS/);
+  unmount();
 });

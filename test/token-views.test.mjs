@@ -1981,3 +1981,16 @@ test('"Tokens counted up to block N" names the block the archive\'s registry is 
   assert.doesNotMatch(words(made.tree), /Tokens counted up to/);
   made.unmount();
 });
+
+test('the token page\'s price chart names both sides by the pool table\'s rule: a copy carries its ID', async () => {
+  const pool = goodPool('good_pool', 'xrs_native', '300', '5000000000000');
+  for (const [symbol, base] of [['GOOD', 'GOOD'], ['XRS', 'XRS good_tok']]) {
+    const charts = [];
+    const api = fakeApi({extra: [{...GOOD, symbol}], holders: goodHolders, pools: [pool]});
+    const record = envelope({data: {token: archiveRow({...GOOD, symbol}), pools: [{...pool, quote_token: 'xrs_native', read_at_slot: TIP - 2}], pool_count: 1, pools_complete: true}});
+    const {unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: record}}),
+      PoolChart: props => { charts.push(props); return null; }});
+    assert.deepEqual(charts.at(-1).names, {base, quote: 'wXRS'}, symbol);
+    unmount();
+  }
+});

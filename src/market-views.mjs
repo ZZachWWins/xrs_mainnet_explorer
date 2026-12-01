@@ -11,7 +11,7 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {formatDateTime} from './chain-time.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
-import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, isAddress, TOKEN_TEXT} from './token-views.mjs';
+import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, isAddress, templateParts, TOKEN_TEXT} from './token-views.mjs';
 import {ratioText} from './token-value.mjs';
 export {clean, shareFraction, percentText, feeFraction, ratioText};
 
@@ -50,7 +50,7 @@ export const MARKET_TEXT = Object.freeze([
   'No pools yet', 'No contracts yet', 'Liquidity pool', 'Post-quantum key registry', 'Time lock', 'Escrow',
   'Vesting', 'Shared wallet', 'Range', '7 days', '30 days', '90 days', 'All',
   'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Launchpad',
-  'Rebuilt from every confirmed trade in this pool.', 'Past prices for this pool are not available.',
+  'Rebuilt from every confirmed trade in this pool.', 'Rebuilt from confirmed trades in this pool.', 'Past prices for this pool are not available.',
   ...TOKEN_TEXT,
 ]);
 
@@ -281,7 +281,7 @@ export function createMarketViews(React, tools = {}) {
 
   // The token pages draw a pool's past prices with this module's chart (PoolChart, below).
   const tokenViews = createTokenViews(React, {...tools, PoolChart});
-  const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, translated} = tokenViews.parts;
+  const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, sideNames, translated} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
@@ -488,7 +488,7 @@ export function createMarketViews(React, tools = {}) {
       swap && id !== PRICE_POOL ? h(PoolChart, {key: 'chart:' + id, poolId: id, base: 'a', createdSlot: created,
         live: {reserve_a: String(swap.reserveA), reserve_b: String(swap.reserveB), ...(contract.stale === true ? {stale: true} : {})},
         decimals: {a: decimalsOf(tokens, swap.token_a), b: decimalsOf(tokens, swap.token_b)},
-        names: {base: sideName(swap.token_a, tokens), quote: sideName(swap.token_b, tokens)}}) : null,
+        names: (sides => ({base: sides.a, quote: sides.b}))(sideNames({token_a: swap.token_a, token_b: swap.token_b}, tokens))}) : null,
       rawState(contract));
   }
 
@@ -634,11 +634,14 @@ export function createMarketViews(React, tools = {}) {
   }
 
   /**
-   * A pool's price over time in its own terms (1 base token = n quote tokens), rebuilt from every confirmed trade
-   * the archive replayed, on a token's page or a pool's. Drawn only once the archive answers with a chart; while it
-   * is asked, and whenever it cannot answer, nothing is drawn. "Prices up to block N." when the replay stops short
-   * of the live reserves, "Prices from block N on." when older trades were left out of the range shown.
-   * Props: {poolId, live, decimals: {a, b}, base: 'a'|'b', names: {base, quote}, title, createdSlot, events}.
+   * A pool's price over time in its own terms (1 base token = n quote tokens), rebuilt from the confirmed trades the
+   * archive replayed, on a token's page or a pool's. Drawn only once the archive answers with a chart; while it is
+   * asked, and whenever it cannot answer, nothing is drawn. Its summary says once what is priced in what ("Price of 1
+   * MVMNT in wXRS.", also the chart's accessible name), then where the prices come from: "every confirmed trade" only
+   * when the chart holds every one from the pool's start to its live reserves. Otherwise "Prices up to block N." when
+   * the replay stops short of the live reserves, "Prices from block N on." when older trades were left out.
+   * Props: {poolId, live, decimals: {a, b}, base: 'a'|'b', names: {base, quote} (plain text, named by the pool
+   * table's rule), title, createdSlot, events}.
    */
   function PoolChart({poolId, live = null, decimals = {}, base = 'a', names = {}, title = 'Price over time', createdSlot = null, events = false}) {
     const known = [decimals?.a, decimals?.b].every(goodDecimals);
@@ -656,14 +659,22 @@ export function createMarketViews(React, tools = {}) {
     const what = sample => sample.event && Object.hasOwn(EVENTS, sample.event) ? EVENTS[sample.event] : 'Reserves changed';
     const ending = result?.ending, start = result?.start;
     const [symbolA, symbolB] = base === 'a' ? [names.base, names.quote] : [names.quote, names.base];
-    const frame = h(C.ChartFrame, {title, level: 2, className: 'market-frame', summary: 'Rebuilt from every confirmed trade in this pool.',
+    // Every confirmed trade only when the replay runs on the live reserves and no older trade was left out.
+    const whole = history.status === 'ready' && ending?.complete === true && ending.reason === 'live' && result?.olderLeftOut !== true && start?.complete !== false;
+    const source = whole ? 'Rebuilt from every confirmed trade in this pool.' : 'Rebuilt from confirmed trades in this pool.';
+    const named = typeof names.base === 'string' && names.base && typeof names.quote === 'string' && names.quote;
+    // What is priced in what, once, in words: each symbol in its own isolated place of the template.
+    const pricedIn = named ? h('span', {className: 'market-chart-pair'}, ...translated('Price of 1 {base} in {quote}.',
+      {base: h('bdi', {translate: 'no'}, names.base), quote: h('bdi', {translate: 'no'}, names.quote)})) : null;
+    const label = named ? templateParts('Price of 1 {base} in {quote}.', say).map(part => part.text ?? (part.slot === 'base' ? names.base : part.slot === 'quote' ? names.quote : '')).join('') : null;
+    const frame = h(C.ChartFrame, {title, level: 2, className: 'market-frame', summary: h('span', null, pricedIn, pricedIn ? ' ' : null, say(source)),
       ranges: RANGES.map(([key, label]) => ({key, label})), range: history.range, onRange: key => history.setRange(key),
       table: value ? {caption: 'Price after each change, newest first', total: samples.length,
         columns: [{key: 'time', label: 'Time', format: row => formatDateTime(row.timeMs)}, {key: 'price', label: 'Price', numeric: true, format: priceText},
           {key: 'what', label: 'What happened', format: row => say(what(row))}],
         rows: [...samples].reverse().map((row, index) => ({...row, key: String(row.slot) + ':' + index}))} : null},
       history.status !== 'ready' ? loading()
-        : h(PriceSteps, {value, points: result.points, charts: history.tools.charts, priceText, tickText,
+        : h(PriceSteps, {value, points: result.points, charts: history.tools.charts, priceText, tickText, label,
           tipText: (sample, unknown) => `1 ${names.base ?? ''} = ${unknown ? '—' : priceText(sample)}`}));
     const changes = samples.filter(sample => sample.kind === 'change').reverse();
     return h('div', {className: 'market-history market-pool-chart'}, frame,
@@ -700,7 +711,7 @@ export function createMarketViews(React, tools = {}) {
    * The price as a step line: it holds level until the pool changes, then moves straight to the
    * new level. One tab stop; the pointer or the arrow keys pick the price that held at a moment.
    */
-  function PriceSteps({value, charts, priceAt = null, priceText, tickText, points: given = null, tipText = null}) {
+  function PriceSteps({value, charts, priceAt = null, priceText, tickText, points: given = null, tipText = null, label = null}) {
     const [holder, width] = useWidth(), [active, setActive] = React.useState(-1), [moment, setMoment] = React.useState(null);
     const hintRef = React.useRef(null);
     if (hintRef.current === null) hintRef.current = 'market-hint-' + (++plots);
@@ -731,7 +742,8 @@ export function createMarketViews(React, tools = {}) {
       if (found.index !== at) setActive(found.index);
       setMoment(gaps[found.index + 1] === true ? found.timeMs : null);
     };
-    const events = layout.data.length ? {tabIndex: 0, role: 'group', 'aria-label': say('Price over time'), 'aria-describedby': hintRef.current,
+    // A pool's chart is named by what it prices ("Price of 1 MVMNT in wXRS."); the XRS chart keeps its own name.
+    const events = layout.data.length ? {tabIndex: 0, role: 'group', 'aria-label': label ?? say('Price over time'), 'aria-describedby': hintRef.current,
       onPointerMove: pick, onPointerDown: pick, onPointerLeave: event => { if (event?.pointerType !== 'touch') { setActive(-1); setMoment(null); } }, onBlur: () => { setActive(-1); setMoment(null); },
       onKeyDown: event => { const next = charts.keyStep(event.key, at, layout.data.length); if (next === null) return; event.preventDefault?.(); setActive(next); setMoment(null); }} : {};
     const px = number => Math.round(number * 10) / 10;

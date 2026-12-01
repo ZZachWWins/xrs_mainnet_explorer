@@ -1157,7 +1157,8 @@ export function createTokenViews(React, tools = {}) {
       PoolChart && data && chartPool ? h(PoolChart, {key: 'chart:' + chartPool.id, poolId: chartPool.id, live: chartPool, tokenId: id,
         base: chartPool.token_a === id ? 'a' : 'b', decimals: {a: chartPool.token_a === id ? decimals : decimalsOf(meta.get(chartPool.token_a)),
           b: chartPool.token_b === id ? decimals : decimalsOf(meta.get(chartPool.token_b))},
-        names: {base: units, quote: QUOTE_SYMBOLS[chartPool.token_a === id ? chartPool.token_b : chartPool.token_a] ?? sideName(chartPool.token_a === id ? chartPool.token_b : chartPool.token_a, meta)},
+        // Each side named by the pool table's own rule (a copy, a shared or a hidden symbol carries its ID).
+        names: chartNames(chartPool, id, new Map([...meta, [id, token]])),
         title: h('span', null, ...translated('Price in the pool {pool}', {pool: contractLink(chartPool.id)}))}) : null,
       shownPools.length ? h('section', {className: 'market-section', 'aria-labelledby': 'market-pools-title'},
         h('h2', {className: 'market-section-title', id: 'market-pools-title'}, term('pool', complete ? 'Pools' : 'Pools found')),
@@ -1502,6 +1503,16 @@ export function createTokenViews(React, tools = {}) {
   function pairName(pool, meta, shared = sharedSymbols([pool.token_a, pool.token_b], meta)) {
     return h('span', {className: 'market-pair', translate: 'no'}, pairPart(pool.token_a, meta, shared), ' / ', pairPart(pool.token_b, meta, shared));
   }
+  /** The two sides of a pool named in plain text by the pool table's rule, {a, b}, symbols shared between them included. */
+  function sideNames(pool, meta) {
+    const shared = sharedSymbols([pool.token_a, pool.token_b], meta);
+    return {a: sideName(pool.token_a, meta, shared), b: sideName(pool.token_b, meta, shared)};
+  }
+  /** A price chart's names on a token's page: {base: the token, quote: the pool's other side}. */
+  function chartNames(pool, tokenId, meta) {
+    const sides = sideNames(pool, meta);
+    return pool.token_a === tokenId ? {base: sides.a, quote: sides.b} : {base: sides.b, quote: sides.a};
+  }
   /** The pair in plain text, for a label or the browser tab. */
   const pairText = (pool, meta, shared = sharedSymbols([pool.token_a, pool.token_b], meta)) => sideName(pool.token_a, meta, shared) + ' / ' + sideName(pool.token_b, meta, shared);
   /** Folded symbols that two different tokens on this page share. */
@@ -1550,5 +1561,5 @@ export function createTokenViews(React, tools = {}) {
   }
 
   return Object.freeze({TokensView, TokenView,
-    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
+    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, sideNames, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
 }
