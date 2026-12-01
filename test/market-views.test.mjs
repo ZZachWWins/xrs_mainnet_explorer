@@ -727,3 +727,20 @@ test('a pool chart gives a figure to a price far below 1e-18, on its pointer and
   assert.deepEqual(cells, ['0.0000000000000000001 wXRS', '0.0000000000000000001 wXRS']);
   shown.unmount();
 });
+
+test('a pool chart drawn from a kept copy of the contract is told the live reserves are stale, so it never runs to now on them', async () => {
+  const made = archivePool({result: READY});
+  const api = userApi(), read = api.contract;
+  api.contract = id => read(id).then(contract => ({...contract, stale: true}));
+  const {unmount} = await settle('contract', {params: {id: 'pool_fake_xrs'}, api, history: made.history, importModule: made.importModule});
+  assert.deepEqual(made.asked[0].given.live, {reserve_a: '5000000000000', reserve_b: '9000000000000', stale: true});
+  unmount();
+});
+
+test('the XRS / xUSDC pool keeps its recorded history and never asks the archive to rebuild its prices', async () => {
+  const made = archivePool({result: {...READY, ending: {complete: true, throughSlot: 500, reason: 'live'}}});
+  const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule});
+  assert.equal(made.asked.length, 0);
+  assert.doesNotMatch(words(tree), /Rebuilt from/);
+  unmount();
+});
