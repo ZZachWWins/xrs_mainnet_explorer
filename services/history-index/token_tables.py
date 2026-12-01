@@ -2294,10 +2294,31 @@ def confirm(db, pool, read):
                'served_through_slot=NULL,served_through_position=NULL,served_through_ix=NULL,start_from=?,start_slot=?,checked_slot=?,'
                'launch_id=? WHERE pool_id=?', (*first, anchor['from_kind'], first[0], read['lo_slot'], anchor['launch_id'], pool))
     # A stretch served before this one goes, a bounded number of events a refresh (it is no
-    # longer served either way: only events from the first row on are read).
-    db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix) IN (SELECT slot,position,ix FROM pool_event '
-               'WHERE pool_id=? AND (slot,position,ix)<(?,?,?) LIMIT ?)', (pool, pool, *first, OLD_EVENTS))
+    # longer served either way: only events from the first row on are read); sweep_old_events
+    # takes the rest on later refreshes.
+    if old_events(db, pool, first, OLD_EVENTS) >= OLD_EVENTS:
+        db.execute('UPDATE pool_replay SET sweep=1 WHERE pool_id=?', (pool,))
     record_match(db, pool, read)
+
+
+def old_events(db, pool, first, limit):
+    """Delete up to limit events of the pool below its first served row; returns how many went."""
+    return db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix) IN (SELECT slot,position,ix FROM pool_event '
+                      'WHERE pool_id=? AND (slot,position,ix)<(?,?,?) LIMIT ?)', (pool, pool, *first, limit)).rowcount
+
+
+def sweep_old_events(db, budget):
+    """The events of replaced stretches beyond what confirm deleted, at most budget a refresh."""
+    for row in db.execute("SELECT pool_id,proof,served_from_slot,served_from_position,served_from_ix FROM pool_replay "
+                          'INDEXED BY pool_replay_sweep WHERE sweep=1 ORDER BY pool_id LIMIT ?', (ANCHOR_POOLS,)).fetchall():
+        if budget <= 0:
+            break
+        gone = 0
+        if row[1] == 'confirmed' and row[2] is not None:
+            gone = old_events(db, row[0], (row[2], row[3], row[4]), budget)
+            budget -= gone
+        if gone == 0 or budget > 0:
+            db.execute('UPDATE pool_replay SET sweep=NULL WHERE pool_id=?', (row[0],))
 
 
 def record_match(db, pool, read):
@@ -2687,6 +2708,8 @@ def update_pool_anchors(index, budget=None):
             role = judge(db, read, replay, anchor)
             if role is not None:
                 db.execute('UPDATE pool_obs SET role=coalesce(role,?) WHERE obs_id=?', (role, read['obs_id']))
+        # Old events of replaced stretches that confirm left.
+        sweep_old_events(db, OLD_EVENTS)
         # (f) Prune.
         prune(db, OBS_PRUNE)
     counts = {status: 0 for status in ('bound', 'derived', 'confirmed', 'unprovable')}

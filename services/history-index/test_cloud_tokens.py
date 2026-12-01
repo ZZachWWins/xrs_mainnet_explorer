@@ -2813,6 +2813,20 @@ class LaunchPoolGateTests(LaunchPoolTests):
         self.assertEqual(body['replay']['start']['from'], 'later')
         self.assertFalse(self.query('SELECT 1 FROM pool_event WHERE pool_id=? AND slot<?', (self.pool_id, gate)))
 
+    def test_the_events_of_a_replaced_stretch_keep_going_over_later_refreshes(self):
+        with patch.object(tokens, 'OLD_EVENTS', 1):
+            self.proven()
+            self.block(self.swap('b', SMALL_BUY))
+            gate = self.block(tx(self.next_seed(), 40, call(self.launch_id, 'claim', {})))
+            self.true[1] += 777
+            self.quiet(10)
+            self.block(self.swap('a', BIG_SELL))
+            self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
+            self.quiet(3)
+        self.assertEqual(self.served()[-1][:2], (gate, 'first_known'))
+        self.assertFalse(self.query('SELECT 1 FROM pool_event WHERE pool_id=? AND slot<?', (self.pool_id, gate)))
+        self.assertFalse(self.query('SELECT 1 FROM pool_replay WHERE sweep=1'))
+
     def test_a_send_of_tokens_to_the_pools_id_is_a_gate(self):
         self.proven()
         gate = self.block(tx(self.next_seed(), 41, send('lp_' + self.launch_id, wallet(41), self.pool_id, 5)))
