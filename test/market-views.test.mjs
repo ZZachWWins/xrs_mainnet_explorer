@@ -1057,6 +1057,28 @@ test('the XRS / xUSDC pool lists its trades in place of its table of changes, wh
   shown.unmount();
 });
 
+test('the XRS / xUSDC pool keeps its table of changes while its trades are still being counted, for the whole visit', async () => {
+  const clock = pageClock();
+  let ready = false;
+  const rows = [trade(500, 'swap', [String(SWAP_STATE.reserve_a), String(SWAP_STATE.reserve_b)], {side: 'b', in_b: '1000000', out_a: '70000000000'})];
+  const made = launchDay({trades: () => ready ? tradesPage({data: rows, complete_through_slot: 600}) : {notReady: {through: 150000, tip: 206548}}});
+  const shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule, tools: clock.tools});
+  const check = tree => {
+    assert.ok(all(tree, node => node.type === 'h2').map(words).includes('Pool history'));
+    assert.doesNotMatch(words(tree), /still being counted/);
+    assert.equal(all(tree, cls('market-trades-section')).length, 0);
+  };
+  check(shown.tree);
+  assert.equal(made.asked.length, 1);
+  // Nothing would be redrawn, so nothing is asked again; a later ready answer would not swap the table for Trades.
+  assert.equal(clock.timers.length, 0);
+  ready = true;
+  for (let round = 0; round < 4; round++) { shown.render(); await flush(); }
+  check(shown.render());
+  assert.equal(made.asked.length, 1);
+  shown.unmount();
+});
+
 test('the XRS / xUSDC pool never draws its table of changes while it is still asked whether trades can be listed', async () => {
   for (const open of [true, false]) {
     let answer;

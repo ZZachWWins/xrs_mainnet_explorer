@@ -608,11 +608,15 @@ export function createMarketViews(React, tools = {}) {
 
   function PoolHistory({history, swap, tokens, money, trades = null}) {
     // The pool's trades, when the archive lists them: asked at once, beside the recorded history. Until that read settles
-    // a loading line holds their place; an answer that cannot be listed brings the table of changes back in its place.
+    // a loading line holds their place. The first settled answer decides for the whole visit: one that can be listed
+    // draws Trades; any other (still being counted, refused, unreadable) brings the table of changes back in its place,
+    // is not asked again, and is never swapped for Trades later.
+    const choice = React.useRef(null);
     const pending = trades?.pending === true;
-    const tradeRead = useTrades(trades?.poolId ?? null, trades?.cursor ?? null, Boolean(trades) && !pending);
+    const tradeRead = useTrades(trades?.poolId ?? null, trades?.cursor ?? null, Boolean(trades) && !pending, {retry: choice.current === 'trades'});
     const listed = Boolean(trades) && tradesShown(tradeRead, null, {alone: true});
-    const withTrades = Boolean(trades) && (pending || tradeRead.status === 'loading' || tradeRead.status === 'waiting' || listed);
+    if (choice.current === null && trades && !pending && tradeRead.status !== 'loading') choice.current = listed ? 'trades' : 'history';
+    const withTrades = Boolean(trades) && choice.current !== 'history' && (pending || tradeRead.status === 'loading' || tradeRead.status === 'waiting' || listed);
     const tradesPart = !withTrades ? null : pending || tradeRead.status === 'loading' ? h('section', {className: 'market-section market-trades-section'}, loading())
       : h(TradesSection, {read: tradeRead, poolId: trades.poolId, cursor: tradeRead.first ? null : trades.cursor, swap, tokens, decimals: trades.decimals, sides: trades.sides,
         ending: tradeRead.status === 'ready' ? endingOf(null, trades.live, tradeRead.value, {alone: true, first: !trades.cursor || tradeRead.first}) : null});
