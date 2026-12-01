@@ -352,10 +352,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
   const english = value => value.toLocaleString('en-US');
   // "Showing 100 of 64,131 tokens: …": how many are shown and which, how many there are in all, that
-  // any token still opens by its ID, and how many older ones cannot be listed here when the node says.
+  // a token still opens by its ID, and, when the node says, how many it left out. Those are rows whose
+  // ID no route can carry or whose record could not be read (see legacy-tokens.mjs), of any age: so
+  // they are never called older, and the notice never promises that every token opens by its ID.
   const listNotice = (shown, total, left) =>
-    `Showing ${english(shown)} of ${english(total)} tokens: the network's own tokens and the newest ones. You can still open any token by its ID.` +
-    (!left ? '' : left === 1 ? ' 1 older token cannot be listed here.' : ` ${english(left)} older tokens cannot be listed here.`);
+    `Showing ${english(shown)} of ${english(total)} tokens: the network's own tokens and the newest ones. You can still open a token by its ID.` +
+    (!left ? '' : left === 1 ? ' 1 token cannot be shown here because its ID or record cannot be read.'
+      : ` ${english(left)} tokens cannot be shown here because their IDs or records cannot be read.`);
   // Testnet's token list is one answer for every visitor: the network's own tokens and the newest
   // 100, read in this one spelling (the proxy takes no other) and cut here to the size asked.
   const TESTNET_LIST = 100;
@@ -379,9 +382,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     if (!Array.isArray(rows) || !rows.every(plainObject)) throw invalid();
     const result = onePage(answer, rows, list.id, limit, after);
     // Testnet's token list is the network's own tokens and the newest ones, out of all it has, and
-    // the node may say how many older ones it could not list. Counts are written in the explorer's
-    // own English form, never the device's: the page rewrites its numbers into the reader's chosen
-    // language, which may not be the device's.
+    // the node may say how many tokens it left out because their IDs or records cannot be read.
+    // Counts are written in the explorer's own English form, never the device's: the page rewrites
+    // its numbers into the reader's chosen language, which may not be the device's.
     const partial = answer.truncated === true;
     // Without the node's count of all its tokens there is no notice to give.
     if (partial && !optional && count(answer.total) !== null) onNotice(listNotice(rows.length, answer.total, count(answer.omitted_count)), context);

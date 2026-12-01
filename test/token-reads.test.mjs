@@ -691,11 +691,15 @@ test('the Testnet token list is read in its one spelling and cut here to the siz
   assert.deepEqual(calls, ['/v2/tokens?limit=100', '/v2/tokens?limit=100']);
   assert.doesNotThrow(() => routeRequest('/networks/testnet' + calls[0]));
 });
-test('the Testnet token list says in plain words how many it shows, of how many, and how many older ones it cannot list', async () => {
+test('the Testnet token list says in plain words how many it shows, of how many, and how many it left out because they cannot be read', async () => {
   const data = Array.from({length: 100}, (_, i) => ({token_id: 't' + i}));
-  const plain = 'Showing 100 of 64,131 tokens: the network\'s own tokens and the newest ones. You can still open any token by its ID.';
-  for (const [omitted, words] of [[undefined, plain], [0, plain], [1, plain + ' 1 older token cannot be listed here.'],
-    [16, plain + ' 16 older tokens cannot be listed here.'], [1012, plain + ' 1,012 older tokens cannot be listed here.'], ['16', plain]]) {
+  // The left-out tokens are those whose ID or record cannot be read, of any age, and none of them
+  // opens by its ID: the words never call them older, nor promise that every token opens by its ID.
+  const plain = 'Showing 100 of 64,131 tokens: the network\'s own tokens and the newest ones. You can still open a token by its ID.';
+  const one = ' 1 token cannot be shown here because its ID or record cannot be read.';
+  const many = n => ` ${n} tokens cannot be shown here because their IDs or records cannot be read.`;
+  for (const [omitted, words] of [[undefined, plain], [0, plain], [1, plain + one],
+    [16, plain + many('16')], [1012, plain + many('1,012')], ['16', plain]]) {
     const notices = [];
     const {api} = nodeAPI('testnet', () => ({success: true, data, total: 64131, truncated: true, next_after: null,
       ...(omitted === undefined ? {} : {omitted_count: omitted})}), {onNotice: message => notices.push(message)});
