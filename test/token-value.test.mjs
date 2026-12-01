@@ -2,6 +2,7 @@
 // and the holder add-up guard. Synthetic pools only; no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {swapOutput} from '../src/market-samples.mjs';
 import {pickPricePool, unitPrice, saleValue, holdersAddUp, holdersCheck, tokenPrice, ratioText, xrsQuoteFromPool, FLOOR_XRS_RAW, QUOTE_DECIMALS, NO_PRICE_REASONS}
   from '../src/token-value.mjs';
 
@@ -25,15 +26,15 @@ test('the unit price is the hand ratio of the reserves, for 6, 9, 0 and 18 decim
   const nine = unitPrice(pool('p9', 'xeris_usdc', 'abc_1', 250n * USDC, 5_000n * XRS), 'abc_1', 9);
   assert.ok(equal(nine, {n: 1n, d: 20n})); assert.equal(nine.quote, 'xeris_usdc'); assert.equal(nine.quoteSideRaw, String(250n * USDC));
 
-  // 0 decimals: 3 whole units against 2,000 wXRS = 666.666… wXRS each.
+  // 0 decimals: 3 whole units against 2,000 wXRS = 666.666… wXRS each, rounded down.
   const zero = unitPrice(pool('p0', 'whole_1', 'xrs_native', 3n, 2_000n * XRS), 'whole_1', 0);
   assert.ok(equal(zero, {n: 2_000n, d: 3n}));
-  assert.equal(ratioText(zero.n, zero.d), '666.7');
+  assert.equal(ratioText(zero.n, zero.d), '666.6');
 
   // 18 decimals: 7 tokens (7e18 raw, still a u64) against 1,500 wXRS = 214.2857… wXRS each.
   const eighteen = unitPrice(pool('p18', 'big_1', 'xrs_native', 7n * 10n ** 18n, 1_500n * XRS), 'big_1', 18);
   assert.ok(equal(eighteen, {n: 1_500n, d: 7n}));
-  assert.equal(ratioText(eighteen.n, eighteen.d, {significant: 6}), '214.286');
+  assert.equal(ratioText(eighteen.n, eighteen.d, {significant: 6}), '214.285');
 
   // A pool that does not hold the token, a bad decimals value or an empty side prices nothing.
   assert.equal(unitPrice(MVMNT_POOL, 'other_1', 6), null);
@@ -42,23 +43,44 @@ test('the unit price is the hand ratio of the reserves, for 6, 9, 0 and 18 decim
   assert.deepEqual(QUOTE_DECIMALS, {xrs_native: 9, xeris_usdc: 6});
 });
 
-test('a price is rounded once, at the end', () => {
+test('a price is rounded once, at the end, and down', () => {
   // 0.01449 to two significant digits is 0.014. Rounding to four places first (0.0145) and then
   // to two digits would give 0.015.
   assert.equal(ratioText(1449n, 100_000n, {significant: 2}), '0.014');
-  assert.equal(ratioText(2n, 3n), '0.6667');
+  // Never a figure the pool does not give: 2/3 is 0.6666, and 0.99999 is not 1.
+  assert.equal(ratioText(2n, 3n), '0.6666');
+  assert.equal(ratioText(99_999n, 100_000n), '0.9999');
+  assert.equal(ratioText(999_999n, 1_000n), '999.9');
   assert.equal(ratioText(1n, 8n), '0.125');
   assert.equal(ratioText(10n, 1n), '10');
   assert.equal(ratioText(0n, 5n), '0');
   // Smaller than the most places allowed: no figure rather than 0.
   assert.equal(ratioText(1n, 10n ** 30n), null);
+  assert.equal(ratioText(1n, 10n ** 18n), '0.000000000000000001');
+  assert.equal(ratioText(999n, 10n ** 21n), null, 'below the smallest figure 18 places can write');
   for (const bad of [[1, 2n], [1n, 0n], [-1n, 2n]]) assert.equal(ratioText(...bad), null);
+});
+
+test('a price of 1,000 or more is grouped, and never written in scientific notation', () => {
+  // 10,000,000,000 wXRS against 1 unit of a 0-decimal token; 1,000,000 xUSDC against 1 token of 18 decimals.
+  const huge = unitPrice(pool('a2_huge', 'qa_huge', 'xrs_native', 1n, 10_000_000_000n * XRS), 'qa_huge', 0);
+  assert.equal(ratioText(huge.n, huge.d), '10,000,000,000');
+  const d18 = unitPrice(pool('a3_usdc18', 'qa_usdc18', 'xeris_usdc', 10n ** 18n, 1_000_000n * USDC), 'qa_usdc18', 18);
+  assert.equal(ratioText(d18.n, d18.d), '1,000,000');
+  assert.equal(ratioText(12_345_678n, 10n), '1,234,567');
+  assert.equal(ratioText(1_234_567n, 1_000n), '1,234');
+  assert.equal(ratioText(1n, 1n), '1');
+  // The largest u64 against 1 raw unit, with 18 decimals on the token: 29 whole digits, grouped.
+  const max = unitPrice(pool('a_max', 'qa_max', 'xrs_native', 1n, 18_446_744_073_709_551_615n), 'qa_max', 18);
+  assert.equal(ratioText(max.n, max.d), '18,446,744,073,709,551,615,000,000,000');
+  assert.doesNotMatch(ratioText(10n ** 36n, 1n), /e|E/);
+  assert.equal(ratioText(10n ** 36n, 1n), '1' + ',000'.repeat(12));
 });
 
 test('the sale value is what the pool would pay after its fee, always below the spot value', () => {
   // Selling 100,000 MVMNT (a tenth of the pool) at a 0.3% fee.
   const amount = 100_000n * USDC, sale = saleValue(MVMNT_POOL, MVMNT, String(amount));
-  const net = amount * 9_970n / 10_000n, reserveToken = 1_000_000n * USDC, reserveQuote = 1_204n * XRS;
+  const net = amount - amount * 30n / 10_000n, reserveToken = 1_000_000n * USDC, reserveQuote = 1_204n * XRS;
   assert.deepEqual(sale, {quoteRaw: String(reserveQuote * net / (reserveToken + net)), quote: 'xrs_native'});
   const spot = amount * reserveQuote / reserveToken;
   assert.ok(BigInt(sale.quoteRaw) < spot, 'a large amount moves the price');
@@ -68,6 +90,22 @@ test('the sale value is what the pool would pay after its fee, always below the 
   assert.deepEqual(saleValue(MVMNT_POOL, MVMNT, '0'), {quoteRaw: '0', quote: 'xrs_native'});
   for (const bad of ['-1', '1.5', 'abc', '18446744073709551616', null]) assert.equal(saleValue(MVMNT_POOL, MVMNT, bad), null);
   assert.equal(saleValue({...MVMNT_POOL, fee_bps: 10_000}, MVMNT, amount), null);
+});
+
+test('the sale value takes the fee the node’s way: the fee rounded down on its own, then taken from the input', () => {
+  // One raw unit into a pool of 10,000,000,000 XRS against 1 unit: the fee rounds down to nothing,
+  // so the unit buys half the pool. Rounding the input after the fee instead would pay 0.
+  const lopsided = pool('p_one', 'xrs_native', 'one_unit', 10n ** 19n, 1n);
+  assert.deepEqual(saleValue(lopsided, 'one_unit', '1'), {quoteRaw: '5000000000000000000', quote: 'xrs_native'});
+  assert.equal(saleValue(lopsided, 'one_unit', '1').quoteRaw, String(swapOutput(1n, 10n ** 19n, 1n, 30)));
+  // Mainnet's 141-unit swap at block 192,727: 141 raw xUSDC into the XRS / xUSDC pool paid 9,905,883 raw XRS.
+  const before = pool('xrs-xusdc-mainnet-v1', 'xrs_native', 'xeris_usdc', 2_466_055_293_455n + 9_905_883n, 35_101_886n - 141n);
+  assert.deepEqual(saleValue(before, 'xeris_usdc', '141'), {quoteRaw: '9905883', quote: 'xrs_native'});
+  // Every case agrees with the site's own replay of the pool (market-samples.mjs swapOutput).
+  for (const [amount, fee] of [[1n, 30], [333n, 30], [334n, 30], [100_000n * USDC, 30], [7n, 0], [10n ** 12n, 9_999]]) {
+    const sale = saleValue({...MVMNT_POOL, fee_bps: fee}, MVMNT, String(amount));
+    assert.equal(sale.quoteRaw, String(swapOutput(1_000_000n * USDC, 1_204n * XRS, amount, fee)), `${amount} at ${fee}`);
+  }
 });
 
 test('the open pool with the largest quote side at or above the floor gives the price', () => {
