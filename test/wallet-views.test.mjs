@@ -1079,12 +1079,40 @@ test('a later page that cannot be read says so with Try again; a holder read tha
     button(find(tree, withClass('wallet-tokens-pager'))[0], 'Next').props.onClick();
     tree = await ui.ready(12);
     const alert = find(tree, node => node.props?.role === 'alert')[0];
-    assert.equal(clean(alert), 'Tokens could not be loaded The network could not be reached. Try again');
+    assert.equal(clean(alert), 'Tokens could not be loaded The network could not be reached. Try again First');
     failing = false;
     button(alert, 'Try again').props.onClick();
     tree = await ui.ready(12);
     assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['GONE']);
   } finally { ui.dispose(); delete WORLD.nowhere_token; }
+});
+
+test('a later page whose cursor the archive refuses for good leads back to the first page', async () => {
+  setNumberLocale('en-US');
+  // After the chain changed, the archive refuses every cursor it gave before: the client answers null.
+  const ui = tokensWorld({answer: cursor => cursor === null ? {data: [touched('tok_held', 900)], next: 'c1', coverage: {tip: {slot: TIP}}, total: 2} : null});
+  try {
+    let tree = await ui.ready(16);
+    button(find(tree, withClass('wallet-tokens-pager'))[0], 'Next').props.onClick();
+    tree = await ui.ready(12);
+    let alert = find(tree, node => node.props?.role === 'alert')[0];
+    button(alert, 'Try again').props.onClick();
+    tree = await ui.ready(12);
+    alert = find(tree, node => node.props?.role === 'alert')[0];
+    assert.ok(alert, 'the same cursor is refused again');
+    button(alert, 'First').props.onClick();
+    tree = await ui.ready(16);
+    assert.equal(find(tree, node => node.props?.role === 'alert').length, 0);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['MVMNT']);
+    assert.deepEqual(ui.asked.pages.map(([, cursor]) => cursor), [null, 'c1', 'c1', null]);
+    assert.deepEqual(find(find(tree, withClass('wallet-tokens-pager'))[0], node => node.type === 'button').map(clean), ['Next'], 'back on the first page');
+  } finally { ui.dispose(); }
+  // The first page has nowhere earlier to go: when it cannot be read, the section is left out.
+  const first = tokensWorld({answer: () => { throw new Error('unreachable'); }});
+  try {
+    const tree = await first.ready(12);
+    assert.equal(find(tree, node => node.props?.role === 'alert').length, 0, 'a first page that cannot be read leaves the section out');
+  } finally { first.dispose(); }
 });
 
 test('when the archive\'s copies do not add up, the node\'s live supply and reserves decide, and only they give the guard\'s sentence', async () => {

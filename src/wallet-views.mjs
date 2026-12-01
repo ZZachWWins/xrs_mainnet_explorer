@@ -634,7 +634,7 @@ export const VALUED_TOKENS = Object.freeze(['xrs_native', 'xeris_usdc']);
  */
 export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has received, sent or burned.', 'Token', 'Balance now', 'Value',
   'Last moved', TOO_MANY_HOLDERS, GUARD_SENTENCE, 'This wallet\'s tokens are still being counted.', 'Made by the Xeris network', 'Checked by Xeris',
-  'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
+  'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'First', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
   'Try again', 'Loading…', 'Not available right now']);
 
 async function eachAtMost(items, size, work) {
@@ -898,9 +898,13 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
 
     // While the archive is asked again, the counting sentence stays.
     if (current.status === 'counting' || current.status === 'loading' && counting.current.now && counting.current.address === address) return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
+    // A later page that cannot be read (its cursor cut, or no longer valid after the chain changed) offers the first page too.
+    const restart = () => { moved.current = true; setPages({address, stack: [null], index: 0}); };
     if (current.status === 'error') return frame(h('div', {className: 'history-state', role: 'alert'},
       h('h3', null, 'Tokens could not be loaded'), h('p', null, 'The network could not be reached.'),
-      h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again')));
+      h('div', {className: 'history-state-actions'},
+        h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again'),
+        place.index > 0 ? h('button', {type: 'button', onClick: restart}, 'First') : null)));
     // Nothing is said on Testnet, without the archive's token tables, before the first page, or for a wallet with no tokens.
     if (!view || (place.index === 0 && !view.rows.length && !view.next)) return null;
     const busy = view !== current, index = busy ? kept.place.index : place.index;
