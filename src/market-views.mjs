@@ -11,8 +11,9 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {formatDateTime} from './chain-time.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
-import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, TOKEN_TEXT} from './token-views.mjs';
-export {clean, shareFraction, percentText, feeFraction};
+import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, isAddress, TOKEN_TEXT} from './token-views.mjs';
+import {ratioText} from './token-value.mjs';
+export {clean, shareFraction, percentText, feeFraction, ratioText};
 
 /** The pool the explorer's XRS price comes from, and the only one with a recorded price history. */
 export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
@@ -48,7 +49,7 @@ export const MARKET_TEXT = Object.freeze([
   'Pools could not be loaded', 'Contracts could not be loaded', 'This contract could not be loaded', 'Contract not found',
   'No pools yet', 'No contracts yet', 'Liquidity pool', 'Post-quantum key registry', 'Time lock', 'Escrow',
   'Vesting', 'Shared wallet', 'Range', '7 days', '30 days', '90 days', 'All',
-  'Use the left and right arrow keys to move between points. Press Escape to clear.',
+  'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Launchpad',
   ...TOKEN_TEXT,
 ]);
 
@@ -85,19 +86,11 @@ export function unitsText(raw, decimals, {places = null} = {}) {
   return grouped(whole) + (fraction ? '.' + fraction : '');
 }
 
-/** n / d in English digits with `significant` significant digits (half up), or two places from 1 up. Null when it cannot be said. */
-export function ratioText(n, d, significant = 4) {
-  if (typeof n !== 'bigint' || typeof d !== 'bigint' || n < 0n || d <= 0n) return null;
-  if (n === 0n) return '0';
-  if (n >= d) { const cents = (n * 100n + d / 2n) / d; return grouped(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0'); }
-  let places = 0;
-  while (places < 30 && n * pow10(places) < d * pow10(significant - 1)) places++;
-  const scaled = (n * pow10(places) + d / 2n) / d;
-  const text = String(scaled).padStart(places + 1, '0');
-  return (text.slice(0, -places) || '0') + '.' + text.slice(-places);
-}
-
-/** How many of token B one whole token A is worth in a pool: "0.01423". Null when the reserves cannot say. */
+/**
+ * How many of token B one whole token A is worth in a pool: "0.01423". Null when the reserves cannot say.
+ * Written by ratioText() of token-value.mjs, the one writer of a pool price, so a pool's price reads the
+ * same on its own page, on its token's page and in the Pools list.
+ */
 export function poolPriceText(reserveA, decimalsA, reserveB, decimalsB) {
   const a = rawAmount(reserveA), b = rawAmount(reserveB);
   if (a === null || b === null || a === 0n || !goodDecimals(decimalsA) || !goodDecimals(decimalsB)) return null;
@@ -285,7 +278,7 @@ export function createMarketViews(React, tools = {}) {
   // ---- Tokens and one token (token-views.mjs) -------------------------------------------
 
   const tokenViews = createTokenViews(React, tools);
-  const {PoolTable, Pager, cursorPaging, exactToken, pairPart, pairName: pairOf, sideName, translated} = tokenViews.parts;
+  const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, translated} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
@@ -300,7 +293,8 @@ export function createMarketViews(React, tools = {}) {
     const decimalsA = decimalsOf(tokens, pool.token_a), decimalsB = decimalsOf(tokens, pool.token_b);
     const symbolA = sideName(pool.token_a, tokens), symbolB = sideName(pool.token_b, tokens);
     const ratio = decimalsA === null || decimalsB === null ? null : poolPriceText(pool.reserveA, decimalsA, pool.reserveB, decimalsB);
-    const poolSays = ratio === null ? null : `1 ${symbolA} = ${localText(ratio)} ${symbolB}`;
+    // Each symbol is its own isolate, so one written right to left never carries the "=" or the figure with it.
+    const poolSays = ratio === null ? null : h('span', null, '1 ', h('bdi', null, symbolA), ' = ', localText(ratio), ' ', h('bdi', null, symbolB));
     // The XRS price pool is priced the way the rest of the site prices XRS; the total is both sides at its own price.
     const pricePool = pool.id === PRICE_POOL && pool.token_a === NATIVE_TOKEN && pool.token_b === DOLLAR_TOKEN && decimalsA === XRS_DECIMALS && decimalsB !== null;
     const said = pricePool ? unitPriceText(money, NATIVE_TOKEN, XRS_DECIMALS, 'XRS') : null;
@@ -323,19 +317,14 @@ export function createMarketViews(React, tools = {}) {
   }
 
   /** Symbols and decimals of the tokens of some pools: one read each that is not known yet, at most 3 at a time; empty when it fails. */
-  const metaFor = async ids => {
-    const wanted = [...new Set(ids)], read = await settled(api.tokenMeta(wanted));
-    const found = read.ok && read.value instanceof Map ? new Map(read.value) : new Map();
-    // A few the lookup missed get the exact read that looks past IDs sorting in front of them.
-    for (const id of wanted.filter(id => !found.has(id)).slice(0, 4)) {
-      const row = await settled(exactToken(id, {optional: true}));
-      if (row.ok && row.value) found.set(id, row.value);
-    }
-    return found;
-  };
+  // Symbols and decimals of the tokens of some pools come after the rows are drawn (useMeta of token-views.mjs): the
+  // network's own two from the bundle at once, the others from one tokenMeta() read, whose misses are final.
   const queryOf = () => tokensQuery(attempt(() => useLocation()?.search, '') ?? '');
 
-  /** The XRS / xUSDC price pool's own box (Mainnet, first page), then every pool, 25 per page. */
+  /**
+   * The XRS / xUSDC price pool's own box (Mainnet, first page), then every pool, 25 per page. The rows
+   * are drawn as soon as the page of pools arrives; their tokens' symbols and decimals fill in after.
+   */
   function PoolsView() {
     const money = useMoney();
     const {after} = queryOf();
@@ -344,41 +333,50 @@ export function createMarketViews(React, tools = {}) {
         after === null && network === 'mainnet' ? settled(api.poolState(PRICE_POOL, {optional: true})) : Promise.resolve(null)]);
       const pools = (list(result?.rows) || []).map(record => poolRow(record)).filter(Boolean);
       const pricePool = price?.ok && price.value ? poolShape(price.value, PRICE_POOL) : null;
-      const meta = await metaFor([...pools.flatMap(pool => [pool.token_a, pool.token_b]), ...(pricePool ? [pricePool.token_a, pricePool.token_b] : [])]);
-      return {result, pools, pricePool, meta};
+      return {result, pools, pricePool};
     }, 'pools:' + (after ?? ''));
     const ready = state.status === 'ready' ? state.value : null;
+    const meta = useMeta(ready ? [...ready.pools.flatMap(pool => [pool.token_a, pool.token_b]), ...(ready.pricePool ? [ready.pricePool.token_a, ready.pricePool.token_b] : [])] : []);
+    useFocusAfter('market-all-pools', Boolean(ready), after);
     const paging = ready ? cursorPaging('pools', {after, result: ready.result, path: '/pools'}) : null;
     const total = Number.isSafeInteger(ready?.result?.total) ? ready.result.total : null;
     const card = ready?.pricePool ? (() => {
-      const pool = ready.pricePool, to = `/contract/${encodeURIComponent(pool.id)}`, name = pairName(pool, ready.meta);
+      const pool = ready.pricePool, to = `/contract/${encodeURIComponent(pool.id)}`, name = pairName(pool, meta);
       return h('article', {className: 'market-card market-pool', 'aria-label': name},
         h('div', {className: 'market-pool-head'},
           h('div', {className: 'market-pool-name'},
-            h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no'}, name), {state: {from: 'pools'}})),
+            h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no', dir: 'auto'}, name), {state: {from: 'pools'}})),
             h('code', {className: 'market-id', translate: 'no'}, pool.id)),
           link(to, 'View pool', {className: 'market-action', state: {from: 'pools'}})),
-        h('div', {className: 'market-boxes'}, ...poolFigures(pool, ready.meta, money, {places: 2})));
+        h('div', {className: 'market-boxes'}, ...poolFigures(pool, meta, money, {places: 2})));
     })() : null;
     return page('pools',
       h(PageHeader, {title: 'Pools', hint: 'pool', lede: 'Pools hold two tokens so people can swap one for the other. The price comes from what is in them.'}),
       state.status === 'loading' ? loading() : state.status === 'error' ? failed('Pools could not be loaded', retry, state.error) : h(React.Fragment ?? 'div', null,
         card,
         h('section', {className: 'market-section', 'aria-labelledby': 'market-all-pools'},
-          h('h2', {className: 'market-section-title', id: 'market-all-pools'}, 'All pools'),
+          h('h2', {className: 'market-section-title', id: 'market-all-pools', tabIndex: -1}, 'All pools'),
           !ready.pools.length && after === null ? empty('No pools yet') : h(React.Fragment ?? 'div', null,
-            h('div', {className: 'market-hints'},
+            h('div', {className: 'market-hints', role: 'status'},
               paging.pageNumber !== null ? h('span', null, `Page: ${localCount(paging.pageNumber)}`) : null,
               total !== null ? h('span', null, `Pools: ${localCount(total)}`) : null),
-            h(PoolTable, {pools: ready.pools, meta: ready.meta}),
+            // A cursor Testnet's whole list does not hold has no page after it: the pager says so, over no empty table.
+            ready.pools.length ? h(PoolTable, {pools: ready.pools, meta}) : null,
             h(Pager, {label: 'Pool pages', ...paging})))));
   }
 
   // ---- Contracts ---------------------------------------------------------------------
 
+  /**
+   * Who owns a contract: the network, the launchpad (every graduated launch pool's owner is "__launchpad_pool__"),
+   * a wallet (linked), or any other name the node gives, written out as it is with no link: only a wallet address
+   * has a wallet page.
+   */
   function owner(value) {
     if (value === 'protocol') return h('span', {className: 'market-owner-network'}, 'Network');
+    if (value === '__launchpad_pool__') return h('span', {className: 'market-owner-network'}, 'Launchpad');
     if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(value)) return figure('—');
+    if (!isAddress(value)) return h('span', {translate: 'no', title: value, className: 'market-owner-name'}, value);
     return h('span', {className: 'market-owner'},
       link(`/account/${value}`, h('span', {translate: 'no', title: value}, shortIdentifier(value)), {className: 'market-address'}), nameTag(value));
   }
@@ -398,18 +396,19 @@ export function createMarketViews(React, tools = {}) {
       const contracts = (list(result?.rows) || []).filter(row => typeof (row.contract_id ?? row.id) === 'string');
       const here = new Set(contracts.map(row => row.contract_id ?? row.id));
       const named = new Map((list(pools.ok ? pools.value?.rows : null) || []).map(pool => poolShape(pool)).filter(pool => pool && here.has(pool.id)).map(pool => [pool.id, pool]));
-      const tokens = named.size ? await metaFor([...named.values()].flatMap(pool => [pool.token_a, pool.token_b])) : new Map();
-      return {result, contracts, pools: named, tokens};
+      return {result, contracts, pools: named};
     }, 'contracts:' + (after ?? ''));
     const ready = state.status === 'ready' ? state.value : null;
+    // The rows are drawn at once; the pools' symbols fill in when their one read lands.
+    const tokens = useMeta(ready ? [...ready.pools.values()].flatMap(pool => [pool.token_a, pool.token_b]) : []);
     const rows = ready ? ready.contracts : [];
     const paging = ready ? cursorPaging('contracts', {after, result: ready.result, path: '/contracts'}) : null;
     return page('contracts',
       h(PageHeader, {title: 'Contracts', hint: 'contract', lede: 'Programs stored on the chain, such as liquidity pools, and who owns them.'}),
       state.status === 'loading' ? loading() : state.status === 'error' ? failed('Contracts could not be loaded', retry, state.error) : !rows.length && after === null ? empty('No contracts yet') :
         h(React.Fragment ?? 'div', null,
-          paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints'}, h('span', null, `Page: ${localCount(paging.pageNumber)}`)) : null,
-          h('div', {className: 'history-table-wrap market-table-wrap'},
+          paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints', role: 'status'}, h('span', null, `Page: ${localCount(paging.pageNumber)}`)) : null,
+          !rows.length ? null : h('div', {className: 'history-table-wrap market-table-wrap'},
             h('table', {className: 'history-table market-table market-contracts'},
               h('caption', {className: 'sr-only'}, 'Contracts, 25 per page'),
               h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Contract'), h('th', {scope: 'col'}, 'Kind'),
@@ -421,7 +420,7 @@ export function createMarketViews(React, tools = {}) {
                   h('td', {'data-label': 'Contract', className: 'market-token-cell'},
                     readable ? link(`/contract/${encodeURIComponent(id)}`, h('code', {translate: 'no', title: id}, id), {className: 'market-contract-link', state: {from: 'contracts'}})
                       : h('code', {className: 'market-id is-odd', translate: 'no'}, id),
-                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairOf(pool, ready.tokens)) : null),
+                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairOf(pool, tokens)) : null),
                   h('td', {'data-label': 'Kind'}, kindText(typeOf(row))),
                   h('td', {'data-label': 'Owner'}, owner(row.owner)),
                   h('td', {'data-label': 'Status'}, status(row.is_active)));

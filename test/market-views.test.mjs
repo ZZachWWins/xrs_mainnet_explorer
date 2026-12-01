@@ -9,6 +9,7 @@ import * as chartsModule from '../src/charts.mjs';
 import {createMarketViews, unitsText, ratioText, poolPriceText, percentText, shareFraction, feeFraction, contractKind, clean, pairName,
   poolShape, samplePrice, samplePicoDollars, stepPath, stepArea, unwatched, heldIndex, rawAmount, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
+import {ratioText as tokenValueRatio} from '../src/token-value.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 
@@ -500,4 +501,89 @@ test('the build publishes the page module without preloading it and routes the f
     assert.ok(bundle.includes(`path:"${path}",element:a.jsx(typeof XerisMarketRoute==="function"?XerisMarketRoute:${fallback},{view:"${view}",Fallback:${fallback}})`), path);
   const styles = read('experience.css');
   assert.ok(styles.indexOf('.market-card') > 0 && styles.indexOf('.market-card') < styles.lastIndexOf('.name-tag{padding:0'));
+});
+
+// ---- Review fixes -------------------------------------------------------------------------
+
+const LAUNCH_POOLS = Array.from({length: 25}, (_, index) => {
+  const id = 'lp_m' + String(index).padStart(4, '0');
+  return {pool_id: id + '_xrs_pool', token_a: id, token_b: 'xrs_native', reserve_a: '1000000000', reserve_b: '2000000000', fee_bps: 30, is_active: true};
+});
+const LAUNCH_TOKENS = LAUNCH_POOLS.map(pool => ({token_id: pool.token_a, symbol: 'M' + pool.token_a.slice(-4), name: 'Moon ' + pool.token_a.slice(-4), decimals: 9}));
+
+test('Pools are drawn as soon as the page of pools arrives, and the symbols fill in after one read; the network\'s own need none (F7, F8, F15, F40)', async () => {
+  let land;
+  const metas = [];
+  const api = fakeApi({page: kind => Promise.resolve(pageOf(kind === 'pools' ? [...POOLS, ...LAUNCH_POOLS] : [])),
+    tokenMeta: ids => { metas.push(ids); return new Promise(resolve => { land = () => resolve(new Map(LAUNCH_TOKENS.slice(0, 10).map(row => [row.token_id, row]))); }); }});
+  const made = page('pools', {api});
+  made.render(); await flush(); made.render(); await flush();
+  let tree = made.render();
+  const table = () => all(tree, cls('market-pool-table'))[0];
+  assert.ok(table(), 'the table is drawn before the symbols land');
+  assert.equal(all(table(), node => node.type === 'tr').length - 1, 26);
+  assert.match(words(table()), /lp_m0000 \/ wXRS/, 'a token not named yet shows its ID');
+  assert.match(words(all(tree, cls('market-pool'))[0]), /wXRS \/ xUSDC/, 'the price pool is named from the bundle at once');
+  assert.equal(metas.length, 1, 'one read for the symbols');
+  assert.ok(!metas[0].includes('xrs_native') && !metas[0].includes('xeris_usdc'), 'never for the network\'s own tokens');
+  land(); await flush(); made.render(); await flush();
+  tree = made.render();
+  assert.match(words(table()), /M0000 \/ wXRS/);
+  assert.match(words(table()), /lp_m0024 \/ wXRS/, 'a token the read missed keeps its ID');
+  assert.equal(api.calls.filter(name => name === 'token').length, 0, 'no second, one-by-one pass for the ones it missed');
+  made.unmount();
+});
+
+test('Contracts are drawn before their pools are named, with one read of symbols and none one by one (F7, F8)', async () => {
+  const contracts = LAUNCH_POOLS.map(pool => ({contract_id: pool.pool_id, created_slot: 9, is_active: true, owner: '__launchpad_pool__', type: 'Swap'}));
+  let land;
+  const api = fakeApi({page: kind => Promise.resolve(pageOf(kind === 'pools' ? LAUNCH_POOLS : contracts)),
+    tokenMeta: () => new Promise(resolve => { land = () => resolve(new Map(LAUNCH_TOKENS.map(row => [row.token_id, row]))); })});
+  const made = page('contracts', {api});
+  made.render(); await flush(); made.render(); await flush();
+  let tree = made.render();
+  assert.equal(all(tree, node => node.type === 'tr').length - 1, 25);
+  assert.match(words(tree), /lp_m0000 \/ wXRS/);
+  land(); await flush(); made.render(); await flush();
+  tree = made.render();
+  assert.match(words(tree), /M0000 \/ wXRS/);
+  assert.equal(api.calls.filter(name => name === 'token').length, 0);
+  made.unmount();
+});
+
+test('a launch pool\'s owner is the launchpad, never a wallet link; any other name that is not an address is written out unlinked (F11)', async () => {
+  const contracts = [{contract_id: 'lp_zbig_aaaaaa_xrs_pool', created_slot: 9, is_active: true, owner: '__launchpad_pool__', type: 'Swap'},
+    {contract_id: 'odd_owner', created_slot: 9, is_active: true, owner: 'some_module', type: 'Escrow'}, ...CONTRACTS];
+  const {tree, unmount} = await settle('contracts', {api: fakeApi({page: kind => Promise.resolve(pageOf(kind === 'contracts' ? contracts : []))})});
+  const owners = all(tree, node => node.props?.['data-label'] === 'Owner');
+  assert.equal(words(owners[0]), 'Launchpad');
+  assert.equal(words(owners[1]), 'some_module');
+  assert.deepEqual(links(owners[0]), []);
+  assert.deepEqual(links(owners[1]), []);
+  assert.equal(links(owners[3])[0].to, '/account/' + OWNER, 'a wallet address is still a link');
+  unmount();
+});
+
+test('a pool\'s price is written by the one writer, the same on its page as on its token\'s page and in the Pools list (F35)', async () => {
+  // One NINE (9 decimals) for one wXRS: the token page writes "1"; the pool page wrote "1.0000" before.
+  const nine = {token_id: 'qa_nines', symbol: 'NINE', name: 'Nines', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OWNER, created_slot: 9};
+  const state = {fee_bps: 30, reserve_a: '1000000000000', reserve_b: '1000000000000', token_a: 'qa_nines', token_b: 'xrs_native'};
+  const pool = {contract_id: 'a7_nines', contract_type: 'swap', created_slot: 9, is_active: true, owner: '__launchpad_pool__', state, params: state};
+  const api = fakeApi({contract: () => Promise.resolve(pool), token: id => Promise.resolve(id === 'qa_nines' ? nine : TOKENS.find(row => row.token_id === id) ?? null)});
+  const {tree, unmount} = await settle('contract', {api, params: {id: 'a7_nines'}});
+  assert.equal(words(all(tree, cls('market-figure-mid'))[0]), '1 NINE = 1 wXRS');
+  assert.equal(poolPriceText('1000000000000', 9, '1000000000000', 9), '1');
+  assert.equal(poolPriceText('1', 0, '10000000000000000000', 9), tokenValueRatio(10_000_000_000_000_000_000n, 1_000_000_000n));
+  unmount();
+});
+
+test('a pool\'s own page isolates each symbol of its price, so one written right to left cannot reorder it (F2)', async () => {
+  const rtl = {token_id: 't_rtl', symbol: 'אבג', name: 'עברית', decimals: 9, current_supply: '9000000000000000', max_supply: '9000000000000000', mint_authority: OWNER, created_slot: 9};
+  const state = {fee_bps: 30, reserve_a: '1000000000000000', reserve_b: '9000000000000', token_a: 't_rtl', token_b: 'xrs_native'};
+  const pool = {contract_id: 'a_pool_rtl_xrs', contract_type: 'swap', created_slot: 9, is_active: true, owner: OWNER, state, params: state};
+  const api = fakeApi({contract: () => Promise.resolve(pool), token: id => Promise.resolve(id === 't_rtl' ? rtl : TOKENS.find(row => row.token_id === id) ?? null)});
+  const {tree, unmount} = await settle('contract', {api, params: {id: 'a_pool_rtl_xrs'}});
+  const price = all(tree, cls('market-figure-mid'))[0];
+  assert.deepEqual(all(price, node => node.type === 'bdi').map(words), ['אבג t_rtl', 'wXRS']);
+  unmount();
 });
