@@ -13,9 +13,9 @@
 // for, and no answer builds a list of every token:
 // - created slots: launch tokens 100,000-200,000 in ID order; the trouble tokens just after
 //   (newest first), except those whose IDs the archive keeps aside (odd_id), which are older;
-// - holders: the node's holder list (a launch token's holders have addresses that name the token,
-//   holderAddress, so a wallet's Tokens list needs no memory of earlier reads); a token's moves are a mint to its first holder, a send to
-//   each other holder, now and then a failed send and a burn, so mints minus burns equal the
+// - holders: the node's holder list (a launch token's holders have addresses that name the
+//   token, holderAddress, so a wallet's Tokens list needs no memory of earlier reads); a token's
+//   moves are a mint to its first holder, a send to each other holder, now and then a failed send and a burn, so mints minus burns equal the
 //   supply and each holder ends with the node's balance (the stand-in MVMNT keeps its node trap:
 //   three balances that add up to more than its supply);
 // - one wallet, WHALE, is the first holder of every tenth launch token and of five trouble
