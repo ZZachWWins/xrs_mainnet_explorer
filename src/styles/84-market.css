@@ -180,6 +180,14 @@
 .market-pair-id{font-size:13px}
 
 @media(max-width:1023px){
+  /* A tablet: with the receiving wallets the supply column still holds "999,999,999.9999" on one line; the ID, which
+     wraps anyway, and the Xeris list words give it the room. The table without that column keeps its widths. */
+  .market-tokens.has-receivers .market-col-token{width:21%}
+  .market-tokens.has-receivers .market-col-list{width:14%}
+  .market-tokens.has-receivers .market-col-id{width:15%}
+  .market-tokens.has-receivers .market-col-supply{width:21%}
+  .market-tokens.has-receivers .market-col-created{width:15%}
+  .market-tokens.has-receivers .market-col-receivers{width:14%}
   .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
   .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}

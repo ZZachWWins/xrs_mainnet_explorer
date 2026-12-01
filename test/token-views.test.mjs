@@ -2534,3 +2534,16 @@ test('every field of the Tokens form is named by its own label, and no label hol
   assert.ok(terms(form).includes('token-order'));
   unmount();
 });
+
+test('on a tablet the table with receiving wallets gives its supply column the room the node\'s table gives it, and still adds up to the whole width', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const tablet = css.slice(css.indexOf('@media(max-width:1023px)'), css.indexOf('@media(max-width:767px)'));
+  const widths = (text, prefix) => Object.fromEntries([...text.matchAll(new RegExp(prefix.replace(/\./g, '\\.') + ' \\.market-col-([a-z]+)\\{width:(\\d+)%\\}', 'g'))].map(match => [match[1], Number(match[2])]));
+  const receivers = widths(tablet, '.market-tokens.has-receivers');
+  assert.deepEqual(Object.keys(receivers).sort(), ['created', 'id', 'list', 'receivers', 'supply', 'token']);
+  assert.equal(Object.values(receivers).reduce((sum, value) => sum + value, 0), 100);
+  // The node's table (no receivers) keeps its 20% at every width; the archive's is given at least as much on a tablet.
+  assert.match(css.slice(0, css.indexOf('@media')), /\.market-col-supply\{width:20%\}/);
+  assert.ok(receivers.supply >= 20);
+  assert.doesNotMatch(tablet, /\.market-tokens:not|\.market-tokens \.market-col-|^\s*\.market-col-/m, 'the tablet rules touch only the table with receiving wallets');
+});
