@@ -15,6 +15,7 @@ import {shortIdentifier} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime} from './chain-time.mjs';
 import {createWatchlist, createTokenWatchlist, supplyChange, isWalletAddress, WATCH_LIMIT} from './watchlist.mjs';
 import {tokenAmount, tokenLabel, wholeTokens, shortTokenId} from './token-amounts.mjs';
+import {entryOf} from './verified-tokens.mjs';
 
 export {isWalletAddress};
 /** Rows on one page of either list, as on Transactions. */
@@ -103,7 +104,7 @@ export const WALLETS_TEXT = Object.freeze([
   'All wallets', 'Watching', 'Wallet lists', 'Wallet', 'First recorded', 'Balance (XRS)', 'Value', 'Stop watching',
   'Wallets, largest balance first', 'Wallets you watch', 'Wallets table', 'Sort wallets', 'Highest balance first', 'Lowest balance first',
   'Oldest recorded first', 'Newest recorded first', 'Newest watched first', 'Loading…', 'Wallets could not be loaded', 'The network could not be reached.',
-  'Try again', 'No wallets yet', 'You are not watching any wallets yet', 'Open a wallet and choose Watch.',
+  'Try again', 'No wallets yet', 'No transactions recorded', 'You are not watching any wallets yet', 'You are not watching any wallets yet.', 'Open a wallet and choose Watch.',
   'This browser is not keeping a watchlist for this site, as happens in some private windows.', 'Not available right now', 'Wallet pages',
   'First', 'Previous', 'Next', 'Last', 'Watch', 'Watch this wallet', 'Your watchlist is full. Stop watching a wallet to add this one.',
   'This browser could not save your watchlist.', 'Copy wallet address', '1 wallet',
@@ -230,7 +231,9 @@ export function createWalletsViews(React, tools = {}) {
   const mainnet = network === 'mainnet';
   const store = tools.watchlist || createWatchlist({storage, network, now, events});
   const tokenStore = tools.tokens || createTokenWatchlist({storage, network, now, events});
-  const dash =() => h('span', {className: 'wallets-missing'}, h('span', {'aria-hidden': 'true'}, '—'), h('span', {className: 'sr-only'}, 'Not available right now'));
+  // A dash whose hidden words (and title, when one is given) say why there is no figure.
+  const dash = (said = null) => h('span', {className: 'wallets-missing', title: said || undefined}, h('span', {'aria-hidden': 'true'}, '—'),
+    h('span', {className: 'sr-only'}, said || 'Not available right now'));
   const spinner = () => h('span', {className: 'loading-circle', 'aria-hidden': 'true'});
 
   // One read of the balance map, shared by both views; `retry` reads it again.
@@ -246,6 +249,8 @@ export function createWalletsViews(React, tools = {}) {
     return [state, () => setRetry(value => value + 1)];
   }
   // When each wallet was first recorded, where the Mainnet archive answers. Without it the column is not drawn.
+  // A list the archive gave whole and current is kept in `wholeAges`: only then does a wallet missing from it have no recorded transaction.
+  const wholeAges = new WeakSet();
   function useAges(wanted) {
     const [ages, setAges] = React.useState(null);
     React.useEffect(() => {
@@ -253,7 +258,10 @@ export function createWalletsViews(React, tools = {}) {
       let alive = true;
       Promise.resolve().then(() => api.accountAges()).then(value => {
         if (!alive || !Array.isArray(value?.data) || !value.data.length) return;
-        setAges(new Map(value.data.map(row => [row.address, row])));
+        const found = new Map(value.data.map(row => [row.address, row]));
+        // A list marked stale is behind the node's list of wallets, so a missing wallet may only be newer than it.
+        if (value.truncated === false && value.stale !== true) wholeAges.add(found);
+        setAges(found);
       }, () => { /* the column stays away */ });
       return () => { alive = false; };
     }, [wanted]);
@@ -277,8 +285,8 @@ export function createWalletsViews(React, tools = {}) {
     return h('span', {className: 'wallets-amount', title: parts.full, translate: 'no'},
       h('span', {className: 'wallets-whole'}, parts.whole), h('span', {className: 'wallets-fraction'}, parts.fraction));
   }
-  function FirstRecorded({row}) {
-    if (!row) return dash();
+  function FirstRecorded({row, whole = false}) {
+    if (!row) return dash(whole ? 'No transactions recorded' : null);
     const at = isoTime(row.first_seen_timestamp_ms);
     if (at) return h('time', {dateTime: at, title: formatUTC(row.first_seen_timestamp_ms)}, formatDateTime(row.first_seen_timestamp_ms));
     return Number.isSafeInteger(row.first_seen_slot) ? h('span', null, `Block ${localCount(row.first_seen_slot)}`) : dash();
@@ -312,7 +320,7 @@ export function createWalletsViews(React, tools = {}) {
           watch ? h('th', {scope: 'col', className: 'wallets-action-heading'}, h('span', {className: 'sr-only'}, 'Stop watching')) : null)),
         h('tbody', null, ...rows.map(row => h('tr', {key: row.address},
           h('td', {'data-label': 'Wallet', className: 'wallets-cell-wallet'}, h(WalletCell, {address: row.address})),
-          showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address)})) : null,
+          showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address), whole: wholeAges.has(ages)})) : null,
           h('td', {'data-label': 'Balance (XRS)', className: 'history-number wallets-cell-balance'}, h(Balance, {raw: row.raw})),
           mainnet ? h('td', {'data-label': 'Value', className: 'history-number wallets-cell-value'}, h(ValueCell, {raw: row.raw})) : null,
           watch ? h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', onClick: () => onStop(row.address), ref: stopRef(row.address),
@@ -347,7 +355,8 @@ export function createWalletsViews(React, tools = {}) {
       ...SWITCH.map(([name, to, label]) => h(Link, {key: name, to, className: 'wallets-switch-choice', ...(view === name ? {'aria-current': 'page'} : {})}, label)));
   }
 
-  function Body({view}) {
+  // `following`: the reader follows tokens, so the watchlist goes on below; an empty list of wallets is then one quiet line.
+  function Body({view, following = false}) {
     const watch = view === 'watchlist';
     const [balances, retry] = useBalances(), watched = useWatched(), ages = useAges(!watch);
     const [sort, setSortState] = React.useState(() => watch ? {key: 'added', direction: 'desc'} : {key: 'balance', direction: 'desc'});
@@ -369,6 +378,8 @@ export function createWalletsViews(React, tools = {}) {
       : watch && key === 'balance' && sort.direction === 'asc' ? {key: 'added', direction: 'desc'} : {key, direction: sort.direction === 'asc' ? 'desc' : 'asc'});
     if (watch && !watched.available) return h('section', {className: 'history-state wallets-state', role: 'status'},
       h('p', null, 'This browser is not keeping a watchlist for this site, as happens in some private windows.'));
+    if (watch && !watched.items.length && following) return h('p', {className: 'wallets-section-lede wallets-none', tabIndex: -1, ref: emptyRef},
+      h('span', null, 'You are not watching any wallets yet.'), ' ', h('span', null, 'Open a wallet and choose Watch.'));
     if (watch && !watched.items.length) return h('section', {className: 'history-state wallets-state'},
       h('h2', {tabIndex: -1, ref: emptyRef}, 'You are not watching any wallets yet'), h('p', null, 'Open a wallet and choose Watch.'));
     if (balances.status === 'loading') return h('div', {className: 'view-loading', role: 'status', 'aria-live': 'polite'}, spinner(), h('span', null, 'Loading…'));
@@ -407,7 +418,14 @@ export function createWalletsViews(React, tools = {}) {
   const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
   // Chain text: its own element, never translated, isolated so its direction cannot move its neighbours.
   const chain = text => h('bdi', {translate: 'no'}, text);
-  function TokenCell({item, labelId}) {
+  // This browser's record is never trusted for a token on the Xeris list: the list's own symbol, name and
+  // decimals name it and scale its figures, so an edited record cannot dress it up or move its decimal point.
+  const listedAs = item => {
+    const entry = attempt(() => entryOf(network, item.token_id));
+    return entry ? {...item, symbol: entry.symbol, name: entry.name, decimals: entry.decimals} : item;
+  };
+  function TokenCell({item: kept, labelId}) {
+    const item = listedAs(kept);
     const meta = {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals ?? 0};
     const label = attempt(() => tokenLabel(meta, network), {symbol: null, showId: true, hidden: false});
     const idText = shortTokenId(item.token_id);
@@ -417,7 +435,8 @@ export function createWalletsViews(React, tools = {}) {
       label.symbol !== null && label.showId ? h('code', {className: 'token-follow-id', translate: 'no', title: item.token_id}, idText) : null,
       label.hidden ? h('span', {className: 'token-follow-quiet'}, 'Name hidden by Xeris') : null);
   }
-  function SupplyCell({item, change}) {
+  function SupplyCell({item: kept, change}) {
+    const item = listedAs(kept);
     const amount = item.supply === null ? null : attempt(() => tokenAmount(item.supply, item.token_id, item.decimals === null ? null : {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals}, {network}));
     if (!amount) return dash();
     const signed = change ? signedTokens(change, item.decimals) : null;
@@ -480,7 +499,7 @@ export function createWalletsViews(React, tools = {}) {
     const following = attempt(() => tokenStore.list().length > 0, false), holder = React.useRef(null);
     return h('div', {className: 'wallets-watchlist', tabIndex: -1, ref: holder},
       following ? h('h2', {className: 'wallets-section-title'}, 'Wallets you watch') : null,
-      h(Body, {key: 'watchlist', view: 'watchlist'}),
+      h(Body, {key: 'watchlist', view: 'watchlist', following}),
       h(TokensFollowed, {onEmpty: () => holder.current?.focus?.()}));
   }
 

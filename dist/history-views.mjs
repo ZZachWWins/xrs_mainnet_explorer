@@ -585,6 +585,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
    * archive and adds newer live rows. A wallet can also be filtered by direction
    * and saved as a CSV file; both read the whole history first.
    */
+  // Whether the node lists this address among its validators: the same list that gives it the "Validator" tag.
+  // The tags may arrive after the page: their list says when it changes, and a list that arrives later is
+  // picked up at the panel's next repaint (its clock repaints it every 20 seconds).
+  function useValidator(address) {
+    const [,seen]=React.useState(0),labels=attempt(()=>K.labels);
+    React.useEffect(()=>address&&typeof labels?.subscribe==='function'?attempt(()=>labels.subscribe(()=>seen(value=>value+1)),undefined):undefined,[address,labels]);
+    return Boolean(address)&&attempt(()=>labels?.label(address,'address')?.kind==='validator',false);
+  }
   function ActivityPanel({address=null,summary=false,onCount=null}) {
     const [version,setVersion]=React.useState(0);
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
@@ -592,6 +600,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const [choice,setChoice]=React.useState({way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
     const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0),spoken=React.useRef(null),sayTimer=React.useRef(null),keep=useFocusKeeper();
     const [said,setSaid]=React.useState('');
+    const validator=useValidator(address);
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
     const index=view.feed===feed?view.index:0,key=index+':'+view.retry,now=useNow();
     latest.current={feed,index,key};
@@ -775,13 +784,16 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const filterPager=matches&&filterPages>1?pagerNav({label:'Filtered transaction pages',index:filterIndex,pageCount:filterPages,hasNext:filterIndex<filterPages-1,busy:false,
       go:next=>setChoice(value=>({...value,index:Math.max(0,Math.min(next,filterPages-1))}))}):null;
     const fact=(label,value,note=null)=>h('div',null,h('dt',null,label),h('dd',null,value),note&&h('dd',{className:'activity-fact-note'},note));
-    const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:['—',null];};
+    // A wallet with no transaction to its name says so in words, never with a dash that reads as missing data.
+    // The heading below already says "This wallet has no transactions", so the facts say only "None" and the page says it once.
+    const nothing=result?.total===0?result.mode==='archive'?'None':'No recent transactions':null;
+    const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:[nothing||'—',null];};
     const overview=summary&&result?h('dl',{className:'history-metrics activity-summary'},
       // The archive holds every transaction the wallet ever made, so its count is a lifetime count and says so.
       fact(result.mode==='archive'&&result.total!==null?term('lifetime-transactions','Lifetime transactions'):'Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,
         result.mode!=='archive'?'Recent only':result.total===null?'Full history':mainnet?'On Xeris Mainnet Beta':'On Xeris Testnet'),
       fact('Received / sent',result.counts?`${numeric(result.counts.in)} / ${numeric(result.counts.out)}`:'—',result.counts?.self?`${numeric(result.counts.self)} to itself`:null),
-      fact('First activity',...(result.first?edge(result.first):[result.total===0?'None':'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
+      fact('First activity',...(result.first?edge(result.first):[nothing||'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
       fact('Latest activity',...edge(result.latest))):null;
     const table=list=>h(ActivityTable,{rows:list,wallet:address,timeFor,settled:clock.settled,now,amountFor});
     const body=state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'Transactions could not be loaded'),
@@ -798,7 +810,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         matches.length===0?h('section',{className:'history-state'},h('h2',null,choice.way==='in'?'No received transactions':'No sent transactions'),
           h('button',{type:'button',className:'history-quiet-action',onClick:()=>{keep();pick('all');}},'Show all transactions')):
         h(React.Fragment,null,filterPager,table(picked),filterPager)):
-      rows.length===0?h('section',{className:'history-state'},h('h2',null,result.mode!=='archive'?'No recent transactions':address?'This wallet has no transactions':'No transactions found')):
+      rows.length===0?h('section',{className:'history-state'},h('h2',null,result.mode!=='archive'?'No recent transactions':address?'This wallet has no transactions':'No transactions found'),
+        validator&&h('p',null,'Validators are paid for the blocks they produce, and those payments are not transactions.')):
       h(React.Fragment,null,pager,h('div',{className:busy?'activity-refreshing':null},table(rows)),pager);
     return h('div',{className:'activity-panel','aria-busy':busy||working||(filtering&&all.status==='loading')},
       overview,

@@ -9,7 +9,7 @@ import {formatDateTime, formatUTC} from './chain-time.mjs';
 import {formatRawXrs, shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
 import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf} from './token-amounts.mjs';
-import {markOf} from './verified-tokens.mjs';
+import {markOf, entryOf} from './verified-tokens.mjs';
 import {holdersCheck} from './token-value.mjs';
 import {isTokenId} from './token-ids.mjs';
 
@@ -627,7 +627,7 @@ export const VALUED_TOKENS = Object.freeze(['xrs_native', 'xeris_usdc']);
  * phrases with a number in them ("Lifetime tokens: 12", "Lifetime tokens: more than 1,000",
  * "Counted up to block 206,548.", "Page 2", "Block 206,548") are each one text a pattern answers.
  */
-export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has issued, sent, received or burned.', 'Token', 'Balance now', 'Value',
+export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has received, sent or burned.', 'Token', 'Balance now', 'Value',
   'Last moved', TOO_MANY_HOLDERS, GUARD_SENTENCE, 'This wallet\'s tokens are still being counted.', 'Made by the Xeris network', 'Checked by Xeris',
   'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
   'Try again', 'Loading…', 'Not available right now']);
@@ -695,19 +695,28 @@ function tokenSide(pool, tokenId) {
  * any of them missing, failed or a kept copy, undecided. The guard's sentence is never given on the
  * archive's copies alone. Every read runs one after the other, so a page's HOLDER_READS_AT_ONCE
  * workers never have more node reads in flight than that. `token` is the record's registry row when
- * it was read (for the Xeris list's words), `tipSlot` the archive's tip then.
+ * it was read (for the Xeris list's words), `tipSlot` the archive's tip then. For a token on the Xeris
+ * list the record is read with every answer, 'too-many' and 'unknown' too, so its words never depend
+ * on how many holders it has.
  */
-export async function walletTokenBalance({api, history, address, tokenId}) {
+export async function walletTokenBalance({api, history, address, tokenId, network = history?.network ?? 'mainnet'}) {
+  const readRecord = async () => {
+    try { return typeof history?.tokenRecord === 'function' ? await history.tokenRecord(tokenId) : null; } catch { return null; }
+  };
+  const ownRow = record => record?.data?.token?.token_id === tokenId ? {token: record.data.token, tipSlot: record.coverage?.tip?.slot ?? null} : {};
+  // A token on the Xeris list keeps its words whatever its holder list shows: its record is read even when no
+  // balance can be (at most one archive read for each listed token on the page).
+  const listedHere = () => { try { return Boolean(entryOf(network, tokenId)); } catch { return false; } };
+  const undecided = async state => listedHere() ? {state, ...ownRow(await readRecord())} : {state};
   let holders;
-  try { holders = await api.holdersPage(tokenId, {limit: HOLDER_LIST_MAX, optional: true}); } catch { return {state: 'unknown'}; }
-  if (!holders || !Array.isArray(holders.rows)) return {state: 'unknown'};
+  try { holders = await api.holdersPage(tokenId, {limit: HOLDER_LIST_MAX, optional: true}); } catch { return undecided('unknown'); }
+  if (!holders || !Array.isArray(holders.rows)) return undecided('unknown');
   if (holders.complete !== true || holders.rows.length > HOLDER_LIST_MAX) {
     // "Too many" only when the read itself shows more than one read holds: a next page, or a count past it.
     const more = holders.next != null || holders.rows.length > HOLDER_LIST_MAX || Number.isSafeInteger(holders.total) && holders.total > HOLDER_LIST_MAX;
-    return {state: more ? 'too-many' : 'unknown'};
+    return undecided(more ? 'too-many' : 'unknown');
   }
-  let record = null;
-  try { record = typeof history?.tokenRecord === 'function' ? await history.tokenRecord(tokenId) : null; } catch { record = null; }
+  const record = await readRecord();
   const token = record?.data?.token, tipSlot = record?.coverage?.tip?.slot ?? null;
   if (!token || token.token_id !== tokenId) return {state: 'unknown'};
   const balances = holders.rows.map(row => row?.balance ?? row?.amount);
@@ -747,7 +756,7 @@ export async function walletTokenBalance({api, history, address, tokenId}) {
  * archive has no token tables (history answers null), for a wallet with no tokens, and until the
  * first page has arrived; it says so in plain words while the archive is still counting.
  * Each page costs one archive page, one names read, and for each of its tokens one holder read
- * (plus, when the holder list is complete, the token's archive record; and only when the record's
+ * (plus, when the holder list is complete or the token is on the Xeris list, the token's archive record; and only when the record's
  * own figures do not settle it, one exact read of the token and the live state of up to
  * WALLET_POOL_READS of its pools). The names are read first, then the
  * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
@@ -831,7 +840,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
         set({meta: found instanceof Map ? found : new Map()});
         await eachAtMost(ids, HOLDER_READS_AT_ONCE, async id => {
           if (!alive) return;
-          const balance = await walletTokenBalance({api, history, address, tokenId: id}).catch(() => ({state: 'unknown'}));
+          const balance = await walletTokenBalance({api, history, address, tokenId: id, network}).catch(() => ({state: 'unknown'}));
           if (alive) setState(previous => previous.key === key ? {...previous, balances: new Map(previous.balances).set(id, balance)} : previous);
         });
         return undefined;
@@ -853,7 +862,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     }); };
     const titled = h('div', {className: 'history-section-heading wallet-tokens-heading'},
       h('h2', {id: 'wallet-tokens-title', tabIndex: -1, ref: heading}, 'Tokens'), hint('wallet-tokens'));
-    const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has issued, sent, received or burned.');
+    const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has received, sent or burned.');
     const frame = (...children) => h('section', {className: 'history-view activity-embedded wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede, ...children);
 
     if (current.status === 'counting') return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));

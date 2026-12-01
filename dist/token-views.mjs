@@ -20,7 +20,7 @@ const {WEB_ADDRESS, shownText, NETWORK_TOKENS} = siteList;
 import {tokenPrice, holdersCheck, ratioText as poolRatioText, XRS_TOKEN, USDC_TOKEN, QUOTE_DECIMALS, FLOOR_XRS_RAW} from './token-value.mjs';
 import {NO_PRICE_TEXT, SOME_POOLS_CHECKED} from './money-views.mjs';
 import {formatDateTime, relativeAge} from './chain-time.mjs';
-import {tokenAmount} from './token-amounts.mjs';
+import {tokenAmount, ARCHIVE_META_WAIT_MS} from './token-amounts.mjs';
 
 /** The pool the explorer's XRS price comes from. */
 export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
@@ -38,6 +38,13 @@ const ARCHIVE_CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
 // How long past the node's own answer the Tokens list waits to learn whether the archive serves token routes,
 // before it draws the node's order: the list is never held back longer than this by the archive.
 export const ROUTES_WAIT_MS = 400;
+// A browser that has seen the archive serve token routes waits for its answer as long as a list waits for the
+// archive's names, so a returning reader gets the archive's order whenever it is there. What it saw is kept in the
+// storage the pages are given, per network, and trusted for ROUTES_MEMORY_MS; anything else in its place is dropped.
+export const ROUTES_MEMORY_WAIT_MS = ARCHIVE_META_WAIT_MS;
+export const ROUTES_MEMORY_MS = 7 * 86_400_000;
+const ROUTES_MEMORY_VERSION = 1, ROUTES_MEMORY_REFRESH_MS = 86_400_000;
+const routesKey = network => 'xeris:explorer:token-routes:v' + ROUTES_MEMORY_VERSION + ':' + network;
 // How long a part the archive is still counting waits before it asks again (the archive's own wait is shorter).
 export const ARCHIVE_RETRY_MS = 15_000;
 // The most pools of a token whose live reserves the token page reads beside the archive's list of them.
@@ -153,6 +160,38 @@ export const feeFraction = bps => Number.isInteger(bps) && bps >= 0 && bps < 10_
 
 /** True for a wallet address; a mint authority that is not one but is ID-shaped is a contract. */
 export const isAddress = value => typeof value === 'string' && ADDRESS.test(value);
+
+// ---- What this browser has seen of the archive -------------------------------------
+
+/**
+ * When this browser last saw the archive serve token routes on `network` (ms), or null: the kept record must be
+ * exactly {version, network, at}, of this version and network, written no later than now (a minute's leeway) and
+ * less than ROUTES_MEMORY_MS ago. A record that is anything else is removed. Storage that is missing or throws: null.
+ */
+export function routesSeenAt(storage, network, now = Date.now()) {
+  try {
+    const text = storage?.getItem?.(routesKey(network));
+    if (text == null) return null;
+    let value = null;
+    try { value = typeof text === 'string' && text.length <= 200 ? JSON.parse(text) : null; } catch { value = null; }
+    const good = value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      Object.keys(value).sort().join() === 'at,network,version' && value.version === ROUTES_MEMORY_VERSION && value.network === network &&
+      Number.isSafeInteger(value.at) && Number.isSafeInteger(now) && value.at <= now + 60_000 && now - value.at < ROUTES_MEMORY_MS;
+    if (good) return value.at;
+    try { storage.removeItem?.(routesKey(network)); } catch { /* it is read as unseen either way */ }
+    return null;
+  } catch { return null; }
+}
+/** Keeps (open) or forgets (not open) that the archive serves token routes on `network`. Never throws. */
+export function noteRoutes(storage, network, open, now = Date.now()) {
+  try {
+    if (!storage) return;
+    if (!open) { storage.removeItem?.(routesKey(network)); return; }
+    const seen = routesSeenAt(storage, network, now);
+    // Written again at most once a day, so a returning reader keeps it without a write on every page.
+    if (seen === null || now - seen >= ROUTES_MEMORY_REFRESH_MS) storage.setItem(routesKey(network), JSON.stringify({version: ROUTES_MEMORY_VERSION, network, at: now}));
+  } catch { /* storage is optional */ }
+}
 
 // ---- Slot templates -----------------------------------------------------------------
 
@@ -279,6 +318,10 @@ export function createTokenViews(React, tools = {}) {
   // The archive's token routes (src/history-client.mjs), on Mainnet only. Every part they feed is optional: it
   // is left out, or the node's own part stands, until the archive answers.
   const history = mainnet && tools.history && typeof tools.history.tokenRoutesAvailable === 'function' ? tools.history : null;
+  // Where this browser keeps having seen the archive's token routes (routesSeenAt), and the clock it is kept by.
+  const storage = tools.storage ?? null;
+  const clock = () => attempt(() => typeof tools.now === 'function' ? tools.now() : Date.now(), Date.now());
+  let routesNoted = false, routesChecking = null, routesCheckedAt = -Infinity;
   // A component that draws one pool's past prices from the archive (market-views.mjs gives it); none, no chart.
   const PoolChart = typeof tools.PoolChart === 'function' ? tools.PoolChart : null;
   // The Watch / Watching toggle of a token's page lives in wallets-views.mjs, a page module of its own: it is fetched
@@ -344,16 +387,45 @@ export function createTokenViews(React, tools = {}) {
    */
   function routesOpen(wait = null) {
     if (!history) return Promise.resolve(false);
-    const asked = Promise.resolve().then(() => history.tokenRoutesAvailable()).then(value => value === true, () => false);
+    const asked = Promise.resolve().then(() => history.tokenRoutesAvailable()).then(value => {
+      const open = value === true;
+      noteAnswer(open);
+      return open;
+    }, () => false);
     if (!Number.isFinite(wait)) return asked;
     return Promise.race([asked, new Promise(resolve => { const timer = setTimeout(() => resolve(false), wait); attempt(() => timer.unref?.()); })]);
+  }
+  /**
+   * Keeps what the archive said for this browser's next visit, once a visit. A "yes" is kept at once. A "no" forgets it
+   * only when the archive itself said so: the gate also answers no when /history/coverage cannot be read (a failure or a
+   * timeout), and that must not send the next visit back to the node's order. So a "no" is checked with readiness(): a
+   * fresh coverage answer (not a kept copy) settles the gate, which is then asked again and its answer kept. A read that
+   * fails, or a kept copy, notes nothing, and a later answer in the same visit may still note.
+   */
+  function noteAnswer(open) {
+    if (routesNoted) return;
+    if (open) { routesNoted = true; noteRoutes(storage, network, true, clock()); return; }
+    // At most one check a minute, as the client's gate asks again after a failure no sooner.
+    if (routesChecking || typeof history.readiness !== 'function' || clock() - routesCheckedAt < 60_000) return;
+    routesCheckedAt = clock();
+    routesChecking = Promise.resolve().then(() => history.readiness()).then(async ready => {
+      if (routesNoted || ready?.ready !== true || ready?.coverage?.stale === true) return;
+      const again = await history.tokenRoutesAvailable();
+      if (!routesNoted) { routesNoted = true; noteRoutes(storage, network, again === true, clock()); }
+    }).catch(() => {}).finally(() => { routesChecking = null; });
   }
   /** One archive read, asked only once the routes are open: its answer, or null. Never rejects. */
   const fromArchive = read => routesOpen().then(open => open ? read() : null).then(answer => plain(answer) ? answer : null, () => null);
   /** An archive answer with rows (`data` a list), else null; {notReady} answers are not one. */
   const rowsOf = answer => plain(answer) && !answer.notReady && Array.isArray(answer.data) ? answer : null;
-  /** The archive's tip an answer was read at: what markOf() measures a row's read_at_slot against. */
+  /** The archive's tip an answer's rows are listed at: a cursor's own tip on a later page, else the tip now. */
   const tipOf = answer => slotOf(answer?.snapshot_tip?.slot) ?? slotOf(answer?.coverage?.tip?.slot);
+  /**
+   * What markOf() measures a row's read_at_slot against: the archive's tip now. The rows of a page reached by a
+   * cursor come from the registry as it is now, whose read_at_slot moves past the cursor's tip with each refresh.
+   * Null when the answer gives none, which then earns no mark.
+   */
+  const markTipOf = answer => slotOf(answer?.coverage?.tip?.slot) ?? tipOf(answer);
   /**
    * One part of a page read from the archive: {status: 'off'|'loading'|'ready'|'waiting'|'absent', value}.
    * 'off': no archive here (Testnet, or none given), nothing is asked. 'absent': the archive cannot answer
@@ -521,7 +593,9 @@ export function createTokenViews(React, tools = {}) {
    * What a row may show of itself: {symbol, name, hidden, lookalike, markWords, describedMarkWords, idAfter, mark}
    * for this network. `markWords` is the name or symbol using a mark's words; `describedMarkWords` the maker's
    * description doing so. `idAfter` is the Xeris list module's idAfterSymbol(): the symbol is followed by the ID
-   * wherever the token is named (a caller adds a symbol shared in view, and a hidden token).
+   * wherever the token is named (a caller adds a symbol shared in view, and a hidden token). `tipSlot` is given
+   * (a number, or null when the answer had none) only for an archive row: its mark then needs the row's
+   * read_at_slot and that tip, and a row that lacks either earns none.
    */
   function identity(row, {description = null, tipSlot} = {}) {
     const id = row?.token_id;
@@ -532,7 +606,8 @@ export function createTokenViews(React, tools = {}) {
     return {id, symbol, name, hidden: secret, lookalike, markWords,
       describedMarkWords: !secret && typeof description === 'string' && markWordsIn({token_id: id, description}) === 'description',
       idAfter: secret || attempt(() => typeof trust.idAfterSymbol === 'function' ? trust.idAfterSymbol(row, network) : Boolean(lookalike) || markWords, true) === true,
-      mark: attempt(() => trust.markOf(row, network, tipSlot === undefined ? {} : {tipSlot}))};
+      mark: tipSlot !== undefined && !(Number.isSafeInteger(row?.read_at_slot) && Number.isSafeInteger(tipSlot)) ? null
+        : attempt(() => trust.markOf(row, network, tipSlot === undefined ? {} : {tipSlot}))};
   }
   /** The short name of a token for a sentence or a heading: its symbol, else its name, else its ID. */
   const shortName = who => who.symbol || who.name || middleId(who.id);
@@ -546,7 +621,7 @@ export function createTokenViews(React, tools = {}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
     const readable = row ? !oddRow(row) : isTokenId(id);
-    // An archive row carries read_at_slot: its mark needs the tip it was read at (tipSlot), and is left out when that row is old.
+    // An archive row (tipSlot given) earns its mark only with its read_at_slot, and not when that is old against the tip.
     const who = row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null};
     const decimals = row ? decimalsOf(row) : null, slot = row ? slotOf(row.created_slot) : null;
     const title = who.hidden ? null : who.symbol || who.name;
@@ -617,25 +692,29 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /**
-   * The search form: a GET form, read only when it is sent. Once the archive serves token routes (`routes`),
-   * "Order" is a choice; until then it is the sentence "In order of token ID.". Under All tokens it is a choice only
-   * while the list in view is in an order the archive gave, or the visitor chose the order of token ID (`drawn`): a
-   * list that fell back to the node's order is said to be in it. Changing a choice never navigates.
+   * The search form: a GET form, read only when it is sent. "Order" is said only above All tokens (`list`), the one
+   * list it decides: never above search results (ranked by match), the Xeris list or a maker's tokens. Once the
+   * archive serves token routes (`routes`) it is a choice; until then it is the sentence "In order of token ID.". It is
+   * a choice only while the list in view is in an order the archive gave, or in the order of token ID because the
+   * visitor chose it or because the archive said it was there only after the list was drawn (`drawn` 'late'): the
+   * choice then shows the order drawn, and the rows are never swapped under the reader. A list that fell back to the
+   * node's order because the archive could not give its own is said to be in it. Changing a choice never navigates.
    */
-  function TokensForm({q, show, order, routes, drawn = 'archive'}) {
+  function TokensForm({q, show, order, routes, drawn = null, list = true}) {
     const navigate = useNavigate();
-    const chosen = order ?? 'receivers';
+    const chosen = order ?? (drawn === 'late' ? 'id' : 'receivers');
     const [text, setText] = React.useState(q ?? ''), [choice, setChoice] = React.useState(show), [sort, setSort] = React.useState(chosen);
     React.useEffect(() => { setText(q ?? ''); setChoice(show); setSort(chosen); }, [q, show, chosen]);
-    const orders = mainnet && routes === true && (drawn === 'archive' || drawn === 'node' && order === 'id');
+    const orders = mainnet && list && routes === true && (drawn === 'archive' || drawn === 'late' || drawn === 'node' && order === 'id');
     const submit = event => {
       if (typeof navigate !== 'function') return;
       attempt(() => event.preventDefault());
       const value = text.trim(), params = [];
       if (value) params.push('q=' + enc(value));
       if (choice === 'list') params.push('show=list');
-      // The default order is left out of the address, so /tokens and its first page share one address.
-      else if (orders && !value && sort !== 'receivers') params.push('order=' + sort);
+      // The default order is left out of the address, so /tokens and its first page share one address; a list drawn
+      // in the order of token ID at that address names the default when it is chosen, so the choice opens it.
+      else if (orders && !value && (sort !== 'receivers' || drawn === 'late')) params.push('order=' + sort);
       attempt(() => navigate('/tokens' + (params.length ? '?' + params.join('&') : ''), {state: {searched: true}}));
     };
     return h('form', {className: 'market-form', method: 'get', action: '/tokens', role: 'search', 'aria-label': 'Find a token', onSubmit: submit},
@@ -651,8 +730,8 @@ export function createTokenViews(React, tools = {}) {
         h('select', {name: 'show', value: choice, onChange: event => setChoice(event.target.value === 'list' ? 'list' : 'all')},
           h('option', {value: 'all'}, 'All tokens'), h('option', {value: 'list'}, 'Tokens on the Xeris list'))),
       h('button', {type: 'submit', className: 'market-form-send'}, 'Show'),
-      // Search results are ranked by how well they match, so the list's order is said only above the list itself.
-      q || orders ? null : h('p', {className: 'market-form-order'}, mainnet ? 'In order of token ID.' : 'The newest tokens, with the network\'s own first.'));
+      // Search results are ranked by how well they match, so the list's order is said only above All tokens itself.
+      q || !list || orders ? null : h('p', {className: 'market-form-order'}, mainnet ? 'In order of token ID.' : 'The newest tokens, with the network\'s own first.'));
   }
 
   function TokensView() {
@@ -664,13 +743,14 @@ export function createTokenViews(React, tools = {}) {
     const maker = mainnet && !query.q && !listing ? query.maker : null;
     const first = query.after === null && query.cursor === null;
     const allKey = 'all:' + [query.order ?? '', query.after ?? '', query.cursor ?? ''].join(':');
-    // The order All tokens actually drew ('archive' or 'node'), told by it once its list is in; null until then.
+    // The order All tokens actually drew ('archive', 'node', or 'late': the node's, because the archive said it had
+    // token routes only after the list was drawn), told by it once its list is in; null until then.
     const [drawnState, setDrawn] = React.useState(null);
     const allTokens = !query.q && !listing && !maker;
-    const drawn = !allTokens ? 'archive' : drawnState?.key === allKey ? drawnState.mode : null;
+    const drawn = allTokens && drawnState?.key === allKey ? drawnState.mode : null;
     return page('tokens',
       h(PageHeader, {title: 'Tokens', hint: 'token', lede: 'Every token on Xeris. Look one up by name, symbol or ID.'}),
-      h(TokensForm, {q: query.q, show: query.show, order: query.order, routes, drawn}),
+      h(TokensForm, {q: query.q, show: query.show, order: query.order, routes, drawn, list: allTokens}),
       query.q ? h(SearchResults, {key: 'q:' + query.q, q: query.q})
         : listing ? h(ListedTokens, {key: 'list:' + (query.page ?? 1), pageNumber: query.page ?? 1, all: true})
           : maker ? h(MakerTokens, {key: 'maker:' + maker + ':' + (query.cursor ?? ''), maker, cursor: query.cursor})
@@ -706,7 +786,8 @@ export function createTokenViews(React, tools = {}) {
    * beside it for the lifetime count and is the list itself whenever the archive cannot answer. Without the archive,
    * or in the order of token ID: one page of 25 in the node's ID order (Testnet: the network's own and the newest
    * 100, no pager). The default order waits at most ROUTES_WAIT_MS past the node's answer to learn whether the
-   * archive serves it, so the list is drawn as soon as before wherever the archive has no token routes.
+   * archive serves it, so the list is drawn as soon as before wherever the archive has no token routes; a browser
+   * that has seen it serve them (routesSeenAt) waits up to ROUTES_MEMORY_WAIT_MS, as long as a list waits for names.
    */
   function AllTokens({after, cursor, order, onDrawn = null}) {
     // A node cursor without an order is a link from the order of token ID; an archive cursor names its own order.
@@ -715,9 +796,13 @@ export function createTokenViews(React, tools = {}) {
     const [state, retry] = useRead(async () => {
       if (!archived) return {mode: 'node', result: await api.page('tokens', mainnet ? {limit: PAGE_SIZE, after} : {limit: 100})};
       const node = settled(() => api.page('tokens', {limit: PAGE_SIZE, after: null}));
+      // Read before the archive is asked, which may write it.
+      const wait = routesSeenAt(storage, network, clock()) === null ? ROUTES_WAIT_MS : ROUTES_MEMORY_WAIT_MS;
       const asking = routesOpen();
-      const open = order === null && cursor === null ? await node.then(() => Promise.race([asking,
-        new Promise(resolve => { const timer = setTimeout(() => resolve(false), ROUTES_WAIT_MS); attempt(() => timer.unref?.()); })])) : await asking;
+      const LATE = 'late';
+      const raced = order === null && cursor === null ? await node.then(() => Promise.race([asking,
+        new Promise(resolve => { const timer = setTimeout(() => resolve(LATE), wait); attempt(() => timer.unref?.()); })])) : await asking;
+      const open = raced === true, late = raced === LATE;
       const asked = open ? await settled(() => sort === 'newest' ? history.tokensNewest(cursor) : history.tokensByReceivers(cursor)) : null;
       const answer = asked?.ok ? rowsOf(asked.value) : null;
       const first = await node;
@@ -725,12 +810,13 @@ export function createTokenViews(React, tools = {}) {
       if (!first.ok) throw first.error;
       // The archive cannot answer: the node's order of token ID stands, from its first page. Where the archive has no
       // token routes at all the page is today's, word for word; where it has, the line above the table says the order.
-      return {mode: 'node', result: first.value, fellBack: true, open};
+      return {mode: 'node', result: first.value, fellBack: true, open, late};
     }, ['tokens', network, archived ? sort : 'id', archived ? cursor ?? '' : after ?? ''].join(':'));
     useFocusAfter('market-all-title', state.status !== 'loading', (cursor ?? '') + (after ?? ''));
     const value = state.status === 'ready' ? state.value : null;
     // The form above says the order only once it is known which one the list is in.
-    React.useEffect(() => { if (value && typeof onDrawn === 'function') onDrawn(value.mode); }, [value?.mode ?? null]);
+    const drawnMode = value ? value.late ? 'late' : value.mode : null;
+    React.useEffect(() => { if (drawnMode && typeof onDrawn === 'function') onDrawn(drawnMode); }, [drawnMode]);
     const counted = value?.mode === 'archive' ? value.total : value?.result?.total;
     const total = Number.isSafeInteger(counted) ? counted : null;
     // The node's count of every token ever made (its registry never shrinks), on every page under one label.
@@ -760,11 +846,22 @@ export function createTokenViews(React, tools = {}) {
       lifetime !== null && !later ? quiet(lifetime) : null,
       body);
   }
-  /** The block an archive list was counted up to: receiving wallets by the archive's moves, the rest by its copy of the registry. */
-  const countedThrough = (answer, sort) => slotOf(sort === 'receivers' ? answer.counted_through_slot : answer.swept_through_slot) ?? tipOf(answer);
+  /**
+   * The block every list of the archive holds each token made up to: where its last whole sweep of the node's token
+   * list started (cycle_started_slot). A sweep walks the list in ID order, so a token made while it ran may sit behind
+   * it until the next one; swept_through_slot, where it ended, is not such a bound. The order of most receiving
+   * wallets is also bounded by the archive's moves (counted_through_slot), and a page reached by a cursor by that
+   * cursor's tip. Null when the answer does not say where its sweep started: no line is then written.
+   */
+  function countedThrough(answer, sort) {
+    const registry = slotOf(answer?.cycle_started_slot);
+    if (registry === null) return null;
+    const bounds = [registry, slotOf(answer?.snapshot_tip?.slot), sort === 'receivers' ? slotOf(answer?.counted_through_slot) : null];
+    return Math.min(...bounds.filter(value => value !== null));
+  }
   /** One page of an archive list of tokens: the line above it, the table with receiving wallets, and the pager by the archive's cursor. */
   function archiveTable({answer, list, after, path, extra = '', lifetime = null, counted = null, caption = 'Tokens, 25 per page'}) {
-    const tipSlot = tipOf(answer) ?? undefined;
+    const tipSlot = markTipOf(answer);
     // A row whose ID cannot be shown as it is (broken text, or too long) is left out; an odd one is written out unlinked.
     const rows = answer.data.filter(row => plain(row) && isShownId(row.token_id)).map(row => ({row, tipSlot}));
     const paging = cursorPaging(list, {after, result: {next: answer.next}, path, extra, param: 'cursor'});
@@ -824,7 +921,7 @@ export function createTokenViews(React, tools = {}) {
       // The archive's answer in the filter's shape: its rows, `more`, the tip its rows were read at and the block it counted to.
       const archived = mainnet ? search?.value ?? null : null;
       const found = archived ? {rows: archived.data, more: archived.more === true} : search?.value;
-      const tipSlot = archived ? tipOf(archived) ?? undefined : undefined;
+      const tipSlot = archived ? markTipOf(archived) : undefined;
       if (found?.timeout) return {timeout: true};
       const first = Array.isArray(found?.rows) ? found.rows[0] : null;
       if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && !oddRow(first)) return {open: typed};
@@ -837,6 +934,24 @@ export function createTokenViews(React, tools = {}) {
         if (!plain(row) || !(archived ? isShownId(row.token_id) : typeof row.token_id === 'string') || seen.has(row.token_id)) continue;
         seen.add(row.token_id); rows.push(tipSlot === undefined ? {row} : {row, tipSlot});
       }
+      // A stranger's row that copies a network token's words names the token it copies: on Mainnet, when the archive's
+      // answer does not hold that token, it is read exactly (at most the network's own two) so the real one is shown.
+      if (archived) {
+        const copied = new Map();
+        for (const item of rows) {
+          const entry = attempt(() => trust.networkLookalikeOf(item.row, network));
+          if (entry && isTokenId(entry.token_id) && !seen.has(entry.token_id) && isListed(entry.token_id)) copied.set(entry.token_id, entry);
+        }
+        if (copied.size) {
+          const real = await readListed([...copied.values()]);
+          for (const item of real.rows) seen.add(item.entry.token_id);
+          rows.unshift(...real.rows);
+        }
+      }
+      // The tokens on the Xeris list come first, whatever the archive's or the filter's ranking; the rest keep it.
+      const onList = item => isListed(item.row?.token_id ?? item.entry?.token_id);
+      const ordered = [...rows.filter(onList), ...rows.filter(item => !onList(item))].slice(0, PAGE_SIZE);
+      rows.length = 0; rows.push(...ordered);
       return {rows, searched: Boolean(found), more: found?.more === true, counted: archived ? countedThrough(archived, 'newest') : null};
     }, 'search:' + network + ':' + q);
     React.useEffect(() => {
@@ -979,12 +1094,24 @@ export function createTokenViews(React, tools = {}) {
     const extraLive = liveRead.status === 'ready' && Array.isArray(liveRead.value) ? liveRead.value : [];
     const livePools = [...(ready?.pools || []), ...extraLive.filter(pool => !liveIds.has(pool.id))];
     const live = new Map(livePools.map(pool => [pool.id, pool]));
-    // The archive's list of pools is the whole list only when it says so (pools_complete), and then it is the table.
-    const complete = data?.pools_complete === true;
+    // The pools whose reserves were read now: a copy kept from an earlier visit (`stale`) still fills the table, but
+    // never counts as read live for "In pools", the top-10 line or the final "No price.".
+    const fresh = new Map(livePools.filter(pool => pool.stale !== true).map(pool => [pool.id, pool]));
+    // A copy of the record kept from an earlier visit (the client marks its coverage stale) is not read now: its list of
+    // pools is never taken as whole, and its counts (Lifetime issued, the maker's and the shared symbol's) are left out.
+    const current = archived?.coverage?.stale !== true;
+    const counts = current ? data : null;
+    // The archive's list of pools is the whole list only when it says so (pools_complete), it was read now, and, when it
+    // lists every pool it counted, every pool the node's own reads found is on it. A list cut to the largest pools
+    // (pool_count above the pools listed) leaves small pools out by design: a small pool the node found proves nothing
+    // then. The pools the node found are always shown beside it.
+    const listed = pool => mirrored.some(other => other.id === pool.id);
+    const cut = Number.isSafeInteger(data?.pool_count) && data.pool_count > mirrored.length;
+    const complete = data?.pools_complete === true && current && (cut || livePools.every(listed));
     const shownPools = data ? [...mirrored.map(pool => live.get(pool.id) ?? {...pool, stale: true, mirrored: true}),
-      ...(complete ? [] : livePools.filter(pool => !mirrored.some(other => other.id === pool.id)))] : livePools;
+      ...livePools.filter(pool => !listed(pool))] : livePools;
     // Every pool of the token, each with its live reserves: only then can the page say how much of it is in pools.
-    const allLive = complete && Number.isSafeInteger(data.pool_count) && data.pool_count === mirrored.length && mirrored.every(pool => live.has(pool.id));
+    const allLive = complete && Number.isSafeInteger(data.pool_count) && data.pool_count === mirrored.length && mirrored.every(pool => fresh.has(pool.id));
     const who = ready?.token ? identity(ready.token, {description: ready.launch?.description ?? null}) : null;
     const meta = useMeta([...(ready?.others ?? []), ...mirrored.flatMap(pool => [pool.token_a, pool.token_b]).filter(other => other !== id)]);
     // The browser tab: "Token · MVMNT · Xeris Mainnet Beta Explorer", joined parts, so no pattern holds the symbol. The
@@ -1010,11 +1137,11 @@ export function createTokenViews(React, tools = {}) {
     const reserves = livePools.map(pool => pool.token_a === id ? pool.reserve_a : pool.reserve_b);
     // The price, by the live reserves only; "No price." rather than "No price found." needs the whole list, each pool that
     // could price it read live.
-    const priceComplete = complete && mirrored.filter(pool => quotes(pool, id)).every(pool => live.has(pool.id));
+    const priceComplete = complete && mirrored.filter(pool => quotes(pool, id)).every(pool => fresh.has(pool.id));
     const priced = priceAnswer({token, who, id, decimals, pools: livePools, complete: priceComplete, ready, money});
     const holders = holdersRead[0].status === 'ready' && plain(holdersRead[0].value) ? holdersRead[0].value : null;
     const guard = holders ? holdersCheck(token.current_supply, (holders.rows || []).map(row => row?.balance ?? row?.amount), reserves) : 'unreadable';
-    const pooled = allLive ? mirrored.reduce((sum, pool) => sum + (amountOf(live.get(pool.id)[pool.token_a === id ? 'reserve_a' : 'reserve_b']) ?? 0n), 0n) : null;
+    const pooled = allLive ? mirrored.reduce((sum, pool) => sum + (amountOf(fresh.get(pool.id)[pool.token_a === id ? 'reserve_a' : 'reserve_b']) ?? 0n), 0n) : null;
     const inPools = pooled !== null && guard === 'adds-up' ? shareFraction(pooled, supply) : null;
     const notes = [
       who.lookalike ? note(who.lookalike.coin
@@ -1025,7 +1152,7 @@ export function createTokenViews(React, tools = {}) {
       // Only when the name or the symbol uses the words; words in the maker's description are said beside it.
       who.markWords ? note('This token\'s name uses the words of a Xeris mark. It is not on the Xeris list.', 'marks') : null,
       !who.hidden && (WEB_ADDRESS.test(clean(token.name, 200)) || WEB_ADDRESS.test(clean(token.symbol, 200))) ? note('This token\'s name contains a web address.', 'web') : null,
-      ...sharedSymbolNotes({data, who, id, token}),
+      ...sharedSymbolNotes({data: counts, who, id, token}),
     ].filter(Boolean);
     const chartPool = priced.pool ? live.get(priced.pool.id) ?? priced.pool : null;
     // Watch / Watching beside the token's ID, as on a wallet's page. It is handed what this page read, with the real
@@ -1042,16 +1169,17 @@ export function createTokenViews(React, tools = {}) {
         h('div', {className: 'market-column'},
           h('section', {className: 'market-card market-lead market-summary', 'aria-label': 'Token'},
             h('p', {className: 'market-summary-text'}, ...summary({token, who, id, symbol: units, decimals, supply, limit, launch: ready.launch, contract: ready.contract})),
-            makerLine({data, token, launch: ready.launch})),
+            makerLine({data: counts, token, launch: ready.launch})),
           ready.launch ? launchSection({launch: ready.launch, who, decimals, units}) : null),
         h('section', {className: 'market-card', 'aria-label': 'Details'},
-          h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null})),
+          h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null, current})),
           ready.slot !== null ? quiet(`Figures read at block ${count(ready.slot)}`, {className: 'market-read-at'}) : null)),
       // The price over time in the pool that prices the token, rebuilt by the archive; drawn only where the archive answers.
       PoolChart && data && chartPool ? h(PoolChart, {key: 'chart:' + chartPool.id, poolId: chartPool.id, live: chartPool, tokenId: id,
         base: chartPool.token_a === id ? 'a' : 'b', decimals: {a: chartPool.token_a === id ? decimals : decimalsOf(meta.get(chartPool.token_a)),
           b: chartPool.token_b === id ? decimals : decimalsOf(meta.get(chartPool.token_b))},
-        names: {base: units, quote: QUOTE_SYMBOLS[chartPool.token_a === id ? chartPool.token_b : chartPool.token_a] ?? sideName(chartPool.token_a === id ? chartPool.token_b : chartPool.token_a, meta)},
+        // Each side named by the pool table's own rule (a copy, a shared or a hidden symbol carries its ID).
+        names: chartNames(chartPool, id, new Map([...meta, [id, token]])),
         title: h('span', null, ...translated('Price in the pool {pool}', {pool: contractLink(chartPool.id)}))}) : null,
       shownPools.length ? h('section', {className: 'market-section', 'aria-labelledby': 'market-pools-title'},
         h('h2', {className: 'market-section-title', id: 'market-pools-title'}, term('pool', complete ? 'Pools' : 'Pools found')),
@@ -1123,7 +1251,8 @@ export function createTokenViews(React, tools = {}) {
     const meta = {token_id: id, symbol: token.symbol, name: token.name, decimals};
     return h('section', {className: 'market-section market-moves', 'aria-labelledby': 'market-moves-title'},
       h('h2', {className: 'market-section-title', id: 'market-moves-title', tabIndex: -1}, term('token-movements', 'Movements')),
-      h('p', {className: 'market-section-lede'}, translated('Issues, sends and burns of {token}. Trades inside pools and launch buys are listed on the pool\'s or launch contract\'s page.',
+      // Trades inside pools and launch buys are listed on no page yet: the lede says only that they are not here.
+      h('p', {className: 'market-section-lede'}, translated('Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.',
         {token: chain(units)})),
       paging.pageNumber !== null && paging.pageNumber > 1 ? hints(h('span', null, `Page ${count(paging.pageNumber)}`)) : null,
       !rows.length ? quiet('None yet') : h('div', {className: 'history-table-wrap market-table-wrap'},
@@ -1189,14 +1318,15 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /** The facts list. Its first row is the Xeris list, the only place on the page the mark can appear. */
-  function facts({token, who, id, units, decimals, ready, money, priced, archived = null}) {
+  function facts({token, who, id, units, decimals, ready, money, priced, archived = null, current = true}) {
     const authority = token.mint_authority;
     const slot = slotOf(token.created_slot);
     // From the archive: everything ever issued (its sum of confirmed issues) and when the token was made.
     const data = archived?.data ?? null;
     // The archive adds up issues it saw (never the chain's first block, nor any made inside a contract's call): a sum that
     // with what it saw burned cannot reach the supply now has missed some, so it is not what was ever issued and is not shown.
-    const summed = amountOf(data?.activity?.mint_sum_raw), burned = amountOf(data?.activity?.burn_sum_raw) ?? 0n, now = amountOf(token.current_supply);
+    // A copy kept from an earlier visit (not `current`) gives no sum: issues since then would be missing from it.
+    const summed = current ? amountOf(data?.activity?.mint_sum_raw) : null, burned = amountOf(data?.activity?.burn_sum_raw) ?? 0n, now = amountOf(token.current_supply);
     const issued = summed !== null && now !== null && summed - burned >= now ? summed : null;
     const countedTo = slotOf(archived?.counted_through_slot) ?? tipOf(archived);
     const made = slot !== null && slot > 0 && slotOf(data?.token?.created_slot) === slot ? timeMs(data?.created_time_ms) : null;
@@ -1394,6 +1524,16 @@ export function createTokenViews(React, tools = {}) {
   function pairName(pool, meta, shared = sharedSymbols([pool.token_a, pool.token_b], meta)) {
     return h('span', {className: 'market-pair', translate: 'no'}, pairPart(pool.token_a, meta, shared), ' / ', pairPart(pool.token_b, meta, shared));
   }
+  /** The two sides of a pool named in plain text by the pool table's rule, {a, b}, symbols shared between them included. */
+  function sideNames(pool, meta) {
+    const shared = sharedSymbols([pool.token_a, pool.token_b], meta);
+    return {a: sideName(pool.token_a, meta, shared), b: sideName(pool.token_b, meta, shared)};
+  }
+  /** A price chart's names on a token's page: {base: the token, quote: the pool's other side}. */
+  function chartNames(pool, tokenId, meta) {
+    const sides = sideNames(pool, meta);
+    return pool.token_a === tokenId ? {base: sides.a, quote: sides.b} : {base: sides.b, quote: sides.a};
+  }
   /** The pair in plain text, for a label or the browser tab. */
   const pairText = (pool, meta, shared = sharedSymbols([pool.token_a, pool.token_b], meta)) => sideName(pool.token_a, meta, shared) + ' / ' + sideName(pool.token_b, meta, shared);
   /** Folded symbols that two different tokens on this page share. */
@@ -1442,5 +1582,5 @@ export function createTokenViews(React, tools = {}) {
   }
 
   return Object.freeze({TokensView, TokenView,
-    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
+    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, sideNames, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
 }

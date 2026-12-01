@@ -189,7 +189,9 @@ function poolEvent(row, older) {
   if (row.kind === 'pool_created' && older !== null) throw new Error('Pool events out of order');
   if (older && row.kind === 'swap') {
     const given = SIDE.get(row.side), paid = rawOf(row.amount_in);
-    if (!given || paid === null || paid === 0n) throw new Error('Invalid pool swap');
+    if (!given || paid === null) throw new Error('Invalid pool swap');
+    // A confirmed swap of nothing is a step with no change: both reserves stay as they were.
+    if (paid === 0n && (a !== older.a || b !== older.b)) throw new Error('Pool swap does not follow');
     // The side paid in grows by exactly what was paid; the other side only gives out.
     const [mine, theirs, mineBefore, theirsBefore] = given === 'a' ? [a, b, older.a, older.b] : [b, a, older.b, older.a];
     if (mine !== mineBefore + paid || theirs > theirsBefore) throw new Error('Pool swap does not follow');
