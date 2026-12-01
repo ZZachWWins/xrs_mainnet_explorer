@@ -652,6 +652,8 @@ async function eachAtMost(items, size, work) {
  *    moves are known to be counted, which `pools_complete` implies);
  *  - no pool event of the token after any listed pool was copied (`pools_complete`: every listed
  *    pool was read after the token's newest pool event), or no pool listed.
+ * Wrapped XRS (`xrs_native`) never qualifies: wrapping and unwrapping change its supply without a
+ * token move, so the archive's counts cannot show an unwrap (a burn of it) after the copy.
  * The one case left is a burn or a pool trade in blocks after the archive's tip, which it has not
  * counted yet: only there could live figures differ, and only for a list overstated by no more than
  * that one recent amount. The archive's next refresh counts it and sends the token to the live check.
@@ -661,6 +663,7 @@ async function eachAtMost(items, size, work) {
 export function archiveFiguresCurrent(record) {
   const token = record?.token, activity = record?.activity ?? null;
   if (!token || !Number.isSafeInteger(token.read_at_slot)) return false;
+  if (token.token_id === 'xrs_native') return false;
   const pools = Array.isArray(record.pools) ? record.pools.slice(0, WALLET_POOL_READS) : [];
   if (pools.length && record.pools_complete !== true) return false;
   if (activity === null) return record.pools_complete === true;
