@@ -59,7 +59,13 @@ export const FOLD_MAP = Object.freeze({
     '🅐': 'a', '🅒': 'c', '🅓': 'd', '🅔': 'e', '🅘': 'i', '🅝': 'n', '🅞': 'o', '🅟': 'p', '🅡': 'r', '🅢': 's', '🅤': 'u',
     '🅦': 'w', '🅧': 'x', '🅰': 'a', '🅲': 'c', '🅳': 'd', '🅴': 'e', '🅸': 'i', '🅽': 'n', '🅾': 'o', '🅿': 'p', '🆁': 'r',
     '🆂': 's', '🆄': 'u', '🆆': 'w', '🆇': 'x', '🇦': 'a', '🇨': 'c', '🇩': 'd', '🇪': 'e', '🇮': 'i', '🇳': 'n', '🇴': 'o',
-    '🇵': 'p', '🇷': 'r', '🇸': 's', '🇺': 'u', '🇼': 'w', '🇽': 'x'
+    '🇵': 'p', '🇷': 'r', '🇸': 's', '🇺': 'u', '🇼': 'w', '🇽': 'x',
+    // More of the same data: math signs (mapped before step 4 removes them), Latin letters of other shapes, Armenian,
+    // Ethiopic, Georgian, Tifinagh, Lisu, syllabics, and Osage, Deseret, Warang Citi and Miao in their small letters.
+    '∪': 'u', '⋃': 'u', 'ሀ': 'u', 'ꭎ': 'u', 'ꭒ': 'u', 'ꞟ': 'u', '𐓶': 'u', '𖽂': 'u', '𑣘': 'u', 'ᴦ': 'r', 'ꭈ': 'r',
+    '𐓜': 'r', '𖼵': 'r', 'ᕽ': 'x', '⤫': 'x', '⤬': 'x', '𐌢': 'x', '𐊴': 'x', '𐊖': 's', '𖼺': 's', '𐑈': 's', 'ᴑ': 'o',
+    'ჿ': 'o', '𐐬': 'o', '𐓪': 'o', 'ꬲ': 'e', 'ⴹ': 'e', '𐐽': 'c', '𐔜': 'c', '🝌': 'c', 'ꓒ': 'd', 'ռ': 'n', '⍳': 'i',
+    '⍵': 'w'
   }),
   sequences: Object.freeze([Object.freeze(['rn', 'm']), Object.freeze(['vv', 'w'])]),
 });

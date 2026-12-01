@@ -335,3 +335,15 @@ test('an owner\'s entry with a character that draws as nothing is not listed (F4
     assert.equal(list.entryOf('mainnet', `blank_${index}`), null, name);
   }
 });
+
+// ---- Second review: the look-alikes still missing from the map, the checked list's symbols, emoji, other web addresses ----
+test('math signs and letters of Ethiopic, Osage, Miao, Deseret and other scripts that draw as the reserved letters are copies', () => {
+  const copyOf = (symbol, name = 'Some token') => site.networkLookalikeOf(userRow('trap_3', symbol, name), 'mainnet');
+  for (const symbol of ['x∪SDC', 'x⋃SDC', 'xꭒSDC', 'xꭎSDC', 'xሀSDC', 'x𐓎SDC', 'x𖽂SDC', 'x𑢸SDC', 'xUSꓒC', 'xUSD𐐽', 'xUSD𐔜', 'xUSD🝌'])
+    assert.equal(copyOf(symbol)?.token_id, 'xeris_usdc', symbol);
+  for (const symbol of ['Xᴦs', 'Xꭈs', 'X𐒴S', 'X𖼵S', 'ᕽRS', '⤫RS', '⤬RS', '𐌢RS', '𐊴RS', 'XR𐊖', 'XR𖼺', 'XR𐐠'])
+    assert.equal(copyOf(symbol)?.coin, true, symbol);
+  assert.equal(copyOf('ROCK', 'Xeris ∪SD Coin')?.token_id, 'xeris_usdc');
+  assert.equal(copyOf('ROCK', 'Xꬲris USD Cᴑin')?.token_id, 'xeris_usdc');
+  assert.equal(copyOf('ROCK', 'Xⴹris USD Cჿin')?.token_id, 'xeris_usdc');
+});

@@ -229,7 +229,41 @@
   "🇸": "s",
   "🇺": "u",
   "🇼": "w",
-  "🇽": "x"
+  "🇽": "x",
+  "∪": "u",
+  "⋃": "u",
+  "ሀ": "u",
+  "ꭎ": "u",
+  "ꭒ": "u",
+  "ꞟ": "u",
+  "𐓶": "u",
+  "𖽂": "u",
+  "𑣘": "u",
+  "ᴦ": "r",
+  "ꭈ": "r",
+  "𐓜": "r",
+  "𖼵": "r",
+  "ᕽ": "x",
+  "⤫": "x",
+  "⤬": "x",
+  "𐌢": "x",
+  "𐊴": "x",
+  "𐊖": "s",
+  "𖼺": "s",
+  "𐑈": "s",
+  "ᴑ": "o",
+  "ჿ": "o",
+  "𐐬": "o",
+  "𐓪": "o",
+  "ꬲ": "e",
+  "ⴹ": "e",
+  "𐐽": "c",
+  "𐔜": "c",
+  "🝌": "c",
+  "ꓒ": "d",
+  "ռ": "n",
+  "⍳": "i",
+  "⍵": "w"
  },
  "sequences": [
   [
@@ -529,6 +563,30 @@
   {
    "in": "ᏣᎳᎩ",
    "out": "ꮳwꭹ"
+  },
+  {
+   "in": "x∪SDC",
+   "out": "xusdc"
+  },
+  {
+   "in": "Xᴦs",
+   "out": "xrs"
+  },
+  {
+   "in": "ᕽRS",
+   "out": "xrs"
+  },
+  {
+   "in": "xꭒSDC",
+   "out": "xusdc"
+  },
+  {
+   "in": "⤫RS",
+   "out": "xrs"
+  },
+  {
+   "in": "𐐠𐐽𐐬",
+   "out": "sco"
   }
  ],
  "single_source": "The look-alikes in 'single' follow Unicode's confusables data (UTS #39, confusables.txt): for the letters of the reserved words and the mark words (a c d e i n o p r s u w x) and the digits 0, 1 and 5, the characters of other scripts that data gives as the same letter, written in the form steps 1 and 2 leave them in (so lower case where the script has case), and only those NFKC does not already turn into the Latin letter. Beyond that data: the reversed and open c (c), and the Hangul fillers, which draw as nothing and are removed. '$' is not mapped: '$MVMNT' is how people write a token's symbol, so the site's copy check tries '$' as 's' on its own (src/verified-tokens.mjs)."
