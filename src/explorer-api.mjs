@@ -698,9 +698,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     return value;
   };
   return Object.freeze({network, ready, probe, stats,
-    accountAges: async () => network === 'mainnet'
-      ? validateAccountAges(await read('/history/accounts', {reportError:false}))
-      : {data:[],basis:'unavailable',truncated:false},
+    // A list kept from an earlier visit, or one the proxy marks stale, is behind the chain like a list the archive
+    // itself marks stale: `stale: true`, so a wallet missing from it is never called one with no transactions.
+    accountAges: async () => {
+      if (network !== 'mainnet') return {data:[],basis:'unavailable',truncated:false};
+      const path = '/history/accounts', answer = await read(path, {reportError:false}), value = validateAccountAges(answer);
+      return keptCopies.has(answer) || stalePaths.has(path) ? {...value, stale: true} : value;
+    },
     accountPrice: async () => {
       if (network !== 'mainnet') return null;
       const feed = await supplyRead();
