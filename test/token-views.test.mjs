@@ -2053,10 +2053,10 @@ test('the token page\'s price chart names both sides by the pool table\'s rule: 
 const never = () => new Promise(() => {});
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** The `archive` seam the token page hands api.tokenMeta(), from a token page drawn with `history`. */
-async function namesSeam(history) {
+async function namesSeam(history, {storage} = {}) {
   const seen = [];
   const api = mvmntApi({overrides: {async tokenMeta(ids, options) { seen.push(options); return new Map(); }}});
-  const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api, history, PoolChart: () => null});
+  const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api, history, storage, PoolChart: () => null});
   made.unmount();
   return seen.find(options => typeof options?.archive === 'function')?.archive;
 }
@@ -2070,6 +2070,31 @@ test('names the archive does not answer are handed to the node within ARCHIVE_ME
   const took = Date.now() - started;
   assert.ok(took >= ROUTES_MEMORY_WAIT_MS - 50 && took < ROUTES_MEMORY_WAIT_MS + 500, String(took));
   assert.ok(history.calls.some(call => call[0] === 'tokenMeta'));
+});
+
+test('one names lookup has one deadline: a later group of 25 IDs gets only what is left of it, so the node is asked within ARCHIVE_META_WAIT_MS', async () => {
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: () => never()}});
+  history.tokenRoutesKnown = () => true;
+  const archive = await namesSeam(history);
+  // As the API asks for 30 IDs: one read per 25, one after another, then the node.
+  const ids = Array.from({length: 30}, (_, index) => `t${index}_tok`);
+  const started = Date.now();
+  for (let at = 0; at < ids.length; at += 25) assert.equal(await archive(ids.slice(at, at + 25)), null);
+  const took = Date.now() - started;
+  assert.ok(took < ROUTES_MEMORY_WAIT_MS + 500, String(took));
+});
+
+test('a browser that has seen the archive serve token routes waits for a slow gate and its names together no longer than ARCHIVE_META_WAIT_MS', async () => {
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: () => never()}});
+  const archive = await namesSeam(history, {storage: memoryStorage({[ROUTES_KEY]: seenRecord(Date.now())})});
+  // From now on the gate answers yes just inside the wait for it (each asker shares the one answer, as the client's).
+  let gate = null;
+  history.tokenRoutesAvailable = () => gate ??= sleep(ROUTES_MEMORY_WAIT_MS - 100).then(() => true);
+  const started = Date.now();
+  assert.equal(await archive(['a_tok']), null);
+  const took = Date.now() - started;
+  assert.ok(took < ROUTES_MEMORY_WAIT_MS + 500, String(took));
+  assert.ok(history.calls.some(call => call[0] === 'tokenMeta'), 'the archive was asked, its answer not waited for past the deadline');
 });
 
 test('names never wait for a gate the client does not know yet, and are never asked of an archive known to have no token routes', async () => {

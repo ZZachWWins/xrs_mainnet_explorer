@@ -534,10 +534,20 @@ export function createTokenViews(React, tools = {}) {
   // archive's rows only, handed to the node after ARCHIVE_META_WAIT_MS, and a minute's quiet after "still counting").
   // It is asked only once the client knows the archive serves token routes, or this browser has seen it serve them;
   // until then the node names the tokens at once, and nothing waits for /history/coverage. The whole ask, the wait for
-  // that answer included, is given up after ARCHIVE_META_WAIT_MS.
+  // that answer included, is given up after ARCHIVE_META_WAIT_MS. The API asks once per 25 IDs, one group after another,
+  // so the deadline is one for the whole lookup: it starts with the first group, and a later group gets only what is
+  // left of it (none, once it has passed), so the node is asked within ARCHIVE_META_WAIT_MS however many IDs there are.
   const metaRoute = history ? attempt(() => archiveMetaRoute(history)) : null;
-  const archiveMeta = metaRoute ? ids => within(Promise.resolve().then(async () => await routesSoon(0) ? metaRoute(ids) : null)
-    .catch(() => null), ARCHIVE_META_WAIT_MS, null) : null;
+  const archiveMetaSeam = () => {
+    if (!metaRoute) return null;
+    let until = null;
+    return ids => {
+      until ??= Date.now() + ARCHIVE_META_WAIT_MS;
+      const left = until - Date.now();
+      if (left <= 0) return Promise.resolve(null);
+      return within(Promise.resolve().then(async () => await routesSoon(0) ? metaRoute(ids) : null).catch(() => null), left, null);
+    };
+  };
   const ownMeta = new Map((NETWORK_TOKENS[network] || []).map(entry => [entry.token_id,
     {token_id: entry.token_id, symbol: entry.symbol, name: entry.name, decimals: entry.decimals}]));
   const knownMeta = ids => new Map([...new Set(ids)].filter(id => ownMeta.has(id)).map(id => [id, ownMeta.get(id)]));
@@ -546,6 +556,7 @@ export function createTokenViews(React, tools = {}) {
     const wanted = [...new Set(ids)].filter(id => typeof id === 'string' && !found.has(id));
     if (!wanted.length || typeof api?.tokenMeta !== 'function') return found;
     // One read of the archive's names when it serves them (the API asks the node only for what it does not give).
+    const archiveMeta = archiveMetaSeam();
     const read = await settled(() => archiveMeta ? api.tokenMeta(wanted, {archive: archiveMeta}) : api.tokenMeta(wanted));
     if (read.ok && read.value instanceof Map) for (const [id, row] of read.value) if (wanted.includes(id) && plain(row)) found.set(id, row);
     return found;
