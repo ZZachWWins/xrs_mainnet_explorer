@@ -103,7 +103,7 @@ export const WALLETS_TEXT = Object.freeze([
   'All wallets', 'Watching', 'Wallet lists', 'Wallet', 'First recorded', 'Balance (XRS)', 'Value', 'Stop watching',
   'Wallets, largest balance first', 'Wallets you watch', 'Wallets table', 'Sort wallets', 'Highest balance first', 'Lowest balance first',
   'Oldest recorded first', 'Newest recorded first', 'Newest watched first', 'Loading…', 'Wallets could not be loaded', 'The network could not be reached.',
-  'Try again', 'No wallets yet', 'No transactions recorded', 'You are not watching any wallets yet', 'Open a wallet and choose Watch.',
+  'Try again', 'No wallets yet', 'No transactions recorded', 'You are not watching any wallets yet', 'You are not watching any wallets yet.', 'Open a wallet and choose Watch.',
   'This browser is not keeping a watchlist for this site, as happens in some private windows.', 'Not available right now', 'Wallet pages',
   'First', 'Previous', 'Next', 'Last', 'Watch', 'Watch this wallet', 'Your watchlist is full. Stop watching a wallet to add this one.',
   'This browser could not save your watchlist.', 'Copy wallet address', '1 wallet',
@@ -353,7 +353,8 @@ export function createWalletsViews(React, tools = {}) {
       ...SWITCH.map(([name, to, label]) => h(Link, {key: name, to, className: 'wallets-switch-choice', ...(view === name ? {'aria-current': 'page'} : {})}, label)));
   }
 
-  function Body({view}) {
+  // `following`: the reader follows tokens, so the watchlist goes on below; an empty list of wallets is then one quiet line.
+  function Body({view, following = false}) {
     const watch = view === 'watchlist';
     const [balances, retry] = useBalances(), watched = useWatched(), ages = useAges(!watch);
     const [sort, setSortState] = React.useState(() => watch ? {key: 'added', direction: 'desc'} : {key: 'balance', direction: 'desc'});
@@ -375,6 +376,8 @@ export function createWalletsViews(React, tools = {}) {
       : watch && key === 'balance' && sort.direction === 'asc' ? {key: 'added', direction: 'desc'} : {key, direction: sort.direction === 'asc' ? 'desc' : 'asc'});
     if (watch && !watched.available) return h('section', {className: 'history-state wallets-state', role: 'status'},
       h('p', null, 'This browser is not keeping a watchlist for this site, as happens in some private windows.'));
+    if (watch && !watched.items.length && following) return h('p', {className: 'wallets-section-lede wallets-none', tabIndex: -1, ref: emptyRef},
+      h('span', null, 'You are not watching any wallets yet.'), ' ', h('span', null, 'Open a wallet and choose Watch.'));
     if (watch && !watched.items.length) return h('section', {className: 'history-state wallets-state'},
       h('h2', {tabIndex: -1, ref: emptyRef}, 'You are not watching any wallets yet'), h('p', null, 'Open a wallet and choose Watch.'));
     if (balances.status === 'loading') return h('div', {className: 'view-loading', role: 'status', 'aria-live': 'polite'}, spinner(), h('span', null, 'Loading…'));
@@ -486,7 +489,7 @@ export function createWalletsViews(React, tools = {}) {
     const following = attempt(() => tokenStore.list().length > 0, false), holder = React.useRef(null);
     return h('div', {className: 'wallets-watchlist', tabIndex: -1, ref: holder},
       following ? h('h2', {className: 'wallets-section-title'}, 'Wallets you watch') : null,
-      h(Body, {key: 'watchlist', view: 'watchlist'}),
+      h(Body, {key: 'watchlist', view: 'watchlist', following}),
       h(TokensFollowed, {onEmpty: () => holder.current?.focus?.()}));
   }
 

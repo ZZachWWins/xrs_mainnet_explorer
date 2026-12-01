@@ -443,6 +443,24 @@ test('Tokens you follow: under the wallets, each with its symbol, supply as last
   again.unmount();
 });
 
+test('with tokens followed and no wallet watched, the wallets part is one quiet line, not an empty box', async () => {
+  const storage = memory(), tokens = followed(storage);
+  tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3});
+  const ui = page({view: 'watchlist', storage});
+  let tree = await ui.settled();
+  assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you follow']);
+  assert.deepEqual(all(tree, cls('history-state')), []);
+  const line = all(tree, cls('wallets-none'))[0];
+  assert.equal(line.type, 'p'); assert.equal(words(line), 'You are not watching any wallets yet. Open a wallet and choose Watch.');
+  assert.equal(tokenRows(tree).length, 1);
+  // With the last token gone the page is the wallets' own again, and its empty state is the usual one.
+  all(tokenRows(tree)[0], cls('wallets-stop'))[0].props.onClick();
+  tree = ui.draw();
+  assert.equal(words(all(tree, cls('history-state'))[0]), 'You are not watching any wallets yetOpen a wallet and choose Watch.');
+  assert.equal(all(tree, cls('wallets-none')).length, 0);
+  ui.unmount();
+});
+
 test('the watchlist\'s lede names the tokens once the reader follows one, and goes back when none is left', async () => {
   const storage = memory(), tokens = followed(storage);
   let ui = page({view: 'watchlist', storage});
