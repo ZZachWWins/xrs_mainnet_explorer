@@ -622,7 +622,8 @@ test('the proxy filters the Testnet registry by name and names a timeout', async
   const response = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?q=xUSDC'), {
     fetchImpl: async () => new Response(JSON.stringify({success: true, data}), {headers: {'content-type': 'application/json'}})});
   const body = await response.json();
-  assert.deepEqual(body.data.map(row => row.token_id), ['copy', 'xeris_usdc']);
+  // Equal matches oldest first: the network's own token was made before its copy.
+  assert.deepEqual(body.data.map(row => row.token_id), ['xeris_usdc', 'copy']);
   const late = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?q=xUSDC'), {timeoutMs: 5,
     fetchImpl: (url, {signal}) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))});
   assert.equal(late.status, 502); assert.equal(late.headers.get('x-xeris-error'), 'timeout');

@@ -69,6 +69,14 @@ const newestFirst = (a, b) => {
   return a.token_id < b.token_id ? -1 : a.token_id > b.token_id ? 1 : 0;
 };
 const byId = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+// Oldest first, as the archive orders exact matches: a known block before an unknown one, the earlier block
+// first, and within one block the higher ID first.
+const oldestFirst = (a, b) => {
+  const left = a.created_slot, right = b.created_slot;
+  if ((left === undefined) !== (right === undefined)) return left === undefined ? 1 : -1;
+  if (left !== undefined && left !== right) return left.length !== right.length ? left.length - right.length : left < right ? -1 : 1;
+  return byId(b.token_id, a.token_id);
+};
 
 /**
  * The registry read once and checked once, for every selection made from it: the rows the routes
@@ -119,23 +127,24 @@ function foldedRows(registry) {
 // A row whose ID the routes cannot carry says so, so a page shows its ID written out and no link.
 const shown = row => ID.test(row.token_id) ? row : {...row, unlinked: true};
 
-// The tokens a name search finds, best first: the exact ID, then the symbol spelled the same way
-// once folded, then the name spelled the same way once folded, then symbols or names that start
-// with the text, then those that contain it; newest first within each. One more than the limit is
-// kept, so the answer can say more matched. Tokens whose IDs the routes cannot carry are found too.
+// The tokens a name search finds, best first: the exact ID, then tokens whose symbol or name is
+// spelled the same way once folded, oldest first (as the archive orders them on Mainnet), then
+// symbols or names that start with the text, then those that contain it, newest first. One more
+// than the limit is kept, so the answer can say more matched. Tokens whose IDs the routes cannot
+// carry are found too.
 function searchRows(registry, q) {
   const wanted = fold(q);
-  const tiers = [[], [], [], [], []];
+  const tiers = [[], [], [], []];
   for (const {row, symbol, name} of foldedRows(registry)) {
     if (row.token_id === q) { tiers[0].push(row); continue; }
     if (!wanted) continue;
-    if (symbol === wanted) tiers[1].push(row);
-    else if (name === wanted) tiers[2].push(row);
-    else if (symbol.startsWith(wanted) || name.startsWith(wanted)) tiers[3].push(row);
-    else if (symbol.includes(wanted) || name.includes(wanted)) tiers[4].push(row);
+    if (symbol === wanted || name === wanted) tiers[1].push(row);
+    else if (symbol.startsWith(wanted) || name.startsWith(wanted)) tiers[2].push(row);
+    else if (symbol.includes(wanted) || name.includes(wanted)) tiers[3].push(row);
   }
+  tiers[1].sort(oldestFirst);
   const found = [];
-  // The rows are already newest first, so each tier is too.
+  // The other tiers keep the registry's order, newest first.
   for (const tier of tiers) {
     if (found.length > SEARCH_LIMIT) break;
     found.push(...tier.slice(0, SEARCH_LIMIT + 1 - found.length));

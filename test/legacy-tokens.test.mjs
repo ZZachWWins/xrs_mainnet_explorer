@@ -79,7 +79,7 @@ test('a token whose ID no page could show as it is is left out and counted, neve
   const rows = [named('pepe a' + 'x'.repeat(300), 'PEPE', 'Pepe', 9), named('pepe \uD800', 'PEPE', 'Pepe', 8),
     named('pepe b', 'PEPE', 'Pepe', 7), named('pepe_real', 'PEPE', 'Pepe', 5), named('y '.repeat(128), 'PEPE', 'Pepe', 4)];
   const found = projectLegacyTokens(registry(rows), {q: 'pepe'});
-  assert.deepEqual(found.data.map(row => row.token_id), ['pepe b', 'pepe_real', 'y '.repeat(128)]);
+  assert.deepEqual(found.data.map(row => row.token_id), ['y '.repeat(128), 'pepe_real', 'pepe b']);
   assert.equal(found.invalid_count, 2); assert.equal(found.omitted_count, 4);
 });
 test('up to 25 tokens are answered from one read of the registry, each only by its exact ID', () => {
@@ -122,7 +122,7 @@ test('a registry body with an unclosed string is refused in linear time', async 
 
 // The Testnet name search: the proxy filters the registry it already reads.
 const named = (token_id, symbol, name, created_slot) => ({token_id, symbol, name, decimals: 9, created_slot});
-test('a name search answers the exact ID, then the same folded symbol, then starts, then contains, newest first in each', () => {
+test('a name search answers the exact ID, then the same folded symbol or name oldest first, then starts, then contains, newest first', () => {
   const rows = [
     named('pepe', 'FROG', 'Frog', 1),
     named('contains_old', 'XPEPEX', 'Other', 2), named('contains_new', 'ZZ', 'My pepe coin', 30),
@@ -132,11 +132,11 @@ test('a name search answers the exact ID, then the same folded symbol, then star
   ];
   const result = projectLegacyTokens(registry(rows), {q: 'pepe'});
   assert.deepEqual(result.data.map(row => row.token_id),
-    ['pepe', 'same_new', 'same_cyrillic', 'same_old', 'starts_name', 'starts_old', 'contains_new', 'contains_old']);
+    ['pepe', 'same_old', 'same_cyrillic', 'same_new', 'starts_name', 'starts_old', 'contains_new', 'contains_old']);
   assert.equal(result.coverage, 'name_search'); assert.equal(result.more, false); assert.equal(result.truncated, false);
   assert.equal(result.next_after, null); assert.equal(result.total, rows.length);
   // The ID itself is compared exactly, never folded.
-  assert.deepEqual(projectLegacyTokens(registry(rows), {q: 'PEPE'}).data.map(row => row.token_id).slice(0, 1), ['same_new']);
+  assert.deepEqual(projectLegacyTokens(registry(rows), {q: 'PEPE'}).data.map(row => row.token_id).slice(0, 1), ['same_old']);
 });
 test('a token whose name is exactly the text searched comes before longer names that start with it', () => {
   // Before, 'Wild Flux 12' was ranked with every newer 'Wild Flux 12…' and left out past 25 of them.
@@ -155,7 +155,8 @@ test('a name search answers at most 25 and says when more matched', () => {
   const rows = Array.from({length: 40}, (_, i) => named('copy_' + i, 'xUSDC', 'Copy', i));
   const result = projectLegacyTokens(registry([...rows, named('xeris_usdc', 'xUSDC', 'Xeris USD Coin', 0)]), {q: 'xUSDC'});
   assert.equal(result.data.length, 25); assert.equal(result.more, true); assert.equal(result.truncated, true);
-  assert.equal(result.data[0].token_id, 'copy_39');
+  // The token made first is not pushed off the page by 40 made after it.
+  assert.deepEqual(result.data.slice(0, 3).map(row => row.token_id), ['xeris_usdc', 'copy_0', 'copy_1']);
   // Exactly 25 is not more.
   assert.equal(projectLegacyTokens(registry(rows.slice(0, 25)), {q: 'xusdc'}).more, false);
   // Nothing matched.
@@ -204,4 +205,16 @@ test('a registry past the proxy limits is refused as too large, not as unreadabl
   const rows = '{"token_id":"a","decimals":0},'.repeat(100_001).slice(0, -1);
   assert.throws(() => projectLegacyTokens(`{"success":true,"data":[${rows}]}`), {code: 'TOO_LARGE'});
   assert.throws(() => projectLegacyTokens('{"success":false,"data":[]}'), error => error.code !== 'TOO_LARGE');
+});
+
+test('equal matches come oldest first, symbol and name together: a known block first, then the higher ID within a block', () => {
+  const rows = [named('by_name_new', 'NAMEX', 'pepe', 90), named('by_symbol_new', 'PEPE', 'Other', 80), named('by_name_old', 'NAMEY', 'Pepe', 3),
+    named('same_block_a', 'PEPE', 'A', 10), named('same_block_b', 'PEPE', 'B', 10), named('no_block', 'PEPE', 'Unknown'),
+    named('starts_new', 'PEPEX', 'S', 99), named('starts_old', 'PEPEY', 'S', 1)];
+  delete rows[5].created_slot;
+  assert.deepEqual(projectLegacyTokens(registry(rows), {q: 'pepe'}).data.map(row => row.token_id),
+    ['by_name_old', 'same_block_b', 'same_block_a', 'by_symbol_new', 'by_name_new', 'no_block', 'starts_new', 'starts_old']);
+  // Blocks are compared as numbers, not as text.
+  const wide = [named('late', 'PEPE', 'L', 100), named('early', 'PEPE', 'E', 99)];
+  assert.deepEqual(projectLegacyTokens(registry(wide), {q: 'PEPE'}).data.map(row => row.token_id), ['early', 'late']);
 });
