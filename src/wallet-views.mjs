@@ -655,6 +655,8 @@ async function eachAtMost(items, size, work) {
  * The one case left is a burn or a pool trade in blocks after the archive's tip, which it has not
  * counted yet: only there could live figures differ, and only for a list overstated by no more than
  * that one recent amount. The archive's next refresh counts it and sends the token to the live check.
+ * This holds only for a fresh answer from the archive: a kept copy (`coverage.stale`) may be days
+ * old, so walletTokenBalance() never lets one stand in for the live figures.
  */
 export function archiveFiguresCurrent(record) {
   const token = record?.token, activity = record?.activity ?? null;
@@ -684,7 +686,7 @@ function tokenSide(pool, tokenId) {
  *    or stopped).
  * The order of evidence keeps node reads few. The live holder list is first checked against the
  * archive record's own supply and the reserves of its first WALLET_POOL_READS listed pools; when
- * those copies are current (archiveFiguresCurrent()) and the sum adds up, the answer is given with
+ * those copies are a fresh archive answer and current (archiveFiguresCurrent()) and the sum adds up, the answer is given with
  * no further read. Otherwise the node is read for the supply now (one exact read) and the live
  * reserves of the same pools, and those decide: adds up, a balance; does not, the guard's sentence;
  * any of them missing, failed or a kept copy, undecided. The guard's sentence is never given on the
@@ -715,7 +717,7 @@ export async function walletTokenBalance({api, history, address, tokenId}) {
   };
   const pools = (Array.isArray(record.data.pools) ? record.data.pools : []).filter(pool => typeof pool?.pool_id === 'string').slice(0, WALLET_POOL_READS);
   // First the archive's own copies: when they are current and the sum adds up, no node read is needed.
-  if (archiveFiguresCurrent(record.data)) {
+  if (record.coverage?.stale !== true && archiveFiguresCurrent(record.data)) {
     const copied = pools.map(pool => tokenSide(pool, tokenId));
     if (!copied.includes(null) && holdersCheck(token.current_supply, balances, copied) === 'adds-up') return decided('adds-up');
   }

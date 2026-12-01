@@ -1260,3 +1260,18 @@ test('when every token of a page needs its live figures, the node still never ha
     assert.ok(ui.asked.most > 1 && ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
   } finally { ui.dispose(); ids.forEach(id => delete WORLD[id]); }
 });
+
+test('a kept copy of the token record, however its figures look, never stands in for the live figures', async () => {
+  // A visitor's browser kept the record when 1,000 existed; 300 were burned since, and the archive cannot be reached now.
+  const holders = {rows: [{address: WALLET, balance: '400'}, {address: OTHER, balance: '500'}], complete: true, total: 2, next: null};
+  const run = async coverage => {
+    const asked = {exact: 0};
+    const api = {holdersPage: async () => holders, token: async id => { asked.exact++; return {token_id: id, current_supply: '600'}; }, poolState: async () => null};
+    const record = {data: {token: {token_id: 'tok_x', current_supply: '1000', read_at_slot: 500}, pools: [], activity: {last_slot: 10}, pools_complete: true}, coverage};
+    const answer = await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'tok_x'});
+    return {state: answer.state, ...asked};
+  };
+  assert.deepEqual(await run({tip: {slot: 500}, stale: true, snapshot_age_ms: 3 * 86_400_000}), {state: 'guard', exact: 1});
+  // The same figures in a fresh answer from the archive decide alone.
+  assert.deepEqual(await run({tip: {slot: 500}}), {state: 'held', exact: 0});
+});
