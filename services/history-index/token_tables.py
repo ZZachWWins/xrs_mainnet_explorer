@@ -168,6 +168,24 @@ _SINGLE = {ord(key): value for key, value in RULES['single'].items()}
 _SEQUENCES = [tuple(pair) for pair in RULES['sequences']]
 
 
+# Characters that draw as nothing: Unicode's Default_Ignorable_Code_Point set (which
+# holds the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0 although they are letters)
+# and U+2800, the braille blank, a symbol that is not in that set. The site removes the
+# same characters before it shows chain text (shownText in src/verified-tokens.mjs).
+BLANK = re.compile('[­͏؜ᅟᅠ឴឵᠋-᠏​-‏‪-‮⁠-⁯'
+                   '⠀ㅤ︀-️﻿ﾠ￰-￸\U0001bca0-\U0001bca3\U0001d173-\U0001d17a'
+                   '\U000e0000-\U000e0fff]')
+
+
+def searchable(text):
+    """The comparison form of chain text as it is stored and searched: the characters that
+    draw as nothing are removed first (also after NFKC, which turns U+3164 into U+1160), so a
+    name or symbol made only of them folds to '' and can never be found as a blank."""
+    if type(text) is not str:
+        return ''
+    return fold(BLANK.sub('', unicodedata.normalize('NFKC', BLANK.sub('', text))))
+
+
 def fold(text):
     """The comparison form of a name or symbol, by the steps in token_fold.json."""
     if type(text) is not str:
@@ -1059,7 +1077,7 @@ def registry_fields(row):
             'mint_authority': text(row.get('mint_authority'), 128) or None,
             'mint_policy': text(row.get('mint_policy'), POLICY_MAX) or None,
             'created_slot': small(row.get('created_slot')),
-            'fold_symbol': fold(symbol), 'fold_name': fold(name), 'odd_id': 0 if TOKEN_ID.fullmatch(token_id) else 1,
+            'fold_symbol': searchable(symbol), 'fold_name': searchable(name), 'odd_id': 0 if TOKEN_ID.fullmatch(token_id) else 1,
             'rwa_hash': None if rwa is None else hashlib.sha256(canonical(rwa).encode()).hexdigest()}
 
 
@@ -1584,7 +1602,7 @@ def read_search(db, serving, wired, _ident, query, _tip, _before, page):
     q = search_text(query.get('q'))
     if q is None:
         raise ValueError('invalid search text')
-    folded, found, more = fold(q), {}, False
+    folded, found, more = searchable(q), {}, False
 
     def take(rows):
         nonlocal more

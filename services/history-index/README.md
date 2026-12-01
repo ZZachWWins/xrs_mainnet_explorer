@@ -163,6 +163,9 @@ metadata keys, so neither can clear the other.
 - `token_search`, an FTS5 trigram table over the folded ID, symbol and name, exists only
   where SQLite has the trigram tokenizer; elsewhere coverage says `search_mode: "prefix"`.
   `fold()` follows `token_fold.json`, the rule file the site's `src/token-fold.mjs` shares.
+  The stored and searched form is `searchable()`: the characters that draw as nothing
+  (Default_Ignorable_Code_Point and U+2800) are removed first, then `fold()` applies, so a
+  name or symbol made only of them folds to `''` and is never found as a blank.
   The search text `q` is checked by `search_text()`, which follows `token_search.json`, the
   one rule the site shares for text that may be searched as a token name. Both files are
   read by the tests; only `token_fold.json` is needed on the host.

@@ -1073,9 +1073,9 @@ class RouteTests(unittest.TestCase):
             for n, (token_id, symbol, name, created) in enumerate(rows):
                 cursor = db.execute('INSERT INTO token_registry(token_id,generation,name,symbol,decimals,created_slot,fold_symbol,'
                                     'fold_name,odd_id,read_at_slot,mint_authority) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-                                    (token_id, 1, name, symbol, 6, created, tokens.fold(symbol), tokens.fold(name), 0, 1, wallet(9)))
+                                    (token_id, 1, name, symbol, 6, created, tokens.searchable(symbol), tokens.searchable(name), 0, 1, wallet(9)))
                 if tokens.has_search(db):
-                    tokens.fts_write(db, cursor.lastrowid, (token_id.lower(), tokens.fold(symbol), tokens.fold(name)))
+                    tokens.fts_write(db, cursor.lastrowid, (token_id.lower(), tokens.searchable(symbol), tokens.searchable(name)))
 
     def answer(self, kind, ident=None, query=None):
         return tokens.route_answer(self.index, coverage(self.index), kind, ident, query or {}, None)
@@ -1097,6 +1097,28 @@ class RouteTests(unittest.TestCase):
         for bad in ('', 'a' * 65, 'a/b', 'a%b', '<x>'):
             with self.assertRaises(ValueError):
                 self.answer('tokens_search', query={'q': bad})
+
+    def test_a_name_or_symbol_that_draws_as_nothing_is_never_found_as_a_blank(self):
+        blanks = ('ㅤ', '⠀⠀⠀', 'ᅟᅠ', 'ﾠ', '​᠎', 'ㅤ ⠀')
+        for value in blanks:
+            fields = tokens.registry_fields({'token_id': 't_blank', 'name': value, 'symbol': value})
+            self.assertEqual((fields['fold_name'], fields['fold_symbol']), ('', ''), repr(value))
+            # The stored text itself is left as the node gave it; the site decides how to show it.
+            self.assertEqual(fields['symbol'], value)
+        # Padding around a real symbol is not part of it, so it is compared as the plain symbol.
+        self.assertEqual(tokens.registry_fields({'token_id': 't', 'symbol': 'ㅤPEPE⠀'})['fold_symbol'], 'pepe')
+        self.put([('t_blank%d' % n, value, value, n) for n, value in enumerate(blanks)]
+                 + [('t_pad', 'ㅤPEPE', 'Pepe⠀', 9), ('pepe1', 'PEPE', 'Pepe', 8)])
+        for q in ('ㅤ', 'ㅤㅤㅤ', 'ﾠ', 'ᅠ ᅠ', '$ㅤ'):
+            self.assertEqual(self.answer('tokens_search', query={'q': q})['data'], [], repr(q))
+        self.assertEqual([r['token_id'] for r in self.answer('tokens_search', query={'q': 'pepe'})['data']], ['t_pad', 'pepe1'])
+        self.assertEqual([r['token_id'] for r in self.answer('tokens_search', query={'q': 'ㅤpepe'})['data']],
+                         ['t_pad', 'pepe1'])
+        if tokens.has_search(self.index.db):
+            # The search table stays whole with rows whose folded text is empty.
+            self.index.db.execute("INSERT INTO token_search(token_search) VALUES('integrity-check')")
+            self.assertEqual({r['token_id'] for r in self.answer('tokens_search', query={'q': 'epe'})['data']},
+                             {'t_pad', 'pepe1'})
 
     def test_the_search_text_follows_the_one_shared_rule(self):
         rule = json.loads((ROOT / 'token_search.json').read_text('utf-8'))
