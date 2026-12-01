@@ -2830,6 +2830,15 @@ class LaunchPoolGateTests(LaunchPoolTests):
         self.block(tx(self.next_seed(), 41, call('mystery_program', 'run', {})))
         self.assertEqual(self.answer()['replay']['status'], 'running')
 
+    def test_a_program_once_sent_a_failed_swap_call_is_still_one_the_archive_does_not_know(self):
+        self.proven()
+        poke = tx(self.next_seed(), 41, call('mystery_program', 'swap_a_to_b', {'amount': 1, 'min_output': 0}))
+        self.outcomes[signature_of(poke)] = [False]
+        self.block(poke)
+        gate = self.block(tx(self.next_seed(), 41, call('mystery_program', 'run', {}),
+                             send('lp_' + self.launch_id, wallet(41), wallet(42), 5)))
+        self.assertIn((gate, 'program', 'confirmed', 0), self.gates())
+
     def test_wxrs_moved_to_the_launchpads_holder_holds_every_launch_pool(self):
         self.proven()
         gate = self.block(tx(self.next_seed(), 41, send('xrs_native', wallet(41), tokens.LAUNCH_HOLDER, 5)))

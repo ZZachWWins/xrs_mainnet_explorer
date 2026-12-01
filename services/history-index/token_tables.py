@@ -710,9 +710,13 @@ def add_gate(db, pool_id, slot, position, ix, signature, kind, outcome):
 
 
 def known_contract(db, contract_id):
-    """A contract this archive knows the kind of: a pool (replayed, listed or a launch's) or a launch."""
+    """A contract this archive knows the kind of: a pool (replayed, listed or a launch's) or a launch.
+
+    A pool_replay row alone is not enough: any call with a pool's method, failed ones included,
+    keeps a stopped 'no_deploy' row for its contract, whatever that contract is."""
     return (launch_of(contract_id) is not None
-            or db.execute('SELECT 1 FROM pool_replay WHERE pool_id=?', (contract_id,)).fetchone() is not None
+            or db.execute("SELECT 1 FROM pool_replay WHERE pool_id=? AND (proof IS NOT NULL OR NOT (status='stopped' "
+                          "AND stopped_reason IN ('no_deploy','not_proven')))", (contract_id,)).fetchone() is not None
             or db.execute('SELECT 1 FROM pool_registry WHERE pool_id=? LIMIT 1', (contract_id,)).fetchone() is not None
             or db.execute('SELECT 1 FROM launch WHERE contract_id=? LIMIT 1', (contract_id,)).fetchone() is not None)
 
