@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MAX_PRICE_SAMPLES, PRICE_HISTORY_PATH, PRICE_RANGES, createPriceHistory, priceAt, readPriceHistory, readPriceSample, usdMicrosAt,
-  loadPoolPriceHistory, poolPriceHistory, readPoolEvents} from '../src/price-history.mjs';
+  loadPoolPriceHistory, poolPriceHistory, readPoolEvents, poolDay} from '../src/price-history.mjs';
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0), DAY = 86_400_000;
 const T1 = Date.UTC(2026, 10, 24, 1, 19, 44), T2 = Date.UTC(2026, 11, 1), T3 = Date.UTC(2026, 11, 10);
@@ -232,8 +232,10 @@ test('the build publishes the module for pages to load when they need it, never 
   const build = read('build.py'), list = name => build.match(new RegExp(`^${name} = \\(([^)]*)\\)`, 'm'))[1];
   assert.match(list('PAGE_MODULES'), /'price-history\.mjs'/);
   assert.doesNotMatch(list('CORE_MODULES') + list('OPTIONAL_MODULES'), /price-history/);
-  // Its only import is the published money module, so a page can import it on its own.
-  assert.deepEqual([...read('src/price-history.mjs').matchAll(/^import .* from '([^']+)';$/gm)].map(match => match[1]), ['./money.mjs']);
+  // It imports only published modules (money, and the pool arithmetic, which imports nothing), so a page can import it on its own.
+  assert.deepEqual([...read('src/price-history.mjs').matchAll(/^import .* from '([^']+)';$/gm)].map(match => match[1]), ['./money.mjs', './token-value.mjs']);
+  assert.match(list('PAGE_MODULES'), /'token-value\.mjs'/);
+  assert.deepEqual([...read('src/token-value.mjs').matchAll(/^import /gm)], []);
   for (const name of ['bootstrap.mjs', 'experience.mjs', 'view-loaders.mjs']) assert.doesNotMatch(read('src/' + name), /price-history/);
 });
 
@@ -301,7 +303,7 @@ test('the chart runs to now only when the replay ends on the live reserves; othe
   const rows = events(['1000000', '1000000'], [['swap', 'a', '1000', '996'], ['liquidity_added', null, '500', '500'], ['swap', 'b', '200', '199']]);
   const options = {decimals: {a: 6, b: 6}, now: NOW};
   const matched = await loadPoolPriceHistory(archive(rows), POOL, {...options, live: live(rows)});
-  assert.deepEqual(matched.ending, {complete: true, throughSlot: 103, reason: 'live'});
+  assert.deepEqual(matched.ending, {complete: true, throughSlot: 103, reason: 'live', completeThroughSlot: null});
   assert.equal(matched.value.toMs, NOW);
   assert.equal(matched.value.fromMs, T1);
   assert.deepEqual(matched.value.samples.map(sample => sample.event), ['pool_created', 'swap', 'liquidity_added', 'swap']);
@@ -312,7 +314,7 @@ test('the chart runs to now only when the replay ends on the live reserves; othe
   // The node has moved on (a trade the archive has not replayed yet), or no live reserves were given, or they are an old copy.
   for (const reserves of [{...live(rows), reserve_b: live(rows).reserve_b + 1n}, null, {...live(rows), stale: true}, {reserve_a: 'x', reserve_b: '1'}]) {
     const behind = await loadPoolPriceHistory(archive(rows), POOL, {...options, live: reserves});
-    assert.deepEqual(behind.ending, {complete: false, throughSlot: 103, reason: 'behind'});
+    assert.deepEqual(behind.ending, {complete: false, throughSlot: 103, reason: 'behind', completeThroughSlot: null});
     assert.equal(behind.value.toMs, T1 + 3 * DAY);
     assert.equal(behind.points.length, 4);
   }
@@ -326,7 +328,7 @@ test('a replay that waits for an outcome or has stopped ends the chart at its la
   for (const [replay, reason] of [[{status: 'waiting', through_slot: 101, waiting_signature: sig(9), stopped_reason: null}, 'waiting'],
     [{status: 'stopped', through_slot: 101, waiting_signature: null, stopped_reason: 'unknown_method'}, 'stopped']]) {
     const result = await loadPoolPriceHistory(archive(rows, {replay}), POOL, {decimals: {a: 6, b: 6}, live: live(rows), now: NOW});
-    assert.deepEqual(result.ending, {complete: false, throughSlot: 101, reason});
+    assert.deepEqual(result.ending, {complete: false, throughSlot: 101, reason, completeThroughSlot: null});
     assert.equal(result.value.toMs, T1 + DAY);
   }
   // Nothing written yet: a waiting or running replay says nothing; a stopped one, or none at all, has no past prices.
@@ -471,7 +473,7 @@ test('an event with no block time is left out, and the step across it is drawn a
   const late = events(['1000000', '1000000'], [['swap', 'a', '1000', '996']]);
   late[1].block_time_ms = null;
   const ended = await loadPoolPriceHistory(archive(late), POOL, {decimals: {a: 6, b: 6}, live: live(late), now: NOW});
-  assert.deepEqual(ended.ending, {complete: false, throughSlot: 100, reason: 'behind'});
+  assert.deepEqual(ended.ending, {complete: false, throughSlot: 100, reason: 'behind', completeThroughSlot: null});
 });
 
 test('ranges cut one read: the price in force when the range begins comes first, and an ended chart older than the range is empty', async () => {
@@ -545,14 +547,14 @@ test('a chart that starts after the pool\'s creation says from which block, for 
   const options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
   const cut = await loadPoolPriceHistory(archive(rows), POOL, options);
   assert.equal(cut.olderLeftOut, true);
-  assert.deepEqual(cut.start, {complete: false, fromSlot: rows.at(-500).slot});
+  assert.deepEqual(cut.start, {complete: false, fromSlot: rows.at(-500).slot, fromKind: 'swap'});
   assert.equal(cut.value.samples[0].slot, cut.start.fromSlot);
   assert.ok(Object.isFrozen(cut.start));
   // The 500 newest events span about 3.5 days, up to now: a 7-day range reaches back past them, too.
   assert.equal((await loadPoolPriceHistory(archive(rows), POOL, {...options, range: '7d'})).start.complete, false);
   // A whole history starts at the pool's creation.
   const whole = await loadPoolPriceHistory(archive(rows), POOL, {...options, maxPages: 2});
-  assert.deepEqual(whole.start, {complete: true, fromSlot: 100});
+  assert.deepEqual(whole.start, {complete: true, fromSlot: 100, fromKind: 'pool_created'});
   // A range that the events read cover in full needs no words, even when older ones were left out.
   const recent = events(['10000000000', '10000000000'], steps, {from: NOW - 700 * 3_600_000, every: 3_600_000});
   const week = await loadPoolPriceHistory(archive(recent), POOL, {...options, live: live(recent), range: '7d'});
@@ -611,4 +613,156 @@ test('a confirmed swap of nothing is a step with no change, drawn like any other
     const bent = structuredClone(rows); bent.at(-1)[key] = value;
     assert.equal(await readPoolEvents(archive(bent), POOL), null, key);
   }
+});
+
+// ---- The last 24 hours, and launch pools proven from the node's figures ----
+const TIP = 5000;
+/** A first prices page with the last 24 hours, as the archive gives it at level 2. */
+function dayArchive(rows, {replay = {status: 'running', through_slot: TIP, waiting_signature: null, stopped_reason: null}, recent = {}, complete = TIP,
+  stale = false, snapshot = TIP} = {}) {
+  const base = {since_slot: 4000, through_slot: TIP, through_ms: NOW - 9000, swaps: 412, unknown: 0,
+    open: {slot: 3990, reserve_a: '1000', reserve_b: '500'}};
+  return {asked: [], tokenRoutesAvailable: async () => true,
+    async poolPrices(pool, cursor = null) {
+      this.asked.push([pool, cursor]);
+      return {data: [...rows].reverse(), next: null, coverage: {tip: {slot: TIP}, ...(stale ? {stale: true} : {})}, snapshot_tip: {slot: snapshot, hash: 'b'.repeat(64)},
+        replay, complete_through_slot: complete, recent: recent === null ? null : {...base, ...recent}};
+    }};
+}
+// Reserves now: the quote side (b) went from 500 to 595 against an unchanged token side: up 19%.
+const LIVE_UP = {reserve_a: '1000', reserve_b: '595', fee_bps: 30, is_active: true};
+const dayOf = async (client, options = {}) => poolDay(await readPoolEvents(client, POOL), {live: LIVE_UP, base: 'a', now: NOW, ...options});
+
+test('the last 24 hours: the trade count and the change in the pool, each only when every gate holds', async () => {
+  const rows = events(['1000', '500'], [['swap', 'b', '95', '0']]);
+  const good = await dayOf(dayArchive(rows));
+  assert.deepEqual(good.trades, {count: 412, more: false});
+  assert.deepEqual(good.change, {direction: 'up', percent: 19n, less: false, more: false});
+  assert.ok(Object.isFrozen(good));
+  // Each gate of the count, one at a time: nothing at all is said.
+  for (const [name, client, options] of [
+    ['no recent', dayArchive(rows, {recent: null})],
+    ['an outcome not known', dayArchive(rows, {recent: {unknown: 1}})],
+    ['a kept copy', dayArchive(rows, {stale: true})],
+    ['through is not the answer\'s tip', dayArchive(rows, {recent: {through_slot: TIP - 1}})],
+    ['the tip\'s time 300,001 ms ahead of the clock', dayArchive(rows, {recent: {through_ms: NOW + 300_001}})],
+    ['the tip\'s time 300,001 ms behind the clock', dayArchive(rows, {recent: {through_ms: NOW - 300_001}})],
+  ]) assert.deepEqual(await dayOf(client, options), {trades: null, change: null}, name);
+  // Exactly 300,000 ms off is still the last 24 hours.
+  assert.equal((await dayOf(dayArchive(rows, {recent: {through_ms: NOW - 300_000}}))).trades.count, 412);
+  // Each gate of the change alone: the count stays.
+  for (const [name, client, options] of [
+    ['a replay that waits', dayArchive(rows, {replay: {status: 'waiting', through_slot: 4900, waiting_signature: null, stopped_reason: null}})],
+    ['a replay stopped (a launch pool not proven)', dayArchive([], {replay: {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'no_deploy'}, complete: null})],
+    ['calls not yet replayed', dayArchive(rows, {complete: TIP - 1})],
+    ['no start price', dayArchive(rows, {recent: {open: null}})],
+    ['live reserves a kept copy', dayArchive(rows), {live: {...LIVE_UP, stale: true}}],
+    ['no live reserves', dayArchive(rows), {live: null}],
+    ['a live reserve of 0', dayArchive(rows), {live: {...LIVE_UP, reserve_a: '0'}}],
+  ]) {
+    const day = await dayOf(client, options);
+    assert.deepEqual(day.trades, {count: 412, more: false}, name);
+    assert.equal(day.change, null, name);
+  }
+  // A pool whose newest event is behind the live reserves still gets the change: it is measured against the node now.
+  assert.equal((await dayOf(dayArchive(events(['1000', '500'], [])))).change.percent, 19n);
+  // The other side priced: the token is b, quoted in a. 500 b for 1000 a, then 500 b for 1000 a × 500/595.
+  const other = await dayOf(dayArchive(rows), {base: 'b'});
+  assert.deepEqual([other.change.direction, other.change.percent], ['down', 15n]);
+  // Past the archive's cap; no trade and no change says only that there was no trade.
+  assert.deepEqual((await dayOf(dayArchive(rows, {recent: {swaps: 10_001}}))).trades, {count: 10_000, more: true});
+  const quiet = await dayOf(dayArchive(rows, {recent: {swaps: 0}}), {live: {...LIVE_UP, reserve_b: '500'}});
+  assert.deepEqual(quiet, {trades: {count: 0, more: false}, change: null});
+  // Trades with the price back where it was: "No change".
+  assert.equal((await dayOf(dayArchive(rows), {live: {...LIVE_UP, reserve_b: '500'}})).change.direction, 'none');
+  // Anything that is not a read is nothing.
+  for (const read of [null, {}, {recent: 'x'}]) assert.deepEqual(poolDay(read, {live: LIVE_UP, now: NOW}), {trades: null, change: null});
+  assert.deepEqual(poolDay(await readPoolEvents(dayArchive(rows), POOL), {live: LIVE_UP, base: 'c', now: NOW}), {trades: null, change: null});
+});
+
+test('the chart and the last 24 hours of one pool share one read', async () => {
+  const rows = events(['1000', '500'], [['swap', 'b', '95', '0']]);
+  const client = dayArchive(rows);
+  const store = createPriceHistory({historyClient: client, now: () => NOW});
+  const [chart, day] = await Promise.all([store.pool(POOL, {decimals: {a: 0, b: 0}, live: LIVE_UP}), store.day(POOL, {live: LIVE_UP, base: 'a'})]);
+  assert.equal(chart.status, 'ready');
+  assert.equal(day.trades.count, 412);
+  assert.equal((await store.day(POOL, {live: LIVE_UP})).change.percent, 19n);
+  assert.equal(client.asked.length, 1);
+  assert.equal(await store.day('bad id'), null);
+  assert.equal(await createPriceHistory({now: () => NOW}).day(POOL), null);
+});
+
+test('a read keeps what its first page says about the pool: the last 24 hours, how far it is complete, and its own tip', async () => {
+  const rows = events(['1000', '500'], [['swap', 'b', '95', '0']]);
+  const read = await readPoolEvents(dayArchive(rows, {complete: 4990, snapshot: 4995, recent: {through_slot: 4995}}), POOL);
+  assert.deepEqual([read.completeThroughSlot, read.snapshotSlot, read.stale, read.recent.swaps], [4990, 4995, false, 412]);
+  const result = poolPriceHistory(read, {decimals: {a: 0, b: 0}, live: LIVE_UP, now: NOW});
+  assert.equal(result.ending.completeThroughSlot, 4990);
+  assert.equal(result.launch, null);
+  // An archive before these fields: none of them, and the chart as before.
+  const older = await readPoolEvents(archive(rows), POOL);
+  assert.deepEqual([older.recent, older.completeThroughSlot], [null, null]);
+  assert.equal(poolPriceHistory(older, {decimals: {a: 0, b: 0}, live: live(rows), now: NOW}).ending.completeThroughSlot, null);
+});
+
+/** Events of a launch pool proven from after its creation: its earliest exact figures, then trades. */
+function laterEvents() {
+  const rows = events(['1000', '500'], [['swap', 'b', '10', '19'], ['swap', 'a', '30', '15']]).slice(1);
+  rows[0] = {...rows[0], kind: 'first_known', amount_in: null, side: null, signature: null};
+  return rows;
+}
+const START = {from: 'later', from_slot: 101, checked_through_slot: 4900, launch_id: 'demo_launch'};
+
+test('a launch pool proven from after its creation starts at its earliest exact figures and never claims its whole life', async () => {
+  const rows = laterEvents();
+  const replay = {status: 'running', through_slot: 102, waiting_signature: null, stopped_reason: null, start: START, waiting_for: null};
+  for (const range of ['all', '90d']) {
+    const result = await loadPoolPriceHistory(archive(rows, {replay}), POOL, {decimals: {a: 0, b: 0}, live: live(rows), now: NOW, range});
+    assert.equal(result.status, 'ready', range);
+    assert.deepEqual(result.start, {complete: false, fromSlot: 101, fromKind: 'first_known'}, range);
+    assert.equal(result.points[0].sample.event, 'first_known', range);
+    assert.equal(result.points[0].sample.signature, null, range);
+    assert.deepEqual(result.launch, {from: 'later', fromSlot: 101, checkedThroughSlot: 4900, launchId: 'demo_launch'}, range);
+  }
+  // A range that starts after the earliest figures reaches back to nothing older: nothing to say.
+  const week = await loadPoolPriceHistory(archive(rows, {replay}), POOL, {decimals: {a: 0, b: 0}, live: live(rows), now: T1 + 9 * DAY, range: '7d'});
+  assert.equal(week.start.complete, true);
+  // Proven from its creation: the whole life, and the creation row has no transaction.
+  const created = events(['1000', '500'], [['swap', 'b', '10', '19']]);
+  created[0] = {...created[0], signature: null};
+  const whole = await loadPoolPriceHistory(archive(created, {replay: {...replay, start: {...START, from: 'creation', from_slot: 100}}}), POOL,
+    {decimals: {a: 0, b: 0}, live: live(created), now: NOW});
+  assert.deepEqual([whole.start.complete, whole.launch.from], [true, 'creation']);
+  // The earliest figures are the oldest event: one that is not, one with a transaction, or one with older pages after it is refused.
+  const notOldest = [...rows]; notOldest[1] = {...notOldest[1], kind: 'first_known', signature: null, amount_in: null, side: null};
+  assert.equal(await readPoolEvents(archive(notOldest, {replay}), POOL), null);
+  const signed = [...rows]; signed[0] = {...signed[0], signature: sig(3)};
+  assert.equal(await readPoolEvents(archive(signed, {replay}), POOL), null);
+  assert.equal((await readPoolEvents(archive(rows, {replay, size: 1}), POOL, {maxPages: 1})).events[0].kind, 'swap');
+  const paged = archive(rows, {replay, size: 1});
+  assert.equal((await readPoolEvents(paged, POOL, {maxPages: 4})).events[0].kind, 'first_known');
+});
+
+test('a launch pool waiting for the node\'s figures ends at its last checked trade and says why; one still being checked shows nothing of its past', async () => {
+  const rows = laterEvents();
+  const waiting = {status: 'waiting', through_slot: 102, waiting_signature: null, stopped_reason: null, start: START, waiting_for: 'check'};
+  const result = await loadPoolPriceHistory(archive(rows, {replay: waiting}), POOL, {decimals: {a: 0, b: 0}, live: live(rows), now: NOW});
+  assert.deepEqual([result.ending.complete, result.ending.reason, result.ending.throughSlot], [false, 'check', 102]);
+  // Waiting for an outcome keeps its own reason.
+  const outcome = await loadPoolPriceHistory(archive(rows, {replay: {...waiting, waiting_for: 'outcome'}}), POOL, {decimals: {a: 0, b: 0}, live: live(rows), now: NOW});
+  assert.equal(outcome.ending.reason, 'waiting');
+  // Not proven yet: "being checked", never "not available", and nothing drawn even if events came with it.
+  const checking = {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'not_proven', start: null, waiting_for: null};
+  for (const data of [[], rows]) {
+    const answer = await loadPoolPriceHistory(archive(data, {replay: checking}), POOL, {decimals: {a: 0, b: 0}, now: NOW});
+    assert.deepEqual(answer, {status: 'checking'});
+  }
+  // A pool that cannot be proven keeps today's answer.
+  for (const reason of ['no_deploy', 'node_disagrees'])
+    assert.deepEqual(await loadPoolPriceHistory(archive([], {replay: {...checking, stopped_reason: reason}}), POOL, {decimals: {a: 0, b: 0}, now: NOW}),
+      {status: 'not-replayable'}, reason);
+  // A replay of the wrong shape is no answer.
+  for (const bad of [{...waiting, waiting_for: 'node'}, {...waiting, start: {...START, from: 'middle'}}, {...waiting, start: {...START, launch_id: 'a b'}}])
+    assert.equal(await readPoolEvents(archive(rows, {replay: bad}), POOL), null);
 });

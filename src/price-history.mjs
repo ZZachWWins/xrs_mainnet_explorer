@@ -13,11 +13,16 @@
 //   loadPoolPriceHistory(historyClient, poolId, {live, decimals: {a, b}, base, range, now, createdSlot, maxPages})
 //
 // (or createPriceHistory({historyClient}).pool(poolId, options), which keeps one read per
-// pool for a minute, so changing the range asks nothing again). It resolves to
+// pool for a minute, so changing the range asks nothing again; .day(poolId, {live, base}) gives the
+// pool's last 24 hours, poolDay(), from that same read). It resolves to
 //   null                          no chart and no sentence: the archive has no token routes
 //                                 (tokenRoutesAvailable() false: nothing is asked), is not
 //                                 ready, not deployed, answers null or a wrong shape, or
 //                                 answers only with a page kept from an earlier visit;
+//   {status: 'checking'}          the archive is still checking this pool's past against the node's own
+//                                 figures (a launch pool, stopped_reason 'not_proven'): "Past prices and
+//                                 trades for this pool are being checked against the node's figures. They
+//                                 are shown here only if they match exactly.";
 //   {status: 'not-replayable'}    the archive is ready and knows no replay of this pool (a
 //                                 pool made without a contract deploy on the wire, as Testnet's
 //                                 graduations are, or one stopped before its first event):
@@ -38,8 +43,12 @@
 // replay is running and its last reserves equal `live` (the node's reserves now, as poolState()
 // gives them, not stale); then the chart runs to now. Otherwise the chart ends at its last event
 // and the page says "Prices up to block N." with N = throughSlot; reason is 'waiting' (an
-// instruction's outcome is not known yet), 'stopped' (a method the replay cannot follow, such as
-// remove_liquidity) or 'behind' (running, but not on the live reserves, or no live reserves given).
+// instruction's outcome is not known yet), 'check' (a launch pool waiting until the node's own figures
+// confirm its newer trades), 'stopped' (a method the replay cannot follow, such as remove_liquidity) or
+// 'behind' (running, but not on the live reserves, or no live reserves given). `ending.completeThroughSlot`
+// is the archive's complete_through_slot (every trade up to that block is in the history), or null.
+// `launch` is {from: 'creation'|'later', fromSlot, checkedThroughSlot, launchId} for a launch pool whose
+// history was proven from the node's figures, else null.
 // An event without a block time cannot be placed in time: it is left out and the next drawn
 // sample carries gapBefore, so the step across that stretch is drawn as unknown.
 //
@@ -47,13 +56,15 @@
 // when the chart opens); a page that asks for more on purpose may read up to POOL_PAGES (4 × 500
 // = 2,000 events, as many samples as the XRS chart draws), one after the other, whatever the
 // pool's age. Events older than those are left out (olderLeftOut: true) and the chart starts at
-// the oldest one read. `start` = {complete, fromSlot} says whether the range shown begins where
-// the pool's own history does: complete is false when older events were left out and the range
-// reaches back past the oldest one read; the page then writes "Prices from block N on." with
+// the oldest one read. `start` = {complete, fromSlot, fromKind} says whether the range shown begins where
+// the pool's own history does: complete is false when the range reaches back past the oldest event read
+// and that event is not the pool's creation (older events were left out, or the history starts at its
+// earliest exact figures, kind 'first_known'); the page then writes "Prices from block N on." with
 // N = fromSlot (the oldest event read), so neither "All" nor the source line claims the pool's
 // whole life.
 // The XRS / xUSDC pool keeps the seed and the recorder (load(range) below) in every stage.
 import {usdMicrosFromRaw} from './money.mjs';
+import {priceChange} from './token-value.mjs';
 
 // The function is asked at its own address, like the rates and history functions.
 export const PRICE_HISTORY_PATH = '/.netlify/functions/market-history';
@@ -69,6 +80,10 @@ const HASH = /^[a-f0-9]{64}$/, SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
 // Nothing on this chain is older than 2026; a time before 2020 or past 2100 is not a time.
 const EARLIEST_MS = Date.UTC(2020, 0, 1), LATEST_MS = Date.UTC(2100, 0, 1);
 const KINDS = ['change', 'heartbeat'], SOURCES = ['seed', 'recorded'], EVENTS = ['pool_created', 'liquidity_added', 'swap'];
+// An archive pool event may also be the earliest exact figures of a launch pool proven from after its creation.
+const POOL_EVENTS = [...EVENTS, 'first_known'];
+// The kinds that can only be a pool's oldest event.
+const OLDEST = ['pool_created', 'first_known'];
 const SAMPLE_KEYS = ['time_ms', 'kind', 'source', 'slot', 'block_hash', 'signature', 'event', 'price_numerator', 'price_denominator',
   'reserve_a', 'reserve_b', 'total_lp_shares', 'fee_bps', 'circulating_raw', 'market_cap_quote_raw', 'gap_before'];
 const DOCUMENT_KEYS = ['chain_id', 'pool_id', 'range', 'from_ms', 'to_ms', 'recording_since_ms', 'seeded_through_ms', 'recorded',
@@ -181,13 +196,15 @@ function rawOf(value) {
 function poolEvent(row, older) {
   const reserveA = row?.reserve_a, reserveB = row?.reserve_b;
   if (row === null || typeof row !== 'object' || Array.isArray(row) || !count(row.slot) || !count(row.position) || !count(row.ix) ||
-      !EVENTS.includes(row.kind) || !positive(reserveA) || !positive(reserveB) ||
+      !POOL_EVENTS.includes(row.kind) || !positive(reserveA) || !positive(reserveB) ||
       !nullOr(row.signature ?? null, text => typeof text === 'string' && SIGNATURE.test(text)) ||
       !nullOr(row.block_time_ms ?? null, time) || !nullOr(row.total_lp_shares ?? null, text => typeof text === 'string' && BIG_DIGITS.test(text)))
     throw new Error('Invalid pool event');
   const a = BigInt(reserveA), b = BigInt(reserveB);
-  // A pool is created once, before anything else happens to it.
-  if (row.kind === 'pool_created' && older !== null) throw new Error('Pool events out of order');
+  // A pool is created once, before anything else happens to it; its earliest exact figures are likewise its oldest event,
+  // and they name no transaction.
+  if (OLDEST.includes(row.kind) && older !== null) throw new Error('Pool events out of order');
+  if (row.kind === 'first_known' && (row.signature ?? null) !== null) throw new Error('Invalid pool event');
   if (older && row.kind === 'swap') {
     const given = SIDE.get(row.side), paid = rawOf(row.amount_in);
     if (!given || paid === null) throw new Error('Invalid pool swap');
@@ -201,13 +218,29 @@ function poolEvent(row, older) {
   return {slot: row.slot, position: row.position, ix: row.ix, kind: row.kind, a, b, reserveA, reserveB,
     signature: row.signature ?? null, timeMs: row.block_time_ms ?? null, totalLpShares: row.total_lp_shares ?? null};
 }
+/**
+ * The replay's state from an archive answer: {status, throughSlot, stoppedReason, waitingFor, start}; start is
+ * {from, fromSlot, checkedThroughSlot, launchId} for a launch pool proven from the node's figures, else null.
+ * Undefined when it is not well formed.
+ */
+function replayOf(value) {
+  if (typeof value !== 'object' || !REPLAY_STATUSES.includes(value.status) || !nullOr(value.through_slot ?? null, count)) return undefined;
+  const start = value.start ?? null, waitingFor = value.waiting_for ?? null, stoppedReason = value.stopped_reason ?? null;
+  if (start !== null && (typeof start !== 'object' || !['creation', 'later'].includes(start.from) || !count(start.from_slot) ||
+      !count(start.checked_through_slot) || typeof start.launch_id !== 'string' || !POOL_ID_TEXT.test(start.launch_id))) return undefined;
+  if (![null, 'outcome', 'check'].includes(waitingFor) || !nullOr(stoppedReason, text => typeof text === 'string')) return undefined;
+  return {status: value.status, throughSlot: value.through_slot ?? null, stoppedReason, waitingFor,
+    start: start && Object.freeze({from: start.from, fromSlot: start.from_slot, checkedThroughSlot: start.checked_through_slot, launchId: start.launch_id})};
+}
 /** The pages a read may take: maxPages within 1..POOL_PAGES, or the default one. */
 const poolPages = maxPages => Number.isSafeInteger(maxPages) ? Math.min(POOL_PAGES, Math.max(1, maxPages)) : POOL_PAGES_DEFAULT;
 const before = (x, y) => x.slot < y.slot || x.slot === y.slot && (x.position < y.position || x.position === y.position && x.ix < y.ix);
 
 /**
  * Up to maxPages pages of one pool's archive events: {replay, events (oldest first, checked),
- * olderLeftOut, pagesRead, tipSlot (the archive's tip when the first page was read, or null)}, or null when the archive does not answer the first page with
+ * olderLeftOut, pagesRead, tipSlot (the archive's tip when the first page was read, or null), and from the
+ * first page: recent (the last 24 hours, or null), completeThroughSlot, snapshotSlot (the answer's own tip),
+ * stale}, or null when the archive does not answer the first page with
  * rows that pass every check. A later page that does not answer, or does not continue the
  * one before it, ends the read: what was read stands, and older events are left out.
  */
@@ -217,7 +250,7 @@ export async function readPoolEvents(historyClient, poolId, {maxPages = POOL_PAG
     if (typeof historyClient.tokenRoutesAvailable === 'function' && await historyClient.tokenRoutesAvailable() !== true) return null;
     const pages = poolPages(maxPages);
     const rows = [];
-    let replay = null, cursor = null, pagesRead = 0, olderLeftOut = false, tipSlot = null;
+    let replay = null, cursor = null, pagesRead = 0, olderLeftOut = false, tipSlot = null, first = null;
     while (true) {
       const answer = await historyClient.poolPrices(poolId, cursor);
       // A page kept from an earlier visit (coverage.stale) is not a chart of the pool now: as if the archive had not answered.
@@ -235,9 +268,12 @@ export async function readPoolEvents(historyClient, poolId, {maxPages = POOL_PAG
         const value = answer.replay ?? null;
         if (value !== null && (typeof value !== 'object' || !REPLAY_STATUSES.includes(value.status) || !nullOr(value.through_slot ?? null, count)))
           return null;
-        replay = value === null ? null : {status: value.status, throughSlot: value.through_slot ?? null};
-        const tip = answer.coverage?.tip?.slot;
+        replay = value === null ? null : replayOf(value);
+        if (replay === undefined) return null;
+        const tip = answer.coverage?.tip?.slot, snapshot = answer.snapshot_tip?.slot ?? tip;
         tipSlot = count(tip) ? tip : null;
+        first = {recent: answer.recent ?? null, completeThroughSlot: count(answer.complete_through_slot) ? answer.complete_through_slot : null,
+          snapshotSlot: count(snapshot) ? snapshot : null, stale: answer.coverage?.stale === true};
       }
       rows.push(...page); pagesRead++; cursor = answer.next;
       if (cursor === null) break;
@@ -246,9 +282,9 @@ export async function readPoolEvents(historyClient, poolId, {maxPages = POOL_PAG
     rows.reverse();
     const events = [];
     for (const row of rows) events.push(poolEvent(row, events.at(-1) ?? null));
-    // The pool's creation is the oldest event of its whole life: nothing can be older.
-    if (cursor !== null && events[0]?.kind === 'pool_created') return null;
-    return {replay, events, olderLeftOut, pagesRead, tipSlot};
+    // The pool's creation, or its earliest exact figures, is the oldest event of its served life: nothing can be older.
+    if (cursor !== null && OLDEST.includes(events[0]?.kind)) return null;
+    return {replay, events, olderLeftOut, pagesRead, tipSlot, ...first};
   } catch { return null; }
 }
 
@@ -274,6 +310,8 @@ export function poolPriceHistory(read, {live = null, decimals = null, base = 'a'
     // has already read: nothing can be drawn, ever. A replay still running or waiting may write its first
     // event later, and a pool made past the archive's tip (or in a block not known) has no replay yet only
     // because the archive has not reached it: nothing is said yet.
+    // A launch pool still being checked against the node's own figures: nothing of its past is drawn until it matches.
+    if (replay?.status === 'stopped' && replay.stoppedReason === 'not_proven') return Object.freeze({status: 'checking'});
     if (!events.length) {
       const reached = count(createdSlot) && count(read.tipSlot) && read.tipSlot >= createdSlot;
       return replay?.status === 'stopped' || replay === null && reached ? Object.freeze({status: 'not-replayable'}) : null;
@@ -299,7 +337,8 @@ export function poolPriceHistory(read, {live = null, decimals = null, base = 'a'
     const onLive = replay.status === 'running' && live?.stale !== true && liveA !== null && liveB !== null &&
       last.slot === newest.slot && newest.timeMs !== null && newest.a === liveA && newest.b === liveB;
     const ending = Object.freeze({complete: onLive, throughSlot: last.slot,
-      reason: onLive ? 'live' : replay.status === 'running' ? 'behind' : replay.status});
+      reason: onLive ? 'live' : replay.status === 'running' ? 'behind' : replay.status === 'waiting' && replay.waitingFor === 'check' ? 'check' : replay.status,
+      completeThroughSlot: count(read.completeThroughSlot) ? read.completeThroughSlot : null});
     // The chart runs to now when it ends on the live reserves, else it ends at its last event.
     const toMs = onLive ? Math.max(now, last.timeMs) : last.timeMs;
     const span = RANGE_MS[range];
@@ -313,14 +352,49 @@ export function poolPriceHistory(read, {live = null, decimals = null, base = 'a'
       if (fromMs > toMs) fromMs = toMs;
     }
     const olderLeftOut = read.olderLeftOut === true;
-    const start = Object.freeze({complete: !(olderLeftOut && reachesBack), fromSlot: samples[0].slot});
+    // Only a history that starts at the pool's creation reaches back to its beginning.
+    const fromCreation = !olderLeftOut && events[0].kind === 'pool_created';
+    const start = Object.freeze({complete: !(reachesBack && !fromCreation), fromSlot: samples[0].slot, fromKind: events[0].kind});
     const value = Object.freeze({range, fromMs, toMs, recordingSinceMs: null, seededThroughMs: null, recordedIncluded: false, thinned: false,
       samples: Object.freeze(shown)});
     const points = Object.freeze(shown.map(sample => { const {n, d} = priceOf(sample);
       return Object.freeze({x: Math.max(sample.timeMs, fromMs), y: ratioNumber(n, d), sample}); }));
     return Object.freeze({status: 'ready', value, points, ending, start, priceOf, base, decimals: Object.freeze({a: decimalsA, b: decimalsB}),
-      olderLeftOut, pagesRead: read.pagesRead});
+      olderLeftOut, pagesRead: read.pagesRead, launch: replay.start ?? null});
   } catch { return null; }
+}
+
+/** How far the archive's tip may be from the reader's clock for the last 24 hours to be called that. */
+export const DAY_SKEW_MS = 300_000;
+/** The most trades the archive counts in a day; one more is "more than" this. */
+export const DAY_TRADES_CAP = 10_000;
+/**
+ * The pool's last 24 hours from a readPoolEvents() result (its first prices page): {trades, change}, each null
+ * when it cannot be said. Pure.
+ * - trades {count, more}: the archive's count of trades that went through in the 24 hours up to its tip
+ *   (more: past DAY_TRADES_CAP, count is then the cap). Said only when the archive counted every call in the window
+ *   (no outcome unknown), the answer is not a kept copy, it is as of the answer's own tip, and that tip's block time is
+ *   within DAY_SKEW_MS of `now`. A pool that cannot be replayed still gets it: the count comes from kept calls.
+ * - change: priceChange() from the reserves just before the window (recent.open) to the node's live reserves now
+ *   (`live`, the pool's state as poolState() gives it), seen from the `base` side ('a' or 'b'). Only with trades said,
+ *   a replay running and complete up to the window's end, a start price known, and live reserves that are the node's
+ *   answer now and above 0. With no trade and no change, only the trades line is said.
+ */
+export function poolDay(read, {live = null, base = 'a', now = Date.now()} = {}) {
+  const nothing = Object.freeze({trades: null, change: null});
+  try {
+    const recent = read?.recent;
+    if (!recent || typeof recent !== 'object' || !['a', 'b'].includes(base) || !Number.isSafeInteger(now)) return nothing;
+    if (recent.unknown !== 0 || read.stale === true || !count(recent.through_slot) || recent.through_slot !== read.snapshotSlot ||
+        !count(recent.through_ms) || Math.abs(now - recent.through_ms) > DAY_SKEW_MS || !count(recent.swaps)) return nothing;
+    const trades = Object.freeze(recent.swaps > DAY_TRADES_CAP ? {count: DAY_TRADES_CAP, more: true} : {count: recent.swaps, more: false});
+    const open = recent.open, liveA = rawOf(live?.reserve_a ?? live?.reserveA), liveB = rawOf(live?.reserve_b ?? live?.reserveB);
+    if (read.replay?.status !== 'running' || read.completeThroughSlot !== recent.through_slot || !open || live?.stale === true ||
+        !liveA || !liveB) return Object.freeze({trades, change: null});
+    const [t0, q0, t1, q1] = base === 'a' ? [open.reserve_a, open.reserve_b, liveA, liveB] : [open.reserve_b, open.reserve_a, liveB, liveA];
+    const change = priceChange({q0, t0, q1, t1});
+    return Object.freeze({trades, change: change && !(change.direction === 'none' && trades.count === 0 && !trades.more) ? change : null});
+  } catch { return nothing; }
 }
 
 /** One pool's price chart and its ending from the archive: readPoolEvents() then poolPriceHistory(). Never rejects. */
@@ -427,24 +501,35 @@ export function createPriceHistory({fetchImpl = globalThis.fetch, now = Date.now
     } catch { return null; }
   }
   const poolReads = new Map(), POOL_KEPT = 8;
+  // One pool's read under the pages it was asked for, shared by every caller for a minute.
+  function eventsOf(poolId, pages) {
+    const key = poolId + '|' + pages;
+    let entry = poolReads.get(key);
+    if (!entry || !(entry.pending || fresh(entry))) {
+      entry = {at: now(), pending: true};
+      entry.read = readPoolEvents(historyClient, poolId, {maxPages: pages}).then(read => {
+        entry.pending = false; entry.at = now();
+        // Only an answer is kept; a pool the archive could not answer is asked again next time.
+        if (read === null && poolReads.get(key) === entry) poolReads.delete(key);
+        return read;
+      });
+      poolReads.delete(key); poolReads.set(key, entry);
+      while (poolReads.size > POOL_KEPT) poolReads.delete(poolReads.keys().next().value);
+    }
+    return entry.read;
+  }
   async function pool(poolId, {maxPages = POOL_PAGES_DEFAULT, ...options} = {}) {
     try {
       if (!historyClient || typeof poolId !== 'string' || !POOL_ID_TEXT.test(poolId)) return null;
-      const pages = poolPages(maxPages), key = poolId + '|' + pages;
-      let entry = poolReads.get(key);
-      if (!entry || !(entry.pending || fresh(entry))) {
-        entry = {at: now(), pending: true};
-        entry.read = readPoolEvents(historyClient, poolId, {maxPages: pages}).then(read => {
-          entry.pending = false; entry.at = now();
-          // Only an answer is kept; a pool the archive could not answer is asked again next time.
-          if (read === null && poolReads.get(key) === entry) poolReads.delete(key);
-          return read;
-        });
-        poolReads.delete(key); poolReads.set(key, entry);
-        while (poolReads.size > POOL_KEPT) poolReads.delete(poolReads.keys().next().value);
-      }
-      return poolPriceHistory(await entry.read, {now: now(), ...options});
+      return poolPriceHistory(await eventsOf(poolId, poolPages(maxPages)), {now: now(), ...options});
     } catch { return null; }
   }
-  return Object.freeze({load, pool});
+  // The pool's last 24 hours (poolDay) from the same first-page read the one-page chart makes: no read of its own.
+  async function day(poolId, options = {}) {
+    try {
+      if (!historyClient || typeof poolId !== 'string' || !POOL_ID_TEXT.test(poolId)) return null;
+      return poolDay(await eventsOf(poolId, POOL_PAGES_DEFAULT), {now: now(), ...options});
+    } catch { return null; }
+  }
+  return Object.freeze({load, pool, day});
 }
