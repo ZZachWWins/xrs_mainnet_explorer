@@ -573,10 +573,11 @@ export function createWalletsViews(React, tools = {}) {
               h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', 'aria-describedby': labelId,
                 ref: stopRef(item.token_id), onClick: () => stop(item.token_id)}, 'Stop watching')));
           })))),
+      // The button first, so it keeps its place at the start of the line whatever the status line says.
       h('div', {className: 'token-follow-round'},
-        h('p', {className: 'token-follow-status', role: 'status', 'aria-live': 'polite', tabIndex: -1, ref: status}, statusText),
         shownButton ? h('button', {type: 'button', className: 'wallets-stop token-follow-more', ref: button, onClick: press, 'aria-disabled': running ? 'true' : undefined},
-          shownButton === 'retry' ? 'Try again' : 'Check more tokens') : null));
+          shownButton === 'retry' ? 'Try again' : 'Check more tokens') : null,
+        h('p', {className: 'token-follow-status', role: 'status', 'aria-live': 'polite', tabIndex: -1, ref: status}, statusText)));
   }
   // The watchlist: the wallets, and under them the tokens, once the reader follows any. The tokens' checks wait for
   // the wallets' one balance read, so the page never has more node reads in flight than the checks' own three.
