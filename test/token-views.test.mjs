@@ -1493,3 +1493,18 @@ test('the line to a maker\'s tokens needs one maker wallet: a token no wallet ma
   assert.ok(links(one.tree).some(item => item.to === '/tokens?maker=' + OTHER && item.text === 'Tokens made by this wallet: 4'));
   one.unmount();
 });
+
+// ---- Counts the archive stops at 1,000, in the reader's digits --------------------------------
+
+test('"more than 1,000" is written with the reader\'s own grouping, on the pools, shared-symbol and maker lines', async () => {
+  setNumberLocale('de-DE');
+  try {
+    const history = fakeHistory({answers: {tokenRecord: mvmntRecord({pool_count: 1001, same_symbol_count: 1001, maker_count: 1001})}});
+    const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null});
+    assert.equal(words(all(tree, cls('market-section-lede')).find(node => /^Pools:/.test(words(node)))), 'Pools: more than 1.000. Showing the 20 largest.');
+    assert.ok(links(tree).some(item => item.to === '/tokens?q=MVMNT' && item.text === 'Other tokens with this symbol: more than 1.000'));
+    assert.ok(links(tree).some(item => item.to === '/tokens?maker=' + CREATOR && item.text === 'Tokens made by this wallet: more than 1.000'));
+    assert.doesNotMatch(words(tree), /more than 1,000/);
+    unmount();
+  } finally { setNumberLocale('en-US'); }
+});

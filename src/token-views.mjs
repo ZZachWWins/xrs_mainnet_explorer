@@ -1034,7 +1034,7 @@ export function createTokenViews(React, tools = {}) {
         h('h2', {className: 'market-section-title', id: 'market-pools-title'}, term('pool', complete ? 'Pools' : 'Pools found')),
         complete && Number.isSafeInteger(data.pool_count) && data.pool_count > mirrored.length
           // The archive's count stops at 1,001: past 1,000 it is no longer exact.
-          ? h('p', {className: 'market-section-lede'}, data.pool_count > 1000 ? `Pools: more than 1,000. Showing the ${count(mirrored.length)} largest.`
+          ? h('p', {className: 'market-section-lede'}, data.pool_count > 1000 ? `Pools: more than ${count(1000)}. Showing the ${count(mirrored.length)} largest.`
             : `Pools: ${count(data.pool_count)}. Showing the ${count(mirrored.length)} largest.`) : null,
         h(PoolTable, {pools: shownPools, meta: new Map([...meta, [id, token]]), caption: complete ? 'Pools' : 'Pools found for this token', from: 'tokens', supplyOf: {id, raw: token.current_supply}}),
         inPools !== null ? quiet(term('in-pools', `In pools: ${percentText(inPools)} of the total supply.`)) : null) : null,
@@ -1051,7 +1051,7 @@ export function createTokenViews(React, tools = {}) {
   function sharedSymbolNotes({data, who, id, token}) {
     const others = data?.same_symbol_count;
     if (!Number.isSafeInteger(others) || others < 1 || who.hidden || !who.symbol) return [];
-    const words = others > 1000 ? 'Other tokens with this symbol: more than 1,000' : `Other tokens with this symbol: ${count(others)}`;
+    const words = others > 1000 ? `Other tokens with this symbol: more than ${count(1000)}` : `Other tokens with this symbol: ${count(others)}`;
     const folded = fold(clean(token.symbol, SYMBOL_MAX));
     const listedOne = attempt(() => trust.listed(network), []).find(entry => entry.token_id !== id && fold(clean(entry.symbol, SYMBOL_MAX)) === folded);
     return [note(link('/tokens?q=' + enc(who.symbol), term('token-id', words), {className: 'market-sentence-link'}), 'same'),
@@ -1066,7 +1066,7 @@ export function createTokenViews(React, tools = {}) {
     const made = data?.maker_count;
     const makers = [...new Set([launch?.creator, token.mint_authority].filter(isAddress))];
     if (!Number.isSafeInteger(made) || made < 1 || makers.length !== 1) return null;
-    const words = made > 1000 ? 'Tokens made by this wallet: more than 1,000' : `Tokens made by this wallet: ${count(made)}`;
+    const words = made > 1000 ? `Tokens made by this wallet: more than ${count(1000)}` : `Tokens made by this wallet: ${count(made)}`;
     return quiet(link('/tokens?maker=' + makers[0], words, {className: 'market-sentence-link'}), {className: 'market-maker-line'});
   }
 
