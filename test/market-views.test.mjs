@@ -940,6 +940,45 @@ test('a launch pool proven from a later trade says where its history starts and 
   unmount();
 });
 
+// A launch pool proven from its earliest exact figures at `from` (the pool was created at block 90): chart and trades answers.
+const provenLater = (from, data) => {
+  const launch = {from: 'later', fromSlot: from, checkedThroughSlot: 450, launchId: 'fake_launch'};
+  return launchDay({prices: {...LIVE, launch, start: {complete: false, fromSlot: from, fromKind: 'first_known'}},
+    trades: tradesPage({data, replay: {status: 'running', through_slot: 500, start: {from: 'later', from_slot: from, checked_through_slot: 450, launch_id: 'fake_launch'}, waiting_for: null}})});
+};
+
+test('a launch pool proven from a later trade with no trade listed since says "No trades since block N.", never "No trades yet."', async () => {
+  const made = provenLater(300, []);
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  const section = all(tree, cls('market-trades-section'))[0];
+  assert.equal(words(all(section, cls('market-no-trades'))[0] ?? []), 'No trades since block 300.');
+  assert.doesNotMatch(words(tree), /No trades yet/);
+  unmount();
+});
+
+test('a launch pool proven from its creation block says only where its prices and trades start; a later start also says earlier ones cannot be worked out', async () => {
+  for (const [from, line] of [[90, 'Prices and trades from block 90 on.'], [300, 'Prices and trades from block 300 on. Earlier ones cannot be worked out exactly.']]) {
+    const made = provenLater(from, [TRADE_ROWS[0]]);
+    const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+    const lines = quietLines(tree);
+    assert.ok(lines.includes(line), lines.join(' | '));
+    assert.equal(lines.filter(item => /^Prices and trades from block/.test(item)).length, 1, lines.join(' | '));
+    unmount();
+  }
+});
+
+test('the Trades lede names the pool\'s creation only when the list can reach it', async () => {
+  const made = provenLater(300, [TRADE_ROWS[0]]);
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.equal(words(all(tree, cls('market-section-lede'))[0]), 'Newest first, with liquidity added. Each price is for 1 XRS fake_xrs.');
+  unmount();
+  // A pool whose trades run back to its creation keeps the full sentence, even past the chart's first page.
+  const whole = launchDay({prices: {...LIVE, olderLeftOut: true, start: {complete: false, fromSlot: 400}}, trades: tradesPage({next: 'NEXT_1'})});
+  const shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: whole.history, importModule: whole.importModule});
+  assert.equal(words(all(shown.tree, cls('market-section-lede'))[0]), 'Newest first, with liquidity added and the pool\'s creation. Each price is for 1 XRS fake_xrs.');
+  shown.unmount();
+});
+
 test('a kept copy of the trades, with no chart to read, is drawn with its ending line and no count of the last 24 hours', async () => {
   const made = launchDay({prices: null, trades: tradesPage({coverage: {tip: {slot: 600}, stale: true}, complete_through_slot: 480})});
   const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});

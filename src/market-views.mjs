@@ -938,6 +938,8 @@ export function createMarketViews(React, tools = {}) {
     const ending = charted || listed ? endingOf(prices, live, answer) : null;
     const launch = charted ? prices.result?.launch ?? null : null;
     const later = launch?.from === 'later' && Number.isSafeInteger(launch.fromSlot);
+    // Proven from a point in the creation block itself: no trade can come before it, so nothing earlier is missing.
+    const fromCreation = later && Number.isSafeInteger(createdSlot) && launch.fromSlot <= createdSlot;
     const names = {base: base === 'a' ? sides.a : sides.b, quote: base === 'a' ? sides.b : sides.a};
     const counted = dayTrades(day?.trades);
     const countLine = counted ? h('p', {key: 'day', className: 'market-quiet-line market-day-trades', title: counted.title}, counted.text) : null;
@@ -949,7 +951,8 @@ export function createMarketViews(React, tools = {}) {
         caption: listed ? 'Price after each change, newest first. The Trades table below lists each one.' : 'Price after each change, newest first'}) : null,
       ...endingLines(ending),
       provenanceLine(launch),
-      later ? h('p', {className: 'market-quiet-line'}, `Prices and trades from block ${localCount(launch.fromSlot)} on. Earlier ones cannot be worked out exactly.`) : null,
+      later ? h('p', {className: 'market-quiet-line'}, fromCreation ? `Prices and trades from block ${localCount(launch.fromSlot)} on.`
+        : `Prices and trades from block ${localCount(launch.fromSlot)} on. Earlier ones cannot be worked out exactly.`) : null,
       countLine,
       read.status === 'waiting' || listed ? h(TradesSection, {read, poolId, cursor: read.first ? null : cursor, swap, tokens, decimals, sides, base}) : null);
   }
@@ -978,7 +981,11 @@ export function createMarketViews(React, tools = {}) {
       return {token_id: id, symbol: row?.symbol ?? null, name: row?.name ?? null, decimals: decimals[side]};
     };
     const paging = cursorPaging('trades:' + poolId, {after: cursor, result: {next: answer.next ?? null}, path: `/contract/${encodeURIComponent(poolId)}`, param: 'trades'});
+    // A launch pool proven only from its earliest exact figures (a point after a trade) lists nothing before them: its
+    // list never reaches the pool's creation, and an empty one means no trade since that block, not none at all.
+    const start = answer.replay?.start, later = start?.from === 'later';
     const none = !answer.next && cursor === null && !rows.some(row => row.kind === 'swap');
+    const noneText = !none ? null : !later ? 'No trades yet.' : Number.isSafeInteger(start.from_slot) ? `No trades since block ${localCount(start.from_slot)}.` : null;
     const isolate = name => h('bdi', {translate: 'no'}, name);
     const whatOf = row => row.what === 'bought' ? translated('Bought {token}', {token: isolate(baseName)})
       : row.what === 'sold' ? translated('Sold {token}', {token: isolate(baseName)})
@@ -998,9 +1005,10 @@ export function createMarketViews(React, tools = {}) {
     return h('section', {className: 'market-section market-trades-section', 'aria-labelledby': 'market-trades-title'},
       ending !== undefined ? endingLines(ending) : null,
       h('h2', {className: 'market-section-title', id: 'market-trades-title', tabIndex: -1}, term('pool-trades', 'Trades')),
-      h('p', {className: 'market-section-lede'}, ...translated('Newest first, with liquidity added and the pool\'s creation. Each price is for 1 {token}.', {token: isolate(baseName)})),
+      h('p', {className: 'market-section-lede'}, ...(later ? translated('Newest first, with liquidity added. Each price is for 1 {token}.', {token: isolate(baseName)})
+        : translated('Newest first, with liquidity added and the pool\'s creation. Each price is for 1 {token}.', {token: isolate(baseName)}))),
       paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints', role: 'status'}, h('span', null, `Page ${localCount(paging.pageNumber)}`)) : null,
-      none ? h('p', {className: 'market-quiet-line market-no-trades'}, 'No trades yet.') : null,
+      noneText ? h('p', {className: 'market-quiet-line market-no-trades'}, noneText) : null,
       rows.length ? h('div', {className: 'history-table-wrap market-table-wrap'},
         h('table', {className: 'history-table market-table market-trades'},
           h('caption', {className: 'sr-only'}, 'Trades, 25 per page'),
