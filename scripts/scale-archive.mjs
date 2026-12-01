@@ -699,10 +699,12 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
   }
   // The block time a token was made, as the archive's stamps() gives it: none for block 0 or a block past the tip.
   const madeAt = (t, tip) => t.slot && t.slot <= tip.slot ? timeOf(t.slot) : null;
-  function registryOut(t, tip, receivers) {
+  // read: the tip the mirror's copy was read at. The real archive serves a later page as of its
+  // cursor's tip, but its rows as the mirror holds them now, so their read_at_slot can be above that tip.
+  function registryOut(t, tip, receivers, read = tip) {
     const out = {token_id: t.id, name: cut(t.name, 64), symbol: cut(t.symbol, 20), decimals: t.decimals, current_supply: t.supply === null ? null : String(t.supply),
       max_supply: t.max === null ? null : String(t.max), mint_authority: cut(t.authority, 128) || null, mint_policy: cut(t.policy, 32) || null,
-      created_slot: t.slot, created_time_ms: madeAt(t, tip), odd_id: !TOKEN_ID.test(t.id), rwa_hash: null, read_at_slot: readAt(tip)};
+      created_slot: t.slot, created_time_ms: madeAt(t, tip), odd_id: !TOKEN_ID.test(t.id), rwa_hash: null, read_at_slot: readAt(read)};
     if (receivers !== undefined) out.receivers_confirmed = receivers;
     return out;
   }
@@ -775,24 +777,24 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
         return reply(503, {...result, data: null, progress: {status: 'building', complete_through_slot: tokens.wire.through_slot, tip_slot: base.coverage.tip.slot,
           swept_tokens: counted, registry_count: counted}, error: {code: 'not_ready', message: 'The token tables are not ready yet.'}});
       }
-      const tip = position?.tip ?? base.coverage.tip, before = position?.before ?? null;
+      const now = base.coverage.tip, tip = position?.tip ?? now, before = position?.before ?? null;
       const paged = CURSOR_ROUTES.includes(kind);
       Object.assign(result, {snapshot_tip: tip, counted_through_slot: base.coverage.tokens.wire.through_slot,
         swept_through_slot: base.coverage.tokens.mirror.swept_through_slot, cycle_started_slot: base.coverage.tokens.mirror.cycle_started_slot});
       let rows, extra = null, resume = null, page = kind === 'token_moves' ? PAGE : kind === 'pool_prices' ? PRICES_PAGE : kind === 'address_tokens' ? ADDRESS_PAGE : PAGE;
       if (kind === 'tokens_receivers') {
         const found = world.byReceivers(before, page);
-        rows = found.rows.map(({t, receivers}) => registryOut(t, tip, receivers)); resume = found.resume;
+        rows = found.rows.map(({t, receivers}) => registryOut(t, tip, receivers, now)); resume = found.resume;
         extra = row => [row.receivers_confirmed, row.token_id];
       } else if (kind === 'tokens_newest' || kind === 'tokens_maker') {
         const found = kind === 'tokens_newest' ? world.newest(before, tip.slot, page + 1) : world.byMaker(ident, before, tip.slot, page + 1);
-        rows = found.map(t => registryOut(t, tip, world.receiversOf(t)));
+        rows = found.map(t => registryOut(t, tip, world.receiversOf(t), now));
         extra = row => [row.created_slot, row.token_id];
       } else if (kind === 'tokens_search') {
         const q = searchText(url.searchParams.get('q'));
         if (q === null) throw unavailable();
         const found = world.search(q, page);
-        Object.assign(result, {data: found.rows.map(t => registryOut(t, tip, world.receiversOf(t))), more: found.more, next: null, truncated: false});
+        Object.assign(result, {data: found.rows.map(t => registryOut(t, tip, world.receiversOf(t), now)), more: found.more, next: null, truncated: false});
         return reply(200, result);
       } else if (kind === 'tokens_meta') {
         const text = url.searchParams.get('ids') ?? '';

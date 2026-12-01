@@ -265,7 +265,21 @@ test("rows above the cursor's tip are hidden, by each order's own slot field, al
   }
 });
 
-test('SCALE_ARCHIVE=counting: coverage says how far the tables are counted and every token route is not ready yet', async () => {
+test("a later page answers as of its cursor's tip while its rows carry the mirror's current read, as the real archive does", async () => {
+  const {archive} = stack();
+  const OLD = {slot: 212000, hash: 'd'.repeat(64)};
+  for (const path of ['/history/tokens/newest', '/history/tokens/receivers', `/history/tokens/maker/${makerAddress(1)}`]) {
+    const first = archive.answer(path, envelope(OLD)).body;
+    assert.equal(typeof first.next, 'string', path);
+    assert.ok(first.data.every(row => row.read_at_slot <= OLD.slot), path);
+    const later = archive.answer(path + '?cursor=' + first.next, envelope()).body;
+    assert.deepEqual(later.snapshot_tip, OLD, path);
+    assert.ok(later.data.length > 0, path);
+    assert.ok(later.data.every(row => row.read_at_slot > OLD.slot && row.read_at_slot <= TIP.slot), path);
+  }
+});
+
+test('SCALE_ARCHIVE=counting:coverage says how far the tables are counted and every token route is not ready yet', async () => {
   const {client, upstream, handle} = stack({state: 'counting'});
   assert.equal(await client.tokenRoutesAvailable(), true);
   for (const read of [() => client.tokensNewest(), () => client.tokensByReceivers(), () => client.tokenSearch('BIG'), () => client.tokenRecord('lp_zbig_aaaaaa'),

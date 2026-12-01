@@ -1692,6 +1692,21 @@ class WrapTests(TokenService):
         self.assertEqual(int(row[0]) - int(row[1]), 2_466_055_293_455)
 
 
+class CursorSnapshotTests(TokenService):
+    def test_a_later_page_keeps_its_cursors_tip_while_rows_carry_the_current_read(self):
+        for n in range(30):
+            self.node.token('c%02d' % n, 'C', 'Cursor %d' % n)
+        self.settle(2)
+        first = self.get('/history/tokens/newest')
+        self.assertEqual(first['snapshot_tip']['slot'], 8)
+        self.grow(range(9, 13))
+        self.settle(2)
+        later = self.get('/history/tokens/newest?cursor=' + first['next'])
+        # The page answers as of the cursor's tip; the mirror's rows were read since.
+        self.assertEqual(later['snapshot_tip'], first['snapshot_tip'])
+        self.assertEqual({row['read_at_slot'] for row in later['data']}, {12})
+
+
 class CoverageTests(TokenService):
     def test_coverage_carries_token_status_words_and_slots_only(self):
         body = self.get('/history/coverage')
