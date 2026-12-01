@@ -1040,3 +1040,23 @@ test('the styles hold the layout fixes: long names wrap, tables line up with tab
   assert.match(phone, /\.market-table td\.market-list-cell\.is-empty\{display:none!important\}/);
   assert.match(phone, /\.market-tokens\{table-layout:auto\}/);
 });
+
+// ---- Fix round after the review of stages 1 and 2 -------------------------------------
+
+test('the holders are read beside the token, before its record has settled, and still never with it again (review 1)', async () => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const api = mvmntApi();
+  const token = api.token;
+  api.token = async id => { await held; return token(id); };
+  const location = {search: '', state: null};
+  const made = liveView('token', {params: {id: 'lp_mvmnt_764612'}, api, location});
+  await made.settle();
+  assert.equal(api.count('holdersPage'), 1, 'the holders read starts while the token read is still out');
+  assert.equal(api.count('launch'), 0, 'the record has not settled yet');
+  release();
+  const tree = await made.settle();
+  assert.equal(api.count('holdersPage'), 1);
+  assert.match(words(all(tree, cls('market-holders-section'))[0]), /^HoldersWallets holding it: 3/);
+  made.unmount();
+});

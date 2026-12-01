@@ -722,6 +722,9 @@ export function createTokenViews(React, tools = {}) {
     // An ID the node's routes cannot carry is never read: it cannot be opened on its own page, which the page says.
     const readable = isTokenId(id);
     const [state, retry] = useRead(() => readToken(id, money), 'token:' + network + ':' + id, readable);
+    // The holders are read beside the record, never after it: moving between holder pages changes only this read.
+    const holdersRead = useRead(() => api.holdersPage(id, {limit: PAGE_SIZE, after: holdersAfter, optional: true}),
+      'holders:' + network + ':' + id + ':' + (holdersAfter ?? ''), readable);
     const ready = state.status === 'ready' ? state.value : null;
     const who = ready?.token ? identity(ready.token, {description: ready.launch?.description ?? null}) : null;
     const meta = useMeta(ready?.others ?? []);
@@ -773,7 +776,7 @@ export function createTokenViews(React, tools = {}) {
       ready.pools.length ? h('section', {className: 'market-section', 'aria-labelledby': 'market-pools-title'},
         h('h2', {className: 'market-section-title', id: 'market-pools-title'}, term('pool', 'Pools found')),
         h(PoolTable, {pools: ready.pools, meta: new Map([...meta, [id, token]]), caption: 'Pools found for this token', from: 'tokens', supplyOf: {id, raw: token.current_supply}})) : null,
-      h(Holders, {key: 'holders:' + (holdersAfter ?? ''), id, after: holdersAfter, token, decimals, units, supply, launch: ready.launch, reserves, symbol: units}));
+      h(Holders, {id, after: holdersAfter, read: holdersRead, token, decimals, units, supply, launch: ready.launch, reserves}));
   }
 
   /** The plain-words summary, a paragraph of slot templates. */
@@ -892,12 +895,12 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /**
-   * Holders: the count, one page of 25 with each balance and share, all under the add-up guard. A
-   * section with its own read, so moving between holder pages never reads the token again, and its
-   * own Try again when that read fails.
+   * Holders: the count, one page of 25 with each balance and share, all under the add-up guard. Its
+   * read (`read`, [state, retry]) is TokenView's, started beside the record's, so moving between
+   * holder pages never reads the token again; it has its own Try again when that read fails.
    */
-  function Holders({id, after, token, decimals, units, supply, launch, reserves}) {
-    const [state, retry] = useRead(() => api.holdersPage(id, {limit: PAGE_SIZE, after, optional: true}), 'holders:' + network + ':' + id + ':' + (after ?? ''));
+  function Holders({id, after, read, token, decimals, units, supply, launch, reserves}) {
+    const [state, retry] = read;
     useFocusAfter('market-holders-title', state.status !== 'loading', after);
     const holders = state.status === 'ready' && plain(state.value) ? state.value : null;
     const total = Number.isSafeInteger(holders?.total) ? holders.total : null;
