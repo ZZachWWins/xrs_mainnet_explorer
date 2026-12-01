@@ -424,7 +424,7 @@ test('Tokens you watch: under the wallets, each with its symbol, figures as last
     const section = tokenSection(tree);
     assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'token-follow-title');
     assert.equal(words(all(section, cls('wallets-section-lede'))[0]),
-      'Kept in this browser only. Each time you open this page, a few tokens are checked again, the ones checked longest ago first.');
+      'Each time you open this page, a few tokens are checked again, the ones checked longest ago first.');
     assert.equal(all(section, cls('token-follow-visit')).length, 0, 'a first visit has no last visit to name');
     assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Token', 'Total supply', 'Holders', 'Price in the pool', 'Checked', 'Stop watching']);
     assert.deepEqual(all(section, node => node.props?.['data-term']).map(node => node.props['data-term']), ['total-supply', 'holders-count', 'pool-price']);

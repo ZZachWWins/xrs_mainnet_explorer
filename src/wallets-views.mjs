@@ -119,7 +119,7 @@ export const WALLETS_TEXT = Object.freeze([
  * answers; their figure is written the reader's way before the line is translated.
  */
 export const TOKEN_WATCH_TEXT = Object.freeze([
-  'Tokens you watch', 'Kept in this browser only. Each time you open this page, a few tokens are checked again, the ones checked longest ago first.',
+  'Tokens you watch', 'Each time you open this page, a few tokens are checked again, the ones checked longest ago first.',
   'Tokens you watch, newest first', 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.',
   'Token', 'Total supply', 'Holders', 'Price in the pool', 'Checked', 'Checking…', 'Could not be read right now', 'Checking tokens…',
   'The network could not be reached.', 'Check more tokens', 'Try again', 'Name hidden by Xeris', 'Stop watching', 'Watch', 'Watching', 'Watch this token',
@@ -550,7 +550,7 @@ export function createWalletsViews(React, tools = {}) {
     const previous = opened?.previous ?? null;
     return h('section', {className: 'token-follow', 'aria-labelledby': 'token-follow-title'},
       h('h2', {className: 'wallets-section-title', id: 'token-follow-title'}, 'Tokens you watch'),
-      h('p', {className: 'wallets-section-lede'}, 'Kept in this browser only. Each time you open this page, a few tokens are checked again, the ones checked longest ago first.'),
+      h('p', {className: 'wallets-section-lede'}, 'Each time you open this page, a few tokens are checked again, the ones checked longest ago first.'),
       Number.isSafeInteger(previous) ? h('p', {className: 'token-follow-visit'},
         h('span', {title: formatDateTime(previous)}, say(`Your last visit: ${relativeAge(previous, clock)}`)), h(K.Hint, {id: 'last-visit'})) : null,
       h('div', {className: 'history-table-wrap history-list-wrap wallets-table-wrap', tabIndex: 0, role: 'region', 'aria-labelledby': 'token-follow-title'},
