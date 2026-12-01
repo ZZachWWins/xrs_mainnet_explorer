@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {swapOutput} from '../src/market-samples.mjs';
-import {pickPricePool, unitPrice, saleValue, holdersAddUp, holdersCheck, tokenPrice, ratioText, xrsQuoteFromPool, FLOOR_XRS_RAW, QUOTE_DECIMALS, NO_PRICE_REASONS}
+import {pickPricePool, unitPrice, saleValue, holdersAddUp, holdersCheck, tokenPrice, ratioText, xrsQuoteFromPool, FLOOR_XRS_RAW, QUOTE_DECIMALS, NO_PRICE_REASONS,
+  priceChange, changeText, holdingValue}
   from '../src/token-value.mjs';
 
 const XRS = 1_000_000_000n, USDC = 1_000_000n;
@@ -242,4 +243,125 @@ test('without an XRS price, an xUSDC pool is measured with the XRS / xUSDC pool\
   const under = {...xrsPool, reserve_b: 10n ** 19n};
   assert.equal(tokenPrice([usdcPool], {...options, xrsQuote: XRS_QUOTE, xrsPool: under}).pool, usdcPool);
   assert.equal(tokenPrice([usdcPool], {...options, xrsPool: under}).none, 'not-found');
+});
+
+// ---- How a pool price moved, and what a holding would fetch ----
+test('a price change is exact, cut toward zero, and capped above 1,000,000%', () => {
+  // Quote side 1,000 → 1,189 against 500 tokens both times: 18.9%, said as 18.
+  assert.deepEqual(priceChange({q0: '1000', t0: '500', q1: '1189', t1: '500'}), {direction: 'up', percent: 18n, less: false, more: false});
+  // −4.9%: down 4, never 5.
+  assert.deepEqual(priceChange({q0: '1000', t0: '1000', q1: '951', t1: '1000'}), {direction: 'down', percent: 4n, less: false, more: false});
+  // ±0.5%: less than 1 either way.
+  assert.deepEqual(priceChange({q0: '1000', t0: '1000', q1: '1005', t1: '1000'}), {direction: 'up', percent: 0n, less: true, more: false});
+  assert.deepEqual(priceChange({q0: '1000', t0: '1000', q1: '995', t1: '1000'}), {direction: 'down', percent: 0n, less: true, more: false});
+  // ×10,001 is exactly +1,000,000%; anything above it is "more than".
+  assert.deepEqual(priceChange({q0: '1000', t0: '1000', q1: '10001000', t1: '1000'}), {direction: 'up', percent: 1_000_000n, less: false, more: false});
+  assert.deepEqual(priceChange({q0: '1000', t0: '1000', q1: '10001001', t1: '1000'}), {direction: 'up', percent: 1_000_000n, less: false, more: true});
+  // The token side moving changes the price the other way: 1,000 for 500, then 1,000 for 400 is up 25%.
+  assert.deepEqual(priceChange({q0: '1000', t0: '500', q1: '1000', t1: '400'}).percent, 25n);
+  assert.deepEqual(priceChange({q0: '7', t0: '3', q1: '14', t1: '6'}), {direction: 'none', percent: null, less: false, more: false});
+  // Reserves near the top of u64 stay exact: one raw unit in 18,446,744,073,709,551,614 is far less than 1%, but not nothing.
+  const top = '18446744073709551615', below = '18446744073709551614';
+  assert.deepEqual(priceChange({q0: below, t0: top, q1: top, t1: top}), {direction: 'up', percent: 0n, less: true, more: false});
+  assert.deepEqual(priceChange({q0: top, t0: '1', q1: top, t1: top}), {direction: 'down', percent: 99n, less: false, more: false});
+  assert.equal(priceChange({q0: '1', t0: top, q1: top, t1: '1'}).more, true);
+  // BigInt and safe integers are taken too; zero, negative or malformed reserves give nothing.
+  assert.equal(priceChange({q0: 1000n, t0: 500, q1: '1189', t1: 500n}).percent, 18n);
+  for (const bad of [{q0: '0', t0: '1', q1: '1', t1: '1'}, {q0: '1', t0: '1', q1: '1', t1: '0'}, {q0: '-1', t0: '1', q1: '1', t1: '1'},
+    {q0: '1.5', t0: '1', q1: '1', t1: '1'}, {q0: '1', t0: '1', q1: '1'}, {}]) assert.equal(priceChange(bad), null, JSON.stringify(bad));
+  assert.equal(priceChange(), null);
+});
+
+test('a price change in words: the 24-hour line, or a line led by the page\'s own words', () => {
+  const day = change => changeText(change);
+  assert.equal(day(priceChange({q0: '1000', t0: '500', q1: '1189', t1: '500'})), 'Up 18% in the pool in the last 24 hours');
+  assert.equal(day(priceChange({q0: '1000', t0: '1000', q1: '951', t1: '1000'})), 'Down 4% in the pool in the last 24 hours');
+  assert.equal(day(priceChange({q0: '1000', t0: '1000', q1: '1005', t1: '1000'})), 'Up less than 1% in the pool in the last 24 hours');
+  assert.equal(day(priceChange({q0: '1000', t0: '1000', q1: '995', t1: '1000'})), 'Down less than 1% in the pool in the last 24 hours');
+  assert.equal(day(priceChange({q0: '1', t0: '1', q1: '20000', t1: '1'})), 'Up more than 1,000,000% in the pool in the last 24 hours');
+  assert.equal(day(priceChange({q0: '1', t0: '1', q1: '5000', t1: '1'})), 'Up 499,900% in the pool in the last 24 hours');
+  assert.equal(day(priceChange({q0: '1', t0: '1', q1: '1', t1: '1'})), 'No change in the pool in the last 24 hours');
+  const visit = change => changeText(change, {lead: 'Since your last visit'});
+  assert.equal(visit(priceChange({q0: '100', t0: '1', q1: '124', t1: '1'})), 'Since your last visit: up 24%');
+  assert.equal(visit(priceChange({q0: '1000', t0: '1000', q1: '995', t1: '1000'})), 'Since your last visit: down less than 1%');
+  assert.equal(visit(priceChange({q0: '1', t0: '1', q1: '20000', t1: '1'})), 'Since your last visit: up more than 1,000,000%');
+  assert.equal(visit(priceChange({q0: '1', t0: '1', q1: '1', t1: '1'})), null);
+  // Each line is one of the site's number sentences: only the percent is a number.
+  for (const text of [day(priceChange({q0: '1000', t0: '500', q1: '1189', t1: '500'})), visit(priceChange({q0: '100', t0: '1', q1: '124', t1: '1'}))])
+    assert.match(text, /^(?:Up|Since your last visit: up) (%?\d[\d.,’'\s]*%?)(?: in the pool in the last 24 hours)?$/);
+  // Another locale writes the percent its own way.
+  assert.equal(changeText(priceChange({q0: '1000', t0: '500', q1: '1189', t1: '500'}), {locale: 'de-DE'}), 'Up 18\u00a0% in the pool in the last 24 hours');
+  for (const bad of [null, {}, {direction: 'sideways'}, {direction: 'up', percent: 5}, {direction: 'up', percent: 0n, less: false, more: false}])
+    assert.equal(changeText(bad), null, String(bad?.direction));
+  assert.equal(changeText(priceChange({q0: '1', t0: '1', q1: '2', t1: '1'}), {lead: ''}), null);
+});
+
+// The BIG pool of the stand-in network: 800,000,000 BIG (9 decimals) against 250,000 wXRS, fee 30 bps.
+const BIG = 'lp_zbig_aaaaaa', BIG_POOL = pool('lp_zbig_aaaaaa_xrs_pool', BIG, 'xrs_native', 800_000_000n * XRS, 250_000n * XRS);
+const SUPPLY = String(1_000_000_000n * XRS);
+
+test('a holding is valued at what its pool would pay for the whole of it, not at the spot price', () => {
+  const whole = holdingValue([BIG_POOL], {tokenId: BIG, amountRaw: String(800_000_000n * XRS), supplyRaw: SUPPLY, complete: true, xrsQuote: XRS_QUOTE});
+  assert.equal(whole.quoteRaw, '124812218327491');
+  assert.equal(whole.quote, 'xrs_native');
+  assert.deepEqual(whole.via, {pool: 'lp_zbig_aaaaaa_xrs_pool', quote: 'xrs_native'});
+  assert.equal(whole.pool, BIG_POOL);
+  assert.equal(whole.complete, true);
+  // The spot value would be the pool's whole side, twice as much.
+  assert.notEqual(whole.quoteRaw, String(250_000n * XRS));
+  assert.equal(whole.quoteRaw, saleValue(BIG_POOL, BIG, String(800_000_000n * XRS)).quoteRaw);
+  // 100,000,000 BIG: 27,703.679 wXRS, against 31,250 at spot.
+  assert.equal(holdingValue([BIG_POOL], {tokenId: BIG, amountRaw: String(100_000_000n * XRS), supplyRaw: SUPPLY, xrsQuote: XRS_QUOTE}).quoteRaw.slice(0, 8), '27703679');
+});
+
+test('a holding takes the same pool the token page would: floor, closed, empty, ties, and an xUSDC side measured by the XRS price', () => {
+  // A property check over random pools: whenever there is a value, it comes from the pool tokenPrice chooses.
+  let seed = 7;
+  const next = limit => { seed = (seed * 1103515245 + 12345) % 2147483648; return BigInt(seed % limit); };
+  for (let round = 0; round < 300; round++) {
+    const candidates = Array.from({length: 1 + Number(next(4))}, (_, n) => {
+      const quote = next(2) ? 'xrs_native' : 'xeris_usdc', tokenFirst = next(2) === 1n;
+      const quoteSide = quote === 'xrs_native' ? next(3000) * XRS : next(60) * USDC, tokenSide = (1n + next(1_000_000)) * XRS;
+      return pool('p' + next(5), tokenFirst ? MVMNT : quote, tokenFirst ? quote : MVMNT, tokenFirst ? tokenSide : quoteSide, tokenFirst ? quoteSide : tokenSide,
+        {is_active: next(5) !== 0n});
+    });
+    const complete = next(2) === 1n, price = tokenPrice(candidates, {tokenId: MVMNT, decimals: 6, complete, xrsQuote: XRS_QUOTE});
+    const value = holdingValue(candidates, {tokenId: MVMNT, amountRaw: String(1_000n * USDC), complete, xrsQuote: XRS_QUOTE});
+    if (price.pool && value.pool) assert.equal(value.pool, price.pool, `round ${round}`);
+    else if (!price.pool) assert.deepEqual(value, {none: price.none, complete: price.complete}, `round ${round}`);
+    else assert.equal(value.none, 'zero', `round ${round}`);
+  }
+  // A pool that holds more of the token than exists is no real pool: the next one prices it.
+  const fake = pool('a_fake_pool', MVMNT, 'xrs_native', 2_000_000n * USDC, 900_000n * XRS);
+  const value = holdingValue([fake, MVMNT_POOL], {tokenId: MVMNT, amountRaw: String(10n * USDC), supplyRaw: String(1_000_000n * USDC), complete: true, xrsQuote: XRS_QUOTE});
+  assert.equal(value.pool, MVMNT_POOL);
+  assert.equal(holdingValue([fake, MVMNT_POOL], {tokenId: MVMNT, amountRaw: String(10n * USDC), complete: true, xrsQuote: XRS_QUOTE}).pool, fake);
+  assert.deepEqual(holdingValue([fake], {tokenId: MVMNT, amountRaw: '1', supplyRaw: String(1_000_000n * USDC), complete: true, xrsQuote: XRS_QUOTE}),
+    {none: 'no-pool', complete: true});
+});
+
+test('a network token, a copy of one, another network, a kept pool and a sale of nothing are never valued through a pool', () => {
+  const options = {amountRaw: String(1_000n * USDC), supplyRaw: String(1_000_000n * USDC), complete: true, xrsQuote: XRS_QUOTE};
+  for (const tokenId of ['xrs_native', 'xeris_usdc'])
+    assert.deepEqual(holdingValue([MVMNT_POOL], {...options, tokenId}), {none: 'network', complete: true}, tokenId);
+  assert.deepEqual(holdingValue([MVMNT_POOL], {...options, tokenId: MVMNT, network: 'testnet'}), {none: 'network', complete: true});
+  assert.deepEqual(holdingValue([MVMNT_POOL], {...options, tokenId: MVMNT, lookalike: true}), {none: 'copy', complete: true});
+  assert.deepEqual(holdingValue([{...MVMNT_POOL, stale: true}], {...options, tokenId: MVMNT}), {none: 'kept', complete: true});
+  assert.deepEqual(holdingValue([MVMNT_POOL], {...options, tokenId: MVMNT, amountRaw: '0'}), {none: 'zero', complete: true});
+  // A few raw units against a pool whose token side is far larger than its quote side fetch less than one raw unit: nothing.
+  const deep = pool('deep_pool', MVMNT, 'xrs_native', 1_000_000n * USDC * 1_000_000n, 2_000n * XRS);
+  assert.deepEqual(holdingValue([deep], {...options, supplyRaw: null, tokenId: MVMNT, amountRaw: '100'}), {none: 'zero', complete: true});
+  // A balance that is not a raw amount: no value worked out.
+  assert.deepEqual(holdingValue([MVMNT_POOL], {...options, tokenId: MVMNT, amountRaw: '-5'}), {none: 'not-found', complete: true});
+  // No candidates at all: the token page's own answer.
+  assert.deepEqual(holdingValue([], {...options, tokenId: MVMNT}), {none: 'no-pool', complete: true});
+  assert.deepEqual(holdingValue([], {...options, tokenId: MVMNT, complete: false}), {none: 'not-found', complete: false});
+});
+
+test('a holding\'s value rests on the live reserves alone: figures an archive copy carries beside them change nothing', () => {
+  const options = {tokenId: MVMNT, amountRaw: String(5_000n * USDC), supplyRaw: String(1_000_000n * USDC), complete: true, xrsQuote: XRS_QUOTE};
+  const plain = holdingValue([MVMNT_POOL], options);
+  const carried = holdingValue([{...MVMNT_POOL, quote_side_xrs: String(1_204_000n * XRS).padStart(20, '0'), read_at_slot: 1, pool_id: MVMNT_POOL.id}], options);
+  assert.equal(carried.quoteRaw, plain.quoteRaw);
+  assert.equal(plain.quoteRaw, saleValue(MVMNT_POOL, MVMNT, String(5_000n * USDC)).quoteRaw);
 });
