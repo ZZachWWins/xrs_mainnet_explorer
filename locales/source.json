@@ -120,6 +120,7 @@
     "Balance (XRS) ↓",
     "Balance after each transfer, newest first",
     "Balance and wallet details",
+    "Balance now",
     "Balance over time",
     "Bangladeshi Taka",
     "Beneficiary",
@@ -158,6 +159,7 @@
     "Browse verified transactions",
     "Browse wallets",
     "Built-in program",
+    "Burned",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.",
     "Busiest day: 1 transaction",
     "Canadian Dollar",
@@ -345,6 +347,7 @@
     "ID",
     "Identity / Address",
     "If it belongs to the other network, choose that network at the foot of the page.",
+    "In order of token ID",
     "In order of token ID.",
     "In pools",
     "In the last block",
@@ -361,6 +364,8 @@
     "Instructions",
     "Invalid public response",
     "Israeli Shekel",
+    "Issued",
+    "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.",
     "Issuing rule",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.",
     "It can differ from the From address of a transfer inside the same transaction.",
@@ -405,6 +410,7 @@
     "Last 1,000 blocks",
     "Last 100 blocks",
     "Last 300 blocks",
+    "Last moved",
     "Last verified blocks",
     "Latest activity",
     "Latest block",
@@ -505,8 +511,12 @@
     "More currencies",
     "More than 25 match. Add more letters.",
     "Moroccan Dirham",
+    "Most receiving wallets",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.",
+    "Movement pages",
     "Movements",
+    "Movements are still being counted",
+    "Movements, 25 per page",
     "Much longer than usual",
     "MultiSig",
     "N/A",
@@ -536,6 +546,7 @@
     "New blocks arrived while this list was open, so it starts again from the newest block.",
     "New to Xeris?",
     "Newer blocks are being added.",
+    "Newest first",
     "Newest recorded first",
     "Newest watched first",
     "Next",
@@ -573,6 +584,7 @@
     "No transactions in this block",
     "No transactions in this block.",
     "No transactions in this range.",
+    "No transactions recorded",
     "No transactions recorded yet.",
     "No validators found",
     "No wallet found",
@@ -591,6 +603,7 @@
     "Not a validator",
     "Not available right now",
     "Not found",
+    "Not known yet",
     "Not on the Xeris list",
     "Not reported",
     "Not the XRS coin: different ID",
@@ -635,6 +648,7 @@
     "Partial",
     "Party A",
     "Party B",
+    "Past prices for this pool are not available.",
     "Paste the wallet address, transaction signature or block number instead.",
     "Pending",
     "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.",
@@ -681,6 +695,8 @@
     "Price after each change, newest first",
     "Price in a pool",
     "Price in the pool",
+    "Price in the pool {pool}",
+    "Price of 1 {base} in {quote}.",
     "Price over time",
     "Private transfer",
     "Produced by",
@@ -700,6 +716,8 @@
     "Reading block time…",
     "Reading the full history to filter it…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.",
+    "Rebuilt from confirmed trades in this pool.",
+    "Rebuilt from every confirmed trade in this pool.",
     "Received",
     "Received (XRS)",
     "Received / sent",
@@ -733,6 +751,7 @@
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.",
     "Reserves changed",
     "Response time",
+    "Result",
     "Results",
     "Results of this transaction",
     "Retry contracts",
@@ -904,6 +923,7 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.",
     "The validator that produced a particular block.",
     "The wallet or contract the network lets issue new units of this token.",
+    "The wallets and tokens you watch, kept in this browser only and never sent anywhere.",
     "The wallets you watch, kept in this browser only and never sent anywhere.",
     "This address is not one of the validators on this network.",
     "This block holds 1 transaction.",
@@ -922,8 +942,10 @@
     "This link does not lead to a page. Check it, or start again from the overview.",
     "This link does not lead to a wallet, transaction, block, token or contract.",
     "This link specifies an unknown network.",
+    "This list is not available right now.",
     "This looks shortened. Paste the full wallet address or transaction signature.",
     "This may take a moment…",
+    "This page of the list could not be read.",
     "This range could not be loaded.",
     "This token could not be loaded",
     "This token's ID cannot be opened on its own page.",
@@ -940,6 +962,7 @@
     "This view is not provided on Mainnet Beta.",
     "This view is not provided on Testnet.",
     "This wallet has no transactions",
+    "This wallet's tokens are still being counted.",
     "This wallet’s full history could not be loaded.",
     "Threshold:",
     "Time",
@@ -962,28 +985,35 @@
     "Token value",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.",
     "Tokens",
+    "Tokens are still being counted",
     "Tokens are updating. Try again shortly.",
     "Tokens could not be loaded",
     "Tokens found",
+    "Tokens made by wallet {wallet}",
     "Tokens named {q}",
     "Tokens of a wallet",
+    "Tokens of this wallet",
     "Tokens on the Xeris list",
     "Tokens on the Xeris list, 25 per page",
     "Tokens sitting in a pool are not counted as held by a wallet.",
     "Tokens the Xeris team has checked.",
-    "Tokens this wallet has issued, sent, received or burned.",
+    "Tokens this wallet has received, sent or burned.",
+    "Tokens you watch",
+    "Tokens you watch, newest first",
     "Tokens, 25 per page",
     "Too long for a transaction signature. They are 85–88 characters.",
     "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).",
     "Too long for a wallet address. They are 32–44 characters.",
+    "Too many holders to look this up here.",
     "Too many to list here. Open a token or pool by its ID.",
     "Total Amount",
     "Total Supply",
     "Total staked",
     "Total supply",
+    "Total supply changed since your last visit: {amount}",
     "Total supply has reached the limit.",
     "Total supply now: {amount}, out of a limit of {limit}.",
-    "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.",
+    "Trades inside pools and buys during a launch are not listed here.",
     "Transaction",
     "Transaction Details",
     "Transaction pages",
@@ -1039,6 +1069,7 @@
     "Validator list is updating",
     "Validators",
     "Validators and their stake",
+    "Validators are paid for the blocks they produce, and those payments are not transactions.",
     "Validators are updating. Try again shortly.",
     "Validators could not be loaded",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.",
@@ -1082,6 +1113,7 @@
     "Wallets you watch",
     "Wallets, largest balance first",
     "Watch",
+    "Watch this token",
     "Watch this wallet",
     "Watching",
     "Watchlist",
@@ -1089,8 +1121,10 @@
     "We could not refresh this contract yet. Try again.",
     "We could not refresh this transaction yet. Try again.",
     "We could not refresh wallets yet. Try again.",
+    "What",
     "What all circulating XRS is worth at the current XRS price.",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.",
+    "What each token's own page showed when you last opened it, kept in this browser only.",
     "What happened",
     "What is Active for?",
     "What is Activity by day?",
@@ -1192,6 +1226,7 @@
     "What one token costs in a pool, worked out from what the pool holds.",
     "What the maker wrote",
     "What this amount would fetch in the token's pool right now.",
+    "When",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.",
     "Whether a transaction did what it asked for.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.",
@@ -1213,7 +1248,9 @@
     "Xeris Testnet Explorer",
     "Xeris list",
     "You are not watching any wallets yet",
+    "You are not watching any wallets yet.",
     "You can still open a token by its full ID.",
+    "Your list of tokens is full. Stop watching a token to add this one.",
     "Your most recent verified data will remain visible whenever it has been loaded before.",
     "Your watchlist is full. Stop watching a wallet to add this one.",
     "pending",
@@ -1683,14 +1720,19 @@
       "replace": "Validator · $1"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-      "example": "Showing 100 core and recent tokens from 1,240 registered tokens. Direct token links open exact records. 1,012 historical records are unavailable in this view.",
-      "replace": "Showing $1 core and recent tokens from $2 registered tokens. Direct token links open exact records. $3 historical records are unavailable in this view."
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+      "example": "Showing 100 of 64,131 tokens: the network's own tokens and the newest ones. You can still open a token by its ID. 1,012 tokens cannot be shown here because their IDs or records cannot be read.",
+      "replace": "Showing $1 of $2 tokens: the network's own tokens and the newest ones. You can still open a token by its ID. $3 tokens cannot be shown here because their IDs or records cannot be read."
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-      "example": "Showing 100 core and recent tokens from 1,240 registered tokens. Direct token links open exact records.",
-      "replace": "Showing $1 core and recent tokens from $2 registered tokens. Direct token links open exact records."
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+      "example": "Showing 100 of 64,131 tokens: the network's own tokens and the newest ones. You can still open a token by its ID. 1 token cannot be shown here because its ID or record cannot be read.",
+      "replace": "Showing $1 of $2 tokens: the network's own tokens and the newest ones. You can still open a token by its ID. 1 token cannot be shown here because its ID or record cannot be read."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+      "example": "Showing 100 of 64,131 tokens: the network's own tokens and the newest ones. You can still open a token by its ID.",
+      "replace": "Showing $1 of $2 tokens: the network's own tokens and the newest ones. You can still open a token by its ID."
     },
     {
       "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1866,6 +1908,91 @@
       "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
       "example": "Figures read at block 207,128",
       "replace": "Figures read at block $1"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "example": "Tokens counted up to block 206,548.",
+      "replace": "Tokens counted up to block $1."
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+      "example": "Tokens counted up to block 206,548. A token made since then may not be counted yet.",
+      "replace": "Tokens counted up to block $1. A token made since then may not be counted yet."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+      "example": "Counted up to block 150,000 of 206,548.",
+      "replace": "Counted up to block $1 of $2."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "example": "Counted up to block 206,548.",
+      "replace": "Counted up to block $1."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+      "example": "Counted up to block 206,548",
+      "replace": "Counted up to block $1"
+    },
+    {
+      "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+      "example": "Other tokens with this symbol: 2",
+      "replace": "Other tokens with this symbol: $1"
+    },
+    {
+      "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "example": "Other tokens with this symbol: more than 1,000",
+      "replace": "Other tokens with this symbol: more than $1"
+    },
+    {
+      "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+      "example": "Tokens made by this wallet: 21",
+      "replace": "Tokens made by this wallet: $1"
+    },
+    {
+      "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+      "example": "Tokens made by this wallet: more than 1,000",
+      "replace": "Tokens made by this wallet: more than $1"
+    },
+    {
+      "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "example": "Pools: 34. Showing the 20 largest.",
+      "replace": "Pools: $1. Showing the $2 largest."
+    },
+    {
+      "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "example": "Pools: more than 1,000. Showing the 20 largest.",
+      "replace": "Pools: more than $1. Showing the $2 largest."
+    },
+    {
+      "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+      "example": "In pools: 30% of the total supply.",
+      "replace": "In pools: $1 of the total supply."
+    },
+    {
+      "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+      "example": "Largest 10 wallets: 41% of the total supply. In pools: 30%.",
+      "replace": "Largest 10 wallets: $1 of the total supply. In pools: $2."
+    },
+    {
+      "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+      "example": "Prices up to block 206,548.",
+      "replace": "Prices up to block $1."
+    },
+    {
+      "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+      "example": "Prices from block 150,000 on.",
+      "replace": "Prices from block $1 on."
+    },
+    {
+      "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+      "example": "Lifetime tokens: 12",
+      "replace": "Lifetime tokens: $1"
+    },
+    {
+      "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+      "example": "Lifetime tokens: more than 1,000",
+      "replace": "Lifetime tokens: more than $1"
     },
     {
       "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",

@@ -121,6 +121,7 @@
     "Balance (XRS) ↓": "余额 (XRS) ↓",
     "Balance after each transfer, newest first": "每笔转账后的余额，由新到旧",
     "Balance and wallet details": "余额与钱包详情",
+    "Balance now": "当前余额",
     "Balance over time": "余额变化",
     "Bangladeshi Taka": "孟加拉塔卡",
     "Beneficiary": "受益人",
@@ -159,6 +160,7 @@
     "Browse verified transactions": "浏览已验证的交易",
     "Browse wallets": "浏览钱包",
     "Built-in program": "内置程序",
+    "Burned": "销毁",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "销毁会减少该代币的供应量。数量按完整代币显示，并附上代币符号。",
     "Busiest day: 1 transaction": "最活跃的一天：1 笔交易",
     "Canadian Dollar": "加元",
@@ -346,6 +348,7 @@
     "ID": "ID",
     "Identity / Address": "身份 / 地址",
     "If it belongs to the other network, choose that network at the foot of the page.": "如果它属于另一个网络，可在页面底部选择该网络。",
+    "In order of token ID": "按代币 ID 排序",
     "In order of token ID.": "按代币 ID 排序。",
     "In pools": "存于资金池",
     "In the last block": "最新区块中",
@@ -362,6 +365,8 @@
     "Instructions": "指令",
     "Invalid public response": "公共接口返回的数据无效",
     "Israeli Shekel": "以色列新谢克尔",
+    "Issued": "发行",
+    "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "{token} 的发行、转账和销毁。资金池内的交易和首发购买不在此列出。",
     "Issuing rule": "发行规则",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.": "把持有此代币的每个资金池中此代币一侧的数量相加，算出占总供应量的比例。",
     "It can differ from the From address of a transfer inside the same transaction.": "签名者可能与同一笔交易中某笔转账的发送方地址不同。",
@@ -406,6 +411,7 @@
     "Last 1,000 blocks": "最近 1,000 个区块",
     "Last 100 blocks": "最近 100 个区块",
     "Last 300 blocks": "最近 300 个区块",
+    "Last moved": "最近变动",
     "Last verified blocks": "最近验证的区块",
     "Latest activity": "最近活动",
     "Latest block": "最新区块",
@@ -506,8 +512,12 @@
     "More currencies": "更多货币",
     "More than 25 match. Add more letters.": "超过 25 个匹配。再多输入几个字。",
     "Moroccan Dirham": "摩洛哥迪拉姆",
+    "Most receiving wallets": "接收钱包最多",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "“接收钱包最多”把被最多不同钱包接收过的代币排在前面。“最新优先”从最新创建的代币开始。“按代币 ID 排序”遵循网络自己的列表。",
+    "Movement pages": "流转记录分页",
     "Movements": "流转记录",
+    "Movements are still being counted": "流转记录仍在统计中",
+    "Movements, 25 per page": "流转记录，每页 25 条",
     "Much longer than usual": "比平常长很多",
     "MultiSig": "多签",
     "N/A": "暂无",
@@ -537,6 +547,7 @@
     "New blocks arrived while this list was open, so it starts again from the newest block.": "浏览期间有新区块产生，所以列表已从最新区块重新开始。",
     "New to Xeris?": "刚接触 Xeris？",
     "Newer blocks are being added.": "较新的区块正在陆续加入。",
+    "Newest first": "最新优先",
     "Newest recorded first": "首次记录从新到旧",
     "Newest watched first": "关注时间从新到旧",
     "Next": "下一页",
@@ -574,6 +585,7 @@
     "No transactions in this block": "此区块中没有交易",
     "No transactions in this block.": "此区块中没有交易。",
     "No transactions in this range.": "此时间范围内没有交易。",
+    "No transactions recorded": "无交易记录",
     "No transactions recorded yet.": "尚无交易记录。",
     "No validators found": "未找到验证者",
     "No wallet found": "未找到钱包",
@@ -592,6 +604,7 @@
     "Not a validator": "不是验证者",
     "Not available right now": "暂时不可用",
     "Not found": "未找到",
+    "Not known yet": "尚未确定",
     "Not on the Xeris list": "不在 Xeris 清单上",
     "Not reported": "未报告",
     "Not the XRS coin: different ID": "不是 XRS 币：ID 不同",
@@ -636,6 +649,7 @@
     "Partial": "部分成功",
     "Party A": "甲方",
     "Party B": "乙方",
+    "Past prices for this pool are not available.": "此资金池没有可用的过往价格。",
     "Paste the wallet address, transaction signature or block number instead.": "请改为粘贴钱包地址、交易签名或区块号。",
     "Pending": "待确认",
     "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.": "大家从首发合约购买代币，直到首发达到目标。之后代币转入资金池，任何人都能在那里兑换。",
@@ -682,6 +696,8 @@
     "Price after each change, newest first": "每次变动后的价格，由新到旧",
     "Price in a pool": "资金池内价格",
     "Price in the pool": "池内价格",
+    "Price in the pool {pool}": "资金池 {pool} 内的价格",
+    "Price of 1 {base} in {quote}.": "以 {quote} 计价的 1 {base} 的价格。",
     "Price over time": "价格走势",
     "Private transfer": "隐私转账",
     "Produced by": "出块者",
@@ -701,6 +717,8 @@
     "Reading block time…": "正在读取区块时间…",
     "Reading the full history to filter it…": "正在读取完整历史以便筛选…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Xeris L1 上所有转账与合约交互的实时账本。",
+    "Rebuilt from confirmed trades in this pool.": "由此资金池中已确认的交易重新算出。",
+    "Rebuilt from every confirmed trade in this pool.": "由此资金池中每一笔已确认的交易重新算出。",
     "Received": "转入",
     "Received (XRS)": "转入（XRS）",
     "Received / sent": "转入 / 转出",
@@ -734,6 +752,7 @@
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "随着大家通过资金池兑换，储备会不断变化。两种资产之间的比例决定了资金池的价格。",
     "Reserves changed": "储备变动",
     "Response time": "响应时间",
+    "Result": "结果",
     "Results": "结果",
     "Results of this transaction": "这笔交易的结果",
     "Retry contracts": "重新加载合约",
@@ -905,6 +924,7 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "这两条链相互独立，一条链上的余额和交易不会出现在另一条链上。页面顶部会显示您当前所在的链，可在任意页面底部切换。",
     "The validator that produced a particular block.": "产出某个区块的验证者。",
     "The wallet or contract the network lets issue new units of this token.": "网络允许发行此代币新单位的钱包或合约。",
+    "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "您关注的钱包和代币，只保存在此浏览器中，不会发送到任何地方。",
     "The wallets you watch, kept in this browser only and never sent anywhere.": "您关注的钱包，只保存在此浏览器中，不会发送到任何地方。",
     "This address is not one of the validators on this network.": "此地址不是本网络上的验证者。",
     "This block holds 1 transaction.": "此区块包含 1 笔交易。",
@@ -923,8 +943,10 @@
     "This link does not lead to a page. Check it, or start again from the overview.": "此链接没有对应的页面。检查一下链接，或从概览重新开始。",
     "This link does not lead to a wallet, transaction, block, token or contract.": "此链接指向的不是钱包、交易、区块、代币或合约。",
     "This link specifies an unknown network.": "此链接指定了未知的网络。",
+    "This list is not available right now.": "此列表暂时不可用。",
     "This looks shortened. Paste the full wallet address or transaction signature.": "这看起来被缩短了。请粘贴完整的钱包地址或交易签名。",
     "This may take a moment…": "可能需要一点时间…",
+    "This page of the list could not be read.": "无法读取列表的这一页。",
     "This range could not be loaded.": "无法加载此范围。",
     "This token could not be loaded": "无法加载此代币",
     "This token's ID cannot be opened on its own page.": "此代币的 ID 无法用来打开它自己的页面。",
@@ -941,6 +963,7 @@
     "This view is not provided on Mainnet Beta.": "Mainnet Beta 上不提供此页面。",
     "This view is not provided on Testnet.": "Testnet 上不提供此页面。",
     "This wallet has no transactions": "此钱包没有交易",
+    "This wallet's tokens are still being counted.": "此钱包的代币仍在统计中。",
     "This wallet’s full history could not be loaded.": "无法加载此钱包的完整历史。",
     "Threshold:": "签名门槛：",
     "Time": "时间",
@@ -963,28 +986,35 @@
     "Token value": "代币价值",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "代币、合约和资金池 ID 只包含字母、数字、连字符和下划线。",
     "Tokens": "代币",
+    "Tokens are still being counted": "代币仍在统计中",
     "Tokens are updating. Try again shortly.": "代币数据正在更新，请稍后重试。",
     "Tokens could not be loaded": "无法加载代币",
     "Tokens found": "找到的代币",
+    "Tokens made by wallet {wallet}": "钱包 {wallet} 创建的代币",
     "Tokens named {q}": "名为 {q} 的代币",
     "Tokens of a wallet": "钱包的代币",
+    "Tokens of this wallet": "此钱包的代币",
     "Tokens on the Xeris list": "Xeris 清单上的代币",
     "Tokens on the Xeris list, 25 per page": "Xeris 清单上的代币，每页 25 个",
     "Tokens sitting in a pool are not counted as held by a wallet.": "存放在资金池中的代币不算作钱包持有。",
     "Tokens the Xeris team has checked.": "经 Xeris 团队核实的代币。",
-    "Tokens this wallet has issued, sent, received or burned.": "此钱包发行、发送、接收或销毁过的代币。",
+    "Tokens this wallet has received, sent or burned.": "此钱包接收、发送或销毁过的代币。",
+    "Tokens you watch": "您关注的代币",
+    "Tokens you watch, newest first": "您关注的代币，由新到旧",
     "Tokens, 25 per page": "代币，每页 25 个",
     "Too long for a transaction signature. They are 85–88 characters.": "作为交易签名太长了。交易签名为 85–88 个字符。",
     "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).": "作为钱包地址太长（32–44 个字符），作为交易签名又太短（85–88 个字符）。",
     "Too long for a wallet address. They are 32–44 characters.": "作为钱包地址太长了。钱包地址为 32–44 个字符。",
+    "Too many holders to look this up here.": "持有者太多，无法在此查询。",
     "Too many to list here. Open a token or pool by its ID.": "数量太多，无法在此列出。可按 ID 打开代币或资金池。",
     "Total Amount": "总数量",
     "Total Supply": "总供应量",
     "Total staked": "质押总量",
     "Total supply": "总供应量",
+    "Total supply changed since your last visit: {amount}": "自您上次访问以来总供应量的变化：{amount}",
     "Total supply has reached the limit.": "总供应量已达到上限。",
     "Total supply now: {amount}, out of a limit of {limit}.": "当前总供应量：{amount}，上限为 {limit}。",
-    "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.": "资金池内的交易和首发购买会改为列在该资金池或首发合约的页面上。",
+    "Trades inside pools and buys during a launch are not listed here.": "资金池内的交易和首发购买不在此列出。",
     "Transaction": "交易",
     "Transaction Details": "交易详情",
     "Transaction pages": "交易分页",
@@ -1040,6 +1070,7 @@
     "Validator list is updating": "验证者列表正在更新",
     "Validators": "验证者",
     "Validators and their stake": "验证者及其质押",
+    "Validators are paid for the blocks they produce, and those payments are not transactions.": "验证者因产出区块而获得报酬，这些报酬不属于交易。",
     "Validators are updating. Try again shortly.": "验证者数据正在更新，请稍后重试。",
     "Validators could not be loaded": "无法加载验证者",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "质押由验证者持有，“验证者”页面会显示每个验证者的质押量。这个数字是实时节点报告的总量。",
@@ -1083,6 +1114,7 @@
     "Wallets you watch": "您关注的钱包",
     "Wallets, largest balance first": "钱包，余额从高到低",
     "Watch": "关注",
+    "Watch this token": "关注此代币",
     "Watch this wallet": "关注此钱包",
     "Watching": "已关注",
     "Watchlist": "关注列表",
@@ -1090,8 +1122,10 @@
     "We could not refresh this contract yet. Try again.": "暂时无法刷新此合约，请重试。",
     "We could not refresh this transaction yet. Try again.": "暂时无法刷新此交易，请重试。",
     "We could not refresh wallets yet. Try again.": "暂时无法刷新钱包，请重试。",
+    "What": "类型",
     "What all circulating XRS is worth at the current XRS price.": "按当前 XRS 价格计算，所有流通中的 XRS 的总价值。",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "按当前 XRS 价格计算，某个数量折合成美元或您所选货币的价值。",
+    "What each token's own page showed when you last opened it, kept in this browser only.": "各代币页面在您上次打开时显示的内容，只保存在此浏览器中。",
     "What happened": "事件",
     "What is Active for?": "什么是活跃时长？",
     "What is Activity by day?": "什么是每日活动？",
@@ -1193,6 +1227,7 @@
     "What one token costs in a pool, worked out from what the pool holds.": "一枚代币在资金池中的价格，根据池中的持有量计算。",
     "What the maker wrote": "创建者的说明",
     "What this amount would fetch in the token's pool right now.": "这个数量现在在该代币的资金池中能换到多少。",
+    "When": "时间",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "显示 3 / 3 时，表示每个验证者都参与了。如果前一个数字更小，同一页面上的“验证者”表格会列出在这些区块中一个都没有产出的验证者。",
     "Whether a transaction did what it asked for.": "一笔交易是否完成了它所请求的操作。",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "您正在查看的是哪条 Xeris 链：Mainnet Beta 上流转的是真实的 XRS，Testnet 则是用于练习的链。",
@@ -1214,7 +1249,9 @@
     "Xeris Testnet Explorer": "Xeris Testnet 区块浏览器",
     "Xeris list": "Xeris 清单",
     "You are not watching any wallets yet": "您还没有关注任何钱包",
+    "You are not watching any wallets yet.": "您还没有关注任何钱包。",
     "You can still open a token by its full ID.": "您仍可以通过完整 ID 打开代币。",
+    "Your list of tokens is full. Stop watching a token to add this one.": "代币关注列表已满。先取消关注一个代币，才能添加此代币。",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "只要之前加载过，您最近一次的已验证数据就会一直保留显示。",
     "Your watchlist is full. Stop watching a wallet to add this one.": "关注列表已满。先取消关注一个钱包，才能添加此钱包。",
     "pending": "待确认",
@@ -1600,12 +1637,16 @@
       "replace": "验证者 · $1"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-      "replace": "已注册代币共 $2 种，此处显示其中 $1 种核心代币和近期代币。通过代币的直达链接可打开对应的记录。另有 $3 条历史记录无法在此视图中显示。"
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+      "replace": "代币共 $2 种，此处显示其中 $1 种：网络自有的代币和最新的代币。您仍可以通过 ID 打开代币。另有 $3 种代币因 ID 或记录无法读取，无法在此显示。"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-      "replace": "已注册代币共 $2 种，此处显示其中 $1 种核心代币和近期代币。通过代币的直达链接可打开对应的记录。"
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+      "replace": "代币共 $2 种，此处显示其中 $1 种：网络自有的代币和最新的代币。您仍可以通过 ID 打开代币。另有 1 种代币因 ID 或记录无法读取，无法在此显示。"
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+      "replace": "代币共 $2 种，此处显示其中 $1 种：网络自有的代币和最新的代币。您仍可以通过 ID 打开代币。"
     },
     {
       "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1746,6 +1787,74 @@
     {
       "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
       "replace": "数据读取自区块 $1"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "代币已统计至区块 $1。"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+      "replace": "代币已统计至区块 $1。此后创建的代币可能尚未统计在内。"
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+      "replace": "已统计至区块 $1（共 $2 个区块）。"
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "已统计至区块 $1。"
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+      "replace": "已统计至区块 $1"
+    },
+    {
+      "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+      "replace": "使用此符号的其他代币：$1"
+    },
+    {
+      "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "replace": "使用此符号的其他代币：超过 $1"
+    },
+    {
+      "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+      "replace": "此钱包创建的代币：$1"
+    },
+    {
+      "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+      "replace": "此钱包创建的代币：超过 $1"
+    },
+    {
+      "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "资金池：$1。显示最大的 $2 个。"
+    },
+    {
+      "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "资金池：超过 $1。显示最大的 $2 个。"
+    },
+    {
+      "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+      "replace": "存于资金池：占总供应量的 $1。"
+    },
+    {
+      "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+      "replace": "最大的 10 个钱包：占总供应量的 $1。存于资金池：$2。"
+    },
+    {
+      "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "价格截至区块 $1。"
+    },
+    {
+      "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+      "replace": "价格自区块 $1 起。"
+    },
+    {
+      "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+      "replace": "累计代币数：$1"
+    },
+    {
+      "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+      "replace": "累计代币数：超过 $1"
     },
     {
       "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",

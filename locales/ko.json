@@ -121,6 +121,7 @@
     "Balance (XRS) ↓": "잔액 (XRS) ↓",
     "Balance after each transfer, newest first": "전송 후 잔액, 최신순",
     "Balance and wallet details": "잔액과 지갑 상세 정보",
+    "Balance now": "현재 잔액",
     "Balance over time": "잔액 추이",
     "Bangladeshi Taka": "방글라데시 타카",
     "Beneficiary": "수령인",
@@ -159,6 +160,7 @@
     "Browse verified transactions": "검증된 트랜잭션 보기",
     "Browse wallets": "지갑 둘러보기",
     "Built-in program": "내장 프로그램",
+    "Burned": "소각함",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "소각하면 토큰 공급량이 줄어요. 수량은 토큰 심볼과 함께 일반 단위로 표시돼요.",
     "Busiest day: 1 transaction": "가장 활발한 날: 트랜잭션 1건",
     "Canadian Dollar": "캐나다 달러",
@@ -346,6 +348,7 @@
     "ID": "ID",
     "Identity / Address": "이름 / 주소",
     "If it belongs to the other network, choose that network at the foot of the page.": "다른 네트워크의 주소라면 페이지 맨 아래에서 그 네트워크를 선택하세요.",
+    "In order of token ID": "토큰 ID순",
     "In order of token ID.": "토큰 ID순으로 보여 줘요.",
     "In pools": "풀에 있는 양",
     "In the last block": "최신 블록 기준",
@@ -362,6 +365,8 @@
     "Instructions": "명령",
     "Invalid public response": "올바르지 않은 응답을 받았어요",
     "Israeli Shekel": "이스라엘 셰켈",
+    "Issued": "발행함",
+    "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "{token}의 발행, 전송, 소각이에요. 풀에서의 거래와 출시 구매는 여기에 표시되지 않아요.",
     "Issuing rule": "발행 규칙",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.": "이 토큰을 보유한 모든 풀에서 이 토큰 쪽 수량을 합쳐, 총 공급량 대비 비중으로 나타내요.",
     "It can differ from the From address of a transfer inside the same transaction.": "같은 트랜잭션 안에 있는 전송의 ‘보낸 주소’와 다를 수 있어요.",
@@ -406,6 +411,7 @@
     "Last 1,000 blocks": "최근 블록 1,000개",
     "Last 100 blocks": "최근 블록 100개",
     "Last 300 blocks": "최근 블록 300개",
+    "Last moved": "마지막 이동",
     "Last verified blocks": "마지막으로 검증된 블록",
     "Latest activity": "최근 활동",
     "Latest block": "최신 블록",
@@ -506,8 +512,12 @@
     "More currencies": "기타 통화",
     "More than 25 match. Add more letters.": "25개 넘게 일치해요. 글자를 더 입력해 보세요.",
     "Moroccan Dirham": "모로코 디르함",
+    "Most receiving wallets": "수신 지갑 많은 순",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "‘수신 지갑 많은 순’은 서로 다른 지갑이 가장 많이 받은 토큰부터 보여 줘요. ‘최신순’은 가장 최근에 만들어진 토큰부터 보여 줘요. ‘토큰 ID순’은 네트워크 자체 목록의 순서를 따라요.",
+    "Movement pages": "이동 내역 페이지",
     "Movements": "이동 내역",
+    "Movements are still being counted": "이동 내역은 아직 집계 중이에요",
+    "Movements, 25 per page": "이동 내역, 페이지당 25건",
     "Much longer than usual": "평소보다 훨씬 김",
     "MultiSig": "멀티시그",
     "N/A": "해당 없음",
@@ -537,6 +547,7 @@
     "New blocks arrived while this list was open, so it starts again from the newest block.": "목록을 보는 동안 새 블록이 추가되어 최신 블록부터 다시 보여 줘요.",
     "New to Xeris?": "Xeris가 처음이신가요?",
     "Newer blocks are being added.": "새 블록을 추가하고 있어요.",
+    "Newest first": "최신순",
     "Newest recorded first": "최근 기록 순",
     "Newest watched first": "최근 관심 등록 순",
     "Next": "다음",
@@ -574,6 +585,7 @@
     "No transactions in this block": "이 블록에는 트랜잭션이 없어요",
     "No transactions in this block.": "이 블록에는 트랜잭션이 없어요.",
     "No transactions in this range.": "이 기간에는 트랜잭션이 없어요.",
+    "No transactions recorded": "기록된 트랜잭션이 없어요",
     "No transactions recorded yet.": "아직 기록된 트랜잭션이 없어요.",
     "No validators found": "검증인이 없어요",
     "No wallet found": "지갑을 찾을 수 없어요",
@@ -592,6 +604,7 @@
     "Not a validator": "검증인이 아니에요",
     "Not available right now": "지금은 확인할 수 없어요",
     "Not found": "찾을 수 없어요",
+    "Not known yet": "아직 알 수 없음",
     "Not on the Xeris list": "Xeris 목록에 없음",
     "Not reported": "정보 없음",
     "Not the XRS coin: different ID": "XRS 코인 아님: ID가 달라요",
@@ -636,6 +649,7 @@
     "Partial": "일부 성공",
     "Party A": "당사자 A",
     "Party B": "당사자 B",
+    "Past prices for this pool are not available.": "이 풀의 과거 가격은 볼 수 없어요.",
     "Paste the wallet address, transaction signature or block number instead.": "대신 지갑 주소, 트랜잭션 서명 또는 블록 번호를 붙여 넣어 주세요.",
     "Pending": "처리 중",
     "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.": "출시가 목표에 이를 때까지 사람들은 출시 컨트랙트에서 토큰을 사요. 그다음 토큰이 풀로 옮겨 가고, 누구나 그 풀에서 스왑할 수 있어요.",
@@ -682,6 +696,8 @@
     "Price after each change, newest first": "변동 후 가격, 최신순",
     "Price in a pool": "풀 내 가격",
     "Price in the pool": "풀 내 가격",
+    "Price in the pool {pool}": "풀 {pool} 내 가격",
+    "Price of 1 {base} in {quote}.": "{quote} 기준 1 {base}의 가격이에요.",
     "Price over time": "가격 추이",
     "Private transfer": "비공개 전송",
     "Produced by": "블록 생성자",
@@ -701,6 +717,8 @@
     "Reading block time…": "블록 시각 확인 중…",
     "Reading the full history to filter it…": "필터를 적용하려고 전체 내역을 읽는 중…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Xeris L1에서 일어나는 모든 전송과 컨트랙트 사용 내역을 실시간으로 보여 드려요.",
+    "Rebuilt from confirmed trades in this pool.": "이 풀의 완료된 거래로 다시 계산했어요.",
+    "Rebuilt from every confirmed trade in this pool.": "이 풀의 완료된 모든 거래로 다시 계산했어요.",
     "Received": "받음",
     "Received (XRS)": "받음(XRS)",
     "Received / sent": "받음 / 보냄",
@@ -734,6 +752,7 @@
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "사람들이 풀에서 스왑할 때마다 보유량이 바뀌어요. 두 자산의 비율에 따라 풀 가격이 정해져요.",
     "Reserves changed": "보유량 변동",
     "Response time": "응답 시간",
+    "Result": "결과",
     "Results": "실행 결과",
     "Results of this transaction": "이 트랜잭션의 실행 결과",
     "Retry contracts": "컨트랙트 다시 불러오기",
@@ -905,6 +924,7 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "두 체인은 서로 분리되어 있어, 한쪽의 잔액과 트랜잭션은 다른 쪽에 나타나지 않아요. 지금 어느 쪽을 보고 있는지는 페이지 위쪽에 표시되고, 페이지 맨 아래에서 바꿀 수 있어요.",
     "The validator that produced a particular block.": "특정 블록을 만든 검증인이에요.",
     "The wallet or contract the network lets issue new units of this token.": "네트워크가 이 토큰의 새 단위를 발행하도록 허용한 지갑이나 컨트랙트예요.",
+    "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "관심 등록한 지갑과 토큰은 이 브라우저에만 저장되고 어디에도 전송되지 않아요.",
     "The wallets you watch, kept in this browser only and never sent anywhere.": "관심 등록한 지갑은 이 브라우저에만 저장되고 어디에도 전송되지 않아요.",
     "This address is not one of the validators on this network.": "이 주소는 이 네트워크의 검증인이 아니에요.",
     "This block holds 1 transaction.": "이 블록에는 트랜잭션이 1건 있어요.",
@@ -923,8 +943,10 @@
     "This link does not lead to a page. Check it, or start again from the overview.": "이 링크로 열리는 페이지가 없어요. 링크를 확인하거나 개요에서 다시 시작하세요.",
     "This link does not lead to a wallet, transaction, block, token or contract.": "이 링크는 지갑, 트랜잭션, 블록, 토큰, 컨트랙트 중 어느 것으로도 연결되지 않아요.",
     "This link specifies an unknown network.": "이 링크에 알 수 없는 네트워크가 지정되어 있어요.",
+    "This list is not available right now.": "지금은 이 목록을 볼 수 없어요.",
     "This looks shortened. Paste the full wallet address or transaction signature.": "줄여 쓴 값 같아요. 지갑 주소나 트랜잭션 서명 전체를 붙여 넣어 주세요.",
     "This may take a moment…": "잠시 걸릴 수 있어요…",
+    "This page of the list could not be read.": "목록의 이 페이지를 읽어 오지 못했어요.",
     "This range could not be loaded.": "이 범위를 불러오지 못했어요.",
     "This token could not be loaded": "이 토큰을 불러오지 못했어요",
     "This token's ID cannot be opened on its own page.": "이 토큰의 ID로는 토큰 페이지를 따로 열 수 없어요.",
@@ -941,6 +963,7 @@
     "This view is not provided on Mainnet Beta.": "Mainnet Beta에서는 이 화면을 제공하지 않아요.",
     "This view is not provided on Testnet.": "Testnet에서는 이 화면을 제공하지 않아요.",
     "This wallet has no transactions": "이 지갑에는 트랜잭션이 없어요",
+    "This wallet's tokens are still being counted.": "이 지갑의 토큰은 아직 집계 중이에요.",
     "This wallet’s full history could not be loaded.": "이 지갑의 전체 내역을 불러오지 못했어요.",
     "Threshold:": "필요 승인 수:",
     "Time": "시간",
@@ -963,28 +986,35 @@
     "Token value": "토큰 환산 금액",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "토큰, 컨트랙트, 풀 ID에는 영문자, 숫자, 하이픈(-), 밑줄(_)만 쓸 수 있어요.",
     "Tokens": "토큰",
+    "Tokens are still being counted": "토큰은 아직 집계 중이에요",
     "Tokens are updating. Try again shortly.": "토큰 정보를 업데이트하고 있어요. 잠시 후 다시 시도해 주세요.",
     "Tokens could not be loaded": "토큰을 불러오지 못했어요",
     "Tokens found": "검색된 토큰",
+    "Tokens made by wallet {wallet}": "{wallet} 지갑이 만든 토큰",
     "Tokens named {q}": "이름이 {q}인 토큰",
     "Tokens of a wallet": "지갑의 토큰",
+    "Tokens of this wallet": "이 지갑의 토큰",
     "Tokens on the Xeris list": "Xeris 목록의 토큰",
     "Tokens on the Xeris list, 25 per page": "Xeris 목록의 토큰, 페이지당 25개",
     "Tokens sitting in a pool are not counted as held by a wallet.": "풀에 있는 토큰은 지갑이 보유한 것으로 세지 않아요.",
     "Tokens the Xeris team has checked.": "Xeris 팀이 확인한 토큰이에요.",
-    "Tokens this wallet has issued, sent, received or burned.": "이 지갑이 발행, 전송, 수신 또는 소각한 토큰이에요.",
+    "Tokens this wallet has received, sent or burned.": "이 지갑이 수신, 전송 또는 소각한 토큰이에요.",
+    "Tokens you watch": "관심 등록한 토큰",
+    "Tokens you watch, newest first": "관심 등록한 토큰, 최신순",
     "Tokens, 25 per page": "토큰, 페이지당 25개",
     "Too long for a transaction signature. They are 85–88 characters.": "트랜잭션 서명이라고 하기에는 너무 길어요. 서명은 85–88자예요.",
     "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).": "지갑 주소(32–44자)라고 하기에는 너무 길고, 트랜잭션 서명(85–88자)이라고 하기에는 너무 짧아요.",
     "Too long for a wallet address. They are 32–44 characters.": "지갑 주소라고 하기에는 너무 길어요. 주소는 32–44자예요.",
+    "Too many holders to look this up here.": "보유자가 너무 많아서 여기서는 찾아볼 수 없어요.",
     "Too many to list here. Open a token or pool by its ID.": "너무 많아서 여기에 표시할 수 없어요. 토큰이나 풀은 ID로 열어 보세요.",
     "Total Amount": "총 수량",
     "Total Supply": "총 공급량",
     "Total staked": "총 스테이킹",
     "Total supply": "총 공급량",
+    "Total supply changed since your last visit: {amount}": "지난 방문 이후 총 공급량 변화: {amount}",
     "Total supply has reached the limit.": "총 공급량이 한도에 도달했어요.",
     "Total supply now: {amount}, out of a limit of {limit}.": "현재 총 공급량: {amount}, 한도: {limit}.",
-    "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.": "풀 안의 거래와 출시 구매는 대신 해당 풀이나 출시 컨트랙트 페이지에 표시돼요.",
+    "Trades inside pools and buys during a launch are not listed here.": "풀에서의 거래와 출시 구매는 여기에 표시되지 않아요.",
     "Transaction": "트랜잭션",
     "Transaction Details": "트랜잭션 상세 정보",
     "Transaction pages": "트랜잭션 페이지",
@@ -1040,6 +1070,7 @@
     "Validator list is updating": "검증인 목록을 업데이트하고 있어요",
     "Validators": "검증인",
     "Validators and their stake": "검증인과 스테이킹 수량",
+    "Validators are paid for the blocks they produce, and those payments are not transactions.": "검증인은 만든 블록에 대해 보상을 받지만, 그 보상은 트랜잭션이 아니에요.",
     "Validators are updating. Try again shortly.": "검증인 정보를 업데이트하고 있어요. 잠시 후 다시 시도해 주세요.",
     "Validators could not be loaded": "검증인을 불러오지 못했어요",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "검증인은 XRS를 스테이킹하고 있으며, 검증인별 수량은 검증인 페이지에서 볼 수 있어요. 이 수치는 실시간 노드가 알려 주는 전체 합계예요.",
@@ -1083,6 +1114,7 @@
     "Wallets you watch": "관심 등록한 지갑",
     "Wallets, largest balance first": "지갑, 잔액 많은 순",
     "Watch": "관심 등록",
+    "Watch this token": "이 토큰 관심 등록",
     "Watch this wallet": "이 지갑 관심 등록",
     "Watching": "관심 지갑",
     "Watchlist": "관심 목록",
@@ -1090,8 +1122,10 @@
     "We could not refresh this contract yet. Try again.": "이 컨트랙트를 아직 새로 불러오지 못했어요. 다시 시도해 주세요.",
     "We could not refresh this transaction yet. Try again.": "이 트랜잭션을 아직 새로 불러오지 못했어요. 다시 시도해 주세요.",
     "We could not refresh wallets yet. Try again.": "지갑 목록을 아직 새로 불러오지 못했어요. 다시 시도해 주세요.",
+    "What": "유형",
     "What all circulating XRS is worth at the current XRS price.": "유통 중인 모든 XRS를 현재 XRS 가격으로 계산한 가치예요.",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "수량을 현재 XRS 가격 기준으로 달러나 선택한 통화로 환산한 금액이에요.",
+    "What each token's own page showed when you last opened it, kept in this browser only.": "각 토큰 페이지를 마지막으로 열었을 때 표시된 내용으로, 이 브라우저에만 저장돼요.",
     "What happened": "내용",
     "What is Active for?": "활동 기간이란?",
     "What is Activity by day?": "일별 활동이란?",
@@ -1193,6 +1227,7 @@
     "What one token costs in a pool, worked out from what the pool holds.": "풀에 있는 양으로 계산한, 풀 안에서 토큰 하나의 가격이에요.",
     "What the maker wrote": "만든 사람이 쓴 설명",
     "What this amount would fetch in the token's pool right now.": "이 수량으로 지금 토큰의 풀에서 받을 수 있는 금액이에요.",
+    "When": "시간",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "3 / 3으로 표시되면 모든 검증인이 참여한 거예요. 앞의 숫자가 더 작으면, 같은 페이지의 검증인 표에서 이 블록들을 하나도 만들지 않은 검증인을 볼 수 있어요.",
     "Whether a transaction did what it asked for.": "트랜잭션이 요청한 작업을 해냈는지를 나타내요.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "지금 보고 있는 Xeris 체인이 실제 XRS가 오가는 Mainnet Beta인지, 연습용인 Testnet인지를 나타내요.",
@@ -1214,7 +1249,9 @@
     "Xeris Testnet Explorer": "Xeris Testnet 익스플로러",
     "Xeris list": "Xeris 목록",
     "You are not watching any wallets yet": "아직 관심 등록한 지갑이 없어요",
+    "You are not watching any wallets yet.": "아직 관심 등록한 지갑이 없어요.",
     "You can still open a token by its full ID.": "전체 ID로는 지금도 토큰을 열 수 있어요.",
+    "Your list of tokens is full. Stop watching a token to add this one.": "토큰 목록이 가득 찼어요. 이 토큰을 추가하려면 다른 토큰 하나를 관심 해제하세요.",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "이전에 불러온 적이 있다면, 가장 최근에 검증된 데이터를 계속 볼 수 있어요.",
     "Your watchlist is full. Stop watching a wallet to add this one.": "관심 목록이 가득 찼어요. 이 지갑을 추가하려면 다른 지갑 하나를 관심 해제하세요.",
     "pending": "처리 중",
@@ -1600,12 +1637,16 @@
       "replace": "검증인 · $1"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-      "replace": "등록된 토큰 $2개 중 주요 토큰과 최근 토큰 $1개를 표시하고 있어요. 토큰 링크로 직접 들어가면 해당 기록이 바로 열려요. 이 화면에서는 과거 기록 $3건을 볼 수 없어요."
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+      "replace": "토큰 $2개 중 네트워크 자체 토큰과 최신 토큰 $1개를 표시하고 있어요. ID로는 지금도 토큰을 열 수 있어요. 토큰 $3개는 ID나 기록을 읽을 수 없어서 여기에 표시할 수 없어요."
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-      "replace": "등록된 토큰 $2개 중 주요 토큰과 최근 토큰 $1개를 표시하고 있어요. 토큰 링크로 직접 들어가면 해당 기록이 바로 열려요."
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+      "replace": "토큰 $2개 중 네트워크 자체 토큰과 최신 토큰 $1개를 표시하고 있어요. ID로는 지금도 토큰을 열 수 있어요. 토큰 1개는 ID나 기록을 읽을 수 없어서 여기에 표시할 수 없어요."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+      "replace": "토큰 $2개 중 네트워크 자체 토큰과 최신 토큰 $1개를 표시하고 있어요. ID로는 지금도 토큰을 열 수 있어요."
     },
     {
       "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1746,6 +1787,74 @@
     {
       "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
       "replace": "블록 $1 기준 수치"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "토큰은 블록 $1까지 집계했어요."
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+      "replace": "토큰은 블록 $1까지 집계했어요. 그 이후에 만들어진 토큰은 아직 집계되지 않았을 수 있어요."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+      "replace": "블록 $1까지 집계했어요(전체 $2)."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "블록 $1까지 집계했어요."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+      "replace": "블록 $1까지 집계했어요"
+    },
+    {
+      "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+      "replace": "이 심볼의 다른 토큰: $1"
+    },
+    {
+      "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "replace": "이 심볼의 다른 토큰: $1 초과"
+    },
+    {
+      "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+      "replace": "이 지갑이 만든 토큰: $1"
+    },
+    {
+      "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+      "replace": "이 지갑이 만든 토큰: $1 초과"
+    },
+    {
+      "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "풀: $1. 가장 큰 풀 $2개를 표시해요."
+    },
+    {
+      "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "풀: $1 초과. 가장 큰 풀 $2개를 표시해요."
+    },
+    {
+      "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+      "replace": "풀에 있는 양: 총 공급량의 $1."
+    },
+    {
+      "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+      "replace": "상위 지갑 10개: 총 공급량의 $1. 풀에 있는 양: $2."
+    },
+    {
+      "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "블록 $1까지의 가격이에요."
+    },
+    {
+      "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+      "replace": "블록 $1부터의 가격이에요."
+    },
+    {
+      "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+      "replace": "누적 토큰: $1"
+    },
+    {
+      "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+      "replace": "누적 토큰: $1 초과"
     },
     {
       "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",

@@ -121,6 +121,7 @@
     "Balance (XRS) ↓": "残高（XRS）↓",
     "Balance after each transfer, newest first": "各送金後の残高（新しい順）",
     "Balance and wallet details": "残高とウォレットの詳細",
+    "Balance now": "現在の残高",
     "Balance over time": "残高の推移",
     "Bangladeshi Taka": "バングラデシュ・タカ",
     "Beneficiary": "受益者",
@@ -159,6 +160,7 @@
     "Browse verified transactions": "検証済みのトランザクションを見る",
     "Browse wallets": "ウォレットを見る",
     "Built-in program": "組み込みプログラム",
+    "Burned": "焼却",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "焼却するとトークンの供給量が減ります。数量はトークンの通常の単位で、シンボル付きで表示されます。",
     "Busiest day: 1 transaction": "最も多かった日：1件",
     "Canadian Dollar": "カナダ・ドル",
@@ -346,6 +348,7 @@
     "ID": "ID",
     "Identity / Address": "ID／アドレス",
     "If it belongs to the other network, choose that network at the foot of the page.": "別のネットワークのアドレスなら、ページ下部でそのネットワークを選んでください。",
+    "In order of token ID": "トークンID順",
     "In order of token ID.": "トークンID順。",
     "In pools": "プールにある分",
     "In the last block": "直近のブロック",
@@ -362,6 +365,8 @@
     "Instructions": "命令",
     "Invalid public response": "公開レスポンスが無効です",
     "Israeli Shekel": "イスラエル・シェケル",
+    "Issued": "発行",
+    "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "{token}の発行、送金、焼却です。プールでの取引やローンチでの購入は、ここには表示されません。",
     "Issuing rule": "発行ルール",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.": "このトークンを持つすべてのプールの、このトークン側の量を合計し、総供給量に占める割合で示します。",
     "It can differ from the From address of a transfer inside the same transaction.": "同じトランザクション内の送金の「送信元」アドレスとは異なる場合があります。",
@@ -406,6 +411,7 @@
     "Last 1,000 blocks": "直近1,000ブロック",
     "Last 100 blocks": "直近100ブロック",
     "Last 300 blocks": "直近300ブロック",
+    "Last moved": "最終移動",
     "Last verified blocks": "最近の検証済みブロック",
     "Latest activity": "最新のアクティビティ",
     "Latest block": "最新のブロック",
@@ -506,8 +512,12 @@
     "More currencies": "その他の通貨",
     "More than 25 match. Add more letters.": "25件を超えて一致しました。もう少し文字を足してください。",
     "Moroccan Dirham": "モロッコ・ディルハム",
+    "Most receiving wallets": "受取ウォレット数順",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "「受取ウォレット数順」は、受け取った異なるウォレットが多いトークンから並べます。「新しい順」は最近作成されたものから始めます。「トークンID順」はネットワーク自身の一覧の順に従います。",
+    "Movement pages": "移動履歴のページ",
     "Movements": "移動履歴",
+    "Movements are still being counted": "移動履歴はまだ集計中です",
+    "Movements, 25 per page": "移動履歴（1ページ25件）",
     "Much longer than usual": "通常よりかなり長い",
     "MultiSig": "マルチシグ",
     "N/A": "該当なし",
@@ -537,6 +547,7 @@
     "New blocks arrived while this list was open, so it starts again from the newest block.": "一覧の表示中に新しいブロックが追加されたため、最新のブロックから表示し直しています。",
     "New to Xeris?": "Xerisは初めてですか？",
     "Newer blocks are being added.": "新しいブロックを追加中です。",
+    "Newest first": "新しい順",
     "Newest recorded first": "記録の新しい順",
     "Newest watched first": "最近ウォッチした順",
     "Next": "次へ",
@@ -574,6 +585,7 @@
     "No transactions in this block": "このブロックにトランザクションはありません",
     "No transactions in this block.": "このブロックにトランザクションはありません。",
     "No transactions in this range.": "この期間にトランザクションはありません。",
+    "No transactions recorded": "記録されたトランザクションはありません",
     "No transactions recorded yet.": "記録されたトランザクションはまだありません。",
     "No validators found": "バリデーターが見つかりません",
     "No wallet found": "ウォレットが見つかりません",
@@ -592,6 +604,7 @@
     "Not a validator": "バリデーターではありません",
     "Not available right now": "現在利用できません",
     "Not found": "見つかりません",
+    "Not known yet": "まだ不明",
     "Not on the Xeris list": "Xerisリスト外",
     "Not reported": "報告なし",
     "Not the XRS coin: different ID": "XRSコインではありません：IDが違います",
@@ -636,6 +649,7 @@
     "Partial": "一部成功",
     "Party A": "当事者A",
     "Party B": "当事者B",
+    "Past prices for this pool are not available.": "このプールの過去の価格はありません。",
     "Paste the wallet address, transaction signature or block number instead.": "代わりにウォレットアドレス、トランザクション署名、またはブロック番号を貼り付けてください。",
     "Pending": "保留中",
     "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.": "ローンチが目標に達するまで、ローンチコントラクトからトークンを購入できます。その後トークンはプールへ移り、誰でもスワップできるようになります。",
@@ -682,6 +696,8 @@
     "Price after each change, newest first": "変動ごとの価格（新しい順）",
     "Price in a pool": "プール内の価格",
     "Price in the pool": "プール内の価格",
+    "Price in the pool {pool}": "プール{pool}内の価格",
+    "Price of 1 {base} in {quote}.": "{quote}で表した1 {base}の価格です。",
     "Price over time": "価格の推移",
     "Private transfer": "プライベート送金",
     "Produced by": "生成したバリデーター",
@@ -701,6 +717,8 @@
     "Reading block time…": "ブロック時刻を取得中…",
     "Reading the full history to filter it…": "絞り込むために全履歴を読み込み中…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Xeris L1上のすべての送金とコントラクトのやり取りを記録した、リアルタイムの台帳です。",
+    "Rebuilt from confirmed trades in this pool.": "このプールの承認済みの取引から再計算しています。",
+    "Rebuilt from every confirmed trade in this pool.": "このプールの承認済みのすべての取引から再計算しています。",
     "Received": "受信",
     "Received (XRS)": "受信（XRS）",
     "Received / sent": "受信／送信",
@@ -734,6 +752,7 @@
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "リザーブは、プールでスワップが行われるたびに変動します。2つのリザーブのバランスによってプールの価格が決まります。",
     "Reserves changed": "リザーブの変動",
     "Response time": "応答時間",
+    "Result": "結果",
     "Results": "結果",
     "Results of this transaction": "このトランザクションの結果",
     "Retry contracts": "コントラクトを再読み込み",
@@ -905,6 +924,7 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "2つのチェーンは別々なので、一方の残高やトランザクションはもう一方には表示されません。どちらを見ているかはページ上部に表示され、ページ下部で切り替えられます。",
     "The validator that produced a particular block.": "特定のブロックを生成したバリデーターです。",
     "The wallet or contract the network lets issue new units of this token.": "このトークンの新しい単位の発行を、ネットワークが認めているウォレットまたはコントラクトです。",
+    "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "ウォッチ中のウォレットとトークンは、このブラウザにだけ保存され、どこにも送信されません。",
     "The wallets you watch, kept in this browser only and never sent anywhere.": "ウォッチ中のウォレットは、このブラウザにだけ保存され、どこにも送信されません。",
     "This address is not one of the validators on this network.": "このアドレスはこのネットワークのバリデーターではありません。",
     "This block holds 1 transaction.": "このブロックにはトランザクションが1件含まれています。",
@@ -923,8 +943,10 @@
     "This link does not lead to a page. Check it, or start again from the overview.": "このリンクに該当するページはありません。リンクを確認するか、概要からやり直してください。",
     "This link does not lead to a wallet, transaction, block, token or contract.": "このリンクは、ウォレット、トランザクション、ブロック、トークン、コントラクトのいずれにもつながっていません。",
     "This link specifies an unknown network.": "このリンクには不明なネットワークが指定されています。",
+    "This list is not available right now.": "この一覧は現在利用できません。",
     "This looks shortened. Paste the full wallet address or transaction signature.": "省略された形のようです。ウォレットアドレスまたはトランザクション署名を最後まで貼り付けてください。",
     "This may take a moment…": "少しお待ちください…",
+    "This page of the list could not be read.": "一覧のこのページを読み取れませんでした。",
     "This range could not be loaded.": "この範囲を読み込めませんでした。",
     "This token could not be loaded": "このトークンを読み込めませんでした",
     "This token's ID cannot be opened on its own page.": "このトークンのIDでは、専用のページを開けません。",
@@ -941,6 +963,7 @@
     "This view is not provided on Mainnet Beta.": "この画面はMainnet Betaでは提供されていません。",
     "This view is not provided on Testnet.": "この画面はTestnetでは提供されていません。",
     "This wallet has no transactions": "このウォレットにはトランザクションがありません",
+    "This wallet's tokens are still being counted.": "このウォレットのトークンはまだ集計中です。",
     "This wallet’s full history could not be loaded.": "このウォレットの全履歴を読み込めませんでした。",
     "Threshold:": "しきい値：",
     "Time": "時刻",
@@ -963,28 +986,35 @@
     "Token value": "トークン評価額",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "トークン、コントラクト、プールのIDに使えるのは、英字、数字、ハイフン、アンダースコアのみです。",
     "Tokens": "トークン",
+    "Tokens are still being counted": "トークンはまだ集計中です",
     "Tokens are updating. Try again shortly.": "トークンを更新中です。しばらくしてからもう一度お試しください。",
     "Tokens could not be loaded": "トークンを読み込めませんでした",
     "Tokens found": "見つかったトークン",
+    "Tokens made by wallet {wallet}": "ウォレット{wallet}が作成したトークン",
     "Tokens named {q}": "{q}という名前のトークン",
     "Tokens of a wallet": "ウォレットのトークン",
+    "Tokens of this wallet": "このウォレットのトークン",
     "Tokens on the Xeris list": "Xerisリストのトークン",
     "Tokens on the Xeris list, 25 per page": "Xerisリストのトークン（1ページ25件）",
     "Tokens sitting in a pool are not counted as held by a wallet.": "プールにあるトークンは、ウォレットの保有分として数えません。",
     "Tokens the Xeris team has checked.": "Xerisチームが確認したトークンです。",
-    "Tokens this wallet has issued, sent, received or burned.": "このウォレットが発行、送金、受け取り、焼却したトークンです。",
+    "Tokens this wallet has received, sent or burned.": "このウォレットが受け取り、送金、焼却したトークンです。",
+    "Tokens you watch": "ウォッチ中のトークン",
+    "Tokens you watch, newest first": "ウォッチ中のトークン（新しい順）",
     "Tokens, 25 per page": "トークン（1ページ25件）",
     "Too long for a transaction signature. They are 85–88 characters.": "トランザクション署名にしては長すぎます。署名は85～88文字です。",
     "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).": "ウォレットアドレス（32～44文字）にしては長く、トランザクション署名（85～88文字）にしては短すぎます。",
     "Too long for a wallet address. They are 32–44 characters.": "ウォレットアドレスにしては長すぎます。アドレスは32～44文字です。",
+    "Too many holders to look this up here.": "保有者が多すぎるため、ここでは調べられません。",
     "Too many to list here. Open a token or pool by its ID.": "多すぎてここには表示できません。トークンやプールはIDで開いてください。",
     "Total Amount": "合計数量",
     "Total Supply": "総供給量",
     "Total staked": "ステーク総額",
     "Total supply": "総供給量",
+    "Total supply changed since your last visit: {amount}": "前回の訪問以降の総供給量の変化：{amount}",
     "Total supply has reached the limit.": "総供給量は上限に達しています。",
     "Total supply now: {amount}, out of a limit of {limit}.": "現在の総供給量は{amount}で、上限は{limit}です。",
-    "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.": "プール内での取引とローンチでの購入は、代わりにそのプールまたはローンチコントラクトのページに表示されます。",
+    "Trades inside pools and buys during a launch are not listed here.": "プールでの取引やローンチでの購入は、ここには表示されません。",
     "Transaction": "トランザクション",
     "Transaction Details": "トランザクションの詳細",
     "Transaction pages": "トランザクションのページ",
@@ -1040,6 +1070,7 @@
     "Validator list is updating": "バリデーター一覧を更新中です",
     "Validators": "バリデーター",
     "Validators and their stake": "バリデーターとステーク",
+    "Validators are paid for the blocks they produce, and those payments are not transactions.": "バリデーターは生成したブロックに対して報酬を受け取りますが、その報酬はトランザクションではありません。",
     "Validators are updating. Try again shortly.": "バリデーターを更新中です。しばらくしてからもう一度お試しください。",
     "Validators could not be loaded": "バリデーターを読み込めませんでした",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "バリデーターはステークを保有しており、各バリデーターのステーク額は「バリデーター」ページで確認できます。この数値は、ライブノードが報告する合計です。",
@@ -1083,6 +1114,7 @@
     "Wallets you watch": "ウォッチ中のウォレット",
     "Wallets, largest balance first": "ウォレット（残高の多い順）",
     "Watch": "ウォッチ",
+    "Watch this token": "このトークンをウォッチ",
     "Watch this wallet": "このウォレットをウォッチ",
     "Watching": "ウォッチ中",
     "Watchlist": "ウォッチリスト",
@@ -1090,8 +1122,10 @@
     "We could not refresh this contract yet. Try again.": "このコントラクトをまだ更新できませんでした。もう一度お試しください。",
     "We could not refresh this transaction yet. Try again.": "このトランザクションをまだ更新できませんでした。もう一度お試しください。",
     "We could not refresh wallets yet. Try again.": "ウォレットをまだ更新できませんでした。もう一度お試しください。",
+    "What": "種類",
     "What all circulating XRS is worth at the current XRS price.": "流通しているすべてのXRSの、現在のXRS価格での価値です。",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "ある数量を、現在のXRS価格でドルまたは選択した通貨に換算した価値です。",
+    "What each token's own page showed when you last opened it, kept in this browser only.": "各トークンのページを最後に開いたときの表示内容で、このブラウザにだけ保存されます。",
     "What happened": "内容",
     "What is Active for?": "アクティブ期間とは？",
     "What is Activity by day?": "日ごとのアクティビティとは？",
@@ -1193,6 +1227,7 @@
     "What one token costs in a pool, worked out from what the pool holds.": "プールにある量から計算した、プール内での1トークンの価格です。",
     "What the maker wrote": "作成者による説明",
     "What this amount would fetch in the token's pool right now.": "この量が今、トークンのプールでいくらになるかを示します。",
+    "When": "時刻",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "「3 / 3」と表示されていれば、すべてのバリデーターが参加しています。最初の数字のほうが小さい場合は、同じページの「バリデーター」表に、これらのブロックを1つも生成しなかったバリデーターが表示されます。",
     "Whether a transaction did what it asked for.": "トランザクションが依頼した処理を実行できたかどうかを示します。",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "表示しているXerisチェーンが、本物のXRSが動くMainnet Betaか、練習用のTestnetかを示します。",
@@ -1214,7 +1249,9 @@
     "Xeris Testnet Explorer": "Xeris Testnet Explorer",
     "Xeris list": "Xerisリスト",
     "You are not watching any wallets yet": "ウォッチ中のウォレットはまだありません",
+    "You are not watching any wallets yet.": "ウォッチ中のウォレットはまだありません。",
     "You can still open a token by its full ID.": "完全なIDを使えば、トークンを開くことはできます。",
+    "Your list of tokens is full. Stop watching a token to add this one.": "トークンのリストがいっぱいです。このトークンを追加するには、ほかのトークンのウォッチを解除してください。",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "一度読み込んだ検証済みの最新データは、いつでも表示されたままになります。",
     "Your watchlist is full. Stop watching a wallet to add this one.": "ウォッチリストがいっぱいです。このウォレットを追加するには、ほかのウォレットのウォッチを解除してください。",
     "pending": "保留中",
@@ -1600,12 +1637,16 @@
       "replace": "バリデーター · $1"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-      "replace": "登録済みトークン$2件のうち、主要なトークンと最近のトークン$1件を表示しています。トークンへの直接リンクからは正確な記録を開けます。$3件の過去の記録はこの画面では表示できません。"
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+      "replace": "トークン$2件のうち、ネットワーク独自のトークンと最新のトークン$1件を表示しています。IDを使えば、トークンを開くことはできます。$3件のトークンは、IDまたは記録を読み取れないため、ここには表示できません。"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-      "replace": "登録済みトークン$2件のうち、主要なトークンと最近のトークン$1件を表示しています。トークンへの直接リンクからは正確な記録を開けます。"
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+      "replace": "トークン$2件のうち、ネットワーク独自のトークンと最新のトークン$1件を表示しています。IDを使えば、トークンを開くことはできます。1件のトークンは、IDまたは記録を読み取れないため、ここには表示できません。"
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+      "replace": "トークン$2件のうち、ネットワーク独自のトークンと最新のトークン$1件を表示しています。IDを使えば、トークンを開くことはできます。"
     },
     {
       "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1746,6 +1787,74 @@
     {
       "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
       "replace": "ブロック$1時点の数値"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "トークンはブロック$1まで集計済みです。"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+      "replace": "トークンはブロック$1まで集計済みです。それ以降に作成されたトークンは、まだ集計されていない場合があります。"
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+      "replace": "ブロック$1まで集計済みです（全$2ブロック）。"
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "ブロック$1まで集計済みです。"
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+      "replace": "ブロック$1まで集計済み"
+    },
+    {
+      "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+      "replace": "このシンボルのほかのトークン：$1"
+    },
+    {
+      "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "replace": "このシンボルのほかのトークン：$1超"
+    },
+    {
+      "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+      "replace": "このウォレットが作成したトークン：$1"
+    },
+    {
+      "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+      "replace": "このウォレットが作成したトークン：$1超"
+    },
+    {
+      "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "プール：$1。大きい順に$2件を表示しています。"
+    },
+    {
+      "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "プール：$1超。大きい順に$2件を表示しています。"
+    },
+    {
+      "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+      "replace": "プールにある分：総供給量の$1。"
+    },
+    {
+      "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+      "replace": "上位10ウォレット：総供給量の$1。プールにある分：$2。"
+    },
+    {
+      "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "ブロック$1までの価格です。"
+    },
+    {
+      "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+      "replace": "ブロック$1以降の価格です。"
+    },
+    {
+      "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+      "replace": "累計トークン数：$1"
+    },
+    {
+      "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+      "replace": "累計トークン数：$1超"
     },
     {
       "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",

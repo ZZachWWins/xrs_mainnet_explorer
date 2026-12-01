@@ -121,6 +121,7 @@
   "Balance (XRS) ↓": "Số dư (XRS) ↓",
   "Balance after each transfer, newest first": "Số dư sau mỗi lượt chuyển, mới nhất trước",
   "Balance and wallet details": "Số dư và thông tin ví",
+  "Balance now": "Số dư hiện tại",
   "Balance over time": "Số dư theo thời gian",
   "Bangladeshi Taka": "Taka Bangladesh",
   "Beneficiary": "Người thụ hưởng",
@@ -159,6 +160,7 @@
   "Browse verified transactions": "Xem các giao dịch đã xác minh",
   "Browse wallets": "Xem các ví",
   "Built-in program": "Chương trình có sẵn",
+  "Burned": "Đã đốt",
   "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "Việc đốt làm giảm nguồn cung của token. Số lượng được ghi theo đơn vị token thông thường, kèm ký hiệu của token.",
   "Busiest day: 1 transaction": "Ngày bận rộn nhất: 1 giao dịch",
   "Canadian Dollar": "Đô la Canada",
@@ -346,6 +348,7 @@
   "ID": "ID",
   "Identity / Address": "Danh tính / Địa chỉ",
   "If it belongs to the other network, choose that network at the foot of the page.": "Nếu địa chỉ thuộc mạng còn lại, hãy chọn mạng đó ở cuối trang.",
+  "In order of token ID": "Theo thứ tự ID token",
   "In order of token ID.": "Theo thứ tự ID token.",
   "In pools": "Trong các pool",
   "In the last block": "Trong khối gần nhất",
@@ -362,6 +365,8 @@
   "Instructions": "Lệnh",
   "Invalid public response": "Dữ liệu phản hồi không hợp lệ",
   "Israeli Shekel": "Shekel Israel",
+  "Issued": "Đã phát hành",
+  "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "Các lần phát hành, gửi và đốt {token}. Mua bán trong pool và mua trong đợt mở bán không được liệt kê ở đây.",
   "Issuing rule": "Quy tắc phát hành",
   "It adds up this token's side of every pool that holds it, as a share of the total supply.": "Con số này cộng phần token này trong mọi pool đang giữ nó, rồi tính theo tỷ lệ tổng cung.",
   "It can differ from the From address of a transfer inside the same transaction.": "Địa chỉ này có thể khác với địa chỉ Từ của một lệnh chuyển trong cùng giao dịch.",
@@ -406,6 +411,7 @@
   "Last 1,000 blocks": "1.000 khối gần nhất",
   "Last 100 blocks": "100 khối gần nhất",
   "Last 300 blocks": "300 khối gần nhất",
+  "Last moved": "Biến động gần nhất",
   "Last verified blocks": "Các khối đã xác minh gần nhất",
   "Latest activity": "Hoạt động mới nhất",
   "Latest block": "Khối mới nhất",
@@ -506,8 +512,12 @@
   "More currencies": "Tiền tệ khác",
   "More than 25 match. Add more letters.": "Có hơn 25 kết quả. Hãy gõ thêm chữ.",
   "Moroccan Dirham": "Dirham Maroc",
+  "Most receiving wallets": "Nhiều ví nhận nhất",
   "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "\"Nhiều ví nhận nhất\" xếp trước các token được nhiều ví khác nhau nhận nhất. \"Mới nhất trước\" bắt đầu từ token được tạo gần đây nhất. \"Theo thứ tự ID token\" đi theo sổ đăng ký của mạng.",
+  "Movement pages": "Các trang biến động",
   "Movements": "Biến động",
+  "Movements are still being counted": "Các biến động vẫn đang được đếm",
+  "Movements, 25 per page": "Biến động, 25 mục mỗi trang",
   "Much longer than usual": "Lâu hơn nhiều so với bình thường",
   "MultiSig": "MultiSig",
   "N/A": "Không có",
@@ -537,6 +547,7 @@
   "New blocks arrived while this list was open, so it starts again from the newest block.": "Có khối mới trong lúc danh sách này đang mở, nên danh sách bắt đầu lại từ khối mới nhất.",
   "New to Xeris?": "Bạn mới dùng Xeris?",
   "Newer blocks are being added.": "Các khối mới hơn đang được bổ sung.",
+  "Newest first": "Mới nhất trước",
   "Newest recorded first": "Ghi nhận gần nhất trước",
   "Newest watched first": "Theo dõi gần nhất trước",
   "Next": "Sau",
@@ -574,6 +585,7 @@
   "No transactions in this block": "Khối này không có giao dịch nào",
   "No transactions in this block.": "Khối này không có giao dịch nào.",
   "No transactions in this range.": "Không có giao dịch nào trong khoảng thời gian này.",
+  "No transactions recorded": "Không có giao dịch nào được ghi nhận",
   "No transactions recorded yet.": "Chưa có giao dịch nào được ghi nhận.",
   "No validators found": "Không tìm thấy validator nào",
   "No wallet found": "Không tìm thấy ví",
@@ -592,6 +604,7 @@
   "Not a validator": "Không phải validator",
   "Not available right now": "Hiện chưa có",
   "Not found": "Không tìm thấy",
+  "Not known yet": "Chưa rõ",
   "Not on the Xeris list": "Không có trong Danh sách Xeris",
   "Not reported": "Chưa báo cáo",
   "Not the XRS coin: different ID": "Không phải coin XRS: khác ID",
@@ -636,6 +649,7 @@
   "Partial": "Một phần",
   "Party A": "Bên A",
   "Party B": "Bên B",
+  "Past prices for this pool are not available.": "Không có lịch sử giá của pool này.",
   "Paste the wallet address, transaction signature or block number instead.": "Thay vào đó, hãy dán địa chỉ ví, chữ ký giao dịch hoặc số khối.",
   "Pending": "Đang chờ",
   "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.": "Mọi người mua token từ hợp đồng mở bán cho đến khi đợt mở bán đạt mục tiêu. Sau đó token chuyển sang một pool, nơi ai cũng có thể hoán đổi.",
@@ -682,6 +696,8 @@
   "Price after each change, newest first": "Giá sau mỗi thay đổi, mới nhất trước",
   "Price in a pool": "Giá trong một pool",
   "Price in the pool": "Giá trong pool",
+  "Price in the pool {pool}": "Giá trong pool {pool}",
+  "Price of 1 {base} in {quote}.": "Giá của 1 {base} tính bằng {quote}.",
   "Price over time": "Giá theo thời gian",
   "Private transfer": "Chuyển riêng tư",
   "Produced by": "Tạo bởi",
@@ -701,6 +717,8 @@
   "Reading block time…": "Đang đọc thời gian khối…",
   "Reading the full history to filter it…": "Đang đọc toàn bộ lịch sử để lọc…",
   "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Sổ cái theo thời gian thực của mọi giao dịch chuyển giá trị và tương tác hợp đồng trên Xeris L1.",
+  "Rebuilt from confirmed trades in this pool.": "Được tính lại từ các giao dịch mua bán đã xác nhận trong pool này.",
+  "Rebuilt from every confirmed trade in this pool.": "Được tính lại từ mọi giao dịch mua bán đã xác nhận trong pool này.",
   "Received": "Đã nhận",
   "Received (XRS)": "Đã nhận (XRS)",
   "Received / sent": "Đã nhận / đã gửi",
@@ -734,6 +752,7 @@
   "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Dự trữ thay đổi khi mọi người hoán đổi qua pool. Tỷ lệ giữa hai tài sản quyết định giá của pool.",
   "Reserves changed": "Dự trữ thay đổi",
   "Response time": "Thời gian phản hồi",
+  "Result": "Kết quả",
   "Results": "Kết quả",
   "Results of this transaction": "Kết quả của giao dịch này",
   "Retry contracts": "Tải lại hợp đồng",
@@ -905,6 +924,7 @@
   "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Hai chuỗi này tách biệt nhau, nên số dư và giao dịch trên chuỗi này không xuất hiện trên chuỗi kia. Đầu trang cho biết bạn đang ở chuỗi nào, và bạn có thể chuyển ở cuối bất kỳ trang nào.",
   "The validator that produced a particular block.": "Validator đã tạo ra một khối cụ thể.",
   "The wallet or contract the network lets issue new units of this token.": "Ví hoặc hợp đồng được mạng cho phép phát hành đơn vị mới của token này.",
+  "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "Các ví và token bạn theo dõi, chỉ lưu trong trình duyệt này và không bao giờ được gửi đi đâu.",
   "The wallets you watch, kept in this browser only and never sent anywhere.": "Các ví bạn theo dõi, chỉ lưu trong trình duyệt này và không bao giờ được gửi đi đâu.",
   "This address is not one of the validators on this network.": "Địa chỉ này không phải là validator trên mạng này.",
   "This block holds 1 transaction.": "Khối này chứa 1 giao dịch.",
@@ -923,8 +943,10 @@
   "This link does not lead to a page. Check it, or start again from the overview.": "Liên kết này không dẫn đến trang nào. Hãy kiểm tra lại, hoặc bắt đầu lại từ trang tổng quan.",
   "This link does not lead to a wallet, transaction, block, token or contract.": "Liên kết này không dẫn đến ví, giao dịch, khối, token hay hợp đồng nào.",
   "This link specifies an unknown network.": "Liên kết này chỉ đến một mạng không xác định.",
+  "This list is not available right now.": "Hiện chưa có danh sách này.",
   "This looks shortened. Paste the full wallet address or transaction signature.": "Nội dung này có vẻ đã bị rút gọn. Hãy dán đầy đủ địa chỉ ví hoặc chữ ký giao dịch.",
   "This may take a moment…": "Việc này có thể mất một lúc…",
+  "This page of the list could not be read.": "Không đọc được trang này của danh sách.",
   "This range could not be loaded.": "Không tải được khoảng này.",
   "This token could not be loaded": "Không tải được token này",
   "This token's ID cannot be opened on its own page.": "Không thể mở ID của token này thành một trang riêng.",
@@ -941,6 +963,7 @@
   "This view is not provided on Mainnet Beta.": "Trang này không có trên Mainnet Beta.",
   "This view is not provided on Testnet.": "Trang này không có trên Testnet.",
   "This wallet has no transactions": "Ví này chưa có giao dịch nào",
+  "This wallet's tokens are still being counted.": "Các token của ví này vẫn đang được đếm.",
   "This wallet’s full history could not be loaded.": "Không tải được toàn bộ lịch sử của ví này.",
   "Threshold:": "Ngưỡng:",
   "Time": "Thời gian",
@@ -963,28 +986,35 @@
   "Token value": "Giá trị token",
   "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "ID của token, hợp đồng và pool chỉ gồm chữ cái, chữ số, dấu gạch nối và dấu gạch dưới.",
   "Tokens": "Token",
+  "Tokens are still being counted": "Các token vẫn đang được đếm",
   "Tokens are updating. Try again shortly.": "Danh sách token đang được cập nhật. Vui lòng thử lại sau giây lát.",
   "Tokens could not be loaded": "Không tải được token",
   "Tokens found": "Các token tìm thấy",
+  "Tokens made by wallet {wallet}": "Token do ví {wallet} tạo ra",
   "Tokens named {q}": "Token có tên {q}",
   "Tokens of a wallet": "Token của ví",
+  "Tokens of this wallet": "Token của ví này",
   "Tokens on the Xeris list": "Token trong Danh sách Xeris",
   "Tokens on the Xeris list, 25 per page": "Token trong Danh sách Xeris, 25 mục mỗi trang",
   "Tokens sitting in a pool are not counted as held by a wallet.": "Token nằm trong pool không được tính là do ví nắm giữ.",
   "Tokens the Xeris team has checked.": "Các token mà đội ngũ Xeris đã kiểm tra.",
-  "Tokens this wallet has issued, sent, received or burned.": "Các token mà ví này đã phát hành, gửi, nhận hoặc đốt.",
+  "Tokens this wallet has received, sent or burned.": "Các token mà ví này đã nhận, gửi hoặc đốt.",
+  "Tokens you watch": "Token bạn theo dõi",
+  "Tokens you watch, newest first": "Token bạn theo dõi, mới nhất trước",
   "Tokens, 25 per page": "Token, 25 mục mỗi trang",
   "Too long for a transaction signature. They are 85–88 characters.": "Quá dài so với một chữ ký giao dịch. Chữ ký giao dịch dài 85–88 ký tự.",
   "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).": "Quá dài so với địa chỉ ví (32–44 ký tự) nhưng lại quá ngắn so với chữ ký giao dịch (85–88).",
   "Too long for a wallet address. They are 32–44 characters.": "Quá dài so với một địa chỉ ví. Địa chỉ ví dài 32–44 ký tự.",
+  "Too many holders to look this up here.": "Có quá nhiều người nắm giữ nên không tra cứu được ở đây.",
   "Too many to list here. Open a token or pool by its ID.": "Quá nhiều để liệt kê ở đây. Hãy mở token hoặc pool bằng ID.",
   "Total Amount": "Tổng số lượng",
   "Total Supply": "Tổng cung",
   "Total staked": "Tổng lượng stake",
   "Total supply": "Tổng cung",
+  "Total supply changed since your last visit: {amount}": "Tổng cung thay đổi kể từ lần truy cập trước của bạn: {amount}",
   "Total supply has reached the limit.": "Tổng cung đã chạm giới hạn.",
   "Total supply now: {amount}, out of a limit of {limit}.": "Tổng cung hiện tại: {amount}, trong giới hạn {limit}.",
-  "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.": "Mua bán trong pool và mua trong đợt mở bán được liệt kê trên trang của pool hoặc của hợp đồng mở bán.",
+  "Trades inside pools and buys during a launch are not listed here.": "Mua bán trong pool và mua trong đợt mở bán không được liệt kê ở đây.",
   "Transaction": "Giao dịch",
   "Transaction Details": "Chi tiết giao dịch",
   "Transaction pages": "Trang giao dịch",
@@ -1040,6 +1070,7 @@
   "Validator list is updating": "Danh sách validator đang cập nhật",
   "Validators": "Validator",
   "Validators and their stake": "Các validator và lượng stake",
+  "Validators are paid for the blocks they produce, and those payments are not transactions.": "Validator được trả công cho các khối họ tạo ra, và các khoản thanh toán đó không phải là giao dịch.",
   "Validators are updating. Try again shortly.": "Danh sách validator đang được cập nhật. Vui lòng thử lại sau giây lát.",
   "Validators could not be loaded": "Không tải được validator",
   "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "Các validator nắm giữ stake, và trang Validator cho biết mỗi validator có bao nhiêu. Con số này là tổng mà node trực tiếp báo cáo.",
@@ -1083,6 +1114,7 @@
   "Wallets you watch": "Ví bạn theo dõi",
   "Wallets, largest balance first": "Ví, số dư lớn nhất trước",
   "Watch": "Theo dõi",
+  "Watch this token": "Theo dõi token này",
   "Watch this wallet": "Theo dõi ví này",
   "Watching": "Đang theo dõi",
   "Watchlist": "Danh sách theo dõi",
@@ -1090,8 +1122,10 @@
   "We could not refresh this contract yet. Try again.": "Chúng tôi chưa làm mới được hợp đồng này. Hãy thử lại.",
   "We could not refresh this transaction yet. Try again.": "Chúng tôi chưa làm mới được giao dịch này. Hãy thử lại.",
   "We could not refresh wallets yet. Try again.": "Chúng tôi chưa làm mới được danh sách ví. Hãy thử lại.",
+  "What": "Loại",
   "What all circulating XRS is worth at the current XRS price.": "Giá trị của toàn bộ XRS đang lưu hành, tính theo giá XRS hiện tại.",
   "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "Giá trị của một lượng XRS tính bằng đô la hoặc loại tiền bạn chọn, theo giá XRS hiện tại.",
+  "What each token's own page showed when you last opened it, kept in this browser only.": "Những gì trang riêng của mỗi token hiển thị vào lần cuối bạn mở, chỉ lưu trong trình duyệt này.",
   "What happened": "Sự kiện",
   "What is Active for?": "Đã hoạt động nghĩa là gì?",
   "What is Activity by day?": "Hoạt động theo ngày là gì?",
@@ -1193,6 +1227,7 @@
   "What one token costs in a pool, worked out from what the pool holds.": "Giá của một token trong pool, tính từ lượng token mà pool đang giữ.",
   "What the maker wrote": "Lời của người tạo",
   "What this amount would fetch in the token's pool right now.": "Số tiền pool của token sẽ trả cho lượng này ngay lúc này.",
+  "When": "Thời gian",
   "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Khi hiện 3 trong số 3, mọi validator đều đã tham gia. Khi số đầu thấp hơn, bảng Validator trên cùng trang sẽ nêu tên các validator không tạo khối nào trong số này.",
   "Whether a transaction did what it asked for.": "Cho biết giao dịch có làm được điều nó yêu cầu hay không.",
   "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Chuỗi Xeris mà bạn đang xem: Mainnet Beta, nơi XRS thật được chuyển, hoặc Testnet, chuỗi dùng để thực hành.",
@@ -1214,7 +1249,9 @@
   "Xeris Testnet Explorer": "Trình khám phá Xeris Testnet",
   "Xeris list": "Danh sách Xeris",
   "You are not watching any wallets yet": "Bạn chưa theo dõi ví nào",
+  "You are not watching any wallets yet.": "Bạn chưa theo dõi ví nào.",
   "You can still open a token by its full ID.": "Bạn vẫn có thể mở token bằng ID đầy đủ.",
+  "Your list of tokens is full. Stop watching a token to add this one.": "Danh sách token của bạn đã đầy. Hãy bỏ theo dõi một token để thêm token này.",
   "Your most recent verified data will remain visible whenever it has been loaded before.": "Nếu trước đó đã tải được, dữ liệu đã xác minh gần nhất của bạn vẫn sẽ hiển thị.",
   "Your watchlist is full. Stop watching a wallet to add this one.": "Danh sách theo dõi của bạn đã đầy. Hãy bỏ theo dõi một ví để thêm ví này.",
   "pending": "đang chờ",
@@ -1600,12 +1637,16 @@
    "replace": "Validator · $1"
   },
   {
-   "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-   "replace": "Đang hiển thị $1 token chính và token gần đây trong số $2 token đã đăng ký. Liên kết trực tiếp đến token sẽ mở đúng bản ghi. $3 bản ghi cũ không có trong chế độ xem này."
+   "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+   "replace": "Hiển thị $1 trong tổng số $2 token: các token của chính mạng và các token mới nhất. Bạn vẫn có thể mở token bằng ID. $3 token không thể hiển thị ở đây vì không đọc được ID hoặc bản ghi của chúng."
   },
   {
-   "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-   "replace": "Đang hiển thị $1 token chính và token gần đây trong số $2 token đã đăng ký. Liên kết trực tiếp đến token sẽ mở đúng bản ghi."
+   "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+   "replace": "Hiển thị $1 trong tổng số $2 token: các token của chính mạng và các token mới nhất. Bạn vẫn có thể mở token bằng ID. 1 token không thể hiển thị ở đây vì không đọc được ID hoặc bản ghi của token đó."
+  },
+  {
+   "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+   "replace": "Hiển thị $1 trong tổng số $2 token: các token của chính mạng và các token mới nhất. Bạn vẫn có thể mở token bằng ID."
   },
   {
    "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1746,6 +1787,74 @@
   {
    "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
    "replace": "Số liệu đọc tại khối $1"
+  },
+  {
+   "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Đã đếm token đến khối $1."
+  },
+  {
+   "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+   "replace": "Đã đếm token đến khối $1. Token tạo sau đó có thể chưa được đếm."
+  },
+  {
+   "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Đã đếm đến khối $1 trong số $2."
+  },
+  {
+   "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Đã đếm đến khối $1."
+  },
+  {
+   "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+   "replace": "Đã đếm đến khối $1"
+  },
+  {
+   "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+   "replace": "Số token khác có ký hiệu này: $1"
+  },
+  {
+   "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+   "replace": "Số token khác có ký hiệu này: hơn $1"
+  },
+  {
+   "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+   "replace": "Số token do ví này tạo ra: $1"
+  },
+  {
+   "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+   "replace": "Số token do ví này tạo ra: hơn $1"
+  },
+  {
+   "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+   "replace": "Pool: $1. Hiển thị $2 pool lớn nhất."
+  },
+  {
+   "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+   "replace": "Pool: hơn $1. Hiển thị $2 pool lớn nhất."
+  },
+  {
+   "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+   "replace": "Trong các pool: $1 tổng cung."
+  },
+  {
+   "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+   "replace": "10 ví lớn nhất: $1 tổng cung. Trong các pool: $2."
+  },
+  {
+   "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Giá đến khối $1."
+  },
+  {
+   "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+   "replace": "Giá từ khối $1 trở đi."
+  },
+  {
+   "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+   "replace": "Tổng số token từ trước đến nay: $1"
+  },
+  {
+   "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+   "replace": "Tổng số token từ trước đến nay: hơn $1"
   },
   {
    "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",

@@ -121,6 +121,7 @@
     "Balance (XRS) ↓": "Saldo (XRS) ↓",
     "Balance after each transfer, newest first": "Saldo después de cada transferencia, de la más reciente a la más antigua",
     "Balance and wallet details": "Saldo y detalles de la billetera",
+    "Balance now": "Saldo actual",
     "Balance over time": "Saldo a lo largo del tiempo",
     "Bangladeshi Taka": "Taka bangladesí",
     "Beneficiary": "Beneficiario",
@@ -159,6 +160,7 @@
     "Browse verified transactions": "Ver transacciones verificadas",
     "Browse wallets": "Ver billeteras",
     "Built-in program": "Programa integrado",
+    "Burned": "Quemadas",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "La quema reduce el suministro del token. La cantidad está en tokens enteros, con el símbolo del token.",
     "Busiest day: 1 transaction": "Día con más actividad: 1 transacción",
     "Canadian Dollar": "Dólar canadiense",
@@ -346,6 +348,7 @@
     "ID": "ID",
     "Identity / Address": "Identidad / Dirección",
     "If it belongs to the other network, choose that network at the foot of the page.": "Si pertenece a la otra red, se puede elegir esa red al final de la página.",
+    "In order of token ID": "Por orden de ID del token",
     "In order of token ID.": "Por orden de ID del token.",
     "In pools": "En pools",
     "In the last block": "En el último bloque",
@@ -362,6 +365,8 @@
     "Instructions": "Instrucciones",
     "Invalid public response": "Respuesta pública no válida",
     "Israeli Shekel": "Séquel israelí",
+    "Issued": "Emitidas",
+    "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "Emisiones, envíos y quemas de {token}. Aquí no aparecen las operaciones en pools ni las compras en lanzamientos.",
     "Issuing rule": "Regla de emisión",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.": "Suma la parte de este token en cada pool que lo contiene y la expresa como parte del suministro total.",
     "It can differ from the From address of a transfer inside the same transaction.": "Puede ser distinta de la dirección de origen de una transferencia dentro de la misma transacción.",
@@ -406,6 +411,7 @@
     "Last 1,000 blocks": "Últimos 1000 bloques",
     "Last 100 blocks": "Últimos 100 bloques",
     "Last 300 blocks": "Últimos 300 bloques",
+    "Last moved": "Último movimiento",
     "Last verified blocks": "Últimos bloques verificados",
     "Latest activity": "Última actividad",
     "Latest block": "Último bloque",
@@ -506,8 +512,12 @@
     "More currencies": "Más monedas",
     "More than 25 match. Add more letters.": "Hay más de 25 resultados. Conviene escribir más letras.",
     "Moroccan Dirham": "Dírham marroquí",
+    "Most receiving wallets": "Más billeteras receptoras",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "“Más billeteras receptoras” pone primero los tokens que han recibido más billeteras distintas. “Más nuevos primero” empieza por los últimos creados. “Por orden de ID del token” sigue el registro propio de la red.",
+    "Movement pages": "Páginas de movimientos",
     "Movements": "Movimientos",
+    "Movements are still being counted": "Los movimientos aún se están contando",
+    "Movements, 25 per page": "Movimientos, 25 por página",
     "Much longer than usual": "Espera mucho más larga de lo habitual",
     "MultiSig": "Multifirma",
     "N/A": "N/D",
@@ -537,6 +547,7 @@
     "New blocks arrived while this list was open, so it starts again from the newest block.": "Llegaron bloques nuevos mientras esta lista estaba abierta, así que vuelve a empezar desde el bloque más reciente.",
     "New to Xeris?": "¿Primera vez en Xeris?",
     "Newer blocks are being added.": "Se están añadiendo bloques más recientes.",
+    "Newest first": "Más nuevos primero",
     "Newest recorded first": "Registro más reciente primero",
     "Newest watched first": "Últimas seguidas primero",
     "Next": "Siguiente",
@@ -574,6 +585,7 @@
     "No transactions in this block": "No hay transacciones en este bloque",
     "No transactions in this block.": "No hay transacciones en este bloque.",
     "No transactions in this range.": "No hay transacciones en este periodo.",
+    "No transactions recorded": "No hay transacciones registradas",
     "No transactions recorded yet.": "Aún no hay transacciones registradas.",
     "No validators found": "No se encontraron validadores",
     "No wallet found": "Billetera no encontrada",
@@ -592,6 +604,7 @@
     "Not a validator": "No es un validador",
     "Not available right now": "No disponible en este momento",
     "Not found": "No se encontró",
+    "Not known yet": "Aún desconocido",
     "Not on the Xeris list": "No está en la lista Xeris",
     "Not reported": "No informada",
     "Not the XRS coin: different ID": "No es la moneda XRS: ID distinto",
@@ -636,6 +649,7 @@
     "Partial": "Parcial",
     "Party A": "Parte A",
     "Party B": "Parte B",
+    "Past prices for this pool are not available.": "Los precios anteriores de este pool no están disponibles.",
     "Paste the wallet address, transaction signature or block number instead.": "En su lugar, se puede pegar la dirección de billetera, la firma de transacción o el número de bloque.",
     "Pending": "Pendiente",
     "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.": "La gente compra el token al contrato de lanzamiento hasta que el lanzamiento alcanza su meta. Luego el token pasa a un pool, donde cualquiera puede intercambiarlo.",
@@ -682,6 +696,8 @@
     "Price after each change, newest first": "Precio después de cada cambio, los más recientes primero",
     "Price in a pool": "Precio en un pool",
     "Price in the pool": "Precio en el pool",
+    "Price in the pool {pool}": "Precio en el pool {pool}",
+    "Price of 1 {base} in {quote}.": "Precio de 1 {base} en {quote}.",
     "Price over time": "Precio a lo largo del tiempo",
     "Private transfer": "Transferencia privada",
     "Produced by": "Producido por",
@@ -701,6 +717,8 @@
     "Reading block time…": "Leyendo la hora del bloque…",
     "Reading the full history to filter it…": "Leyendo el historial completo para filtrarlo…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Registro en tiempo real de todas las transferencias de valor e interacciones con contratos en la L1 de Xeris.",
+    "Rebuilt from confirmed trades in this pool.": "Reconstruido a partir de operaciones confirmadas de este pool.",
+    "Rebuilt from every confirmed trade in this pool.": "Reconstruido a partir de todas las operaciones confirmadas de este pool.",
     "Received": "Recibidas",
     "Received (XRS)": "Recibido (XRS)",
     "Received / sent": "Recibidas / enviadas",
@@ -734,6 +752,7 @@
     "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "Las reservas cambian a medida que la gente intercambia en el pool. La proporción entre las dos es lo que fija el precio del pool.",
     "Reserves changed": "Reservas modificadas",
     "Response time": "Tiempo de respuesta",
+    "Result": "Resultado",
     "Results": "Resultados",
     "Results of this transaction": "Resultados de esta transacción",
     "Retry contracts": "Recargar contratos",
@@ -905,6 +924,7 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Las dos cadenas son independientes, así que los saldos y las transacciones de una no aparecen en la otra. La parte superior de la página indica la red actual, y se puede cambiar al final de cualquier página.",
     "The validator that produced a particular block.": "El validador que produjo un bloque concreto.",
     "The wallet or contract the network lets issue new units of this token.": "La billetera o el contrato al que la red deja emitir unidades nuevas de este token.",
+    "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "Las billeteras y los tokens seguidos, guardados solo en este navegador y nunca enviados a ningún sitio.",
     "The wallets you watch, kept in this browser only and never sent anywhere.": "Las billeteras seguidas, guardadas solo en este navegador y nunca enviadas a ningún sitio.",
     "This address is not one of the validators on this network.": "Esta dirección no es de ninguno de los validadores de esta red.",
     "This block holds 1 transaction.": "Este bloque contiene 1 transacción.",
@@ -923,8 +943,10 @@
     "This link does not lead to a page. Check it, or start again from the overview.": "Este enlace no lleva a ninguna página. Conviene revisarlo o volver a empezar desde el resumen.",
     "This link does not lead to a wallet, transaction, block, token or contract.": "Este enlace no lleva a una billetera, transacción, bloque, token ni contrato.",
     "This link specifies an unknown network.": "Este enlace indica una red desconocida.",
+    "This list is not available right now.": "Esta lista no está disponible en este momento.",
     "This looks shortened. Paste the full wallet address or transaction signature.": "Parece que está abreviado. Hace falta pegar la dirección de billetera o la firma de transacción completa.",
     "This may take a moment…": "Esto puede tardar un momento…",
+    "This page of the list could not be read.": "No se pudo leer esta página de la lista.",
     "This range could not be loaded.": "No se pudo cargar este periodo.",
     "This token could not be loaded": "No se pudo cargar este token",
     "This token's ID cannot be opened on its own page.": "El ID de este token no se puede abrir en su propia página.",
@@ -941,6 +963,7 @@
     "This view is not provided on Mainnet Beta.": "Esta vista no está disponible en Mainnet Beta.",
     "This view is not provided on Testnet.": "Esta vista no está disponible en Testnet.",
     "This wallet has no transactions": "Esta billetera no tiene transacciones",
+    "This wallet's tokens are still being counted.": "Los tokens de esta billetera aún se están contando.",
     "This wallet’s full history could not be loaded.": "No se pudo cargar el historial completo de esta billetera.",
     "Threshold:": "Umbral:",
     "Time": "Hora",
@@ -963,28 +986,35 @@
     "Token value": "Valor del token",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "Los ID de token, contrato y pool solo tienen letras, números, guiones y guiones bajos.",
     "Tokens": "Tokens",
+    "Tokens are still being counted": "Los tokens aún se están contando",
     "Tokens are updating. Try again shortly.": "Los tokens se están actualizando. Se puede volver a intentar en breve.",
     "Tokens could not be loaded": "No se pudieron cargar los tokens",
     "Tokens found": "Tokens encontrados",
+    "Tokens made by wallet {wallet}": "Tokens creados por la billetera {wallet}",
     "Tokens named {q}": "Tokens llamados {q}",
     "Tokens of a wallet": "Tokens de una billetera",
+    "Tokens of this wallet": "Tokens de esta billetera",
     "Tokens on the Xeris list": "Tokens de la lista Xeris",
     "Tokens on the Xeris list, 25 per page": "Tokens de la lista Xeris, 25 por página",
     "Tokens sitting in a pool are not counted as held by a wallet.": "Los tokens que están en un pool no cuentan como de ninguna billetera.",
     "Tokens the Xeris team has checked.": "Tokens que el equipo de Xeris ha verificado.",
-    "Tokens this wallet has issued, sent, received or burned.": "Tokens que esta billetera ha emitido, enviado, recibido o quemado.",
+    "Tokens this wallet has received, sent or burned.": "Tokens que esta billetera ha recibido, enviado o quemado.",
+    "Tokens you watch": "Tokens seguidos",
+    "Tokens you watch, newest first": "Tokens seguidos, los más recientes primero",
     "Tokens, 25 per page": "Tokens, 25 por página",
     "Too long for a transaction signature. They are 85–88 characters.": "Demasiado largo para una firma de transacción. Tienen 85–88 caracteres.",
     "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).": "Demasiado largo para una dirección de billetera (32–44 caracteres) y demasiado corto para una firma de transacción (85–88).",
     "Too long for a wallet address. They are 32–44 characters.": "Demasiado largo para una dirección de billetera. Tienen 32–44 caracteres.",
+    "Too many holders to look this up here.": "Hay demasiados titulares para consultar esto aquí.",
     "Too many to list here. Open a token or pool by its ID.": "Hay demasiados para listarlos aquí. Se puede abrir un token o un pool por su ID.",
     "Total Amount": "Cantidad total",
     "Total Supply": "Suministro total",
     "Total staked": "Total en staking",
     "Total supply": "Suministro total",
+    "Total supply changed since your last visit: {amount}": "Cambio en el suministro total desde la última visita: {amount}",
     "Total supply has reached the limit.": "El suministro total ha llegado al máximo.",
     "Total supply now: {amount}, out of a limit of {limit}.": "Suministro total actual: {amount}, de un máximo de {limit}.",
-    "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.": "Las operaciones dentro de los pools y las compras en lanzamientos aparecen en la página del pool o del contrato de lanzamiento.",
+    "Trades inside pools and buys during a launch are not listed here.": "Aquí no aparecen las operaciones en pools ni las compras en lanzamientos.",
     "Transaction": "Transacción",
     "Transaction Details": "Detalles de la transacción",
     "Transaction pages": "Páginas de transacciones",
@@ -1040,6 +1070,7 @@
     "Validator list is updating": "La lista de validadores se está actualizando",
     "Validators": "Validadores",
     "Validators and their stake": "Validadores y sus cantidades en staking",
+    "Validators are paid for the blocks they produce, and those payments are not transactions.": "A los validadores se les paga por los bloques que producen, y esos pagos no son transacciones.",
     "Validators are updating. Try again shortly.": "Los validadores se están actualizando. Se puede volver a intentar en breve.",
     "Validators could not be loaded": "No se pudieron cargar los validadores",
     "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "Los validadores tienen fondos en staking, y la página Validadores muestra cuánto tiene cada uno. Esta cifra es el total que indica el nodo en vivo.",
@@ -1083,6 +1114,7 @@
     "Wallets you watch": "Billeteras seguidas",
     "Wallets, largest balance first": "Billeteras, de mayor a menor saldo",
     "Watch": "Seguir",
+    "Watch this token": "Seguir este token",
     "Watch this wallet": "Seguir esta billetera",
     "Watching": "Siguiendo",
     "Watchlist": "Lista de seguimiento",
@@ -1090,8 +1122,10 @@
     "We could not refresh this contract yet. Try again.": "Aún no pudimos actualizar este contrato. Se puede volver a intentar.",
     "We could not refresh this transaction yet. Try again.": "Aún no pudimos actualizar esta transacción. Se puede volver a intentar.",
     "We could not refresh wallets yet. Try again.": "Aún no pudimos actualizar las billeteras. Se puede volver a intentar.",
+    "What": "Tipo",
     "What all circulating XRS is worth at the current XRS price.": "Lo que vale todo el XRS en circulación al precio actual de XRS.",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "Lo que vale una cantidad en dólares o en la moneda elegida, al precio actual de XRS.",
+    "What each token's own page showed when you last opened it, kept in this browser only.": "Lo que mostraba la página de cada token la última vez que se abrió, guardado solo en este navegador.",
     "What happened": "Qué pasó",
     "What is Active for?": "¿Qué significa “Activa desde hace”?",
     "What is Activity by day?": "¿Qué es la actividad por día?",
@@ -1193,6 +1227,7 @@
     "What one token costs in a pool, worked out from what the pool holds.": "Lo que cuesta un token en un pool, calculado a partir de lo que tiene el pool.",
     "What the maker wrote": "Lo que escribió el creador",
     "What this amount would fetch in the token's pool right now.": "Lo que se obtendría ahora mismo por esta cantidad en el pool del token.",
+    "When": "Cuándo",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Cuando indica 3 de 3, participaron todos los validadores. Cuando el primer número es menor, la tabla Validadores de la misma página nombra a los que no produjeron ninguno de estos bloques.",
     "Whether a transaction did what it asked for.": "Si una transacción hizo lo que pedía.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Qué cadena de Xeris se está viendo: Mainnet Beta, donde se mueve XRS real, o Testnet, una de práctica.",
@@ -1214,7 +1249,9 @@
     "Xeris Testnet Explorer": "Explorador de Xeris Testnet",
     "Xeris list": "Lista Xeris",
     "You are not watching any wallets yet": "Aún no hay billeteras seguidas",
+    "You are not watching any wallets yet.": "Aún no hay billeteras seguidas.",
     "You can still open a token by its full ID.": "Aun así, se puede abrir un token por su ID completo.",
+    "Your list of tokens is full. Stop watching a token to add this one.": "La lista de tokens está llena. Para añadir este, hay que dejar de seguir otro token.",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "Los datos verificados más recientes seguirán visibles si ya se cargaron antes.",
     "Your watchlist is full. Stop watching a wallet to add this one.": "La lista de seguimiento está llena. Para añadir esta, hay que dejar de seguir otra billetera.",
     "pending": "pendiente",
@@ -1600,12 +1637,16 @@
       "replace": "Validador · $1"
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-      "replace": "Tokens principales y recientes mostrados: $1 de $2 registrados. Los enlaces directos a un token abren su registro exacto. Registros históricos no disponibles en esta vista: $3."
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+      "replace": "Mostrando $1 de $2 tokens: los tokens propios de la red y los más nuevos. Aun así, se puede abrir un token por su ID. $3 tokens no se pueden mostrar aquí porque no se pueden leer sus ID o sus registros."
     },
     {
-      "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-      "replace": "Tokens principales y recientes mostrados: $1 de $2 registrados. Los enlaces directos a un token abren su registro exacto."
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+      "replace": "Mostrando $1 de $2 tokens: los tokens propios de la red y los más nuevos. Aun así, se puede abrir un token por su ID. 1 token no se puede mostrar aquí porque no se puede leer su ID o su registro."
+    },
+    {
+      "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+      "replace": "Mostrando $1 de $2 tokens: los tokens propios de la red y los más nuevos. Aun así, se puede abrir un token por su ID."
     },
     {
       "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1746,6 +1787,74 @@
     {
       "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
       "replace": "Cifras leídas en el bloque $1"
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Tokens contados hasta el bloque $1."
+    },
+    {
+      "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+      "replace": "Tokens contados hasta el bloque $1. Es posible que un token creado después aún no esté contado."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Recuento hasta el bloque $1 de $2."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Recuento hasta el bloque $1."
+    },
+    {
+      "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+      "replace": "Recuento hasta el bloque $1"
+    },
+    {
+      "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+      "replace": "Otros tokens con este símbolo: $1"
+    },
+    {
+      "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Otros tokens con este símbolo: más de $1"
+    },
+    {
+      "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+      "replace": "Tokens creados por esta billetera: $1"
+    },
+    {
+      "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Tokens creados por esta billetera: más de $1"
+    },
+    {
+      "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "Pools: $1. Se muestran los $2 más grandes."
+    },
+    {
+      "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+      "replace": "Pools: más de $1. Se muestran los $2 más grandes."
+    },
+    {
+      "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+      "replace": "En pools: $1 del suministro total."
+    },
+    {
+      "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+      "replace": "Las 10 billeteras más grandes: $1 del suministro total. En pools: $2."
+    },
+    {
+      "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Precios hasta el bloque $1."
+    },
+    {
+      "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+      "replace": "Precios a partir del bloque $1."
+    },
+    {
+      "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+      "replace": "Total histórico de tokens: $1"
+    },
+    {
+      "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Total histórico de tokens: más de $1"
     },
     {
       "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",

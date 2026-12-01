@@ -121,6 +121,7 @@
   "Balance (XRS) ↓": "बैलेंस (XRS) ↓",
   "Balance after each transfer, newest first": "हर ट्रांसफ़र के बाद का बैलेंस, नए से पुराने",
   "Balance and wallet details": "बैलेंस और वॉलेट विवरण",
+  "Balance now": "अभी का बैलेंस",
   "Balance over time": "समय के साथ बैलेंस",
   "Bangladeshi Taka": "बांग्लादेशी टका",
   "Beneficiary": "लाभार्थी",
@@ -159,6 +160,7 @@
   "Browse verified transactions": "सत्यापित ट्रांज़ैक्शन देखें",
   "Browse wallets": "वॉलेट देखें",
   "Built-in program": "बिल्ट-इन प्रोग्राम",
+  "Burned": "बर्न किए गए",
   "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "बर्न करने से टोकन की सप्लाई घटती है। राशि पूरे टोकन में, टोकन के सिंबल के साथ दिखती है।",
   "Busiest day: 1 transaction": "सबसे व्यस्त दिन: 1 ट्रांज़ैक्शन",
   "Canadian Dollar": "कनाडाई डॉलर",
@@ -346,6 +348,7 @@
   "ID": "ID",
   "Identity / Address": "पहचान / पता",
   "If it belongs to the other network, choose that network at the foot of the page.": "अगर यह दूसरे नेटवर्क का है, तो पेज के सबसे नीचे वह नेटवर्क चुनें।",
+  "In order of token ID": "टोकन ID के क्रम में",
   "In order of token ID.": "टोकन ID के क्रम में।",
   "In pools": "पूलों में",
   "In the last block": "सबसे नए ब्लॉक में",
@@ -362,6 +365,8 @@
   "Instructions": "निर्देश",
   "Invalid public response": "सर्वर का जवाब मान्य नहीं है",
   "Israeli Shekel": "इज़राइली शेकेल",
+  "Issued": "जारी किए गए",
+  "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "{token} को जारी करने, भेजने और बर्न करने के लेन-देन। पूल में ट्रेड और लॉन्च में खरीद यहां नहीं दिखते।",
   "Issuing rule": "जारी करने का नियम",
   "It adds up this token's side of every pool that holds it, as a share of the total supply.": "यह उन सभी पूलों में इस टोकन की मात्रा जोड़ता है जिनमें यह है, और उसे कुल सप्लाई में हिस्से के रूप में दिखाता है।",
   "It can differ from the From address of a transfer inside the same transaction.": "यह उसी ट्रांज़ैक्शन के अंदर किसी ट्रांसफ़र के “भेजने वाला” पते से अलग हो सकता है।",
@@ -406,6 +411,7 @@
   "Last 1,000 blocks": "पिछले 1,000 ब्लॉक",
   "Last 100 blocks": "पिछले 100 ब्लॉक",
   "Last 300 blocks": "पिछले 300 ब्लॉक",
+  "Last moved": "आखिरी लेन-देन",
   "Last verified blocks": "आखिरी सत्यापित ब्लॉक",
   "Latest activity": "ताज़ा गतिविधि",
   "Latest block": "ताज़ा ब्लॉक",
@@ -506,8 +512,12 @@
   "More currencies": "और मुद्राएं",
   "More than 25 match. Add more letters.": "25 से ज़्यादा मिले। कुछ और अक्षर लिखें।",
   "Moroccan Dirham": "मोरक्कन दिरहम",
+  "Most receiving wallets": "सबसे ज़्यादा पाने वाले वॉलेट",
   "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "“सबसे ज़्यादा पाने वाले वॉलेट” उन टोकन को पहले रखता है जिन्हें सबसे ज़्यादा अलग-अलग वॉलेट ने पाया है। “सबसे नए पहले” हाल में बने टोकन से शुरू होता है। “टोकन ID के क्रम में” नेटवर्क के अपने रजिस्टर के क्रम पर चलता है।",
+  "Movement pages": "लेन-देन के पेज",
   "Movements": "लेन-देन",
+  "Movements are still being counted": "लेन-देन की गिनती अभी जारी है",
+  "Movements, 25 per page": "लेन-देन, हर पेज पर 25",
   "Much longer than usual": "सामान्य से बहुत ज़्यादा देर",
   "MultiSig": "MultiSig",
   "N/A": "उपलब्ध नहीं",
@@ -537,6 +547,7 @@
   "New blocks arrived while this list was open, so it starts again from the newest block.": "इस सूची के खुले रहते नए ब्लॉक आ गए, इसलिए यह सबसे नए ब्लॉक से फिर शुरू हो रही है।",
   "New to Xeris?": "Xeris पर नए हैं?",
   "Newer blocks are being added.": "नए ब्लॉक जोड़े जा रहे हैं।",
+  "Newest first": "सबसे नए पहले",
   "Newest recorded first": "सबसे नए वॉलेट पहले",
   "Newest watched first": "हाल में जोड़े गए पहले",
   "Next": "अगला",
@@ -574,6 +585,7 @@
   "No transactions in this block": "इस ब्लॉक में कोई ट्रांज़ैक्शन नहीं है",
   "No transactions in this block.": "इस ब्लॉक में कोई ट्रांज़ैक्शन नहीं है।",
   "No transactions in this range.": "इस अवधि में कोई ट्रांज़ैक्शन नहीं है।",
+  "No transactions recorded": "कोई ट्रांज़ैक्शन दर्ज नहीं हुआ",
   "No transactions recorded yet.": "अभी तक कोई ट्रांज़ैक्शन दर्ज नहीं हुआ।",
   "No validators found": "कोई वैलिडेटर नहीं मिला",
   "No wallet found": "कोई वॉलेट नहीं मिला",
@@ -592,6 +604,7 @@
   "Not a validator": "वैलिडेटर नहीं",
   "Not available right now": "अभी उपलब्ध नहीं",
   "Not found": "नहीं मिला",
+  "Not known yet": "अभी पता नहीं",
   "Not on the Xeris list": "Xeris सूची में नहीं",
   "Not reported": "बताया नहीं गया",
   "Not the XRS coin: different ID": "XRS कॉइन नहीं: ID अलग है",
@@ -636,6 +649,7 @@
   "Partial": "आंशिक",
   "Party A": "पक्ष A",
   "Party B": "पक्ष B",
+  "Past prices for this pool are not available.": "इस पूल की पिछली कीमतें उपलब्ध नहीं हैं।",
   "Paste the wallet address, transaction signature or block number instead.": "इसकी जगह वॉलेट का पता, ट्रांज़ैक्शन सिग्नेचर या ब्लॉक नंबर पेस्ट करें।",
   "Pending": "पेंडिंग",
   "People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.": "लॉन्च अपने लक्ष्य तक पहुंचने तक लोग लॉन्च कॉन्ट्रैक्ट से टोकन खरीदते हैं। फिर टोकन पूल में चला जाता है, जहां कोई भी इसे स्वैप कर सकता है।",
@@ -682,6 +696,8 @@
   "Price after each change, newest first": "हर बदलाव के बाद की कीमत, सबसे नए पहले",
   "Price in a pool": "पूल में कीमत",
   "Price in the pool": "पूल में कीमत",
+  "Price in the pool {pool}": "{pool} पूल में कीमत",
+  "Price of 1 {base} in {quote}.": "1 {base} की कीमत, {quote} में।",
   "Price over time": "समय के साथ कीमत",
   "Private transfer": "प्राइवेट ट्रांसफ़र",
   "Produced by": "बनाने वाला",
@@ -701,6 +717,8 @@
   "Reading block time…": "ब्लॉक समय पढ़ा जा रहा है…",
   "Reading the full history to filter it…": "फ़िल्टर करने के लिए पूरा इतिहास पढ़ा जा रहा है…",
   "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Xeris L1 पर हुए हर ट्रांसफ़र और कॉन्ट्रैक्ट इस्तेमाल का रियल-टाइम बहीखाता।",
+  "Rebuilt from confirmed trades in this pool.": "इस पूल के कन्फ़र्म ट्रेड से दोबारा निकाली गई।",
+  "Rebuilt from every confirmed trade in this pool.": "इस पूल के हर कन्फ़र्म ट्रेड से दोबारा निकाली गई।",
   "Received": "प्राप्त",
   "Received (XRS)": "प्राप्त (XRS)",
   "Received / sent": "प्राप्त / भेजे गए",
@@ -734,6 +752,7 @@
   "Reserves change as people swap through the pool. The balance between the two is what sets the pool price.": "जैसे-जैसे लोग पूल से स्वैप करते हैं, रिज़र्व बदलते हैं। दोनों के बीच का अनुपात ही पूल की कीमत तय करता है।",
   "Reserves changed": "रिज़र्व बदले",
   "Response time": "जवाब का समय",
+  "Result": "नतीजा",
   "Results": "नतीजे",
   "Results of this transaction": "इस ट्रांज़ैक्शन के नतीजे",
   "Retry contracts": "कॉन्ट्रैक्ट फिर लोड करें",
@@ -905,6 +924,7 @@
   "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "दोनों चेन अलग-अलग हैं, इसलिए एक के बैलेंस और ट्रांज़ैक्शन दूसरी पर नहीं दिखते। पेज के ऊपर लिखा होता है कि आप किस चेन पर हैं, और आप किसी भी पेज के नीचे जाकर इसे बदल सकते हैं।",
   "The validator that produced a particular block.": "वह वैलिडेटर जिसने कोई खास ब्लॉक बनाया।",
   "The wallet or contract the network lets issue new units of this token.": "वह वॉलेट या कॉन्ट्रैक्ट जिसे नेटवर्क इस टोकन की नई यूनिट जारी करने देता है।",
+  "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "आपकी वॉचलिस्ट के वॉलेट और टोकन, जो सिर्फ़ इसी ब्राउज़र में रहते हैं और कहीं नहीं भेजे जाते।",
   "The wallets you watch, kept in this browser only and never sent anywhere.": "आपकी वॉचलिस्ट के वॉलेट, जो सिर्फ़ इसी ब्राउज़र में रहते हैं और कहीं नहीं भेजे जाते।",
   "This address is not one of the validators on this network.": "यह पता इस नेटवर्क के वैलिडेटर में से नहीं है।",
   "This block holds 1 transaction.": "इस ब्लॉक में 1 ट्रांज़ैक्शन है।",
@@ -923,8 +943,10 @@
   "This link does not lead to a page. Check it, or start again from the overview.": "यह लिंक किसी पेज तक नहीं जाता। इसे जांच लें, या ओवरव्यू से फिर शुरू करें।",
   "This link does not lead to a wallet, transaction, block, token or contract.": "यह लिंक किसी वॉलेट, ट्रांज़ैक्शन, ब्लॉक, टोकन या कॉन्ट्रैक्ट तक नहीं जाता।",
   "This link specifies an unknown network.": "इस लिंक में एक अनजान नेटवर्क दिया गया है।",
+  "This list is not available right now.": "यह सूची अभी उपलब्ध नहीं है।",
   "This looks shortened. Paste the full wallet address or transaction signature.": "यह छोटा किया हुआ लगता है। वॉलेट का पूरा पता या पूरा ट्रांज़ैक्शन सिग्नेचर पेस्ट करें।",
   "This may take a moment…": "इसमें थोड़ा समय लग सकता है…",
+  "This page of the list could not be read.": "सूची का यह पेज पढ़ा नहीं जा सका।",
   "This range could not be loaded.": "यह अवधि लोड नहीं हो सकी।",
   "This token could not be loaded": "यह टोकन लोड नहीं हो सका",
   "This token's ID cannot be opened on its own page.": "इस टोकन की ID से उसका अपना पेज नहीं खोला जा सकता।",
@@ -941,6 +963,7 @@
   "This view is not provided on Mainnet Beta.": "यह व्यू Mainnet Beta पर उपलब्ध नहीं है।",
   "This view is not provided on Testnet.": "यह व्यू Testnet पर उपलब्ध नहीं है।",
   "This wallet has no transactions": "इस वॉलेट में कोई ट्रांज़ैक्शन नहीं है",
+  "This wallet's tokens are still being counted.": "इस वॉलेट के टोकन की गिनती अभी जारी है।",
   "This wallet’s full history could not be loaded.": "इस वॉलेट का पूरा इतिहास लोड नहीं हो सका।",
   "Threshold:": "ज़रूरी मंज़ूरी:",
   "Time": "समय",
@@ -963,28 +986,35 @@
   "Token value": "टोकन का मूल्य",
   "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "टोकन, कॉन्ट्रैक्ट और पूल ID में सिर्फ़ अक्षर, अंक, हाइफ़न और अंडरस्कोर होते हैं।",
   "Tokens": "टोकन",
+  "Tokens are still being counted": "टोकन की गिनती अभी जारी है",
   "Tokens are updating. Try again shortly.": "टोकन अपडेट हो रहे हैं। थोड़ी देर में फिर कोशिश करें।",
   "Tokens could not be loaded": "टोकन लोड नहीं हो सके",
   "Tokens found": "मिले टोकन",
+  "Tokens made by wallet {wallet}": "वॉलेट {wallet} के बनाए टोकन",
   "Tokens named {q}": "{q} नाम वाले टोकन",
   "Tokens of a wallet": "वॉलेट के टोकन",
+  "Tokens of this wallet": "इस वॉलेट के टोकन",
   "Tokens on the Xeris list": "Xeris सूची के टोकन",
   "Tokens on the Xeris list, 25 per page": "Xeris सूची के टोकन, हर पेज पर 25",
   "Tokens sitting in a pool are not counted as held by a wallet.": "पूल में रखे टोकन किसी वॉलेट के नहीं गिने जाते।",
   "Tokens the Xeris team has checked.": "वे टोकन जिन्हें Xeris टीम ने जांचा है।",
-  "Tokens this wallet has issued, sent, received or burned.": "वे टोकन जिन्हें इस वॉलेट ने जारी किया, भेजा, पाया या बर्न किया।",
+  "Tokens this wallet has received, sent or burned.": "वे टोकन जिन्हें इस वॉलेट ने पाया, भेजा या बर्न किया।",
+  "Tokens you watch": "आपकी वॉचलिस्ट के टोकन",
+  "Tokens you watch, newest first": "आपकी वॉचलिस्ट के टोकन, सबसे नए पहले",
   "Tokens, 25 per page": "टोकन, हर पेज पर 25",
   "Too long for a transaction signature. They are 85–88 characters.": "ट्रांज़ैक्शन सिग्नेचर के लिए यह बहुत लंबा है। सिग्नेचर 85–88 कैरेक्टर के होते हैं।",
   "Too long for a wallet address (32–44 characters) and too short for a transaction signature (85–88).": "वॉलेट के पते (32–44 कैरेक्टर) के लिए यह बहुत लंबा है और ट्रांज़ैक्शन सिग्नेचर (85–88) के लिए बहुत छोटा।",
   "Too long for a wallet address. They are 32–44 characters.": "वॉलेट के पते के लिए यह बहुत लंबा है। पते 32–44 कैरेक्टर के होते हैं।",
+  "Too many holders to look this up here.": "होल्डर इतने ज़्यादा हैं कि यह बैलेंस यहां नहीं खोजा जा सकता।",
   "Too many to list here. Open a token or pool by its ID.": "यहां दिखाने के लिए बहुत ज़्यादा हैं। टोकन या पूल को उसकी ID से खोलें।",
   "Total Amount": "कुल राशि",
   "Total Supply": "कुल सप्लाई",
   "Total staked": "कुल स्टेक",
   "Total supply": "कुल सप्लाई",
+  "Total supply changed since your last visit: {amount}": "पिछली विज़िट के बाद कुल सप्लाई में बदलाव: {amount}",
   "Total supply has reached the limit.": "कुल सप्लाई अधिकतम सप्लाई तक पहुंच गई है।",
   "Total supply now: {amount}, out of a limit of {limit}.": "अभी कुल सप्लाई {amount} है, अधिकतम सप्लाई {limit} है।",
-  "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead.": "पूल के अंदर के ट्रेड और लॉन्च में खरीद पूल या लॉन्च कॉन्ट्रैक्ट के पेज पर दिखते हैं।",
+  "Trades inside pools and buys during a launch are not listed here.": "पूल में ट्रेड और लॉन्च में खरीद यहां नहीं दिखते।",
   "Transaction": "ट्रांज़ैक्शन",
   "Transaction Details": "ट्रांज़ैक्शन विवरण",
   "Transaction pages": "ट्रांज़ैक्शन के पेज",
@@ -1040,6 +1070,7 @@
   "Validator list is updating": "वैलिडेटर की सूची अपडेट हो रही है",
   "Validators": "वैलिडेटर",
   "Validators and their stake": "वैलिडेटर और उनका स्टेक",
+  "Validators are paid for the blocks they produce, and those payments are not transactions.": "वैलिडेटर को उनके बनाए ब्लॉकों के लिए भुगतान मिलता है, और ये भुगतान ट्रांज़ैक्शन नहीं हैं।",
   "Validators are updating. Try again shortly.": "वैलिडेटर अपडेट हो रहे हैं। थोड़ी देर में फिर कोशिश करें।",
   "Validators could not be loaded": "वैलिडेटर लोड नहीं हो सके",
   "Validators hold stake, and the Validators page shows how much each one has. This figure is the total the live node reports.": "स्टेक वैलिडेटर के पास रहता है, और वैलिडेटर पेज पर दिखता है कि हर एक के पास कितना है। यह आंकड़ा लाइव नोड से मिला कुल जोड़ है।",
@@ -1083,6 +1114,7 @@
   "Wallets you watch": "आपकी वॉचलिस्ट के वॉलेट",
   "Wallets, largest balance first": "वॉलेट, सबसे ज़्यादा बैलेंस वाले पहले",
   "Watch": "वॉचलिस्ट में जोड़ें",
+  "Watch this token": "इस टोकन को वॉचलिस्ट में जोड़ें",
   "Watch this wallet": "इस वॉलेट को वॉचलिस्ट में जोड़ें",
   "Watching": "वॉचलिस्ट में",
   "Watchlist": "वॉचलिस्ट",
@@ -1090,8 +1122,10 @@
   "We could not refresh this contract yet. Try again.": "हम अभी इस कॉन्ट्रैक्ट को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
   "We could not refresh this transaction yet. Try again.": "हम अभी इस ट्रांज़ैक्शन को रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
   "We could not refresh wallets yet. Try again.": "हम अभी वॉलेट रीफ़्रेश नहीं कर सके। फिर कोशिश करें।",
+  "What": "क्या हुआ",
   "What all circulating XRS is worth at the current XRS price.": "XRS की मौजूदा कीमत पर, सर्कुलेशन में मौजूद सभी XRS का कुल मूल्य।",
   "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "XRS की मौजूदा कीमत पर, किसी राशि का डॉलर या आपकी चुनी हुई मुद्रा में मूल्य।",
+  "What each token's own page showed when you last opened it, kept in this browser only.": "पिछली बार खोलने पर हर टोकन के अपने पेज पर दिखे आंकड़े, जो सिर्फ़ इसी ब्राउज़र में रहते हैं।",
   "What happened": "क्या हुआ",
   "What is Active for?": "“कब से सक्रिय” का क्या मतलब है?",
   "What is Activity by day?": "दिन के हिसाब से गतिविधि क्या है?",
@@ -1193,6 +1227,7 @@
   "What one token costs in a pool, worked out from what the pool holds.": "पूल में एक टोकन की कीमत, जो पूल में रखी मात्राओं से निकाली जाती है।",
   "What the maker wrote": "बनाने वाले ने लिखा",
   "What this amount would fetch in the token's pool right now.": "टोकन के पूल में यह मात्रा अभी कितने में बिकेगी।",
+  "When": "समय",
   "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "जब यहां 3 में से 3 दिखे, तो हर वैलिडेटर ने हिस्सा लिया। जब ब्लॉक बनाने वालों की संख्या कुल से कम हो, तो इसी पेज की वैलिडेटर तालिका उनके नाम बताती है जिन्होंने इनमें से कोई ब्लॉक नहीं बनाया।",
   "Whether a transaction did what it asked for.": "क्या ट्रांज़ैक्शन ने वह किया जो उसमें मांगा गया था।",
   "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "आप Xeris की कौन-सी चेन देख रहे हैं: Mainnet Beta, जहां असली XRS चलते हैं, या Testnet, जो अभ्यास के लिए है।",
@@ -1214,7 +1249,9 @@
   "Xeris Testnet Explorer": "Xeris Testnet एक्सप्लोरर",
   "Xeris list": "Xeris सूची",
   "You are not watching any wallets yet": "आपकी वॉचलिस्ट में अभी कोई वॉलेट नहीं है",
+  "You are not watching any wallets yet.": "आपकी वॉचलिस्ट में अभी कोई वॉलेट नहीं है।",
   "You can still open a token by its full ID.": "आप फिर भी टोकन को उसकी पूरी ID से खोल सकते हैं।",
+  "Your list of tokens is full. Stop watching a token to add this one.": "टोकन की आपकी वॉचलिस्ट भर गई है। यह टोकन जोड़ने के लिए कोई दूसरा टोकन हटाएं।",
   "Your most recent verified data will remain visible whenever it has been loaded before.": "आपका सबसे हाल का सत्यापित डेटा, अगर पहले लोड हो चुका है, तो दिखता रहेगा।",
   "Your watchlist is full. Stop watching a wallet to add this one.": "आपकी वॉचलिस्ट भर गई है। यह वॉलेट जोड़ने के लिए कोई दूसरा वॉलेट हटाएं।",
   "pending": "पेंडिंग",
@@ -1600,12 +1637,16 @@
    "replace": "वैलिडेटर · $1"
   },
   {
-   "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\. (\\d[\\d.,’' ]*) historical records are unavailable in this view\\.$",
-   "replace": "$2 रजिस्टर्ड टोकन में से $1 मुख्य और हाल के टोकन दिखाए जा रहे हैं। टोकन का सीधा लिंक उसी का रिकॉर्ड खोलता है। $3 पुराने रिकॉर्ड इस व्यू में उपलब्ध नहीं हैं।"
+   "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. (\\d[\\d.,’' ]*) tokens cannot be shown here because their IDs or records cannot be read\\.$",
+   "replace": "कुल $2 टोकन में से $1 दिखाए जा रहे हैं: नेटवर्क के अपने टोकन और सबसे नए टोकन। आप फिर भी टोकन को उसकी ID से खोल सकते हैं। $3 टोकन यहां नहीं दिखाए जा सकते, क्योंकि उनकी ID या रिकॉर्ड पढ़े नहीं जा सकते।"
   },
   {
-   "match": "^Showing (\\d[\\d.,’' ]*) core and recent tokens from (\\d[\\d.,’' ]*) registered tokens\\. Direct token links open exact records\\.$",
-   "replace": "$2 रजिस्टर्ड टोकन में से $1 मुख्य और हाल के टोकन दिखाए जा रहे हैं। टोकन का सीधा लिंक उसी का रिकॉर्ड खोलता है।"
+   "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\. 1 token cannot be shown here because its ID or record cannot be read\\.$",
+   "replace": "कुल $2 टोकन में से $1 दिखाए जा रहे हैं: नेटवर्क के अपने टोकन और सबसे नए टोकन। आप फिर भी टोकन को उसकी ID से खोल सकते हैं। 1 टोकन यहां नहीं दिखाया जा सकता, क्योंकि उसकी ID या रिकॉर्ड पढ़ा नहीं जा सकता।"
+  },
+  {
+   "match": "^Showing (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*) tokens: the network's own tokens and the newest ones\\. You can still open a token by its ID\\.$",
+   "replace": "कुल $2 टोकन में से $1 दिखाए जा रहे हैं: नेटवर्क के अपने टोकन और सबसे नए टोकन। आप फिर भी टोकन को उसकी ID से खोल सकते हैं।"
   },
   {
    "match": "^Delayed: the last verified figure is shown\\. (\\d[\\d.,’' ]*) XRS$",
@@ -1746,6 +1787,74 @@
   {
    "match": "^Figures read at block (\\d[\\d.,’' ]*)$",
    "replace": "ब्लॉक $1 के समय के आंकड़े"
+  },
+  {
+   "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "टोकन ब्लॉक $1 तक गिने गए।"
+  },
+  {
+   "match": "^Tokens counted up to block (\\d[\\d.,’' ]*)\\. A token made since then may not be counted yet\\.$",
+   "replace": "टोकन ब्लॉक $1 तक गिने गए। उसके बाद बना टोकन शायद अभी गिना न गया हो।"
+  },
+  {
+   "match": "^Counted up to block (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)\\.$",
+   "replace": "ब्लॉक $1 तक गिना गया, कुल $2 में से।"
+  },
+  {
+   "match": "^Counted up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "ब्लॉक $1 तक गिना गया।"
+  },
+  {
+   "match": "^Counted up to block (\\d[\\d.,’' ]*)$",
+   "replace": "ब्लॉक $1 तक गिना गया"
+  },
+  {
+   "match": "^Other tokens with this symbol: (\\d[\\d.,’' ]*)$",
+   "replace": "इस सिंबल वाले दूसरे टोकन: $1"
+  },
+  {
+   "match": "^Other tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+   "replace": "इस सिंबल वाले दूसरे टोकन: $1 से ज़्यादा"
+  },
+  {
+   "match": "^Tokens made by this wallet: (\\d[\\d.,’' ]*)$",
+   "replace": "इस वॉलेट के बनाए टोकन: $1"
+  },
+  {
+   "match": "^Tokens made by this wallet: more than (\\d[\\d.,’' ]*)$",
+   "replace": "इस वॉलेट के बनाए टोकन: $1 से ज़्यादा"
+  },
+  {
+   "match": "^Pools: (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+   "replace": "पूल: $1। सबसे बड़े $2 दिखाए जा रहे हैं।"
+  },
+  {
+   "match": "^Pools: more than (\\d[\\d.,’' ]*)\\. Showing the (\\d[\\d.,’' ]*) largest\\.$",
+   "replace": "पूल: $1 से ज़्यादा। सबसे बड़े $2 दिखाए जा रहे हैं।"
+  },
+  {
+   "match": "^In pools: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\.$",
+   "replace": "पूलों में: कुल सप्लाई का $1।"
+  },
+  {
+   "match": "^Largest 10 wallets: (<?%?\\d[\\d.,’'\\s]*%?|—) of the total supply\\. In pools: (<?%?\\d[\\d.,’'\\s]*%?|—)\\.$",
+   "replace": "सबसे बड़े 10 वॉलेट: कुल सप्लाई का $1। पूलों में: $2।"
+  },
+  {
+   "match": "^Prices up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "ब्लॉक $1 तक की कीमतें।"
+  },
+  {
+   "match": "^Prices from block (\\d[\\d.,’' ]*) on\\.$",
+   "replace": "ब्लॉक $1 से आगे की कीमतें।"
+  },
+  {
+   "match": "^Lifetime tokens: (\\d[\\d.,’' ]*)$",
+   "replace": "अब तक के कुल टोकन: $1"
+  },
+  {
+   "match": "^Lifetime tokens: more than (\\d[\\d.,’' ]*)$",
+   "replace": "अब तक के कुल टोकन: $1 से ज़्यादा"
   },
   {
    "match": "^Wallets holding it: (\\d[\\d.,’' ]*)$",
