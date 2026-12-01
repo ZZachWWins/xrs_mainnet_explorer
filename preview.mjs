@@ -6,7 +6,8 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import {proxyResponse} from './src/proxy.mjs';
 import {createHistoryFunction} from './netlify/functions/history.mjs';
-import {previewFor, rewriteHead} from './src/link-preview.mjs';
+import {previewFor, rewriteHead, isPreviewAgent, listedPreview} from './src/link-preview.mjs';
+import * as builtList from './dist/verified-tokens.mjs';
 // Preview uses the same fixed public cloud history source. It has no deployed
 // Blobs context and never probes credentials; unavailable cloud data stays explicit.
 const historyPreview=createHistoryFunction({adapter:{readCurrent:async()=>null,readGeneration:async()=>null,readJSON:async()=>null}});
@@ -155,9 +156,10 @@ export const server = http.createServer(async (request, response) => {
     if (!full) { response.writeHead(403).end(); return; }
     let data = await readFile(full);
     // Pages get the same per-address title and description the Edge Function writes when
-    // deployed; like it, only on a page answered with 200.
+    // deployed; like it, only on a page answered with 200. A preview fetcher also gets a token
+    // on the built Xeris list named from its entry; nothing is read here, so no other token is.
     if (relative === 'index.html' && status === 200) {
-      const preview = previewFor(url.href);
+      const preview = (isPreviewAgent(request.headers['user-agent']) && listedPreview(url.href, {list: builtList})) || previewFor(url.href);
       if (preview) data = Buffer.from(rewriteHead(data.toString('utf8'), preview, url.href));
     }
     response.writeHead(status, {'Content-Type': types[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
