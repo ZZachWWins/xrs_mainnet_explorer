@@ -7,7 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createTokenViews, downText, exactText, middleId, templateParts, tokensQuery, rememberNext, trailOf, forgetTrails, poolRow,
-  amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE, ROUTES_WAIT_MS, ROUTES_MEMORY_WAIT_MS, ROUTES_MEMORY_MS, routesSeenAt, noteRoutes} from '../src/token-views.mjs';
+  amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE, ROUTES_WAIT_MS, ROUTES_MEMORY_WAIT_MS, ROUTES_MEMORY_MS, routesSeenAt, noteRoutes,
+  ARCHIVE_RETRY_MS, ARCHIVE_RETRY_MAX_MS, archiveRetryMs} from '../src/token-views.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
@@ -147,10 +148,10 @@ function fakeKit(h, {price = true} = {}) {
   };
 }
 
-function view(name, {api = fakeApi(), params = {}, search = '', network = 'mainnet', price = true, verified, navigate = () => {}, history, PoolChart, importModule, storage} = {}) {
+function view(name, {api = fakeApi(), params = {}, search = '', network = 'mainnet', price = true, verified, navigate = () => {}, history, PoolChart, importModule, storage, tools = {}} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const views = createTokenViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, verified, history, PoolChart,
-    useParams: () => params, useLocation: () => ({search}), useNavigate: () => navigate, ...(importModule ? {importModule} : {}), ...(storage ? {storage} : {})});
+    useParams: () => params, useLocation: () => ({search}), useNavigate: () => navigate, ...(importModule ? {importModule} : {}), ...(storage ? {storage} : {}), ...tools});
   const element = h(name === 'tokens' ? views.TokensView : views.TokenView, {});
   return {api, element, React: harness.React, render: () => harness.render(element), unmount: harness.unmount};
 }
@@ -2045,4 +2046,237 @@ test('the token page\'s price chart names both sides by the pool table\'s rule: 
     assert.deepEqual(charts.at(-1).names, {base, quote: 'wXRS'}, symbol);
     unmount();
   }
+});
+
+// ---- Deadlines, kept copies, hidden pages and refused cursors ------------------------------------
+
+const never = () => new Promise(() => {});
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** The `archive` seam the token page hands api.tokenMeta(), from a token page drawn with `history`. */
+async function namesSeam(history) {
+  const seen = [];
+  const api = mvmntApi({overrides: {async tokenMeta(ids, options) { seen.push(options); return new Map(); }}});
+  const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api, history, PoolChart: () => null});
+  made.unmount();
+  return seen.find(options => typeof options?.archive === 'function')?.archive;
+}
+
+test('names the archive does not answer are handed to the node within ARCHIVE_META_WAIT_MS', async () => {
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: () => never()}});
+  history.tokenRoutesKnown = () => true;
+  const archive = await namesSeam(history);
+  const started = Date.now();
+  assert.equal(await archive(['a_tok']), null);
+  const took = Date.now() - started;
+  assert.ok(took >= ROUTES_MEMORY_WAIT_MS - 50 && took < ROUTES_MEMORY_WAIT_MS + 500, String(took));
+  assert.ok(history.calls.some(call => call[0] === 'tokenMeta'));
+});
+
+test('names never wait for a gate the client does not know yet, and are never asked of an archive known to have no token routes', async () => {
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: envelope({data: []})}});
+  const archive = await namesSeam(history);
+  history.calls.length = 0;
+  history.tokenRoutesAvailable = never;
+  const started = Date.now();
+  assert.equal(await archive(['a_tok']), null);
+  assert.ok(Date.now() - started < 100, 'the node is asked at once');
+  assert.ok(!history.calls.some(call => call[0] === 'tokenMeta'));
+  const closed = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: envelope({data: []})}});
+  const shut = await namesSeam(closed);
+  closed.calls.length = 0;
+  closed.tokenRoutesKnown = () => false;
+  assert.equal(await shut(['a_tok']), null);
+  assert.ok(!closed.calls.some(call => call[0] === 'tokenMeta'));
+});
+
+test('names still being counted leave the archive\'s names route alone for a while, and only the rows asked for are kept', async () => {
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: {notReady: {through: 1, tip: 2}}}});
+  history.tokenRoutesKnown = () => true;
+  const archive = await namesSeam(history);
+  const asked = () => history.calls.filter(call => call[0] === 'tokenMeta').length;
+  const before = asked();
+  assert.equal(await archive(['a_tok']), null);
+  assert.equal(await archive(['b_tok']), null);
+  assert.equal(asked(), Math.max(before, 1), 'asked at most once in the quiet time');
+  const rows = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: envelope({data: [{token_id: 'a_tok', symbol: 'A', name: 'A', decimals: 6}, {token_id: 'x_tok', symbol: 'X', name: 'X', decimals: 6}]})}});
+  rows.tokenRoutesKnown = () => true;
+  assert.deepEqual((await (await namesSeam(rows))(['a_tok'])).data.map(row => row.token_id), ['a_tok']);
+});
+
+test('the Tokens list draws the node\'s order as soon as it answers while the gate is not known and this browser has not seen it open', async () => {
+  forgetTrails();
+  const history = fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}});
+  history.tokenRoutesAvailable = never;
+  const made = await settle('tokens', {history});
+  const table = tokenTables(made.tree)[1];
+  assert.ok(table, 'drawn with no wait');
+  assert.match(words(all(table, node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+  assert.deepEqual(history.asked(), []);
+  made.unmount();
+  // What the client already knows is used at once: a yes draws the archive's order with no wait for the gate's read.
+  forgetTrails();
+  const known = fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}});
+  known.tokenRoutesAvailable = never;
+  known.tokenRoutesKnown = () => true;
+  const open = await settle('tokens', {history: known});
+  assert.match(words(all(tokenTables(open.tree)[1], node => node.type === 'tr')[1]), /^T3Moon Cat 3lp_n0000003/);
+  open.unmount();
+  // A client that throws when asked is taken as not knowing: its gate's answer, here in hand first, decides.
+  forgetTrails();
+  const odd = fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}});
+  odd.tokenRoutesKnown = () => { throw new Error('no'); };
+  const fine = await settle('tokens', {history: odd});
+  assert.match(words(all(tokenTables(fine.tree)[1], node => node.type === 'tr')[1]), /^T3Moon Cat 3lp_n0000003/);
+  fine.unmount();
+});
+
+test('the archive\'s list is drawn the moment it lands, before the node\'s page, and the lifetime count follows', async () => {
+  forgetTrails();
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const api = fakeApi();
+  const page = api.page;
+  api.page = async (kind, options) => { await held; return page(kind, options); };
+  const history = fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))], cycle_started_slot: TIP})}});
+  history.tokenRoutesKnown = () => true;
+  const made = view('tokens', {api, history});
+  made.render(); await flush(); made.render(); await flush();
+  let tree = made.render();
+  assert.match(words(all(tokenTables(tree)[1], node => node.type === 'tr')[1]), /^T3Moon Cat 3lp_n0000003/);
+  assert.doesNotMatch(words(tree), /Lifetime tokens created/);
+  release();
+  await flush(); made.render(); await flush();
+  tree = made.render();
+  assert.match(words(tree), /Lifetime tokens created: 5,002/);
+  made.unmount();
+});
+
+test('an archive list or search that does not answer gives way after ROUTES_MEMORY_WAIT_MS: the node\'s list, or search not available', async () => {
+  forgetTrails();
+  const history = fakeHistory({answers: {tokensByReceivers: () => never(), tokenSearch: () => never()}});
+  const made = await settleAfter(ROUTES_MEMORY_WAIT_MS + 200, {history});
+  assert.match(words(all(tokenTables(made.tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+  made.unmount();
+  const search = view('tokens', {history, search: '?q=Pepe'});
+  search.render(); await flush(); search.render();
+  await sleep(ROUTES_MEMORY_WAIT_MS + 200);
+  await flush(); search.render(); await flush();
+  assert.match(words(search.render()), /Name search is not available right now/);
+  search.unmount();
+});
+
+test('a search waits at most ROUTES_WAIT_MS for a gate it does not know yet', async () => {
+  const history = fakeHistory({answers: {tokenSearch: envelope({data: []})}});
+  history.tokenRoutesAvailable = never;
+  const made = view('tokens', {history, search: '?q=Pepe'});
+  made.render(); await flush(); made.render();
+  await sleep(ROUTES_WAIT_MS + 150);
+  await flush(); made.render(); await flush();
+  assert.match(words(made.render()), /Name search is not available right now/);
+  assert.deepEqual(history.asked(), []);
+  made.unmount();
+});
+
+test('copies of the archive\'s lists kept from an earlier visit are never shown as now: movements, a maker\'s list, the orders and search', async () => {
+  const kept = extra => ({...envelope(extra), coverage: {tip: {slot: TIP}, stale: true, snapshot_age_ms: 604_800_000}});
+  forgetTrails();
+  let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(),
+    history: fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMoves: kept({data: MOVES})}}), PoolChart: () => null});
+  assert.equal(all(made.tree, cls('market-moves')).length, 0);
+  made.unmount();
+  made = await settle('tokens', {history: fakeHistory({answers: {tokensByMaker: kept({data: [archiveRow(bulkRow(4))]})}}), search: '?maker=' + CREATOR});
+  assert.match(words(made.tree), /This list is not available right now\./);
+  made.unmount();
+  forgetTrails();
+  made = await settle('tokens', {history: fakeHistory({answers: {tokensByReceivers: kept({data: [archiveRow(bulkRow(3))]})}})});
+  assert.match(words(all(tokenTables(made.tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+  made.unmount();
+  made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: kept({data: [archiveRow(bulkRow(3))]})}}), search: '?q=Moon'});
+  assert.match(words(made.tree), /Name search is not available right now/);
+  made.unmount();
+  // A kept copy of the record draws no chart from then.
+  const charts = [];
+  const record = mvmntRecord();
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), PoolChart: props => { charts.push(props); return null; },
+    history: fakeHistory({answers: {tokenRecord: {...record, coverage: {...record.coverage, stale: true}}}})});
+  assert.equal(charts.length, 0);
+  made.unmount();
+});
+
+/** A stand-in document whose visibility the test sets, and timers the test fires by hand. */
+function pageClock() {
+  const timers = [], listeners = new Set();
+  const doc = {visibilityState: 'visible', addEventListener: (type, run) => { if (type === 'visibilitychange') listeners.add(run); },
+    removeEventListener: (type, run) => listeners.delete(run)};
+  return {timers, listeners, doc, tools: {document: doc, setTimer: (run, ms) => { const timer = {run, ms}; timers.push(timer); return timer; },
+    clearTimer: timer => { timer.cleared = true; }}};
+}
+
+test('a part still being counted asks again after 15, 30, 60 then 120 s, and never while the page is hidden', async () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map(archiveRetryMs), [ARCHIVE_RETRY_MS, 30_000, 60_000, ARCHIVE_RETRY_MAX_MS, ARCHIVE_RETRY_MAX_MS, ARCHIVE_RETRY_MAX_MS]);
+  const clock = pageClock();
+  const history = fakeHistory({answers: {tokenRecord: null, tokenMoves: {notReady: {through: 1, tip: 2}}}});
+  const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, tools: clock.tools});
+  const turn = async () => { made.render(); await flush(); made.render(); await flush(); made.render(); };
+  const moves = () => history.calls.filter(call => call[0] === 'tokenMoves').length;
+  await turn();
+  assert.equal(moves(), 1);
+  assert.deepEqual(clock.timers.map(timer => timer.ms), [15_000]);
+  for (const wait of [30_000, 60_000, 120_000]) {
+    clock.timers.at(-1).run(); await turn();
+    assert.equal(clock.timers.at(-1).ms, wait);
+  }
+  assert.equal(moves(), 4);
+  // Hidden when the timer is due: nothing is asked until the page is shown again.
+  clock.doc.visibilityState = 'hidden';
+  clock.timers.at(-1).run(); await turn();
+  assert.equal(moves(), 4);
+  assert.equal(clock.listeners.size, 1);
+  clock.doc.visibilityState = 'visible';
+  for (const run of [...clock.listeners]) run();
+  await turn();
+  assert.equal(moves(), 5);
+  assert.equal(clock.listeners.size, 0);
+  made.unmount();
+  // Hidden when the answer lands: no timer at all, only the wait for the page to be shown, which ends with the page.
+  const hiddenClock = pageClock();
+  hiddenClock.doc.visibilityState = 'hidden';
+  const counting = fakeHistory({answers: {tokenRecord: {notReady: {through: 1, tip: 2}}, tokenMoves: {notReady: {through: 1, tip: 2}}}});
+  const other = view('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: counting, tools: hiddenClock.tools});
+  other.render(); await flush(); other.render(); await flush();
+  assert.equal(hiddenClock.timers.length, 0);
+  assert.equal(hiddenClock.listeners.size, 2, 'the record and the movements each wait to be shown');
+  other.unmount();
+  assert.equal(hiddenClock.listeners.size, 0);
+});
+
+test('a later page of movements or of a maker\'s tokens the archive refuses keeps a way back to the first page', async () => {
+  forgetTrails();
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMoves: (id, cursor) => cursor === null ? envelope({data: MOVES}) : null,
+    tokensByMaker: (maker, cursor) => cursor === null ? envelope({data: [archiveRow(bulkRow(4))]}) : null}});
+  let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null, search: '?moves=AAAAcut'});
+  const section = all(made.tree, cls('market-moves'))[0];
+  assert.ok(section, 'the section stays');
+  assert.match(words(section), /^MovementsThis page of the list could not be read\.First$/);
+  assert.deepEqual(links(section), [{to: '/token/lp_mvmnt_764612', text: 'First'}]);
+  made.unmount();
+  made = await settle('tokens', {history, search: '?maker=' + CREATOR + '&cursor=AAAAbad'});
+  const maker = all(made.tree, cls('market-maker'))[0];
+  assert.match(words(maker), /This page of the list could not be read\.First$/);
+  assert.deepEqual(links(all(maker, node => node.type === 'nav')[0]), [{to: '/tokens?maker=' + CREATOR, text: 'First'}]);
+  made.unmount();
+  // Without the archive's token routes there is no section and nothing new to say.
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({open: false}), search: '?moves=AAAAcut'});
+  assert.equal(all(made.tree, cls('market-moves')).length, 0);
+  made.unmount();
+});
+
+test('a token\'s movements are asked beside its record, not after the node\'s reads', async () => {
+  const api = mvmntApi();
+  api.token = never;
+  const history = fakeHistory({answers: {tokenMoves: envelope({data: MOVES})}});
+  const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api, history});
+  made.render(); await flush(); made.render(); await flush();
+  assert.deepEqual(history.asked().map(call => call[0]).sort(), ['tokenMoves', 'tokenRecord']);
+  made.unmount();
 });
