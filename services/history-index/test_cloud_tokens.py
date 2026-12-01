@@ -613,6 +613,22 @@ class PoolReplayTests(TokenService):
         last = self.events()[-1]
         self.assertEqual(last[:4], (9, 'swap', '2000', 'b'))
 
+    def test_a_confirmed_swap_or_deposit_that_moves_nothing_writes_no_event(self):
+        self.grow(range(9, 12), {9: [tx(71, 13, call('pool_ab', 'swap_a_to_b', {'amount': 0, 'min_output': 0}))],
+                                 10: [tx(72, 13, call('pool_ab', 'add_liquidity', {'amount_a': 0, 'amount_b': 0,
+                                                                                    'min_amount_a': 0, 'min_amount_b': 0}))],
+                                 11: [tx(73, 13, call('pool_ab', 'swap_b_to_a', {'amount': 4, 'min_output': 0}))]})
+        self.settle()
+        self.assertEqual([e[:3] for e in self.events()][1:], [(5, 'swap', '1000'), (11, 'swap', '4')])
+        self.assertEqual(self.replay()['through_slot'], 11)
+        # Replayed again from the last kept event after a reorganisation, still without them.
+        self.grow(range(11, 13), {12: [tx(74, 13, call('pool_ab', 'swap_b_to_a', {'amount': 0, 'min_output': 0}))]},
+                  keep=10, branch=13)
+        self.settle()
+        self.assertEqual([e[0] for e in self.events()], [4, 5])
+        self.assertEqual(self.replay(), {'status': 'running', 'through_slot': 12, 'waiting_signature': None,
+                                         'stopped_reason': None})
+
     def test_a_reorganisation_sets_the_replay_back_to_its_last_kept_event(self):
         self.grow(range(9, 11), {10: [tx(69, 13, call('pool_ab', 'swap_b_to_a', {'amount': 9, 'min_output': 0}))]})
         self.settle()

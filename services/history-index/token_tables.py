@@ -695,7 +695,7 @@ def replay_pool(db, pool, budget):
             after = position
             continue
         args = json.loads(row['args']) if row['args'] else None
-        event, reason = None, None
+        event, reason, before = None, None, None if reserves is None else list(reserves)
         if row['method'] == '__deploy__':
             if reserves is not None:
                 reason = 'created_twice'
@@ -736,10 +736,14 @@ def replay_pool(db, pool, budget):
         if reason:
             status = 'stopped'
             break
+        after = position
+        if event[0] != 'pool_created' and reserves == before:
+            # A confirmed swap or deposit that moved nothing (an amount of 0) is no event:
+            # every row of a pool's history changes its reserves.
+            continue
         db.execute('INSERT INTO pool_event VALUES(?,?,?,?,?,?,?,?,?,?,?)', (
             pool, row['slot'], row['position'], row['ix'], row['signature'], event[0], event[1], event[2],
             str(reserves[0]), str(reserves[1]), None))
-        after = position
     done = status != 'running' or len(rows) <= budget
     db.execute('UPDATE pool_replay SET status=?,through_slot=?,through_position=?,through_ix=?,waiting_signature=?,'
                'stopped_reason=?,fee_bps=?,reserve_a=?,reserve_b=?,pending=? WHERE pool_id=?', (

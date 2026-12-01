@@ -140,7 +140,8 @@ metadata keys, so neither can clear the other.
   is how the node's receipt names them and how wXRS's supply moves on Mainnet), `token_activity` (running totals per token, including
   lifetime receiving wallets), `address_token` (each wallet's tokens), `pool_call`,
   `pool_event` and `pool_replay` (each pool created on the chain, replayed from its
-  confirmed instructions with the constant-product rule; it waits at an instruction whose
+  confirmed instructions with the constant-product rule; every `pool_event` row changes
+  the reserves, so a confirmed swap or deposit of 0 is passed without a row; it waits at an instruction whose
   outcome is unknown and stops at a method whose effect is not documented), and
   `tokens_dirty` (slots whose outcome arrived later). They are built like the daily summary,
   behind a watermark, at most 20,000 blocks, 50,000 transactions and 2 seconds per refresh,
