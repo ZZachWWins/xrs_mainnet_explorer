@@ -2835,6 +2835,41 @@ class LaunchPoolGateTests(LaunchPoolTests):
         self.assertTrue(self.until(lambda: self.answer()['replay']['status'] == 'running', 6))
         self.assertEqual(self.served()[0][0], swap)
 
+    def test_a_gate_whose_outcome_arrives_as_gone_through_after_a_proof_read_past_it_keeps_what_is_served(self):
+        self.late_outcome_keeps_what_is_served(send('lp_' + self.launch_id, wallet(41), self.pool_id, 5), 'pool_move')
+
+    def test_a_move_out_of_the_holder_whose_outcome_arrives_after_a_proof_read_past_it_keeps_what_is_served(self):
+        self.late_outcome_keeps_what_is_served(send('xrs_native', tokens.LAUNCH_HOLDER, wallet(41), 5), 'holder_move')
+
+    def test_a_swap_the_walk_stopped_at_whose_outcome_arrives_lets_the_proof_reach_the_creation(self):
+        self.finish_launch()
+        waiting = self.swap('b', SMALL_BUY)
+        self.outcomes[signature_of(waiting)] = None
+        stop = self.block(waiting)
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.anchor()[:4] == ('derived', None, 'later', stop), 20))
+        self.outcomes[signature_of(waiting)] = [True]
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed', 10))
+        self.assertEqual(self.anchor()[2], 'creation')
+        self.assertEqual([r['kind'] for r in self.answer()['data']][-2:], ['swap', 'pool_created'])
+
+    def late_outcome_keeps_what_is_served(self, instruction, gate_kind):
+        before = [(r['slot'], r['kind']) for r in self.proven()['data']]
+        waiting = tx(self.next_seed(), 41, instruction)
+        self.outcomes[signature_of(waiting)] = None
+        gate = self.block(waiting)
+        self.block(self.swap('b', SMALL_BUY))
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.anchor()[0] == 'derived' and self.anchor()[3] == gate, 30))
+        self.assertEqual([(r['slot'], r['kind']) for r in self.answer()['data']], before)
+        self.outcomes[signature_of(waiting)] = [True]
+        self.block()
+        self.assertIn((gate, gate_kind, 'confirmed', 0), self.gates())
+        body = self.answer()
+        self.assertEqual(self.anchor()[:4], ('derived', None, 'later', gate))
+        self.assertEqual([(r['slot'], r['kind']) for r in body['data']], before)
+        self.assertNotEqual(body['replay']['stopped_reason'], 'not_proven')
+
     def test_a_read_that_differs_after_a_gate_starts_a_new_proof_and_the_old_stretch_stays_served_until_it_is_confirmed(self):
         before = self.proven()
         old = [r['slot'] for r in before['data']]

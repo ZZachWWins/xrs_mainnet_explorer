@@ -1179,9 +1179,17 @@ def reorganised(db, slot):
     db.execute('UPDATE pool_replay SET cleared_until_slot=? WHERE cleared_until_slot>?', (slot + 1, slot + 1))
 
 
-def gate_outcome_changed(db, pool, slot):
-    """A gate's outcome became known: proofs that read past it are worked out again, and replays
-    waiting at it look again."""
+def gate_outcome_changed(db, pool, slot, old, new):
+    """A gate's outcome changed: replays waiting at it look again, and proofs that read past it are
+    worked out again, unless it was not known and went through. No proof changes then: the walk
+    back stops at every gate that did not fail, so a proof that read past this one was made from
+    a state at or after it, and the walk would stop there again."""
+    if old == 'unknown' and new == 'confirmed':
+        if pool == EVERY_LAUNCH_POOL:
+            db.execute("UPDATE pool_replay SET pending=1 WHERE proof IS NOT NULL AND status='waiting'")
+        else:
+            db.execute('UPDATE pool_replay SET pending=1 WHERE pool_id=? AND proof IS NOT NULL', (pool,))
+        return
     if pool == EVERY_LAUNCH_POOL:
         for (found,) in db.execute('SELECT pool_id FROM pool_anchor WHERE derive_hi>=?', (slot,)).fetchall():
             recheck(db, found)
@@ -1311,7 +1319,7 @@ def update_token_wire(index, reorg_slot=None, budget=None):
                     db.execute('UPDATE %s SET outcome=? WHERE %s=? AND slot=? AND position=? AND ix=?' % (table, column),
                                (new, row[0], slot, tx_row['position'], row[1]))
                     if table == 'pool_gate':
-                        gate_outcome_changed(db, row[0], slot)
+                        gate_outcome_changed(db, row[0], slot, row[2], new)
             for call in db.execute('SELECT * FROM pool_call INDEXED BY pool_call_slot WHERE slot=? AND position=?',
                                    (slot, tx_row['position'])).fetchall():
                 new = outcomes[call['ix']] if call['ix'] < len(outcomes) else 'unknown'
