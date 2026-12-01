@@ -763,3 +763,224 @@ test('a chart\'s range buttons keep to their box in every language: the controls
   assert.match(rule('.chart-controls'), /(^|;)min-width:0(;|$)/);
   assert.match(rule('.chart-controls'), /(^|;)max-width:100%(;|$)/);
 });
+
+// ---- A pool's trades, its last 24 hours and a launch contract's own page ------------------------------
+const settleMore = async (view, options) => { const made = page(view, options); for (let round = 0; round < 5; round++) { made.render(); await flush(); } return {...made, tree: made.render()}; };
+
+// The archive with its launch-day routes: stage4() says so, and every trades read is counted.
+const launchDay = ({prices = READY, day = null, trades = null, fourth = true, open = true} = {}) => {
+  const asked = [], imported = [], dayAsked = [];
+  const history = {tokenRoutesAvailable: async () => open, stage4: async () => open && fourth, stage4Known: () => null,
+    poolTrades: async (poolId, cursor) => { asked.push([poolId, cursor]); return typeof trades === 'function' ? trades(poolId, cursor) : trades; }};
+  const importModule = async path => {
+    imported.push(path);
+    if (path === './charts.mjs') return chartsModule;
+    if (path === './price-history.mjs') return {createPriceHistory: () => ({load: async range => ({...HISTORY, range}), pool: async () => prices,
+      day: async (poolId, options) => { dayAsked.push({poolId, ...options}); return day; }})};
+    throw new Error('Unknown module ' + path);
+  };
+  return {history, importModule, asked, imported, dayAsked};
+};
+const TRADER = 'CHxEFDgpYzF7mqbjEX4xVx3TBc8NzaWBPLc8bEsK6RZQ';
+const trade = (slot, kind, reserves, amounts = {}, extra = {}) => ({slot, position: 0, ix: 0, kind, signature: SIG, side: null, in_a: null, in_b: null, out_a: null, out_b: null,
+  reserve_a: reserves[0], reserve_b: reserves[1], signer: TRADER, block_time_ms: START + slot * 1000, ...amounts, ...extra});
+// pool_fake_xrs: token a is the user's "XRS" (9 decimals), token b wXRS. Newest first: wXRS paid in (bought), "XRS" paid in (sold), the creation.
+const TRADE_ROWS = [
+  trade(500, 'swap', ['5000000000000', '9000000000000'], {side: 'b', in_b: '1000000000', out_a: '555000000'}),
+  trade(400, 'swap', ['5000555000000', '8999000000000'], {side: 'a', in_a: '2000000000', out_b: '3500000000'}),
+  trade(100, 'pool_created', ['4998555000000', '9002500000000'], {in_a: '4998555000000', in_b: '9002500000000'}),
+];
+const tradesPage = (extra = {}) => ({data: TRADE_ROWS, next: null, coverage: {tip: {slot: 600}}, snapshot_tip: {slot: 600},
+  replay: {status: 'running', through_slot: 500, start: null, waiting_for: null}, complete_through_slot: 600, ...extra});
+const LIVE = {...READY, ending: {complete: true, throughSlot: 500, reason: 'live', completeThroughSlot: 600}};
+const quietLines = tree => all(tree, cls('market-quiet-line')).map(words);
+
+test('a pool\'s page lists its trades under its chart: Bought or Sold by the side that is not wXRS, what went in and out, the price after and the wallet', async () => {
+  const made = launchDay({prices: LIVE, trades: tradesPage(), day: {trades: {count: 412, more: false, throughSlot: 207128}, change: null}});
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.deepEqual(made.asked, [['pool_fake_xrs', null]]);
+  const section = all(tree, cls('market-trades-section'))[0];
+  assert.equal(words(all(section, node => node.type === 'h2')[0]), 'Trades');
+  assert.deepEqual(terms(section).slice(0, 1), ['pool-trades']);
+  assert.equal(words(all(section, cls('market-section-lede'))[0]), 'Newest first, with liquidity added and the pool\'s creation. Each price is for 1 XRS fake_xrs.');
+  assert.deepEqual(all(section, node => node.type === 'th').map(words), ['When', 'What', 'Into the pool', 'Out of the pool', 'Price after', 'Wallet']);
+  assert.equal(words(all(section, node => node.type === 'caption')[0]), 'Trades, 25 per page');
+  const cells = label => all(section, node => node.type === 'td' && node.props['data-label'] === label).map(words);
+  assert.deepEqual(cells('What'), ['Bought XRS fake_xrs', 'Sold XRS fake_xrs', 'Pool created']);
+  assert.deepEqual(cells('Into the pool'), ['1 wXRS', '2 XRS fake_xrs', '4,998.555 XRS fake_xrs9,002.5 wXRS']);
+  assert.deepEqual(cells('Out of the pool'), ['0.555 XRS fake_xrs', '3.5 wXRS', '—']);
+  assert.deepEqual(cells('Price after'), ['1.8 wXRS', '1.799 wXRS', '1.801 wXRS']);
+  assert.ok(links(section).some(item => item.to === '/tx/' + SIG));
+  assert.ok(links(section).some(item => item.to === '/account/' + TRADER));
+  // The phone card's head: what it was, then when.
+  assert.match(words(all(section, cls('market-trade-head'))[0]), /^Bought XRS fake_xrs · /);
+  // No money in any cell.
+  assert.equal(all(section, node => node.type === 'fiat').length, 0);
+  // The history reaches the node's present: no ending line. The count of the last 24 hours, dated by its block.
+  const lines = quietLines(tree);
+  assert.ok(!lines.some(line => /up to block/.test(line)), lines.join(' | '));
+  const count = all(tree, cls('market-day-trades'))[0];
+  assert.equal(words(count), 'Trades in the last 24 hours: 412');
+  assert.equal(count.props.title, 'Counted up to block 207,128');
+  assert.deepEqual(made.dayAsked.map(item => [item.poolId, item.base]), [['pool_fake_xrs', 'a']]);
+  // The chart's table view points to the Trades table, and its swaps are called trades.
+  assert.doesNotMatch(words(tree), /Swap/);
+  unmount();
+});
+
+test('one ending line for chart and trades together, with what it waits for; the chart\'s own "Prices up to" line is not drawn', async () => {
+  for (const [ending, sentence] of [
+    [{complete: false, throughSlot: 500, reason: 'waiting', completeThroughSlot: 480}, 'The result of a newer trade is not known yet.'],
+    [{complete: false, throughSlot: 500, reason: 'check', completeThroughSlot: 480}, 'Newer trades are shown once the node\'s figures for this pool confirm them.'],
+    [{complete: false, throughSlot: 500, reason: 'behind', completeThroughSlot: 480}, null]]) {
+    const made = launchDay({prices: {...READY, ending}, trades: tradesPage({replay: {status: ending.reason === 'behind' ? 'running' : 'waiting', through_slot: 480}})});
+    const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+    const lines = quietLines(tree);
+    assert.equal(lines.filter(line => line === 'Prices and trades up to block 480.').length, 1, lines.join(' | '));
+    assert.ok(!lines.some(line => /^Prices up to block/.test(line)));
+    if (sentence) assert.ok(lines.includes(sentence), lines.join(' | '));
+    assert.equal(all(tree, cls('market-trades-section')).length, 1);
+    unmount();
+  }
+  // A replay that stopped: the line says so, and no trades are asked for.
+  const made = launchDay({prices: READY, trades: tradesPage()});
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.ok(quietLines(tree).includes('A later change to this pool cannot be worked out, so newer trades are not listed.'));
+  assert.deepEqual(made.asked, []);
+  unmount();
+});
+
+test('a launch pool that cannot be rebuilt says so with its count of the last 24 hours, and its trades are never asked for', async () => {
+  for (const [prices, line] of [[{status: 'not-replayable'}, 'Past prices and trades for this pool are not available.'],
+    [{status: 'checking'}, 'Past prices and trades for this pool are being checked against the node\'s figures. They are shown here only if they match exactly.']]) {
+    const made = launchDay({prices, trades: tradesPage(), day: {trades: {count: 0, more: false}, change: null}});
+    const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+    assert.deepEqual(quietLines(tree), [line, 'No trades in the last 24 hours']);
+    assert.deepEqual(made.asked, []);
+    assert.equal(all(tree, cls('market-trades-section')).length, 0);
+    unmount();
+  }
+  const made = launchDay({prices: {status: 'not-replayable'}, day: {trades: {count: 10000, more: true}, change: null}});
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.ok(quietLines(tree).includes('Trades in the last 24 hours: more than 10,000'));
+  unmount();
+});
+
+test('a launch pool proven from a later trade says where its history starts and where it was checked; its creation names the launch and links its block', async () => {
+  const launch = {from: 'later', fromSlot: 300, checkedThroughSlot: 450, launchId: 'fake_launch'};
+  const created = {...TRADE_ROWS[2], signature: null, signer: null, launch_contract: 'fake_launch'};
+  const made = launchDay({prices: {...LIVE, launch, start: {complete: false, fromSlot: 300, fromKind: 'first_known'}},
+    trades: tradesPage({data: [TRADE_ROWS[0], created], replay: {status: 'running', through_slot: 500, start: {from: 'later', from_slot: 300, checked_through_slot: 450, launch_id: 'fake_launch'}, waiting_for: null}})});
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  const lines = quietLines(tree);
+  assert.ok(lines.includes('Worked out from the pool\'s trades and checked against the node\'s own figures for this pool at block 450.'), lines.join(' | '));
+  assert.ok(lines.includes('Prices and trades from block 300 on. Earlier ones cannot be worked out exactly.'));
+  assert.ok(!lines.includes('Prices from block 300 on.'));
+  const row = all(all(tree, cls('market-trades'))[0], node => node.type === 'tr').at(-1);
+  assert.ok(links(row).some(item => item.to === '/block/100'));
+  assert.equal(words(all(row, node => node.props?.['data-label'] === 'Wallet')[0]), 'Launch fake_launch');
+  assert.ok(links(row).some(item => item.to === '/contract/fake_launch'));
+  unmount();
+});
+
+test('a kept copy of the trades, with no chart to read, is drawn with its ending line and no count of the last 24 hours', async () => {
+  const made = launchDay({prices: null, trades: tradesPage({coverage: {tip: {slot: 600}, stale: true}, complete_through_slot: 480})});
+  const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.ok(quietLines(tree).includes('Prices and trades up to block 480.'));
+  assert.equal(all(tree, cls('market-trades-section')).length, 1);
+  assert.equal(all(tree, cls('market-day-trades')).length, 0);
+  unmount();
+});
+
+test('trades still being counted say how far; a later page is a link of its own and the pager is labelled', async () => {
+  let made = launchDay({prices: LIVE, trades: {notReady: {through: 150000, tip: 206548}}});
+  let shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.match(words(shown.tree), /Trades are still being counted.*Counted up to block 150,000 of 206,548\./);
+  shown.unmount();
+  made = launchDay({prices: LIVE, trades: tradesPage({next: 'NEXT_1'})});
+  shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  const pager = all(shown.tree, node => node.type === 'nav' && node.props['aria-label'] === 'Trade pages')[0];
+  assert.ok(links(pager).some(item => item.to.startsWith('/contract/pool_fake_xrs?trades=NEXT_1') && item.text === 'Next'));
+  shown.unmount();
+  // A page the archive refuses opens the first page.
+  made = launchDay({prices: LIVE, trades: (id, cursor) => cursor ? null : tradesPage()});
+  shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), location: {search: '?trades=OLD_1'}, history: made.history, importModule: made.importModule});
+  assert.deepEqual(made.asked, [['pool_fake_xrs', 'OLD_1'], ['pool_fake_xrs', null]]);
+  assert.equal(all(shown.tree, cls('market-trades-section')).length, 1);
+  shown.unmount();
+});
+
+test('without the launch-day routes, and on Testnet, a pool\'s page is as before and asks for no trades', async () => {
+  let made = launchDay({prices: READY, trades: tradesPage(), fourth: false});
+  let shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.ok(quietLines(shown.tree).includes('Prices up to block 500.'));
+  assert.doesNotMatch(words(shown.tree), /Prices and trades|Trades/);
+  assert.deepEqual(made.asked, []);
+  shown.unmount();
+  made = launchDay({prices: LIVE, trades: tradesPage()});
+  shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule, network: 'testnet'});
+  assert.deepEqual(made.asked, []);
+  assert.equal(all(shown.tree, cls('market-trades-section')).length, 0);
+  shown.unmount();
+});
+
+test('the XRS / xUSDC pool lists its trades in place of its table of changes, which comes back only when they cannot be read', async () => {
+  const rows = [trade(500, 'swap', [String(SWAP_STATE.reserve_a), String(SWAP_STATE.reserve_b)], {side: 'b', in_b: '1000000', out_a: '70000000000'})];
+  let made = launchDay({trades: tradesPage({data: rows, complete_through_slot: 600})});
+  let shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule});
+  assert.equal(all(shown.tree, cls('market-trades-section')).length, 1);
+  assert.doesNotMatch(words(shown.tree), /Pool history/);
+  // xUSDC paid in buys wXRS; the newest row holds what the node holds now, so no ending line.
+  assert.equal(words(all(shown.tree, node => node.props?.['data-label'] === 'What')[0]), 'Bought wXRS');
+  assert.ok(!quietLines(shown.tree).some(line => /up to block/.test(line)));
+  shown.unmount();
+  made = launchDay({trades: null});
+  shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule});
+  assert.equal(all(shown.tree, cls('market-trades-section')).length, 0);
+  assert.match(words(shown.tree), /Pool history/);
+  shown.unmount();
+});
+
+// A launch contract as the node reports it.
+const LAUNCH_CONTRACT = {contract_id: 'big_launch', contract_type: 'Recorded contract', raw_contract_type: 'Launchpad', created_slot: 200010, is_active: true, owner: OWNER,
+  state: {Launchpad: {token_id: 'lp_big', creator: OWNER, xrs_collected: '250000000000000', target_liquidity_xrs: '10000000000000', tokens_remaining: '0',
+    trade_count: 412, finalized: true, dex_pool_id: 'lp_big_xrs_pool', description: 'The biggest launch.'}}};
+const BIG = {token_id: 'lp_big', name: 'Big Launch', symbol: 'BIG', decimals: 9, current_supply: '1000000000000000000', max_supply: '1000000000000000000', mint_authority: 'big_launch', created_slot: 200010};
+
+test('a launch contract\'s own page: the Launch card first, naming its token, then its facts; a kept copy says when it was read', async () => {
+  const api = fakeApi({contract: () => Promise.resolve(LAUNCH_CONTRACT), token: id => Promise.resolve(id === 'lp_big' ? BIG : null)});
+  let shown = await settleMore('contract', {params: {id: 'big_launch'}, api});
+  assert.equal(words(all(shown.tree, node => node.type === 'h1')[0]), 'Launch contract');
+  const card = all(shown.tree, cls('market-launch'))[0];
+  const lines = all(card, node => node.type === 'li').map(words);
+  assert.equal(lines[0], 'Token: BIG');
+  assert.ok(links(card).some(item => item.to === '/token/lp_big' && item.text === 'BIG'));
+  assert.ok(!lines.some(line => line.startsWith('Launch contract:')), 'the page is that contract');
+  assert.ok(lines.includes('Left for sale: 0 BIG'));
+  assert.ok(lines.includes('Trades during the launch: 412'));
+  assert.match(words(card), /What the maker wroteThe biggest launch\./);
+  assert.ok(all(shown.tree, cls('market-fact')).map(words).includes('KindLaunch contract'));
+  // The card comes before the facts.
+  const cards = all(all(shown.tree, cls('market-cards'))[0], node => node.type === 'section').map(node => node.props.className);
+  assert.ok(cards[0].includes('market-launch'));
+  assert.deepEqual(api.calls.filter(name => name === 'token'), ['token']);
+  assert.doesNotMatch(words(shown.tree), /Last updated/);
+  shown.unmount();
+  // A copy the site kept; the token could not be read: named by its ID, and no amount left for sale.
+  const kept = fakeApi({contract: () => Promise.resolve({...LAUNCH_CONTRACT, stale: true, observedAtMs: NOW - 3 * 60_000}), token: () => Promise.reject(new Error('down'))});
+  shown = await settleMore('contract', {params: {id: 'big_launch'}, api: kept});
+  const words2 = words(all(shown.tree, cls('market-launch'))[0]);
+  assert.match(words2, /^Launch.*Token: lp_big/);
+  assert.doesNotMatch(words2, /Left for sale/);
+  assert.match(words2, /Last updated .+ago/);
+  shown.unmount();
+});
+
+test('a trade is a five-line card on a phone: what and when first, the table\'s own When and What cells hidden', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const [desktop, phone] = css.split('@media(max-width:767px)');
+  assert.match(desktop, /\.market-trades \.market-trade-head\{display:none\}/);
+  assert.match(phone, /#root \.market-trades td\.market-trade-head\{display:block/);
+  assert.match(phone, /#root \.market-trades td\.market-trade-when,#root \.market-trades td\.market-trade-what\{display:none\}/);
+  assert.match(phone, /\.market-trades tr\{grid-template-columns:minmax\(0,1fr\)\}/);
+});
