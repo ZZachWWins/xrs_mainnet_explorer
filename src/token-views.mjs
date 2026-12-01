@@ -855,8 +855,9 @@ export function createTokenViews(React, tools = {}) {
    * once. When it does not know yet, the node's list is drawn as soon as it answers, unless the archive said first
    * (a later "yes" offers the Order choice: 'late'); a browser that has seen the archive serve them (routesSeenAt)
    * waits for its answer up to ROUTES_MEMORY_WAIT_MS past the node's. The archive's list is asked the moment the
-   * archive says yes, is drawn the moment it lands (the lifetime count follows when the node gives it), and is given
-   * up for the node's list after ROUTES_MEMORY_WAIT_MS.
+   * archive says yes and is drawn the moment it lands (the lifetime count follows when the node gives it). The archive,
+   * its gate and its list together, is given up for the node's list ROUTES_MEMORY_WAIT_MS after the wait for it began:
+   * the start of the read, or for the default order with a gate not known yet, the node's answer.
    */
   function AllTokens({after, cursor, order, onDrawn = null}) {
     // A node cursor without an order is a link from the order of token ID; an archive cursor names its own order.
@@ -871,13 +872,20 @@ export function createTokenViews(React, tools = {}) {
       const remembered = routesSeenAt(storage, network, clock()) !== null;
       const asking = routesOpen(), known = routesKnown();
       const LATE = 'late';
+      // When the wait for the archive began; the gate and the list share the one ROUTES_MEMORY_WAIT_MS from then.
+      let waitFrom = Date.now(), decided = false;
       const raced = known !== null ? known
-        : order === null && cursor === null ? await Promise.race([asking, node.then(() => within(asking, remembered ? ROUTES_MEMORY_WAIT_MS : 0, LATE))])
+        : order === null && cursor === null ? await Promise.race([asking, node.then(() => {
+          if (!decided) waitFrom = Date.now();
+          return within(asking, remembered ? ROUTES_MEMORY_WAIT_MS : 0, LATE);
+        })])
           // A link the archive gave (another order, a later page) waits for its answer, as long as a list waits for names.
           : await within(asking, ROUTES_MEMORY_WAIT_MS, false);
+      decided = true;
       const open = raced === true, late = raced === LATE;
       if (open) {
-        const asked = await within(settled(() => sort === 'newest' ? history.tokensNewest(cursor) : history.tokensByReceivers(cursor)), ROUTES_MEMORY_WAIT_MS, null);
+        const left = Math.max(0, waitFrom + ROUTES_MEMORY_WAIT_MS - Date.now());
+        const asked = await within(settled(() => sort === 'newest' ? history.tokensNewest(cursor) : history.tokensByReceivers(cursor)), left, null);
         const answer = asked?.ok ? rowsOf(asked.value) : null;
         // The lifetime count comes from the node's page: given now when it is in, else when it lands (`counting`).
         if (answer) return {mode: 'archive', answer, total: nodeAnswer?.ok ? nodeAnswer.value?.total : null, counting: nodeAnswer ? null : node};

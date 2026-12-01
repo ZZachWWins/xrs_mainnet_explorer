@@ -2097,6 +2097,22 @@ test('a browser that has seen the archive serve token routes waits for a slow ga
   assert.ok(history.calls.some(call => call[0] === 'tokenMeta'), 'the archive was asked, its answer not waited for past the deadline');
 });
 
+test('a link the archive gave waits for a gate that never answers no longer than ROUTES_MEMORY_WAIT_MS, and the archive\'s list and gate together no longer than that', async () => {
+  forgetTrails();
+  const history = fakeHistory({answers: {tokensNewest: envelope({data: [archiveRow(bulkRow(3))]})}});
+  history.tokenRoutesAvailable = never;
+  let made = await settleAfter(ROUTES_MEMORY_WAIT_MS + 200, {history, search: '?order=newest'});
+  assert.match(words(all(tokenTables(made.tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+  made.unmount();
+  // A gate that says yes just inside the wait, and a list that never answers: the node's list by the same deadline.
+  forgetTrails();
+  const slow = fakeHistory({answers: {tokensNewest: () => never()}});
+  slow.tokenRoutesAvailable = () => sleep(ROUTES_MEMORY_WAIT_MS - 300).then(() => true);
+  made = await settleAfter(ROUTES_MEMORY_WAIT_MS + 200, {history: slow, search: '?order=newest'});
+  assert.match(words(all(tokenTables(made.tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/);
+  made.unmount();
+});
+
 test('names never wait for a gate the client does not know yet, and are never asked of an archive known to have no token routes', async () => {
   const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: envelope({data: []})}});
   const archive = await namesSeam(history);
