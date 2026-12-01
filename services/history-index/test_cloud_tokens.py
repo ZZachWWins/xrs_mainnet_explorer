@@ -3094,5 +3094,15 @@ class AnchorReadTests(unittest.TestCase):
         self.read(4, 10, 12)
         self.assertEqual(self.verdicts(), ['busy', 'pending', 'clean', 'busy'])
 
+    def test_a_pool_keeps_only_its_earliest_held_reads(self):
+        for n in range(6):
+            obs = self.read(n + 1, 2 + n, 3 + n)
+            with history.atomic(self.index.db):
+                self.index.db.execute("UPDATE pool_obs SET verdict='clean',role='held' WHERE obs_id=?", (obs,))
+        with history.atomic(self.index.db):
+            tokens.prune(self.index.db, tokens.OBS_PRUNE)
+        self.assertEqual([r[0] for r in self.index.db.execute('SELECT lo_slot FROM pool_obs ORDER BY lo_slot')],
+                         [2, 3, 4][:tokens.OBS_PENDING_PER_POOL])
+
 if __name__ == '__main__':
     unittest.main()

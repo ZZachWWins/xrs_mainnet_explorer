@@ -2495,7 +2495,13 @@ def verdicts(db, through, limit):
 
 
 def prune(db, limit):
-    """Step f: reads no longer needed go: busy and void ones, and used ones nothing refers to."""
+    """Step f: reads no longer needed go: busy and void ones, used ones nothing refers to, and a
+    pool's clean reads held for its proof beyond the earliest OBS_PENDING_PER_POOL (the walk
+    starts from the earliest)."""
+    held = db.execute("DELETE FROM pool_obs WHERE obs_id IN (SELECT o.obs_id FROM pool_obs o WHERE o.role='held' AND "
+                      "(SELECT count(*) FROM pool_obs e WHERE e.pool_id=o.pool_id AND e.role='held' AND "
+                      '(e.lo_slot,e.obs_id)<(o.lo_slot,o.obs_id))>=? LIMIT ?)', (OBS_PENDING_PER_POOL, limit)).rowcount
+    limit -= held
     referred = 'SELECT anchor_obs FROM pool_anchor WHERE anchor_obs IS NOT NULL UNION SELECT check_obs FROM pool_anchor ' \
                'WHERE check_obs IS NOT NULL UNION SELECT match_obs FROM pool_check WHERE match_obs IS NOT NULL ' \
                'UNION SELECT disagree_obs FROM pool_check WHERE disagree_obs IS NOT NULL'
