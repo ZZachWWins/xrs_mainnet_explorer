@@ -8,7 +8,7 @@ import {createCharts, lineLayout, linearScale, niceNumberTicks, keyStep, barPath
 import {formatDateTime, formatUTC} from './chain-time.mjs';
 import {formatRawXrs, shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
-import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf} from './token-amounts.mjs';
+import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf, archiveMetaRoute} from './token-amounts.mjs';
 import {markOf, entryOf} from './verified-tokens.mjs';
 import {holdersCheck} from './token-value.mjs';
 import {isTokenId} from './token-ids.mjs';
@@ -599,7 +599,7 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         parties('Sent to', insights.counterparties.sent, 'Nothing sent in this range.', 1)));
   }
 
-  const tokens = createWalletTokens(React, {kit, link, api, history, network});
+  const tokens = createWalletTokens(React, {kit, link, api, history, network, wait, cancel});
   return Object.freeze({WalletCharts, WalletTokens: tokens.WalletTokens});
 }
 
@@ -750,7 +750,8 @@ export async function walletTokenBalance({api, history, address, tokenId, networ
 
 /**
  * The Tokens section of a wallet's page (Mainnet). `deps`: {kit, link(to, children, props),
- * api (tokenMeta, holdersPage, token, poolState), history (addressTokens, tokenMeta, tokenRecord), network}.
+ * api (tokenMeta, holdersPage, token, poolState), history (addressTokens, tokenMeta, tokenRoutesAvailable, tokenRecord), network,
+ * wait(run, ms) and cancel(id), the timers}.
  * Returns {WalletTokens}, a component taking {address}. It draws nothing on Testnet, while the
  * archive has no token tables (history answers null), for a wallet with no tokens, and until the
  * first page has arrived; it says so in plain words while the archive is still counting.
@@ -760,7 +761,8 @@ export async function walletTokenBalance({api, history, address, tokenId, networ
  * WALLET_POOL_READS of its pools). The names are read first, then the
  * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
  */
-export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet'} = {}) {
+export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet',
+  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id)} = {}) {
   const h = React.createElement, K = kit || {};
   const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
   const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
@@ -774,8 +776,12 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     h('span', {'aria-hidden': 'true'}, '—'), hidden(title || 'Not available right now'));
   const mainnet = network === 'mainnet';
   // Each address keeps its own place in its pages; the Charts module may be shared by every wallet page.
+  // The names come through the one archive seam every list uses (archiveMetaRoute): it asks only once the archive has
+  // said it serves token routes, gives the node the names after ARCHIVE_META_WAIT_MS at most, and leaves a route that
+  // is still counting alone for a while. Without it, api.tokenMeta() keeps its own seam.
+  const archiveMeta = attempt(() => archiveMetaRoute(history, {setTimer: wait, clearTimer: cancel}));
   const metaRead = ids => typeof api?.tokenMeta === 'function'
-    ? Promise.resolve(api.tokenMeta(ids, typeof history?.tokenMeta === 'function' ? {archive: list => history.tokenMeta(list)} : {})).catch(() => new Map())
+    ? Promise.resolve().then(() => api.tokenMeta(ids, typeof archiveMeta === 'function' ? {archive: archiveMeta} : {})).catch(() => new Map())
     : Promise.resolve(new Map());
 
   function TokenName({row, meta, shared, balance}) {

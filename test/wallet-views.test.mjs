@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
   WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, archiveFiguresCurrent, HOLDER_READS_AT_ONCE, VALUED_TOKENS} from '../src/wallet-views.mjs';
-import {tokenAmount} from '../src/token-amounts.mjs';
+import {tokenAmount, ARCHIVE_META_WAIT_MS} from '../src/token-amounts.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {walletInsights} from '../src/wallet-insights.mjs';
@@ -847,7 +847,7 @@ const WORLD = {
   fake_xrs: {meta: {symbol: 'XRS', name: 'Not the coin', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []},
 };
 function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many', 800), touched('tok_none', 700), touched('tok_guard', 600), touched('xeris_usdc', 500, 950), touched('fake_xrs', 400)]],
-  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true} = {}) {
+  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true, timers = {}} = {}) {
   const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], exact: [], pools: [], inFlight: 0, most: 0};
   // Every node read counts toward the reads in flight at once.
   const nodeRead = async work => {
@@ -862,7 +862,12 @@ function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many
       const index = cursor === null ? 0 : Number(cursor.slice(1));
       return {data: pages[index], next: index + 1 < pages.length ? 'c' + (index + 1) : null, coverage, total: total ?? pages.flat().length, counted_through_slot: TIP};
     },
-    tokenMeta: async ids => { asked.archiveMeta.push(ids); return archiveMeta ? {data: ids.map(id => ({token_id: id, ...WORLD[id].meta, read_at_slot: TIP})), next: null, coverage} : null; },
+    tokenRoutesAvailable: async () => true,
+    tokenMeta: async ids => {
+      asked.archiveMeta.push(ids);
+      if (archiveMeta === 'never') return new Promise(() => {});
+      return archiveMeta ? {data: ids.map(id => ({token_id: id, ...WORLD[id].meta, read_at_slot: TIP})), next: null, coverage} : null;
+    },
     tokenRecord: async id => {
       asked.records.push(id);
       return {data: {token: {token_id: id, ...WORLD[id].meta, current_supply: WORLD[id].supply, read_at_slot: TIP, generation: 1, ...(WORLD[id].token || {})}, pools: WORLD[id].pools,
@@ -905,7 +910,7 @@ function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many
         Term: ({id, children}) => React.createElement('span', {'data-term': id}, children)},
       link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
       feedFor: () => ({page: async () => ({rows: [], mode: 'archive', hasNext: false})}), collect: collectActivity, times: createBlockTimes({readers: []}),
-      api, history, network});
+      api, history, network, ...timers});
     return () => React.createElement(views.WalletTokens, {address: WALLET});
   });
   return {...ui, asked};
@@ -1141,6 +1146,21 @@ test('when the archive cannot name the tokens, the node\'s name reads and the ba
     assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Balance now'))), Array(10).fill('0'));
     assert.ok(ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
   } finally { ui.dispose(); for (let index = 0; index < 10; index++) delete WORLD['tok_q' + index]; }
+});
+
+test('when the archive is slow to name the tokens, the node names them after the shared deadline', async () => {
+  setNumberLocale('en-US');
+  const waits = [];
+  // The deadline's timer runs at once here, and says how long it was set for.
+  const timers = {wait: (run, ms) => { waits.push(ms); return setTimeout(run, 0); }, cancel: id => clearTimeout(id)};
+  const ui = tokensWorld({pages: [[touched('tok_held', 900), touched('tok_none', 700)]], archiveMeta: 'never', timers});
+  try {
+    let tree = await ui.ready(16);
+    for (let turn = 0; turn < 20 && clean(cellOf(tokenRowsOf(tree)[0], 'Token')) !== 'MVMNT'; turn++) tree = await ui.ready(4);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['MVMNT', 'GONE'], 'named by the node\'s exact reads');
+    assert.deepEqual(ui.asked.archiveMeta, [['tok_held', 'tok_none']], 'the archive was asked once');
+    assert.ok(waits.includes(ARCHIVE_META_WAIT_MS), 'the names wait at most ' + ARCHIVE_META_WAIT_MS + ' ms: ' + waits);
+  } finally { ui.dispose(); }
 });
 
 test('a page with neither wXRS nor xUSDC has no Value column, rather than a column of dashes', async () => {
