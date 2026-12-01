@@ -323,7 +323,7 @@ The build stops and names the entry if a rule is broken:
 - No two listed tokens have symbols, or names, that read the same once spaces, punctuation, letter case and look-alike letters are set aside ("V G", "Vi11age Green").
 - A checked token cannot look like one of the network's own: its symbol cannot be, start with or end with XRS, Xeris, USDC, xUSDC, wXRS, Xeris USD Coin or Wrapped XRS, and its name cannot be one of those, start or end with xUSDC, wXRS, Xeris USD Coin or Wrapped XRS, or start with Xeris USD. A name such as "Xeris Gold" is fine.
 - A symbol, name or note holds no web address (`Dr.Pepe` counts as one), no line break or hidden character, no space at either end and no two spaces together.
-- A date is a real date, written like `2026-12-01`, and not after today.
+- A date is a real date, written like `2026-12-01`, and not after today. Write the date of your own day: the build goes by UTC and also accepts the day after, so a time zone ahead of UTC never stops it.
 
 Tokens that copy the network's own are found without this file: a token whose symbol is, starts with or ends with one of the words above, or whose name follows the name rule above, shows its ID after its symbol, gets no money value, and its page names the real token. A checked token never makes other tokens look like copies; a token with the same symbol only gets the plain line "The one on the Xeris list is …" in search.
 

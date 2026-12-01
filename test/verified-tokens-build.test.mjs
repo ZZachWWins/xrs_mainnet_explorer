@@ -122,12 +122,19 @@ test('a web address, a control character or a wrong length in a symbol, name or 
 
 test('a date in the future, or anything that is not a date, is refused', () => {
   refuses([
-    [file({mainnet: [checked({added: '2026-12-01'})]}), /mainnet entry 3 \(vg_123\): "added" is 2026-12-01, which is after today/],
+    [file({mainnet: [checked({added: '2026-12-02'})]}), /mainnet entry 3 \(vg_123\): "added" is 2026-12-02, which is after today/],
     [file({mainnet: [checked({added: 'yesterday'})]}), /"added" must be a date written like 2026-12-01, got 'yesterday'/],
     [file({mainnet: [checked({added: '2026-02-30'})]}), /"added" must be a date/],
     [file({mainnet: [checked({added: '2026-1-5'})]}), /"added" must be a date/],
     [file({hidden: {mainnet: [{token_id: 'h_1', added: '2027-01-01'}]}}), /mainnet hidden entry 1 \(h_1\): "added" is 2027-01-01, which is after today/],
   ]);
+});
+
+test('a date one day after the build\'s UTC day is accepted, for an owner whose own day is already the next one', () => {
+  // Built at 23:00 UTC on 2026-11-30, by an owner in UTC+8 for whom it is already 07:00 on 2026-12-01.
+  const [entry, hidden] = check([file({mainnet: [checked({added: '2026-12-01'})]}), file({hidden: {mainnet: [{token_id: 'h_1', added: '2026-12-01'}]}})]);
+  assert.equal(entry.ok, true, entry.error);
+  assert.equal(hidden.ok, true, hidden.error);
 });
 
 test('other fields: kind, decimals and mint authority', () => {

@@ -371,7 +371,9 @@ def check_verified_tokens(text, module_text=None, today=None):
                 pass
         if day is None:
             raise ValueError(f'{where}: "added" must be a date written like 2026-12-01, got {value!r}')
-        if day > today:
+        # The build runs by UTC, but the owner writes the date of their own day, which east of UTC is a day
+        # ahead for part of every day; so a date one day after the build's UTC day is accepted too.
+        if day > today + datetime.timedelta(days=1):
             raise ValueError(f'{where}: "added" is {value}, which is after today')
 
     def check_words(value, label, low, high, where):
