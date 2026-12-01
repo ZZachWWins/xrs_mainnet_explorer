@@ -564,6 +564,13 @@ test('the tokens part\'s words are listed, and its styles keep to the design rul
   assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end)\s*:/, 'no stripe down a side');
   assert.doesNotMatch(css, /text-transform\s*:\s*uppercase/);
   assert.match(css, /@media\(max-width:767px\)\{[\s\S]*token-follow-table[\s\S]*wallet-tokens-table/);
+  // On a phone two figures share a line: a long one (a supply of twenty digits) breaks inside its cell instead of running over the next.
+  const phone = css.slice(css.indexOf('@media(max-width:767px)'));
+  for (const figure of ['.token-follow-table .wallets-amount', '.token-follow-table .token-follow-delta', '.wallet-tokens-table .wallet-token-num']) {
+    const rule = [...phone.matchAll(/([^{}]*)\{([^}]*)\}/g)].find(found => found[1].split(',').map(part => part.trim()).includes(figure));
+    assert.ok(rule, figure);
+    assert.match(rule[2], /white-space:normal/, figure); assert.match(rule[2], /overflow-wrap:anywhere/, figure);
+  }
 });
 
 test('the page wording is listed, plain and calm, and the styles keep to the design rules', () => {

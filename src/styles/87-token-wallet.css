@@ -58,6 +58,9 @@
   .token-follow-supply{align-items:flex-start}
   .token-follow-change{text-align:start}
   .token-follow{margin-top:32px}
+  /* Two figures share a line here, and a supply of twenty digits is legal: a long figure breaks inside its own
+     cell rather than running over the one beside it. */
+  .token-follow-table .wallets-amount,.token-follow-table .token-follow-delta,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
 }
 @media(max-width:380px){
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,
