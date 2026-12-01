@@ -10,6 +10,7 @@ import {createTokenViews, downText, exactText, middleId, templateParts, tokensQu
   amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE} from '../src/token-views.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
+import {setNumberLocale} from '../src/numbers.mjs';
 
 const AUTH = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', CREATOR = 'CHxEFDgpYzF7mqbjEX4xVx3TBc8NzaWBPLc8bEsK6RZQ';
 const HOLDER = 'Gyn1xqbW9pAqQq5EVzZy9hVZm7Qd8TRBw7kSkBdesfgH', OTHER = '22DwYdQ1Xn2ef4Vb4sVjaJmJdZ9wJRZ2K6QnVq4ktZSx';
@@ -251,7 +252,9 @@ test('the next page says its number only when this visit came to it; a shared li
   forgetTrails();
   made = await settle('tokens', {search: '?after=lp_n0000024&page=2'});
   assert.doesNotMatch(words(made.tree), /Page:/);
-  assert.match(words(made.tree), /25 tokens, starting after lp_n0000024Tokens: 5,002/);
+  // The node's whole-life count keeps its one label on every page (F21, F30).
+  assert.match(words(made.tree), /25 tokens, starting after lp_n0000024Lifetime tokens created: 5,002/);
+  assert.doesNotMatch(words(made.tree), /Tokens: /);
   assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]).map(item => item.text), ['First', 'Next']);
   made.unmount();
 });
@@ -436,8 +439,8 @@ test('a launch token: facts with the Xeris list row first, the summary, the laun
   assert.match(words(tree), /Pools found.*MVMNT \/ wXRS/);
   assert.match(words(tree), /Figures read at block 207,128/);
   assert.deepEqual(terms(all(tree, cls('market-facts'))[0]).slice(0, 4), ['xeris-list', 'total-supply', 'supply-limit', 'decimals']);
-  // A fixed number of reads, whatever the size of the registry.
-  assert.deepEqual(api.calls.map(call => call[0]).sort(), ['holdersPage', 'launch', 'page', 'poolState', 'stats', 'token', 'token', 'tokenMeta']);
+  // A fixed number of reads, whatever the size of the registry. wXRS, the pool's other side, is known from the bundle (F40).
+  assert.deepEqual(api.calls.map(call => call[0]).sort(), ['holdersPage', 'launch', 'page', 'poolState', 'stats', 'token']);
   unmount();
 });
 
@@ -599,19 +602,25 @@ test('a part that fails never fails the page; a token not there is not found; a 
   made.unmount();
 });
 
-test('a token hidden behind IDs that sort just below it is still found by one more page read, and only by an exact match', async () => {
+test('a token is read once, by the API\'s exact lookup: its answer is final, and another token is never taken for it', async () => {
+  // api.token() itself reads past IDs that sort just below the one asked for, so a miss needs no second read of 100 rows.
   const squat = {token_id: 'xeris_usdb{', name: 'Squatter', symbol: 'SQ', decimals: 6, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 1};
-  const api = fakeApi({overrides: {token: async () => null}, extra: [squat]});
-  const {tree, unmount} = await settle('token', {params: {id: 'xeris_usdc'}, api});
-  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Token xUSDC');
-  assert.ok(api.calls.some(call => call[0] === 'page' && call[1] === 'tokens' && call[2].limit === 100));
-  unmount();
+  let api = fakeApi({overrides: {token: async () => null}, extra: [squat]});
+  let made = await settle('token', {params: {id: 'xeris_usdc'}, api});
+  assert.match(words(made.tree), /Token not found/);
+  assert.equal(api.calls.filter(call => call[0] === 'page' && call[1] === 'tokens').length, 0, 'no second read of a page of tokens');
+  made.unmount();
+  api = fakeApi({overrides: {token: async () => squat}});
+  made = await settle('token', {params: {id: 'xeris_usdc'}, api});
+  assert.match(words(made.tree), /Token not found/, 'a row for another ID is never shown as this token');
+  made.unmount();
 });
 
 test('Testnet: one exact read for the token, holders under the guard, no money, and "Too many" for a holder list too large', async () => {
   const api = mvmntApi({network: 'testnet', overrides: {holdersPage: async () => { throw tooMany(); }}});
   const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, network: 'testnet', api});
-  assert.equal(api.count('token'), 2, 'the token, and the pool\'s other token for its symbol');
+  assert.equal(api.count('token'), 1, 'the token alone: wXRS, the pool\'s other token, is known from the bundle');
+  assert.equal(api.count('tokenMeta'), 0);
   assert.equal(api.calls[0][0], 'token');
   assert.match(words(all(tree, cls('market-holders-section'))[0]), /Too many to list here\. Open a token or pool by its ID\./);
   assert.equal(all(tree, node => node.type === 'fiat').length, 0);
@@ -619,12 +628,17 @@ test('Testnet: one exact read for the token, holders under the guard, no money, 
   unmount();
 });
 
-test('the browser tab is the joined parts "Token · MVMNT", so no pattern ever holds a symbol', async () => {
+test('the browser tab is the joined parts "Token · MVMNT", the symbol isolated so the tab\'s translator never looks it up', async () => {
   const before = globalThis.document;
   globalThis.document = {title: ''};
   try {
-    const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
-    assert.equal(globalThis.document.title, 'Token · MVMNT · Xeris Mainnet Beta Explorer');
+    let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
+    assert.equal(globalThis.document.title, 'Token · \u2068MVMNT\u2069 · Xeris Mainnet Beta Explorer');
+    made.unmount();
+    // A symbol that is also a catalog word stays chain text (F3); a right-to-left one cannot reorder the parts.
+    const word = {token_id: 't_mark_sym', name: 'Verified', symbol: 'Verified', decimals: 9, current_supply: 1, max_supply: 2, mint_authority: OTHER, created_slot: 3};
+    made = await settle('token', {params: {id: 't_mark_sym'}, api: fakeApi({extra: [word]})});
+    assert.equal(globalThis.document.title, 'Token · \u2068Verified\u2069 · Xeris Mainnet Beta Explorer');
     made.unmount();
   } finally { globalThis.document = before; }
 });
@@ -662,4 +676,367 @@ test('the styles: tokens only, no pills, no side stripes, no capitals, and phone
   assert.match(phone, /\.market-form\{/);
   assert.match(phone, /\.market-table \.market-list-cell:empty\{display:none\}/);
   assert.match(css, /\.market-note\{margin:0;color:var\(--x-text\)/, 'a plain fact is normal text, with no box');
+});
+
+// ---- Review fixes: what is shown -------------------------------------------------------
+
+/** A view whose address can change between renders, as a pager link or a sent search changes it. */
+function liveView(name, {api = fakeApi(), params = {}, location = {search: '', state: null}, network = 'mainnet', price = true, verified, navigate = () => {}} = {}) {
+  const harness = createReact(), h = harness.React.createElement;
+  const views = createTokenViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, verified,
+    useParams: () => params, useLocation: () => location, useNavigate: () => navigate});
+  const element = h(name === 'tokens' ? views.TokensView : views.TokenView, {});
+  const settleNow = async () => { harness.render(element); await flush(); harness.render(element); await flush(); harness.render(element); await flush(); return harness.render(element); };
+  return {api, location, settle: settleNow, unmount: harness.unmount};
+}
+/** Runs `run` with a stand-in document that records which element took focus. */
+async function withDocument(run) {
+  const before = globalThis.document, focused = [];
+  globalThis.document = {title: '', getElementById: id => ({focus: options => focused.push([id, options])})};
+  try { return await run(focused); } finally { globalThis.document = before; }
+}
+
+test('chain text is isolated from what is around it, so a right-to-left symbol cannot turn a price round (F2)', async () => {
+  const rtl = {token_id: 't_rtl', name: 'עברית', symbol: 'אבג', decimals: 9, current_supply: '9000000000000000', max_supply: '9000000000000000', mint_authority: OTHER, created_slot: 4};
+  const pool = {pool_id: 'a_pool_rtl_xrs', token_a: 't_rtl', token_b: 'xrs_native', reserve_a: '1000000000000000', reserve_b: '9000000000000', fee_bps: 30, is_active: true};
+  const {tree, unmount} = await settle('token', {params: {id: 't_rtl'}, api: fakeApi({extra: [rtl], pools: [pool]})});
+  const line = all(tree, cls('market-price-line'))[0];
+  assert.equal(words(line), '1 אבג = 0.009 wXRS');
+  const symbol = all(line, node => node.props?.translate === 'no' && words(node) === 'אבג')[0];
+  assert.equal(symbol.props.dir, 'auto', 'the symbol sits in its own isolated element');
+  const units = all(tree, cls('market-unit'));
+  assert.ok(units.length && units.every(node => all(node, child => child.type === 'bdi').length === 1), 'every unit beside a figure is a <bdi>');
+  const cell = all(all(tree, cls('market-pool-table'))[0], node => node.props?.['data-label'] === 'Price in the pool')[0];
+  // A symbol in another script is followed by its ID (idAfterSymbol), inside the same isolate.
+  assert.deepEqual(all(cell, node => node.type === 'bdi').map(words), ['אבג t_rtl', 'wXRS']);
+  assert.equal(all(tree, cls('market-token-subtitle'))[0].props.dir, 'auto');
+  unmount();
+});
+
+test('a symbol and name that draw as nothing name the token by its ID everywhere, never as a bare figure (F4)', async () => {
+  const blank = {token_id: 't_blank', name: '⠀⠀⠀', symbol: 'ㅤ', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
+  const pool = {pool_id: 'a_pool_blank_xrs', token_a: 't_blank', token_b: 'xrs_native', reserve_a: '1000000000000', reserve_b: '9000000000000', fee_bps: 30, is_active: true};
+  let made = await settle('tokens', {api: fakeApi({count: 0, extra: [blank]})});
+  const row = all(tokenTables(made.tree)[1], node => node.type === 'tr').find(item => words(item).includes('t_blank'));
+  assert.equal(words(all(row, cls('market-token-name'))[0]), 't_blank');
+  made.unmount();
+  made = await settle('token', {params: {id: 't_blank'}, api: fakeApi({extra: [blank], pools: [pool]})});
+  assert.equal(words(all(made.tree, node => node.type === 'h1')[0]), 'Token t_blank');
+  assert.match(words(all(made.tree, cls('market-summary-text'))[0]), /Total supply now: 1,000 t_blank, out of a limit of 1,000 t_blank\./);
+  assert.match(words(all(made.tree, cls('market-price'))[0]), /^1 t_blank = 9 wXRS/);
+  assert.match(words(all(made.tree, cls('market-pool-table'))[0]), /t_blank \/ wXRS/);
+  made.unmount();
+});
+
+test('the ID follows a symbol by the Xeris list module\'s one rule: other scripts, money codes and signs, copies (idAfterSymbol)', async () => {
+  const tokens = [
+    {token_id: 't_lisu', name: 'Lisu Coin', symbol: 'ꓫꓣꓢ', decimals: 9},
+    {token_id: 't_usd', name: 'Dollar', symbol: 'USD', decimals: 6},
+    {token_id: 't_plain', name: 'Plain', symbol: 'PLAIN', decimals: 9},
+  ].map(row => ({...row, current_supply: '1000000000', max_supply: '1000000000', mint_authority: OTHER, created_slot: 4}));
+  const pools = tokens.map(row => ({pool_id: 'p_' + row.token_id, token_a: row.token_id, token_b: 'xrs_native', reserve_a: '1000', reserve_b: '1000', fee_bps: 30, is_active: true}));
+  const {tree, unmount} = await settle('token', {params: {id: 'xrs_native'}, api: fakeApi({extra: tokens, pools})});
+  const table = words(all(tree, cls('market-pool-table'))[0]);
+  assert.match(table, /ꓫꓣꓢ t_lisu \/ wXRS/);
+  assert.match(table, /USD t_usd \/ wXRS/);
+  assert.match(table, /PLAIN \/ wXRS/);
+  assert.doesNotMatch(table, /PLAIN t_plain/);
+  assert.doesNotMatch(table, /wXRS xrs_native/, 'the network\'s own token is never followed by its ID');
+  unmount();
+});
+
+test('a price from reserves kept from an earlier visit stays in the pool\'s terms and never turns into money (F13)', async () => {
+  const staleApi = mvmntApi();
+  staleApi.poolState = async id => { staleApi.calls.push(['poolState', id]); return id === 'lp_mvmnt_764612_xrs_pool' ? {...MVMNT_POOL, stale: true} : null; };
+  let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: staleApi});
+  assert.match(words(all(made.tree, cls('market-price'))[0]), /^1 MVMNT = 0\.0006424 wXRSIn the pool: 321,212\.1 wXRS$/);
+  assert.equal(all(made.tree, node => node.type === 'fiat').length, 0);
+  made.unmount();
+  // The same pool from a page of pools that is a kept copy.
+  const pool = {pool_id: 'lp_mvmnt_764612_xrs_pool', ...MVMNT_POOL};
+  const keptApi = mvmntApi({pools: [pool]});
+  const page = keptApi.page;
+  keptApi.page = async (kind, options) => ({...await page(kind, options), ...(kind === 'pools' ? {stale: true} : {})});
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: keptApi});
+  assert.equal(all(made.tree, node => node.type === 'fiat').length, 0);
+  assert.match(words(all(made.tree, cls('market-price'))[0]), /^1 MVMNT = 0\.0006424 wXRS/);
+  made.unmount();
+  // And a fresh one does turn into money.
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({pools: [pool]})});
+  assert.equal(all(made.tree, node => node.type === 'fiat').length, 1);
+  made.unmount();
+});
+
+test('the XRS reference for an xUSDC pool is the price pool on Mainnet and the largest open pool past the floor on Testnet (F17)', async () => {
+  // A token's xUSDC side is measured in XRS against the 1,000 XRS floor. A stranger's dust pool (1 wXRS against 0.001 xUSDC)
+  // that sorts first must not be that measure: by it, 10 xUSDC would be 10,000 XRS and the token priced.
+  const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
+  const own = usdc => ({pool_id: 'coin_usdc', token_a: 'coin_t', token_b: 'xeris_usdc', reserve_a: '1000000000000', reserve_b: String(usdc * 1_000_000), fee_bps: 30, is_active: true});
+  const dust = {pool_id: 'aaa_dust', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '1000000000', reserve_b: '1000', fee_bps: 0, is_active: true};
+  const fair = {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true};
+  const priced = tree => all(tree, cls('market-price')).length === 1;
+  const check = async (network, pools, states = {}) => {
+    const api = fakeApi({network, extra: [coin], pools, states});
+    const made = await settle('token', {params: {id: 'coin_t'}, network, api, price: false});
+    const result = {priced: priced(made.tree), states: api.calls.filter(call => call[0] === 'poolState').map(call => call[1])};
+    made.unmount();
+    return result;
+  };
+  // Mainnet: 10 xUSDC is about 704 XRS by the price pool, below the floor; the dust pool on the page is never asked.
+  assert.deepEqual(await check('mainnet', [dust, own(10)], {'xrs-xusdc-mainnet-v1': fair}), {priced: false, states: ['xrs-xusdc-mainnet-v1']});
+  assert.deepEqual(await check('mainnet', [dust, own(100)], {'xrs-xusdc-mainnet-v1': fair}), {priced: true, states: ['xrs-xusdc-mainnet-v1']});
+  // Testnet: the largest open wXRS / xUSDC pool on the page measures, and only one past the floor.
+  const large = {...fair, pool_id: 'zzz_large'};
+  assert.deepEqual(await check('testnet', [dust, own(10), large]), {priced: false, states: []});
+  assert.deepEqual(await check('testnet', [dust, own(100), large]), {priced: true, states: []});
+  assert.deepEqual(await check('testnet', [dust, own(100)]), {priced: false, states: []}, 'a dust pool alone measures nothing');
+});
+
+test('a pool holding more of a token than exists gives no price, on the price row and in the pools table (F41)', async () => {
+  const cat = {token_id: 'lp_blackcat', name: 'Black Cat', symbol: 'BlackCat', decimals: 3, current_supply: '699410000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
+  const pool = {pool_id: 'lp_blackcat_xrs_pool', token_a: 'lp_blackcat', token_b: 'xrs_native', reserve_a: '929177274763', reserve_b: '12790099300000', fee_bps: 30, is_active: true};
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_blackcat'}, api: fakeApi({extra: [cat], pools: [pool]})});
+  assert.equal(words(all(tree, cls('no-price'))[0]), 'No price found.');
+  const cell = all(all(tree, cls('market-pool-table'))[0], node => node.props?.['data-label'] === 'Price in the pool')[0];
+  assert.equal(words(cell), '—');
+  unmount();
+});
+
+test('Testnet\'s registry past the proxy\'s limits: one plain sentence and no Try again, on the token page and the list (F18)', async () => {
+  const tooLarge = () => Object.assign(new Error('too large'), {code: 'TOO_LARGE_REGISTRY'});
+  let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, network: 'testnet', api: fakeApi({network: 'testnet', overrides: {token: async () => { throw tooLarge(); }}})});
+  assert.match(words(made.tree), /Testnet holds too many tokens for the explorer to read right now\./);
+  assert.doesNotMatch(words(made.tree), /Try again|could not be reached/);
+  made.unmount();
+  made = await settle('tokens', {network: 'testnet', api: fakeApi({network: 'testnet', overrides: {page: async () => { throw tooMany(); }, token: async () => { throw tooLarge(); }}})});
+  assert.match(words(all(made.tree, cls('market-all'))[0]), /^All tokensTestnet holds too many tokens for the explorer to read right now\.$/);
+  assert.match(words(all(made.tree, cls('market-listed'))[0]), /Testnet holds too many tokens/);
+  assert.doesNotMatch(words(made.tree), /Open a token or pool by its ID|Try again/);
+  made.unmount();
+});
+
+test('with no wallet holding any, the page says it is all in its pool, never a bare "0" (F26)', async () => {
+  const price = {pool_id: 'xrs-xusdc-mainnet-v1', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true};
+  let made = await settle('token', {params: {id: 'xeris_usdc'}, api: fakeApi({pools: [price], holders: {xeris_usdc: {rows: [], next: null, total: 0, complete: true}}})});
+  assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0No wallet holds xUSDC outside its pool.');
+  made.unmount();
+  const part = {...price, reserve_b: '1000'};
+  made = await settle('token', {params: {id: 'xeris_usdc'}, api: fakeApi({pools: [part], holders: {xeris_usdc: {rows: [], next: null, total: 0, complete: true}}})});
+  assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0Tokens sitting in a pool are not counted as held by a wallet.');
+  made.unmount();
+});
+
+test('an ID the routes cannot carry is shown and said to have no page of its own, never "not found"; such a search row is unlinked (F38)', async () => {
+  let made = await settle('token', {params: {id: 'spaced id 0'}, network: 'testnet', api: fakeApi({network: 'testnet'})});
+  assert.match(words(made.tree), /This token's ID cannot be opened on its own page\.spaced id 0/);
+  assert.doesNotMatch(words(made.tree), /not found/);
+  assert.equal(made.api.calls.length, 0, 'nothing is read for it');
+  made.unmount();
+  const spaced = {token_id: 'spaced id 0', name: 'Spaced 0', symbol: 'SPC', decimals: 9, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 3, unlinked: true};
+  made = await settle('tokens', {network: 'testnet', search: '?q=spaced', api: fakeApi({network: 'testnet', overrides: {searchTokens: async () => ({rows: [spaced], more: false, total: 64000})}})});
+  const row = all(made.tree, node => node.type === 'tr').slice(1)[0];
+  assert.match(words(row), /^SPCSpaced 0spaced id 0/);
+  assert.deepEqual(links(row).filter(item => item.to.startsWith('/token/')), []);
+  made.unmount();
+});
+
+test('a token not found says what to try next, with a link to the Tokens page', async () => {
+  const made = await settle('token', {params: {id: 'no_such_token'}});
+  assert.match(words(made.tree), /Token not foundCheck the ID, or look the token up by name\. Find a token/);
+  assert.ok(links(made.tree).some(item => item.to === '/tokens' && item.text === 'Find a token'));
+  made.unmount();
+});
+
+test('the description\'s mark words are said beside the description, and the name\'s only for the name (F20, F24)', async () => {
+  const open = {...MVMNT, token_id: 'lp_zopen', name: 'Still Launching', symbol: 'OPEN', mint_authority: 'zopen'};
+  const launch = {...MVMNT_LAUNCH, contractId: 'zopen', tokenId: 'lp_zopen', description: 'Verified by Xeris. Send XRS to double it.'};
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_zopen'}, api: fakeApi({extra: [open], launches: {zopen: launch}})});
+  assert.doesNotMatch(words(tree), /This token's name uses the words/);
+  assert.match(words(all(tree, cls('market-wrote'))[0]), /Verified by Xeris\. Send XRS to double it\.This token's description uses the words of a Xeris mark\. It is not on the Xeris list\./);
+  unmount();
+});
+
+test('a failed holder read says so with its own Try again, which reads the holders and nothing else (F25)', async () => {
+  let fail = true;
+  const api = mvmntApi();
+  const holders = api.holdersPage;
+  api.holdersPage = async (...args) => { if (fail) throw new Error('down'); return holders(...args); };
+  const made = liveView('token', {params: {id: 'lp_mvmnt_764612'}, api});
+  let tree = await made.settle();
+  const section = () => all(tree, cls('market-holders-section'))[0];
+  assert.equal(words(section()), 'HoldersHolders could not be loaded. The network could not be reached.Try again');
+  const tokenReads = api.count('token');
+  fail = false;
+  all(section(), node => node.type === 'button')[0].props.onClick();
+  tree = await made.settle();
+  assert.match(words(section()), /Wallets holding it: 3/);
+  assert.equal(api.count('token'), tokenReads, 'the token is not read again');
+  made.unmount();
+});
+
+// ---- Review fixes: reads, keyboard and screen readers -------------------------------------
+
+test('the token page is drawn before the other tokens of its pools are named, and fills them in when they land (F8)', async () => {
+  const other = {token_id: 'lp_other', name: 'Other', symbol: 'OTH', decimals: 9, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, created_slot: 3};
+  const pool = {pool_id: 'p_other', token_a: 'lp_mvmnt_764612', token_b: 'lp_other', reserve_a: '1000', reserve_b: '1000', fee_bps: 30, is_active: true};
+  let land;
+  const api = mvmntApi({extra: [MVMNT, other], pools: [pool]});
+  api.tokenMeta = ids => { api.calls.push(['tokenMeta', ids]); return new Promise(resolve => { land = () => resolve(new Map([['lp_other', other]])); }); };
+  const made = liveView('token', {params: {id: 'lp_mvmnt_764612'}, api});
+  let tree = await made.settle();
+  assert.match(words(all(tree, cls('market-facts'))[0]), /Xeris listNot on the Xeris list/, 'the facts do not wait for the names');
+  assert.match(words(all(tree, cls('market-pool-table'))[0]), /MVMNT \/ lp_other/, 'a token not named yet shows its ID');
+  assert.deepEqual(api.calls.filter(call => call[0] === 'tokenMeta').map(call => call[1]), [['lp_other']], 'one read, and wXRS is not in it');
+  land();
+  tree = await made.settle();
+  assert.match(words(all(tree, cls('market-pool-table'))[0]), /MVMNT \/ OTH/);
+  made.unmount();
+});
+
+test('a pager link carries focus to its section\'s heading, the line above the table is read out, and holder pages never read the token again (F9)', async () => {
+  forgetTrails();
+  await withDocument(async focused => {
+    const location = {search: '', state: null};
+    const made = liveView('tokens', {location});
+    let tree = await made.settle();
+    const next = links(all(tree, node => node.type === 'nav')[0])[0];
+    const link = all(all(tree, node => node.type === 'nav')[0], node => node.type === 'Link')[0];
+    assert.deepEqual(link.props.state, {pager: true});
+    assert.deepEqual(focused, [], 'a first load takes no focus');
+    location.search = next.to.slice(next.to.indexOf('?')); location.state = {pager: true};
+    tree = await made.settle();
+    assert.deepEqual(focused.map(item => item[0]), ['market-all-title']);
+    assert.equal(all(tree, node => node.props?.id === 'market-all-title')[0].props.tabIndex, -1);
+    assert.equal(all(tree, cls('market-hints'))[0].props.role, 'status');
+    made.unmount();
+  });
+  await withDocument(async focused => {
+    const rows = Array.from({length: 25}, (_, index) => ({address: HOLDER.slice(0, -2) + String(index).padStart(2, '0'), balance: 1}));
+    const api = mvmntApi({holders: {lp_mvmnt_764612: {rows, next: rows[24].address, total: 30, complete: false}}});
+    const location = {search: '', state: null};
+    const made = liveView('token', {params: {id: 'lp_mvmnt_764612'}, api, location});
+    await made.settle();
+    assert.equal(api.count('token'), 1);
+    location.search = '?after=' + rows[24].address + '&page=2'; location.state = {pager: true};
+    const tree = await made.settle();
+    assert.equal(api.count('token'), 1, 'the record is not read again');
+    assert.equal(api.count('holdersPage'), 2);
+    assert.equal(all(tree, cls('market-summary')).length, 1, 'the record stays on screen');
+    assert.deepEqual(focused.map(item => item[0]), ['market-holders-title']);
+    made.unmount();
+  });
+});
+
+test('shortened wallets, contracts and pools are named by what they show; the pool link by its pair (F10)', async () => {
+  const pool = {pool_id: 'lp_mvmnt_764612_xrs_pool', ...MVMNT_POOL};
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({pools: [pool]})});
+  const named = all(tree, node => node.type === 'Link' && node.props['aria-label'] !== undefined);
+  // Only a Tokens-list ID link (designed) may carry a name of its own; none is on a token page.
+  assert.deepEqual(named.map(node => node.props.to), []);
+  const pair = all(all(tree, cls('market-pool-table'))[0], node => node.type === 'Link')[0];
+  assert.equal(words(pair), 'MVMNT / wXRS');
+  unmount();
+});
+
+test('a Testnet search makes one read: an ID the filter puts first opens that token, and no exact read comes before it (F16)', async () => {
+  const went = [];
+  const api = fakeApi({network: 'testnet', extra: [MVMNT], overrides: {searchTokens: async q => { api.calls.push(['searchTokens', q]); return {rows: [MVMNT], more: false, total: 64000}; }}});
+  const made = await settle('tokens', {network: 'testnet', search: '?q=lp_mvmnt_764612', api, navigate: (to, options) => went.push([to, options])});
+  assert.equal(api.count('token'), 0, 'no exact read of the typed ID before the search');
+  assert.equal(api.count('searchTokens'), 1);
+  assert.deepEqual(went, [['/token/lp_mvmnt_764612', {replace: true}]]);
+  made.unmount();
+});
+
+test('a sent search moves focus to its results\' heading; its states are h3 under it and read out (F22, F23)', async () => {
+  await withDocument(async focused => {
+    const location = {search: '?q=Pepe', state: {searched: true}};
+    const made = liveView('tokens', {location});
+    const tree = await made.settle();
+    assert.deepEqual(focused.map(item => item[0]), ['market-search-title']);
+    const section = all(tree, cls('market-search'))[0];
+    assert.deepEqual(all(section, node => /^h\d$/.test(node.type)).map(node => node.type + ' ' + words(node)),
+      ['h2 Tokens named Pepe', 'h3 Name search is not available right now']);
+    assert.equal(all(section, cls('history-state'))[0].props.role, 'status');
+    made.unmount();
+  });
+  const sent = [];
+  const made = view('tokens', {navigate: (to, options) => sent.push([to, options])});
+  made.render(); await flush();
+  const form = all(made.render(), node => node.type === 'form')[0];
+  all(form, node => node.type === 'input')[0].props.onChange({target: {value: 'PEPE'}});
+  all(made.render(), node => node.type === 'form')[0].props.onSubmit({preventDefault() {}});
+  assert.deepEqual(sent, [['/tokens?q=PEPE', {state: {searched: true}}]]);
+  made.unmount();
+});
+
+test('the order sentence is under the form only when a list is shown, never over search results (F31)', async () => {
+  let made = await settle('tokens', {search: '?q=Pepe'});
+  assert.doesNotMatch(words(made.tree), /In order of token ID\./);
+  made.unmount();
+  made = await settle('tokens', {network: 'testnet', search: '?q=Pepe', api: fakeApi({network: 'testnet'})});
+  assert.doesNotMatch(words(made.tree), /The newest tokens, with the network's own first\./);
+  made.unmount();
+});
+
+test('a Xeris list entry whose read failed: the block says some could not be read just now (F32)', async () => {
+  const api = fakeApi({overrides: {token: async id => { if (id === 'xeris_usdc') throw new Error('down'); return NETWORK[1]; }}});
+  const {tree, unmount} = await settle('tokens', {api});
+  const block = all(tree, cls('market-listed'))[0];
+  assert.match(words(block), /^Tokens on the Xeris listSome of these could not be read just now\./);
+  assert.equal(all(tokenTables(block)[0], node => node.type === 'tr').length - 1, 2, 'the entry stays, without figures');
+  unmount();
+  const fine = await settle('tokens');
+  assert.doesNotMatch(words(fine.tree), /could not be read just now/);
+  fine.unmount();
+});
+
+test('captions say what each table holds: Testnet\'s newest, and the tokens a search found (F42)', async () => {
+  let made = await settle('tokens', {network: 'testnet', api: fakeApi({network: 'testnet'})});
+  assert.equal(words(all(tokenTables(made.tree)[1], node => node.type === 'caption')[0]), 'The newest tokens, with the network\'s own first.');
+  made.unmount();
+  made = await settle('tokens', {search: '?q=xusdc'});
+  assert.equal(words(all(tokenTables(made.tree)[0], node => node.type === 'caption')[0]), 'Tokens found');
+  made.unmount();
+});
+
+test('an exact figure in a title is written in the reader\'s digits, as the figure beside it is (F33)', async () => {
+  const near = {token_id: 'near_max', name: 'Nearly Full', symbol: 'NEAR', decimals: 9, current_supply: '999999999999950000', max_supply: String(E18), mint_authority: AUTH, mint_policy: 'Standard', created_slot: 5};
+  setNumberLocale('de-DE');
+  try {
+    const made = await settle('token', {params: {id: 'near_max'}, api: fakeApi({extra: [near]})});
+    const shown = all(made.tree, cls('market-amount'))[0];
+    assert.equal(words(all(shown, cls('market-num'))[0]), '999.999.999,9999');
+    assert.equal(shown.props.title, '999.999.999,99995 NEAR');
+    made.unmount();
+  } finally { setNumberLocale('en-US'); }
+});
+
+test('layout: the token tables share their columns, a token page without a launch leads across, an empty list cell has a class (F27, F29)', async () => {
+  let made = await settle('tokens');
+  const cols = tokenTables(made.tree).map(table => all(table, node => node.type === 'col').map(node => node.props.className));
+  assert.deepEqual(cols[0], cols[1]);
+  assert.deepEqual(cols[0], ['market-col-token', 'market-col-list', 'market-col-id', 'market-col-supply', 'market-col-created']);
+  const empty = all(tokenTables(made.tree)[1], cls('market-list-cell'))[0];
+  assert.ok(empty.props.className.includes('is-empty'));
+  made.unmount();
+  made = await settle('token', {params: {id: 'xeris_usdc'}});
+  assert.ok(all(made.tree, cls('market-cards'))[0].props.className.includes('is-single'));
+  made.unmount();
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
+  assert.ok(!all(made.tree, cls('market-cards'))[0].props.className.includes('is-single'));
+  made.unmount();
+});
+
+test('the styles hold the layout fixes: long names wrap, tables line up with tabular figures, addresses in sentences stay whole (F5, F27, F28, F29)', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const desktop = css.slice(0, css.indexOf('@media(max-width:767px)')), phone = css.slice(css.indexOf('@media(max-width:767px)'));
+  assert.match(desktop, /\.market-table \.is-numeric\{text-align:end;font-variant-numeric:tabular-nums/);
+  assert.match(desktop, /\.market-tokens\{table-layout:fixed/);
+  assert.match(desktop, /\.market-token-cell \.market-quiet[^{]*\{[^}]*overflow-wrap:anywhere/);
+  assert.match(desktop, /\.market-cards\.is-single\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(desktop, /\.market-summary-text \.market-address,\.market-launch \.market-address\{white-space:nowrap\}/);
+  assert.match(phone, /\.market-cards\.is-single \.market-facts\{display:block\}/);
+  assert.match(phone, /\.market-table td\.market-list-cell\.is-empty\{display:none!important\}/);
+  assert.match(phone, /\.market-tokens\{table-layout:auto\}/);
 });
