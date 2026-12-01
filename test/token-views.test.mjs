@@ -1075,6 +1075,49 @@ test('Testnet: an ID the filter cannot take (past 64 characters, or no letter or
   }
 });
 
+test('Testnet\'s XRS reference is the largest open pool past the floor: a smaller one that sorts first and a closed one are passed over (F17)', async () => {
+  const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
+  const own = {pool_id: 'coin_usdc', token_a: 'coin_t', token_b: 'xeris_usdc', reserve_a: '1000000000000', reserve_b: '100000000', fee_bps: 30, is_active: true};
+  // 2,000 wXRS against 1,000 xUSDC: past the floor, but by it 100 xUSDC is only 200 XRS.
+  const small = {pool_id: 'aab_small', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2000000000000', reserve_b: '1000000000', fee_bps: 30, is_active: true};
+  const fair = {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30};
+  const priced = async pools => {
+    const made = await settle('token', {params: {id: 'coin_t'}, network: 'testnet', api: fakeApi({network: 'testnet', extra: [coin], pools}), price: false});
+    const result = all(made.tree, cls('market-price')).length === 1;
+    made.unmount();
+    return result;
+  };
+  assert.equal(await priced([small, own, {...fair, pool_id: 'zzz_large', is_active: true}]), true, 'the larger reserve measures');
+  // A closed pool larger than every open one is passed over, so the open one still measures.
+  const closed = {pool_id: 'aaa_closed', token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '9000000000000', reserve_b: '9000000000', fee_bps: 30, is_active: false};
+  assert.equal(await priced([closed, own, {...fair, pool_id: 'zzz_large', is_active: true}]), true, 'a closed pool never measures');
+  assert.equal(await priced([closed, own, small]), false, 'with only a smaller open pool, that one measures');
+});
+
+test('a Mainnet xUSDC pool measured by a kept copy of the price pool, with no live XRS price, gives no money (F13)', async () => {
+  const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
+  const own = {pool_id: 'coin_usdc', token_a: 'coin_t', token_b: 'xeris_usdc', reserve_a: '1000000000000', reserve_b: '100000000', fee_bps: 30, is_active: true};
+  const fair = {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true};
+  const moneyLines = async stale => {
+    const harness = createReact(), h = harness.React.createElement;
+    // The money layer has no XRS price of its own, but would still turn a ratio into money.
+    const kit = {...fakeKit(h), useMoney: () => ({xrsQuote: () => null, fromRatio: () => ({text: '$1'})}),
+      Fiat: ({prefix = ''}) => h('fiat', null, prefix + '$1')};
+    const api = fakeApi({extra: [coin], pools: [own], states: {'xrs-xusdc-mainnet-v1': {...fair, ...(stale ? {stale: true} : {})}}});
+    const views = createTokenViews(harness.React, {Link: 'Link', api, kit, network: 'mainnet',
+      useParams: () => ({id: 'coin_t'}), useLocation: () => ({search: ''}), useNavigate: () => () => {}});
+    const element = h(views.TokenView, {});
+    for (let round = 0; round < 3; round++) { harness.render(element); await flush(); }
+    const tree = harness.render(element);
+    const price = all(tree, cls('market-price'));
+    harness.unmount();
+    assert.equal(price.length, 1, 'the pool\'s own terms are still shown');
+    return all(price[0], node => node.type === 'fiat').length;
+  };
+  assert.equal(await moneyLines(false), 1, 'a live price pool lets the money line show');
+  assert.equal(await moneyLines(true), 0, 'a kept copy of it never does');
+});
+
 test('holders: two pools holding the whole supply say "its pools"; with no pool found, the general sentence, never a bare "0" (F26)', async () => {
   const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
   const none = {coin_t: {rows: [], next: null, total: 0, complete: true}};
