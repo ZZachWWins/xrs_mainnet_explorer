@@ -179,7 +179,7 @@ and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` an
 | `/history/tokens/receivers[?cursor]` | 25 tokens by lifetime receiving wallets, then by ID |
 | `/history/tokens/newest[?cursor]` | 25 tokens by `created_slot`, newest first |
 | `/history/tokens/maker/<address>[?cursor]` | tokens whose launch creator or mint authority is the address |
-| `/history/tokens/search?q=` | up to 25: exact ID, folded symbol equal, folded name equal, prefixes, then trigram substrings; `more` when cut |
+| `/history/tokens/search?q=` | up to 25: exact ID, folded symbol equal, folded name equal, prefixes, then trigram substrings, newest first within each equal text; `more` when cut |
 | `/history/tokens/meta?ids=a,b` | `{token_id, symbol, name, decimals, read_at_slot}` for up to 25 IDs |
 | `/history/token/<id>` | the registry row with `activity`, `launch`, up to 20 `pools`, `pool_count`, `pools_complete`, `same_symbol_count`, `maker_count`, `created_time_ms` |
 | `/history/token/<id>/moves[?cursor]` | 25 moves, newest first |

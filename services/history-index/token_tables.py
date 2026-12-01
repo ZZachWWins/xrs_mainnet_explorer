@@ -131,7 +131,8 @@ CREATE TABLE IF NOT EXISTS token_registry(token_id TEXT NOT NULL,generation INTE
   PRIMARY KEY(token_id,generation));
 CREATE INDEX IF NOT EXISTS token_registry_newest ON token_registry(generation,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS token_registry_symbol ON token_registry(generation,fold_symbol,created_slot DESC,token_id);
-CREATE INDEX IF NOT EXISTS token_registry_name ON token_registry(generation,fold_name);
+DROP INDEX IF EXISTS token_registry_name;
+CREATE INDEX IF NOT EXISTS token_registry_name_newest ON token_registry(generation,fold_name,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS token_registry_id ON token_registry(generation,token_id COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS token_registry_maker ON token_registry(generation,mint_authority,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS token_registry_read ON token_registry(read_at_slot);
@@ -250,8 +251,34 @@ def search_available(db):
     return True
 
 
+NAME_INDEX = ('CREATE INDEX IF NOT EXISTS token_registry_name_newest '
+              'ON token_registry(generation,fold_name,created_slot DESC,token_id)')
+
+
+def name_index(db):
+    """Give an archive made before equal names came newest first the index they are read by.
+
+    SCHEMA runs only while token tables are missing, so an archive that already has them
+    gets the index here, on its next open, and loses the one it replaces.
+    """
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='token_registry_name_newest'").fetchone():
+        return
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        db.execute(NAME_INDEX)
+        db.execute('DROP INDEX IF EXISTS token_registry_name')
+    except BaseException:
+        db.rollback()
+        raise
+    db.commit()
+
+
 def create_search(db):
-    """Create token_search after the derived-table block, only where the probe works."""
+    """Create token_search after the derived-table block, only where the probe works.
+
+    Every open with the derived tables comes here, so the name index is brought up to date first.
+    """
+    name_index(db)
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='token_search'").fetchone():
         return True
     if not search_available(db):
@@ -1625,18 +1652,18 @@ def read_search(db, serving, wired, _ident, query, _tip, _before, page):
         take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_symbol WHERE generation=? AND fold_symbol=? '
                         'ORDER BY created_slot DESC,token_id LIMIT ?', (serving, folded, page + 1)))
         if not more:
-            # The name index holds no creation slot, so equal names come newest mirrored
-            # first, in the index's own rowid order.
-            take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_name WHERE generation=? AND fold_name=? '
-                            'ORDER BY rowid DESC LIMIT ?', (serving, folded, page + 1)))
+            # Equal names come newest first, like equal symbols, by the index's own order.
+            take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_name_newest WHERE generation=? '
+                            'AND fold_name=? ORDER BY created_slot DESC,token_id LIMIT ?', (serving, folded, page + 1)))
         end = folded + '\U0010ffff'
         if not more:
             take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_symbol WHERE generation=? AND fold_symbol>? '
                             'AND fold_symbol<? ORDER BY fold_symbol,created_slot DESC,token_id LIMIT ?',
                             (serving, folded, end, page + 1)))
         if not more:
-            take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_name WHERE generation=? AND fold_name>=? '
-                            'AND fold_name<? ORDER BY fold_name LIMIT ?', (serving, folded, end, page + 1)))
+            take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_name_newest WHERE generation=? '
+                            'AND fold_name>=? AND fold_name<? ORDER BY fold_name,created_slot DESC,token_id LIMIT ?',
+                            (serving, folded, end, page + 1)))
     if not more and TOKEN_ID.fullmatch(q):
         take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_id WHERE generation=? '
                         'AND token_id>=? COLLATE NOCASE AND token_id<? COLLATE NOCASE ORDER BY token_id COLLATE NOCASE LIMIT ?',

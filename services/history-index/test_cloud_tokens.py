@@ -1117,6 +1117,25 @@ class RouteTests(unittest.TestCase):
                          ['wf_symbol', 'wild_flux_12'])
         self.assertEqual(self.answer('tokens_search', query={'q': 'wildflux12'})['data'][0]['token_id'], 'wildflux12')
 
+    def test_equal_and_starting_names_come_newest_first_whatever_order_they_were_mirrored_in(self):
+        # Mirrored in ID order, as the sweep does, while the newest have the lowest IDs.
+        self.put([('pp%02d' % n, 'P%d' % n, 'Pepe', 500 - n) for n in range(30)]
+                 + [('pl%02d' % n, 'L%d' % n, 'Pepelaugh', 300 - n) for n in range(3)]
+                 + [('pz%02d' % n, 'Z%d' % n, 'Pepez', 100 - n) for n in range(3)])
+        for mode in ('trigram', 'prefix'):
+            with patch.object(tokens, 'has_search', wraps=tokens.has_search if mode == 'trigram' else lambda db: False):
+                body = self.answer('tokens_search', query={'q': 'Pepe'})
+                self.assertEqual([r['token_id'] for r in body['data']], ['pp%02d' % n for n in range(25)], mode)
+                self.assertTrue(body['more'])
+                # Starting names: by name, then newest first within each name.
+                body = self.answer('tokens_search', query={'q': 'pepel'})
+                self.assertEqual([r['token_id'] for r in body['data']], ['pl00', 'pl01', 'pl02'], mode)
+        db = self.index.db
+        with history.atomic(db):
+            db.execute("DELETE FROM token_registry WHERE fold_name='pepe'")
+        body = self.answer('tokens_search', query={'q': 'pep'})
+        self.assertEqual([r['token_id'] for r in body['data']][:6], ['pl00', 'pl01', 'pl02', 'pz00', 'pz01', 'pz02'])
+
     def test_a_name_or_symbol_that_draws_as_nothing_is_never_found_as_a_blank(self):
         blanks = ('ㅤ', '⠀⠀⠀', 'ᅟᅠ', 'ﾠ', '​᠎', 'ㅤ ⠀')
         for value in blanks:
@@ -1248,17 +1267,21 @@ class RouteTests(unittest.TestCase):
             body = self.answer('tokens_search', query={'q': 'NM42'})
         self.assertEqual([r['token_id'] for r in body['data'][:2]], ['sym_nm42', 'k0000042'])
         self.assertTrue(body['more'])
-        # 2,000 more tokens named exactly 'nm42': 25 read by the name index in its own order,
-        # newest mirrored first, with no sort over all of them.
+        # 2,000 more tokens named exactly 'nm42', mirrored in ID order while the newest have
+        # the lowest IDs: 25 read newest first by the name index, with no sort over all of them.
         with history.atomic(db):
-            db.executemany(insert, [('nx%04d' % n, 'nm42', 'q', 2_000_100 + n, 'q', 'nm42') for n in range(2000)])
+            db.executemany(insert, [('nx%04d' % n, 'nm42', 'q', 2_002_100 - n, 'q', 'nm42') for n in range(2000)])
         plan = ' '.join(r[3] for r in db.execute(
-            'EXPLAIN QUERY PLAN SELECT * FROM token_registry INDEXED BY token_registry_name WHERE generation=1 AND '
-            "fold_name='nm42' ORDER BY rowid DESC LIMIT 26"))
+            'EXPLAIN QUERY PLAN SELECT * FROM token_registry INDEXED BY token_registry_name_newest WHERE generation=1 AND '
+            "fold_name='nm42' ORDER BY created_slot DESC,token_id LIMIT 26"))
+        self.assertNotIn('TEMP B-TREE', plan)
+        plan = ' '.join(r[3] for r in db.execute(
+            'EXPLAIN QUERY PLAN SELECT * FROM token_registry INDEXED BY token_registry_name_newest WHERE generation=1 AND '
+            "fold_name>='nm42' AND fold_name<'nm42\U0010ffff' ORDER BY fold_name,created_slot DESC,token_id LIMIT 26"))
         self.assertNotIn('TEMP B-TREE', plan)
         with patch.object(tokens, 'QUERY_VM_STEPS', 200_000):
             body = self.answer('tokens_search', query={'q': 'NM42'})
-        self.assertEqual([r['token_id'] for r in body['data']], ['sym_nm42'] + ['nx%04d' % n for n in range(1999, 1975, -1)])
+        self.assertEqual([r['token_id'] for r in body['data']], ['sym_nm42'] + ['nx%04d' % n for n in range(24)])
         self.assertTrue(body['more'])
 
 
@@ -1410,6 +1433,26 @@ class OpeningTests(unittest.TestCase):
         history.Index(self.path, daily=True).close()
         self.assertIn('token_search', self.tables())
         self.assertIn(self.tables(), history.KNOWN_TABLES)
+
+    def test_an_archive_with_the_old_name_index_gets_the_newest_first_one_on_open(self):
+        history.Index(self.path, daily=True).close()
+        db = sqlite3.connect(self.path)
+        db.execute('DROP INDEX token_registry_name_newest')
+        db.execute('CREATE INDEX token_registry_name ON token_registry(generation,fold_name)')
+        db.execute("INSERT INTO token_registry(token_id,generation,name,symbol,created_slot,fold_symbol,fold_name,odd_id,"
+                   "read_at_slot) VALUES('old',1,'Pepe','A',1,'a','pepe',0,1),('new',1,'Pepe','B',2,'b','pepe',0,1)")
+        db.commit()
+        db.close()
+        index = history.Index(self.path, daily=True)
+        try:
+            names = {r[0] for r in index.db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+            self.assertIn('token_registry_name_newest', names)
+            self.assertNotIn('token_registry_name', names)
+            rows, more = tokens.read_search(index.db, 1, False, None, {'q': 'pepe'}, None, None, 25)
+            self.assertEqual([r['token_id'] for r in rows], ['new', 'old'])
+            self.assertFalse(more)
+        finally:
+            index.close()
 
     def test_the_table_check_accepts_both_token_sets_and_nothing_else(self):
         history.Index(self.path, daily=True).close()

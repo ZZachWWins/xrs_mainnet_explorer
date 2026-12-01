@@ -278,8 +278,12 @@ tables of its own beside token_search; they come and go with it.
 Search answers in this order, each step read by an index and cut at 26 rows:
 the exact ID, then symbols equal to the text, then names equal to it, then
 symbols, names and IDs that start with it, then (trigram only) names and
-symbols that hold it. A token named exactly as searched is therefore never
-pushed out by many longer symbols or names. Characters that draw as nothing
+symbols that hold it. Equal symbols and equal names come newest first; starting
+symbols and names come in text order, newest first within each. A token named
+exactly as searched is therefore never pushed out by many longer symbols or
+names. An archive made before names came newest first swaps its name index
+(token_registry_name) for token_registry_name_newest on its next open: one
+pass over the token rows, a few seconds at a million tokens. Characters that draw as nothing
 (the Default_Ignorable_Code_Point set, the Hangul fillers and U+2800) are left
 out of the compared form, so a name or symbol made only of them is never found;
 rows mirrored before this rule get the new form when the sweep next reads them.
