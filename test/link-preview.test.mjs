@@ -16,6 +16,7 @@ import linkPreview, {createLinkPreview} from '../netlify/edge-functions/link-pre
 import {NETWORKS, DEFAULT_NETWORK as PAGE_DEFAULT_NETWORK} from '../src/network.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
+import {server as localPreview} from '../preview.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = 'https://explorer.example';
@@ -560,7 +561,14 @@ test('the words of a Xeris mark in a name, a symbol or across both keep the plai
     {token_id: 'mark_joined', symbol: 'CHECKED', name: 'by Xeris'}])
     assert.deepEqual(tokenPreview({...row, decimals: 6, current_supply: '1'}, {list: LIST, observedAt: NOW}),
       {title: `Token ${row.token_id} · Xeris Explorer`, description}, row.token_id);
-  // The site's own words in a name never reach the card.
+  // The site's own words in the name of a token on the list drop the name.
+  const fans = createVerifiedTokens({version: 1, networks: {mainnet: [{token_id: 'fans_tok', kind: 'checked', symbol: 'FAN', name: 'Xerisweb Fans', decimals: 0,
+    mint_authority: SNACK_AUTHORITY, added: '2026-11-30'}], testnet: []}, hidden: {mainnet: [], testnet: []}});
+  assert.ok(fans.entryOf('mainnet', 'fans_tok'), 'the list keeps such an entry');
+  assert.equal(listedPreview(at('/token/fans_tok'), {list: fans}).title, `Token ${S('FAN')} · Xeris Explorer`);
+  assert.equal(tokenPreview({token_id: 'fans_tok', symbol: 'FAN', name: 'Xerisweb Fans', decimals: 0, current_supply: '1', mint_authority: SNACK_AUTHORITY},
+    {list: fans, observedAt: NOW}).title, `Token ${S('FAN')} · Xeris Explorer`);
+  // An unlisted token's name never reaches the card at all.
   const site = tokenPreview({token_id: 'ofx_tok', symbol: 'OFX', name: 'Official Xeris Explorer', decimals: 6, current_supply: '1'}, {list: LIST, observedAt: NOW});
   assert.equal(site.title, `Token ${S('OFX')} · ofx_tok · Xeris Explorer`);
   assert.doesNotMatch(site.description, /Official/);
@@ -572,6 +580,9 @@ test('a web address in a name never shows; in a symbol the token is named by its
   assert.doesNotMatch(named.title + named.description, /pump/);
   assert.deepEqual(tokenPreview({token_id: 'web_tok', symbol: 'pump.fun', name: 'Pump', decimals: 0, current_supply: '1000'}, {list: LIST, observedAt: NOW}),
     {title: 'Token web_tok · Xeris Explorer', description: 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID web_tok. Total supply on 1 December 2026 (UTC): 1,000 web_tok.'});
+  // So does a symbol holding the site's own words.
+  assert.deepEqual(tokenPreview({token_id: 'gx_tok', symbol: 'GOXERISWEB', name: 'Go', decimals: 0, current_supply: '5'}, {list: LIST, observedAt: NOW}),
+    {title: 'Token gx_tok · Xeris Explorer', description: 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID gx_tok. Total supply on 1 December 2026 (UTC): 5 gx_tok.'});
   // A symbol with nothing visible in it reads the same way.
   assert.deepEqual(tokenPreview({token_id: 'blank_tok', symbol: '​ㅤ', name: 'Blank', decimals: 0, current_supply: '3'}, {list: LIST, observedAt: NOW}),
     {title: 'Token blank_tok · Xeris Explorer', description: 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID blank_tok. Total supply on 1 December 2026 (UTC): 3 blank_tok.'});
@@ -609,6 +620,8 @@ test('a token on the Xeris list is named from its entry, with its mark (which ca
   // A live row that no longer matches its entry gets no mark.
   assert.equal(tokenPreview({...SNACK, mint_authority: 'Someone'}, {list: LIST, observedAt: NOW}).description,
     `Token on Xeris Mainnet Beta, ID snack_aaaaaa. Total supply on 1 December 2026 (UTC): 2,500 ${S('SNACK')}.`);
+  // A live row whose decimals differ from its entry gets no mark and no supply: the amount could not be read right.
+  assert.equal(tokenPreview({...SNACK, decimals: 9}, {list: LIST, observedAt: NOW}).description, 'Token on Xeris Mainnet Beta, ID snack_aaaaaa.');
   // A failed read still names a listed token from its entry, with the plain description.
   assert.deepEqual(pick(await shared(edgeWith(fakeNode({answer: () => nodeAnswer({}, {status: 500})})), '/token/snack_aaaaaa')),
     {title: `Token ${S('SNACK')} (${S('Snack Token')}) · Xeris Explorer`, description: 'Supply, holders and price of this token on Xeris Mainnet Beta.'});
@@ -748,6 +761,16 @@ test('a finished card is kept for 30 seconds and at most 512 of them; a failure 
   failing = false;
   assert.match((await shared(edge2, '/token/lp_big_1a2b3c')).title, /^Token ⁨BIG⁩/);
   assert.equal(flaky.calls.length, 2);
+  // Nor is a pool card made while a side's read failed.
+  let sideFails = true;
+  const pools = fakeNode({tokens: [BIG], contracts: {fail_pool: swap('fail_pool', 'lp_big_1a2b3c', 'xrs_native')},
+    answer: path => sideFails && path.startsWith('/v2/tokens') ? nodeAnswer({}, {status: 503}) : null});
+  const edge4 = edgeWith(pools);
+  assert.equal((await shared(edge4, '/contract/fail_pool')).description, 'Pool on Xeris Mainnet Beta, ID fail_pool.');
+  assert.equal(pools.calls.length, 2);
+  sideFails = false;
+  assert.match((await shared(edge4, '/contract/fail_pool')).description, /In the pool on 1 December 2026 \(UTC\): 5,000 lp_big_1a2b3c and/);
+  assert.equal(pools.calls.length, 4);
   // The oldest card goes first once 512 are kept.
   const many = fakeNode({tokens});
   const edge3 = edgeWith(many);
@@ -797,6 +820,21 @@ test('the longest possible cards stay within 100 characters of title and 300 of 
   assert.match(cards[1].title, /^Token ⁨€{19}…⁩ · /);
   // Where the limit would make the description too long, the limit is left out rather than the whole card.
   assert.match(cards[1].description, /^Not on the Xeris list\. .*: 18,446,744,073,709,551,615 ⁨€{19}…⁩ y{19}…_7654321\.$/);
+});
+
+test('the local preview names a token on the built Xeris list for a preview fetcher only, and reads nothing', async t => {
+  await new Promise(resolve => localPreview.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => localPreview.close(resolve)));
+  const origin = `http://127.0.0.1:${localPreview.address().port}`;
+  const title = async (address, agent) => {
+    const body = await (await fetch(origin + address, {headers: {'user-agent': agent}})).text();
+    return unescape(/<title data-preview="title">([^<]*)<\/title>/.exec(body)[1]);
+  };
+  assert.equal(await title('/token/xeris_usdc', AGENT), `Token ${S('xUSDC')} (${S('Xeris USD Coin')}) · Xeris Explorer`);
+  assert.equal(await title('/token/xeris_usdc?network=testnet', AGENT), `Token ${S('xUSDC')} (${S('Xeris USD Coin')}) on Testnet · Xeris Explorer`);
+  assert.equal(await title('/token/xeris_usdc', BROWSER), 'Token xeris_usdc · Xeris Explorer');
+  // A token off the list keeps the plain card: the local preview has no read.
+  assert.equal(await title('/token/lp_big_1a2b3c', AGENT), 'Token lp_big_1a2b3c · Xeris Explorer');
 });
 
 test('the Edge Function and the module import only what they need, and the one network read is in readThroughSite', () => {
