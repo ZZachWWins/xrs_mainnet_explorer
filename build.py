@@ -252,6 +252,7 @@ def publish_names(out, source=NAMES):
 # so the two cannot drift apart.
 VERIFIED = ROOT / 'data/verified-tokens.json'
 VERIFIED_MODULE = ROOT / 'src/verified-tokens.mjs'
+CURRENCIES_MODULE = ROOT / 'src/currencies.mjs'
 FOLD_RULES = ROOT / 'services/history-index/token_fold.json'
 # The line of the published module the checked list replaces (it occurs exactly once).
 OWNER_LIST_LINE = 'const OWNER_LIST = null; // owner-list'
@@ -337,9 +338,28 @@ def verified_rules(module_text):
             for key, value in re.findall(r"(\w+): ('[^']*'|\d+|AUTHORITY\[network\])", entry):
                 fields[key] = wallet if value == 'AUTHORITY[network]' else value[1:-1] if value.startswith("'") else int(value)
             network_tokens[network].append(fields)
+    # MONEY_WORDS: the codes of src/currencies.mjs and the module's own letter signs.
+    money = re.search(r"^const MONEY_WORDS = new Set\(\[\.\.\.CURRENCY_CODES((?:, '[A-Z]+')*)\]\);$", module_text, re.M)
+    money_test = ("const readsAsMoney = value => {\n  const text = shownText(value).normalize('NFKC'), "
+                  "letters = text.replace(/[^\\p{L}\\p{N}]/gu, '').toUpperCase();\n  return MONEY_WORDS.has(letters) || "
+                  "(/\\p{Sc}/u.test(text) && (/^\\p{N}*$/u.test(letters) || /\\p{Sc}$/u.test(text)));\n};")
+    codes = re.findall(r"\b(?:fiat|crypto)\('([A-Z]{3})'", CURRENCIES_MODULE.read_text(encoding='utf-8'))
+    if not money or money_test not in module_text or not codes:
+        raise ValueError('the money words of src/verified-tokens.mjs changed; change readsAsMoney in build.py to match')
     return {'reserved': words('RESERVED'), 'name_edges': words('NAME_EDGE_WORDS'), 'name_prefixes': words('NAME_PREFIXES'),
             'max_listed': int(limits.group(1)), 'max_hidden': int(limits.group(2)), 'max_note': int(limits.group(3)),
-            'network_tokens': network_tokens}
+            'network_tokens': network_tokens, 'money_words': frozenset(codes) | frozenset(re.findall(r"'([A-Z]+)'", money.group(1)))}
+
+
+def reads_as_money(value, money_words):
+    """The module's readsAsMoney: letters and digits that are a currency code or a letter sign, or a money sign with
+    nothing but digits besides it, or at the end."""
+    import unicodedata
+    text = unicodedata.normalize('NFKC', shown_text(value))
+    letters = ''.join(c for c in text if unicodedata.category(c)[0] in 'LN').upper()
+    signs = [c for c in text if unicodedata.category(c) == 'Sc']
+    return letters in money_words or bool(signs) and (all(unicodedata.category(c)[0] == 'N' for c in letters)
+                                                      or unicodedata.category(text[-1]) == 'Sc')
 
 
 def token_fold(text, rules=None):
@@ -495,6 +515,9 @@ def check_verified_tokens(text, module_text=None, today=None):
                 continue
             if token_id in NETWORK_TOKEN_IDS:
                 raise ValueError(f'{where}: this is a network token, so its "kind" must be "network"')
+            if reads_as_money(entry['symbol'], rules['money_words']):
+                raise ValueError(f'{where}: the symbol {entry["symbol"]!r} reads as money (a currency code or a sign such as $); '
+                                 'a token on the Xeris list is named without its ID, so its symbol may not')
             if copies_symbol(entry['symbol']):
                 raise ValueError(f'{where}: the symbol {entry["symbol"]!r} would make it a copy of a network token (a word kept for them)')
             if copies_name(entry['name']):

@@ -347,3 +347,15 @@ test('math signs and letters of Ethiopic, Osage, Miao, Deseret and other scripts
   assert.equal(copyOf('ROCK', 'Xꬲris USD Cᴑin')?.token_id, 'xeris_usdc');
   assert.equal(copyOf('ROCK', 'Xⴹris USD Cჿin')?.token_id, 'xeris_usdc');
 });
+
+test('a checked entry whose symbol reads as money is not listed, since a listed token is named without its ID', () => {
+  const symbols = ['USD', 'eur', 'Usd', 'U.S.D', 'ＵＳＤ', 'BTC', 'R', 'kr', '$', '€', '₹', '$5', 'US$', 'R$', 'HK$', '$USD'];
+  for (const [index, symbol] of symbols.entries()) {
+    const list = createVerifiedTokens(ownerList([checked({token_id: `money_${index}`, symbol, name: `Money ${index}`})]));
+    assert.equal(list.entryOf('mainnet', `money_${index}`), null, symbol);
+  }
+  for (const [index, symbol] of ['USDX', 'EURO', '$VG', '$MVMNT', 'ペペ'].entries()) {
+    const list = createVerifiedTokens(ownerList([checked({token_id: `fine_${index}`, symbol, name: `Fine ${index}`})]));
+    assert.equal(list.entryOf('mainnet', `fine_${index}`)?.symbol, symbol, symbol);
+  }
+});

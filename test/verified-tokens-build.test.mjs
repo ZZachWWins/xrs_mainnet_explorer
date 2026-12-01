@@ -309,6 +309,32 @@ test('the build\'s list of characters that draw as nothing is JavaScript\'s Defa
   assert.deepEqual(JSON.parse(run.stdout), ranges);
 });
 
+// ---- Second review: a checked symbol that reads as money ----
+test('the build refuses a checked symbol that reads as money, and gives the module\'s answer on each', () => {
+  const money = ['USD', 'eur', 'U.S.D', 'ＵＳＤ', 'BTC', 'R', 'kr', '$', '€', '₹', '$5', 'US$', 'R$', 'HK$', '$USD'];
+  refuses(money.map((symbol, index) => [file({mainnet: [checked({token_id: `money_${index}`, symbol, name: `Money ${index}`})]}),
+    /the symbol .* reads as money \(a currency code or a sign such as \$\); a token on the Xeris list is named without its ID/]));
+  const fine = ['USDX', 'EURO', '$VG', '$MVMNT', 'ペペ'];
+  check(fine.map((symbol, index) => file({mainnet: [checked({token_id: `fine_${index}`, symbol, name: `Fine ${index}`})]})))
+    .forEach((result, index) => assert.equal(result.ok, true, `${fine[index]}: ${result.error}`));
+  // The module drops the same lines.
+  for (const symbol of [...money, ...fine]) {
+    const list = createVerifiedTokens({version: 1, networks: {mainnet: [...network('mainnet'), checked({symbol})], testnet: network('testnet')},
+      hidden: {mainnet: [], testnet: []}});
+    assert.equal(list.entryOf('mainnet', 'vg_123') === null, money.includes(symbol), symbol);
+  }
+});
+
+test('the build stops if the module\'s money words or its money test change', () => {
+  const [words] = check([SHIPPED], {module: MODULE.replace("'KSH']);", "'KSH', 'XYZ']);").replace("'RS', 'KR'", "'RS'")});
+  assert.equal(words.ok, true, 'new words are read, not refused');
+  const [rule] = check([SHIPPED], {module: MODULE.replace("|| /\\p{Sc}$/u.test(text)", '')});
+  assert.equal(rule.ok, false);
+  assert.match(rule.error, /the money words of src\/verified-tokens\.mjs changed/);
+  const [added] = check([file({mainnet: [checked({symbol: 'XYZ'})]})], {module: MODULE.replace("'KSH']);", "'KSH', 'XYZ']);")});
+  assert.match(added.error ?? '', /reads as money/);
+});
+
 // ---- The documents around the token pages say what this version of the site does ----
 test('the README promises Mainnet name search, orders and dates from the archive only once the pages ask the archive for them', () => {
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');

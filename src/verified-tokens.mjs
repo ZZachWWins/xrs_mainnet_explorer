@@ -95,6 +95,16 @@ const PLAIN_SYMBOL = /^[A-Za-z0-9]+$/;
  * upper case. Signs such as $, € and ₹ are not plain, so they need no entry.
  */
 const MONEY_WORDS = new Set([...CURRENCY_CODES, 'RS', 'KR', 'NKR', 'FT', 'LEI', 'L', 'R', 'RP', 'RM', 'TK', 'KSH']);
+/**
+ * True when a symbol reads as money once shownText and NFKC have cleaned it: its letters and digits alone are one of
+ * MONEY_WORDS ("USD", "eur", "U.S.D", "$USD"), or it holds a money sign ($, €, ₹ ...) and nothing but digits besides
+ * ("$", "€", "$5") or ends with one ("US$", "R$", "HK$"). "$MVMNT", the usual way to write a symbol, does not. The Xeris
+ * list never holds such a symbol, because a token on the list is named without its ID.
+ */
+const readsAsMoney = value => {
+  const text = shownText(value).normalize('NFKC'), letters = text.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+  return MONEY_WORDS.has(letters) || (/\p{Sc}/u.test(text) && (/^\p{N}*$/u.test(letters) || /\p{Sc}$/u.test(text)));
+};
 const textOf = value => typeof value === 'string' ? value : '';
 /**
  * The folded forms a copy is looked for in: fold(text), and fold(text) with '$' read as 's'. fold() keeps '$' out
@@ -142,7 +152,7 @@ const fits = (value, min, max) => typeof value === 'string' && !HIDDEN.test(valu
 function checkedEntry(entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry) || entry.kind !== 'checked') return null;
   if (typeof entry.token_id !== 'string' || !ID.test(entry.token_id) || NETWORK_IDS.has(entry.token_id)) return null;
-  if (!fits(entry.symbol, 1, 20) || !fits(entry.name, 1, 64)) return null;
+  if (!fits(entry.symbol, 1, 20) || !fits(entry.name, 1, 64) || readsAsMoney(entry.symbol)) return null;
   if (!Number.isInteger(entry.decimals) || entry.decimals < 0 || entry.decimals > 18) return null;
   if (typeof entry.mint_authority !== 'string' || !ID.test(entry.mint_authority)) return null;
   if (typeof entry.added !== 'string' || !DATE.test(entry.added)) return null;
