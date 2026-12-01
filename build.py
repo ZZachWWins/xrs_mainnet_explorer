@@ -372,7 +372,15 @@ def verified_rules(module_text):
     codes = re.findall(r"\b(?:fiat|crypto)\('([A-Z]{3})'", CURRENCIES_MODULE.read_text(encoding='utf-8'))
     if not money or money_test not in module_text or not codes:
         raise ValueError('the money words of src/verified-tokens.mjs changed; change readsAsMoney in build.py to match')
+    # The mark words, and how the module looks for them: in either copy fold, also where a fold pair joins the letter
+    # in front ("Dev verified" folds to "dewerified").
+    marks = ("const MARK_FOLDED = MARK_WORDS.map(fold).flatMap(word => [word,\n"
+             "  ...FOLD_MAP.sequences.filter(([from]) => from[1] === word[0]).map(([, to]) => to + word.slice(1))]);")
+    marks_test = 'const usesMarkWords = value => copyFolds(value).some(folded => MARK_FOLDED.some(word => folded.includes(word)));'
+    if marks not in module_text or marks_test not in module_text:
+        raise ValueError('the mark words of src/verified-tokens.mjs changed; change the mark-word rule in build.py to match')
     return {'reserved': words('RESERVED'), 'name_edges': words('NAME_EDGE_WORDS'), 'name_prefixes': words('NAME_PREFIXES'),
+            'mark_words': words('MARK_WORDS'),
             'max_listed': int(limits.group(1)), 'max_hidden': int(limits.group(2)), 'max_note': int(limits.group(3)),
             'network_tokens': network_tokens, 'money_words': frozenset(codes) | frozenset(re.findall(r"'([A-Z]+)'", money.group(1)))}
 
@@ -423,6 +431,10 @@ def check_verified_tokens(text, module_text=None, today=None):
     reserved = [fold(word) for word in rules['reserved']]
     name_edges = [fold(word) for word in rules['name_edges']]
     name_prefixes = [fold(word) for word in rules['name_prefixes']]
+    # As the module's MARK_FOLDED: each mark word folded, and for each fold pair whose second letter is the word's
+    # first, the form the pair leaves when the letter in front joins it.
+    mark_forms = [form for word in map(fold, rules['mark_words']) for form in
+                  [word] + [to + word[1:] for source, to in fold_rules['sequences'] if source[1] == word[0]]]
     today = today or datetime.datetime.now(datetime.timezone.utc).date()
     size = len(text.encode('utf-8'))
     if size > 64 * 1024:
@@ -483,6 +495,9 @@ def check_verified_tokens(text, module_text=None, today=None):
 
     def copies_symbol(value):
         return any(folded == word or folded.startswith(word) or folded.endswith(word) for folded in copy_folds(value) for word in reserved)
+
+    def uses_mark_words(value):
+        return any(form in folded for folded in copy_folds(value) for form in mark_forms)
 
     def copies_name(value):
         return any(folded in reserved or any(folded.startswith(word) or folded.endswith(word) for word in name_edges)
@@ -548,6 +563,10 @@ def check_verified_tokens(text, module_text=None, today=None):
                 raise ValueError(f'{where}: the symbol {entry["symbol"]!r} would make it a copy of a network token (a word kept for them)')
             if copies_name(entry['name']):
                 raise ValueError(f'{where}: the name {entry["name"]!r} would make it a copy of a network token (a word kept for them)')
+            for label in ('symbol', 'name'):
+                if uses_mark_words(entry[label]):
+                    raise ValueError(f'{where}: the {label} {entry[label]!r} uses the words of a Xeris mark ("Checked by Xeris", '
+                                     '"Made by the Xeris network", ...); a token on the list may not')
         expected = rules['network_tokens'][network]
         if sorted(network_entries, key=lambda e: e['token_id']) != sorted(expected, key=lambda e: e['token_id']):
             raise ValueError(f'the "network" entries of {network} must be exactly the network\'s own tokens as src/verified-tokens.mjs '

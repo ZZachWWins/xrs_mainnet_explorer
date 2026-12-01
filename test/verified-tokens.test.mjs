@@ -216,6 +216,21 @@ test('entries the build would refuse never take effect', () => {
   }
 });
 
+test('a checked entry whose symbol or name uses the words of a Xeris mark is not listed and never marked', () => {
+  const marked = [checked({name: 'Checked by Xeris Coin'}), checked({token_id: 'm_2', symbol: 'THEXERISLIST1', name: 'List One'}),
+    checked({token_id: 'm_3', symbol: 'DVX', name: 'Dev verified by Xeris'}), checked({token_id: 'm_4', symbol: 'MADEBYTHEXERISNETWORK', name: 'Made'})];
+  const list = createVerifiedTokens(ownerList(marked));
+  assert.deepEqual(list.listed('mainnet').map(entry => entry.token_id), ['xeris_usdc', 'xrs_native']);
+  for (const entry of marked) {
+    const row = userRow(entry.token_id, entry.symbol, entry.name, {mint_authority: entry.mint_authority});
+    assert.equal(list.markOf(row, 'mainnet'), null, entry.name);
+    // Off the list, the token's own page calls the words out.
+    assert.notEqual(list.markWordsIn(row, 'mainnet'), null, entry.name);
+  }
+  // A name that only carries the network's name is still listed.
+  assert.equal(createVerifiedTokens(ownerList([checked({token_id: 'xg_1', symbol: 'XGLD', name: 'Xeris Gold'})])).entryOf('mainnet', 'xg_1')?.kind, 'checked');
+});
+
 test('the list holds at most 500 entries per network', () => {
   const many = Array.from({length: 600}, (_, i) => checked({token_id: `p_${i}`, symbol: `P${i}`, name: `Project ${i}`}));
   assert.equal(createVerifiedTokens(ownerList(many)).listed('mainnet').length, 500);

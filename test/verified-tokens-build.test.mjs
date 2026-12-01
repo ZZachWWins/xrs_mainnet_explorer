@@ -102,6 +102,41 @@ test('a checked entry that would be a copy of a network token is refused', () =>
   ]);
 });
 
+test('a checked entry whose symbol or name uses the words of a Xeris mark is refused; "Xeris Gold" still passes', () => {
+  refuses([
+    [file({mainnet: [checked({name: 'Checked by Xeris Coin'})]}),
+      /mainnet entry 3 \(vg_123\): the name 'Checked by Xeris Coin' uses the words of a Xeris mark \("Checked by Xeris", "Made by the Xeris network", \.\.\.\); a token on the list may not/],
+    [file({mainnet: [checked({symbol: 'THEXERISLIST1'})]}), /the symbol 'THEXERISLIST1' uses the words of a Xeris mark/],
+    // Folding joins "v" + "v" into "w", so the mark word is looked for in its joined form too.
+    [file({mainnet: [checked({name: 'Dev verified by Xeris'})]}), /the name 'Dev verified by Xeris' uses the words of a Xeris mark/],
+    [file({testnet: [checked({name: 'Made by the Xeris Network Token'})]}), /testnet entry 3 \(vg_123\): the name .* uses the words of a Xeris mark/],
+    // '$' read as 's', as in the copy check.
+    [file({mainnet: [checked({name: 'Named by Xeri$ Cat'})]}), /the name 'Named by Xeri\$ Cat' uses the words of a Xeris mark/],
+  ]);
+  const [gold] = check([file({mainnet: [checked({token_id: 'xg_1', symbol: 'XGLD', name: 'Xeris Gold'})]})]);
+  assert.equal(gold.ok, true, gold.error);
+});
+
+test('the build reads the mark words from the module, and stops if how the module looks for them changes', () => {
+  // A word added to MARK_WORDS is refused by the build at once.
+  const [added] = check([file({mainnet: [checked({name: 'Moon Approved'})]})],
+    {module: MODULE.replace("'xerislist']);", "'xerislist', 'moonapproved']);")});
+  assert.equal(added.ok, false);
+  assert.match(added.error, /the name 'Moon Approved' uses the words of a Xeris mark/);
+  // MARK_WORDS no longer in the form the build reads.
+  const [unreadable] = check([SHIPPED], {module: MODULE.replace("export const MARK_WORDS = Object.freeze([", "export const MARK_WORDS = Object.freeze(Array.of(")});
+  assert.equal(unreadable.ok, false);
+  assert.match(unreadable.error, /no longer has MARK_WORDS in the form the build reads/);
+  // The joined forms, or the test that uses them, changed.
+  for (const changed of [MODULE.replace('from[1] === word[0]', 'from[0] === word[0]'),
+    MODULE.replace('MARK_FOLDED.some(word => folded.includes(word))', 'MARK_FOLDED.some(word => folded.startsWith(word))')]) {
+    assert.notEqual(changed, MODULE);
+    const [result] = check([SHIPPED], {module: changed});
+    assert.equal(result.ok, false);
+    assert.match(result.error, /the mark words of src\/verified-tokens\.mjs changed; change the mark-word rule in build\.py to match/);
+  }
+});
+
 test('a web address, a control character or a wrong length in a symbol, name or note is refused', () => {
   refuses([
     [file({mainnet: [checked({name: 'Dr.Pepe'})]}), /mainnet entry 3 \(vg_123\): the name 'Dr.Pepe' looks like a web address/],
