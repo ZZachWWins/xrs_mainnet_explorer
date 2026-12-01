@@ -2225,6 +2225,18 @@ class LaunchDayRouteTests(unittest.TestCase):
         self.assertEqual(self.answer('tokens_search', query={'q': 'same'})['same_symbol_count'], 1001)
         self.assertEqual(self.answer('tokens_search', query={'q': 'zzz'})['same_symbol_count'], 0)
 
+    def test_a_symbol_list_of_a_text_that_draws_as_nothing_is_empty_like_search(self):
+        self.put([('t_blank%d' % n, value, 'Blank', 1) for n, value in enumerate(('ㅤ', 'ﾠ', '⠀⠀', 'ᅟᅠ'))]
+                 + [('t_real', 'REAL', 'Real', 1)])
+        for q in ('ㅤ', '$ㅤ', 'ㅤㅤㅤ', 'ᅠ ᅠ', 'ﾠ'):
+            kind, ident = tokens.match('/history/tokens/symbol', {'q': [q]})
+            self.assertEqual((kind, ident), ('tokens_symbol', ''), repr(q))
+            body = tokens.route_answer(self.index, coverage(self.index), kind, ident, {'q': q}, None)
+            self.assertEqual((body['data'], body['total'], body['next']), ([], 0, None), repr(q))
+        kind, ident = tokens.match('/history/tokens/symbol', {'q': ['REAL']})
+        body = tokens.route_answer(self.index, coverage(self.index), kind, ident, {'q': 'REAL'}, None)
+        self.assertEqual(([r['token_id'] for r in body['data']], body['total']), (['t_real'], 1))
+
     def test_a_starter_is_named_only_when_the_launch_creator_is_its_owner_and_the_launch_is_the_tokens(self):
         self.registry([('t_ok', 'STA', 'Ok', 1, 'c_ok'), ('t_owner', 'STA', 'Other owner', 1, 'c_owner'),
                        ('t_wallet', 'STA', 'Wallet made', 1, wallet(8)), ('t_claimed', 'STA', 'Claimed', 1, 'c_claim'),

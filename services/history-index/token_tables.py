@@ -1919,14 +1919,19 @@ def read_search(db, serving, wired, _ident, query, _tip, _before, page):
 
 def read_symbol(db, serving, wired, folded, _query, tip, before, page):
     """Every token whose folded symbol is the text, oldest first (created slot up, then ID down),
-    made at or below the answer's tip; a page goes on after its cursor's [created_slot, token_id]."""
+    made at or below the answer's tip; a page goes on after its cursor's [created_slot, token_id].
+    A text that folds to nothing (only characters that draw as nothing) lists no token, as search
+    finds none: the symbols that fold to '' are blanks, never a match."""
+    order = lambda row: [row['created_slot'], row['token_id']]
+    if not folded:
+        return [], order
     clause, params = 'AND created_slot IS NOT NULL AND created_slot<=? ', [tip['slot']]
     if before is not None:
         clause += 'AND (created_slot>? OR (created_slot=? AND token_id<?)) '
         params += [before[0], before[0], before[1]]
     found = db.execute('SELECT * FROM token_registry INDEXED BY token_registry_symbol WHERE generation=? AND fold_symbol=? '
                        + clause + 'ORDER BY created_slot ASC,token_id DESC LIMIT ?', (serving, folded, *params, page + 1)).fetchall()
-    return found_rows(db, serving, wired, found), lambda row: [row['created_slot'], row['token_id']]
+    return found_rows(db, serving, wired, found), order
 
 
 def read_meta(db, serving, _wired, _ident, query, _tip, _before, _page):
