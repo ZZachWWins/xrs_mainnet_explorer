@@ -674,7 +674,7 @@ test('the search hint is the longest wording that fits the field, whatever the l
 });
 
 // ---- Token names in the header search. Every name below is made up. ----
-const NAME_HINT='Press Enter to look for tokens with this name.',NAME_TIP='Or press Enter to look for tokens with this name.';
+const NAME_HINT='Press Enter to look for tokens with this name.';
 test('names, names with spaces, a leading $ and any script go to the Tokens name search',()=>{
   for(const [value,q] of [['Wrapped XRS','Wrapped XRS'],['  Pepe Coin ','Pepe Coin'],['$MVMNT','MVMNT'],['$PEPE','PEPE'],['$ pepe','pepe'],['ペペ','ペペ'],
     ['Пепе','Пепе'],['хUSDC','хUSDC'],['ＰＥＰＥ','PEPE'],['MVMNT','MVMNT'],['usdc','usdc'],['plain','plain'],['MVMNT0','MVMNT0'],['Moon_Dog 2','Moon_Dog 2'],
@@ -778,16 +778,30 @@ test('the header follows every shared case of the name-search rule',async t=>{
   }
 });
 
-test('short partial text keeps its words and count, and a second line says Enter looks for a name',()=>{
+test('short partial text first says Enter looks for a name, then the address length on a quieter line, with its count',()=>{
+  const WALLET_LENGTH='Wallet addresses are 32–44 characters.';
   const hint=searchHint('PEPE');
-  assert.deepEqual({...hint,progress:{...hint.progress}},{ready:true,kind:'partial',message:'Wallet addresses are 32–44 characters.',tip:NAME_TIP,progress:{length:4,needed:32}});
-  assert.equal(searchHint(ADDRESS.slice(0,19)).tip,NAME_TIP);
-  assert.equal(searchHint(ADDRESS.slice(0,20)).tip,'Looking for a token, contract or pool? Choose its type first.');
+  assert.deepEqual({...hint,progress:{...hint.progress}},{ready:true,kind:'partial',message:NAME_HINT,tip:WALLET_LENGTH,progress:{length:4,needed:32}});
+  assert.equal(searchHint(ADDRESS.slice(0,19)).message,NAME_HINT);assert.equal(searchHint(ADDRESS.slice(0,19)).tip,WALLET_LENGTH);
+  // Text that can only be an address, a signature or a block number reads as before.
+  assert.deepEqual({...searchHint(ADDRESS.slice(0,20)),progress:null},{ready:false,kind:'partial',message:WALLET_LENGTH,tip:'Looking for a token, contract or pool? Choose its type first.',progress:null});
+  assert.equal(searchHint(ADDRESS.slice(0,10),'account').message,WALLET_LENGTH);assert.equal(searchHint(ADDRESS.slice(0,10),'account').tip,null);
+  assert.equal(searchHint('27201').message,'Block number — press Enter');
   const harness=navigationHarness();let tree=type(harness,'PEPE');
   const assist=one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||''));
-  assert.equal(assist.props.className,'explorer-search-assist is-help');
-  assert.equal(text(one(tree,node=>node.props.role==='status')),'Wallet addresses are 32–44 characters. '+NAME_TIP);
+  assert.equal(assist.props.className,'explorer-search-assist is-ready');
+  const status=one(tree,node=>node.props.role==='status');
+  assert.equal(text(status),NAME_HINT+' '+WALLET_LENGTH);
+  // The address line is the quieter one.
+  assert.deepEqual(status.children.map(span=>[span.props.className??null,text(span)]),[[null,NAME_HINT],['explorer-search-tip',WALLET_LENGTH]]);
   assert.equal(text(one(tree,node=>node.props.className==='explorer-search-count')),'4 / 32');
+  assert.equal(nodes(tree,node=>node.type==='kbd').length,1);
+  // Typing on into an address leaves the name behind and keeps the count.
+  tree=type(harness,ADDRESS.slice(0,25));
+  assert.equal(text(one(tree,node=>node.props.role==='status')),WALLET_LENGTH+' Looking for a token, contract or pool? Choose its type first.');
+  assert.equal(one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||'')).props.className,'explorer-search-assist is-help');
+  assert.equal(text(one(tree,node=>node.props.className==='explorer-search-count')),'25 / 32');
+  tree=type(harness,'PEPE');
   one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
   assert.deepEqual(harness.navigations,['/tokens?q=PEPE']);
 });
@@ -823,7 +837,7 @@ test('typing a name reads nothing; Enter opens the name search with focus and ar
     if(originalFetch===undefined)delete globalThis.fetch;else globalThis.fetch=originalFetch;
     if(originalXHR===undefined)delete globalThis.XMLHttpRequest;else globalThis.XMLHttpRequest=originalXHR;
   }
-  assert.ok(HEADER_TEXT.includes(NAME_HINT)&&HEADER_TEXT.includes(NAME_TIP));
+  assert.ok(HEADER_TEXT.includes(NAME_HINT));
 });
 
 test('the header module still imports nothing that reads the network',async()=>{
