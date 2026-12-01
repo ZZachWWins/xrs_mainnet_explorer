@@ -170,7 +170,8 @@ test('a pool that no longer prices the token is an answer: the check stores no p
     other_token: pool('someone_else', 'xrs_native', 100, XRS_FLOOR),
     not_a_pool: null,
   };
-  const ids = Object.keys(cases);
+  // usdc_no_rate is checked further down: without the XRS price its xUSDC pool is not measured at all.
+  const ids = Object.keys(cases).filter(id => id !== 'usdc_no_rate');
   const tokens = Object.fromEntries(ids.map(id => [id, row(id, supply)]));
   const pools = Object.fromEntries(ids.map(id => ['pool_' + id, cases[id]]));
   for (let at = 0; at < ids.length; at += CHECK_ROUND) {
@@ -192,6 +193,17 @@ test('a pool that no longer prices the token is an answer: the check stores no p
     [entry('usdc_no_rate', T0 - MIN, {pool: 'pool_usdc', quote: 'xrs_native'})], {now: () => T0, xrsQuote: rate});
   assert.deepEqual(moved.failed, []);
   assert.deepEqual(['rt', 'rq', 'pool'].map(name => moved.fresh.get('usdc_no_rate')[name]), [null, null, null]);
+  // Without the XRS price an xUSDC pool is not measured: the check fails and a stored price is kept, no pool read.
+  const kept = new Map(), store = createTokenWatchlist({storage: {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value),
+    removeItem: key => kept.delete(key)}, now: () => T0 - MIN});
+  store.add({token_id: 'usdc_no_rate', symbol: 'U', name: 'U', decimals: 0, current_supply: supply, holder_count: 1,
+    price: {pool: 'pool_usdc', quote: 'xeris_usdc', rt: '100', rq: '1000000000000'}});
+  const before = store.list()[0].now;
+  assert.equal(before.rq, '1000000000000');
+  const api = fakeApi({tokens: {usdc_no_rate: row('usdc_no_rate', supply)}, pools: {pool_usdc: cases.usdc_no_rate}});
+  const unmeasured = await checkRound(api, store.list(), {now: () => T0, store});
+  assert.deepEqual(unmeasured.failed, ['usdc_no_rate']);
+  assert.deepEqual(store.list()[0].now, before);
   const flipped = {token_a: 'xrs_native', token_b: 'tok', reserve_a: String(XRS_FLOOR), reserve_b: '5', fee_bps: 30, is_active: true};
   assert.deepEqual(poolPriceParts(flipped, {pool: 'p', quote: 'xrs_native', tokenId: 'tok', supply: '5'}), {rt: '5', rq: String(XRS_FLOOR)});
 });

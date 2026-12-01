@@ -93,7 +93,8 @@ export function poolPriceParts(state, {pool, quote, tokenId, supply, xrsQuote = 
  * {optional, withState}), holdersPage(id, {limit, optional}), poolState(id, {optional}), and on
  * Testnet tokenRows(ids, {optional}). Options:
  *  - network: 'mainnet' | 'testnet';
- *  - xrsQuote: the XRS price ({numerator, denominator}) for measuring an xUSDC side, or null;
+ *  - xrsQuote: the XRS price ({numerator, denominator}) for measuring an xUSDC side, or null (a token priced in
+ *    xUSDC then fails its check with reason 'price', keeping its stored figures);
  *  - after: a promise to wait for before the first read (the page's balances read), so the page never
  *    has more than CHECK_IN_FLIGHT node reads in flight;
  *  - inFlight: at most CHECK_IN_FLIGHT;
@@ -140,6 +141,9 @@ export async function checkRound(api, items, {network = 'mainnet', xrsQuote = nu
   };
   const price = async (item, supply) => {
     if (item.pool == null || !QUOTES.has(item.quote)) return null;
+    // Without the XRS price an xUSDC side cannot be measured against the floor. That is no answer about the pool, so
+    // the check fails and the stored price, and what it is compared with, stay as they are.
+    if (item.quote === 'xeris_usdc' && !xrsQuote) throw failed('price');
     const state = await run(() => api.poolState(item.pool, {optional: true}));
     // Not a pool any more: an answer, no price.
     if (state === null || state === undefined) return null;
