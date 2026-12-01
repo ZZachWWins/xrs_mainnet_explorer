@@ -2028,9 +2028,10 @@ def followable(call):
     return None
 
 
-def forward_step(state, call, fee):
-    """The state after one call, by the replay's own rule; None where the replay would stop."""
-    args = followable(call)
+def forward_step(state, call, fee, args=None):
+    """The state after one call, by the replay's own rule; None where the replay would stop. args
+    are the call's arguments already read by followable, when the caller has them."""
+    args = followable(call) if args is None else args
     if args is None:
         return None
     a, b = state
@@ -2059,9 +2060,9 @@ def forward(state, calls, fee):
     return state
 
 
-def back_step(states, call, fee):
+def back_step(states, call, fee, args=None):
     """Every state before one call that gives a state of states after it; None when more than STATE_CAP."""
-    args = followable(call)
+    args = followable(call) if args is None else args
     found = set()
     for a2, b2 in states:
         if call['method'] == 'add_liquidity':
@@ -2114,18 +2115,22 @@ def calls_in(db, pool, after, before):
                       "AND outcome!='failed' ORDER BY slot DESC,position DESC,ix DESC", (pool, *after, *before))
 
 
-def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier):
+def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier, deadline=None):
     """Steps back from a clean read over the pool's calls, to its lower bound or the first barrier.
 
-    Returns None when the step budget ran out and is not to be taken as a barrier (the walk is
-    taken again next refresh), else {'m', 'state', 'calls', 'reached', 'stop_key', 'members',
-    'steps'}: calls are the calls walked over, oldest first; m is how many of them come before the
-    proven point (the state after calls[m - 1], or for 0 the state at the lower bound when the walk
-    reached it, else the state right after the barrier it stopped at); reached is True when the
-    walk got to the lower bound itself; stop_key is the key of that barrier (the last gate before
-    the read, or the call it could not step back over), None when it reached the lower bound;
-    members are C (every state there that lands exactly on the read), or None when it did not get
-    there; 'contradiction' when no state leads to the read.
+    Returns None when the step budget ran out (or the deadline passed) and is not to be taken as a
+    barrier (the walk is taken again next refresh), else {'m', 'state', 'calls', 'reached',
+    'stop_key', 'members', 'steps'}: calls are the calls walked over, oldest first; m is how many
+    of them come before the proven point (the state after calls[m - 1], or for 0 the state at the
+    lower bound when the walk reached it, else the state right after the barrier it stopped at);
+    reached is True when the walk got to the lower bound itself; stop_key is the key of that
+    barrier (the last gate before the read, or the call it could not step back over), None when it
+    reached the lower bound; members are C (every state there that lands exactly on the read), or
+    None when it did not get there; 'contradiction' when no state leads to the read.
+
+    steps counts the states stepped back over. The replay forward of the states at the lower bound
+    meets the same states again (each one there is a state the walk back stepped over, or one of
+    at most STATE_CAP at the lower bound), so it is held to that many; the deadline bounds both.
     """
     before = (read['lo_slot'], -1, -1)
     # In the backward walk a gate is a barrier: only the last one before the read is needed.
@@ -2134,43 +2139,74 @@ def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier):
     reached, stop_key = gate is None, None if gate is None else stop
     target = read_state(read)
     states, walked, single, steps = {target}, [], (0, target), 0
+    late = lambda: deadline is not None and time.monotonic() >= deadline
     for call in calls_in(db, pool, stop, before):
-        if call['outcome'] == 'unknown' or followable(call) is None:
+        args = followable(call) if call['outcome'] != 'unknown' else None
+        if args is None:
             reached, stop_key = False, key_of(call)
             break
-        if steps + len(states) > limit:
+        if steps + len(states) > limit or (len(walked) % 1024 == 1023 and late()):
             if not budget_is_barrier:
                 return None
             reached, stop_key = False, key_of(call)
             break
         steps += len(states)
-        earlier = back_step(states, call, fee)
+        earlier = back_step(states, call, fee, args)
         if earlier is None:
             reached, stop_key = False, key_of(call)
             break
         if not earlier:
             return {'contradiction': True, 'steps': steps}
-        walked.append(call)
+        walked.append((call, args))
         states = earlier
         if len(states) == 1:
             single = (len(walked), next(iter(states)))
-    calls = walked[::-1]
+    walked.reverse()
+    calls = [call for call, _ in walked]
     n = len(calls)
+    members = None
     if reached:
-        members = sorted(s for s in states if forward(s, calls, fee) == target)
-        if not members:
-            return {'contradiction': True, 'steps': steps}
-        paths = [[s] for s in members]
-        for path in paths:
-            for call in calls:
-                path.append(forward_step(path[-1], call, fee))
-        m = next(j for j in range(n + 1) if len({path[j] for path in paths}) == 1)
-        state = paths[0][m]
-    else:
-        members = None
+        # Every state at the lower bound, replayed forward together: states that meet are one from
+        # there on, so each step costs only the distinct states at it. parents[j] maps each state
+        # after calls[j] to the states before it that give it.
+        parents, current, forward_steps = [], set(states), 0
+        for j, (call, args) in enumerate(walked):
+            if forward_steps + len(current) > steps + STATE_CAP or (j % 1024 == 1023 and late()):
+                if not budget_is_barrier:
+                    return None
+                # Out of budget: what the walk back alone proved stands, drawn at the lower bound.
+                parents, reached, stop_key = None, False, stop
+                break
+            forward_steps += len(current)
+            following = {}
+            for state in current:
+                after = forward_step(state, call, fee, args)
+                if after is not None:
+                    following.setdefault(after, set()).add(state)
+            parents.append(following)
+            current = set(following)
+        if parents is not None:
+            if target not in current:
+                return {'contradiction': True, 'steps': steps}
+            # The states on the lines that land on the read, newest first; members are those at the
+            # lower bound, and m is the first step where one state is left.
+            alive, lines = {target}, [{target}]
+            for following in reversed(parents):
+                alive = set().union(*(following[state] for state in alive))
+                lines.append(alive)
+            lines.reverse()
+            members = sorted(lines[0])
+            m = next(j for j in range(n + 1) if len(lines[j]) == 1)
+            state = next(iter(lines[m]))
+    if members is None:
         m, state = n - single[0], single[1]
     # The proven state, replayed forward with the archive's own arithmetic, must land on the read.
-    if forward(state, calls[m:], fee) != target:
+    landed = state
+    for call, args in walked[m:]:
+        landed = forward_step(landed, call, fee, args)
+        if landed is None:
+            break
+    if landed != target:
         return {'contradiction': True, 'steps': steps}
     return {'m': m, 'state': state, 'calls': calls, 'reached': reached, 'stop_key': stop_key, 'members': members,
             'steps': steps}
@@ -2722,7 +2758,7 @@ def update_pool_anchors(index, budget=None):
             if read is None:
                 state['walk_after'] = anchor['turn']
                 continue
-            result = walk_back(db, pool, key_of(anchor, 'bound_'), read, read['fee_bps'], left, first)
+            result = walk_back(db, pool, key_of(anchor, 'bound_'), read, read['fee_bps'], left, first, deadline)
             first = False
             if result is None:
                 break

@@ -3319,6 +3319,33 @@ class AnchorBudgetTests(unittest.TestCase):
             self.assertFalse(result['reached'])
             self.assertIsNone(tokens.walk_back(db, 'p', (0, -1, -1), read, 30, 1000, False))
 
+    def test_a_walk_whose_first_swap_spreads_the_states_replays_them_forward_within_the_refresh_deadline(self):
+        with Synthetic() as index:
+            for _ in range(2):
+                index.block([])
+            db = index.db
+            swap = lambda method, amount, position: {'method': method, 'args': json.dumps({'amount': amount, 'min_output': 0}),
+                                                     'outcome': 'confirmed', 'slot': 1, 'position': position, 'ix': 0}
+            # One large swap on the thin side leaves dozens of states that could have come before it;
+            # 19,000 small ones follow, each leaving one.
+            calls = [swap('swap_a_to_b', 45 * 10**6, 0)] + [swap('swap_b_to_a', 10**4, n + 1) for n in range(19_000)]
+            state = (10**6, 10**15)
+            for value in calls:
+                state = tokens.forward_step(state, value, 30)
+            with history.atomic(db):
+                db.executemany("INSERT INTO pool_call VALUES('p',?,?,0,?,?,?,?)", [
+                    (c['slot'], c['position'], 's%d' % c['position'], c['method'], c['args'], c['outcome']) for c in calls])
+            read = {'lo_slot': 2, 'reserve_a': str(state[0]), 'reserve_b': str(state[1]), 'fee_bps': 30}
+            started = time.monotonic()
+            result = tokens.walk_back(db, 'p', (0, -1, -1), read, 30, tokens.ANCHOR_STEPS, True)
+            self.assertLess(time.monotonic() - started, tokens.ANCHOR_SECONDS + 0.5)
+            self.assertTrue(result['reached'])
+            self.assertEqual((len(result['members']), result['m']), (45, 1))
+            self.assertLessEqual(result['steps'], tokens.ANCHOR_STEPS)
+            self.assertEqual(tokens.forward(result['state'], result['calls'][1:], 30), state)
+            # A deadline already gone ends a walk that is to be taken again.
+            self.assertIsNone(tokens.walk_back(db, 'p', (0, -1, -1), read, 30, tokens.ANCHOR_STEPS, False, time.monotonic() - 1))
+
     def test_at_most_64_pool_reads_are_kept_a_refresh_and_three_waiting_a_pool(self):
         with Synthetic() as index:
             for _ in range(5):
