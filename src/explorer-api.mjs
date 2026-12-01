@@ -1,6 +1,6 @@
 import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice} from './accounts.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
-import {cursorPast, isCursorText, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
+import {cursorPast, isCursorText, isShownId, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
 
 export class ExplorerError extends Error {
   constructor(message, {code = 'UNAVAILABLE', network, retryable = false, retryAfterMs = 0, status = null} = {}) {
@@ -579,10 +579,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     catch (cause) { if (cause?.code === 'TIMEOUT') return {timeout: true}; throw cause; }
     // A token whose ID the routes cannot carry (empty, or with spaces) comes marked `unlinked: true`:
     // it exists, and a page shows its ID written out with no link. Any other row needs an ID.
+    // An unlinked row whose ID no page could show (too long, or broken text) is left out on its
+    // own, so one stranger's token never stops the search for the tokens beside it.
     const row = value => plainObject(value) && (isTokenId(value.token_id) ? value.unlinked === undefined
-      : value.unlinked === true && typeof value.token_id === 'string' && value.token_id.length <= 256);
+      : value.unlinked === true && typeof value.token_id === 'string');
     if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row)) throw invalid();
-    return {rows: answer.data, more: answer.more === true, total: count(answer.total)};
+    const rows = answer.data.filter(value => !value.unlinked || isShownId(value.token_id));
+    return {rows, more: answer.more === true, total: count(answer.total)};
   }
   // The earlier whole-list methods, kept for views that have not moved to page() yet. None walks a
   // list: each makes one read of up to 100 rows and refuses a list that goes on past it.

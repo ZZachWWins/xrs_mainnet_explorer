@@ -676,8 +676,30 @@ test('a Testnet name search passes on a token whose ID has no page, marked so, a
     {token_id: '', symbol: 'NOID', decimals: 9, unlinked: true}];
   const {api} = nodeAPI('testnet', () => ({success: true, data: rows, total: 3, more: false}));
   assert.deepEqual((await api.searchTokens('spaced')).rows, rows);
-  for (const bad of [{token_id: 'spaced id 0', decimals: 9}, {token_id: 'fine', unlinked: true}, {token_id: 'x'.repeat(257), unlinked: true}, {token_id: 7, unlinked: true}]) {
+  for (const bad of [{token_id: 'spaced id 0', decimals: 9}, {token_id: 'fine', unlinked: true}, {token_id: 7, unlinked: true}]) {
     const odd = nodeAPI('testnet', () => ({success: true, data: [bad]}));
     await assert.rejects(odd.api.searchTokens('spaced'), {code: 'INVALID_RESPONSE'}, JSON.stringify(bad).slice(0, 60));
   }
+  // A marked row whose ID no page could show (too long, or broken text) is left out on its own:
+  // the tokens beside it are still found.
+  for (const id of ['x '.repeat(129), 'bad \uD800 id']) {
+    const kept = nodeAPI('testnet', () => ({success: true, data: [{token_id: id, symbol: 'SP1', decimals: 9, unlinked: true}, rows[0]]}));
+    assert.deepEqual((await kept.api.searchTokens('spaced')).rows, [rows[0]]);
+  }
+});
+test('one stranger token with an over-long spaced ID never stops a Testnet name search', async () => {
+  // Before, the proxy passed this row on, the search refused the whole answer, and the page said
+  // the network could not be reached: 'pepe_real' could not be found by name by anyone.
+  const data = [{token_id: 'xrs_native', symbol: 'wXRS', name: 'Wrapped XRS', decimals: 9, created_slot: 1},
+    {token_id: 'pepe a' + 'x'.repeat(300), symbol: 'PEPE', name: 'Pepe', decimals: 0, created_slot: 9},
+    {token_id: 'pepe_real', symbol: 'PEPE', name: 'Pepe', decimals: 0, created_slot: 5}];
+  const node = async () => new Response(JSON.stringify({success: true, data}), {headers: {'content-type': 'application/json'}});
+  const api = createExplorerAPI('testnet', {cacheStorage: null, fetchImpl: async url => {
+    const path = url.slice('/networks/testnet'.length);
+    if (isIdentity('testnet', path)) return identity('testnet');
+    return proxyResponse(new Request('https://explorer.example' + url), {fetchImpl: node});
+  }});
+  // 'pe' is also inside 'Wrapped XRS'.
+  for (const [q, ids] of [['pepe', ['pepe_real']], ['pe', ['pepe_real', 'xrs_native']]])
+    assert.deepEqual((await api.searchTokens(q)).rows.map(row => row.token_id), ids, q);
 });
