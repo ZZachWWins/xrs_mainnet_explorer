@@ -1549,7 +1549,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .history-view a.market-token-link:hover,.history-view a.market-contract-link:hover{text-decoration:underline}
 .market-row-link{cursor:pointer}
 
-/* A record: the lead box and the facts box side by side, each only as tall as it needs. A token with
+/* A record: the summary box and the facts box side by side, each only as tall as it needs. A token with
    no launch has only a short summary to lead with: it then runs across the page, the facts under it
    in two columns, so no short box stands beside a tall one. */
 .market-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;margin:0 0 32px}
@@ -1918,7 +1918,8 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 
 /* The section on a wallet's page: a heading like Transactions above it, one plain sentence,
    the lifetime count, then the table, in the same card as Transactions above it. */
-.wallet-tokens-heading{display:flex;align-items:center;justify-content:flex-start;gap:8px}
+/* The explanation mark stays beside the word it explains (the shared section heading spaces its parts wider). */
+#root .history-view .wallet-tokens-heading{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:4px}
 #root .wallet-tokens-heading h2{margin:0}
 .wallet-tokens-heading h2:focus{outline:none}
 .wallet-tokens-heading h2:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
@@ -1958,6 +1959,8 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 @media(max-width:767px){
   .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
+  /* With no Value column, the balance and when it last moved share a line. */
+  #root .wallet-tokens-table.is-unvalued td.wallet-token-moved{grid-column:auto}
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value{grid-column:auto}
   .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:start}
   .wallet-token-waiting{justify-content:flex-start}

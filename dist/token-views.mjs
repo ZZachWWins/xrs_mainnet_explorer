@@ -13,7 +13,7 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
 import {NETWORKS} from './network.mjs';
-import {isTokenId, isCursorText, searchText} from './token-ids.mjs';
+import {isTokenId, isShownId, isCursorText, searchText} from './token-ids.mjs';
 import {fold} from './token-fold.mjs';
 import * as siteList from './verified-tokens.mjs';
 const {WEB_ADDRESS, shownText, NETWORK_TOKENS} = siteList;
@@ -28,7 +28,7 @@ export const PAGE_SIZE = 25;
 const U64_MAX = 18_446_744_073_709_551_615n;
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const QUOTE_SYMBOLS = Object.freeze({[XRS_TOKEN]: 'wXRS', [USDC_TOKEN]: 'xUSDC'});
-// What a chain text may hold at most, as the design fixes it.
+// What a chain text may hold at most: a symbol, a name, an issuing rule, a description, and an ID shown whole.
 const SYMBOL_MAX = 20, NAME_MAX = 64, POLICY_MAX = 32, DESCRIPTION_MAX = 280, ID_SHOWN_MAX = 28;
 // Pages of the Xeris list shown on /tokens?show=list, and the network's own tokens' Xeris list words.
 const MARK_TEXT = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
@@ -68,7 +68,7 @@ export const TOKEN_TEXT = Object.freeze([
   'Find a token', 'Holders could not be loaded. The network could not be reached.', 'Tokens sitting in a pool are not counted as held by a wallet.',
   'This token\'s description uses the words of a Xeris mark. It is not on the Xeris list.',
   ...Object.values(NO_PRICE_TEXT), SOME_POOLS_CHECKED,
-  // Stage 3: what the archive adds.
+  // What the archive adds: orders, movements, counts and the whole list of pools.
   'Order', 'Most receiving wallets', 'Newest first', 'In order of token ID', 'Lifetime receiving wallets', 'Lifetime issued', 'Pools',
   'Movements', 'When', 'What', 'Amount', 'From', 'To', 'Result', 'Issued', 'Sent', 'Burned', 'Confirmed', 'Failed', 'Not known yet',
   'Movements are still being counted', 'Movement pages', 'Movements, 25 per page', 'Tokens are still being counted',
@@ -270,11 +270,26 @@ export function createTokenViews(React, tools = {}) {
   const count = value => localCount(value);
   const tokenPath = id => `/token/${enc(id)}`;
   const isListed = id => trust.listed(network).some(entry => entry.token_id === id);
+  /**
+   * True for a row whose ID no route can carry: the node's own (an ID outside the usual characters, or `unlinked`
+   * from the Testnet filter) and the archive's (`odd_id`, an ID of printable characters such as "odd id 7"). Such a
+   * token is written out, never linked and never opened.
+   */
+  const oddRow = row => !isTokenId(row?.token_id) || row?.unlinked === true || row?.odd_id === true || row?.odd_id === 1;
   // The archive's token routes (src/history-client.mjs), on Mainnet only. Every part they feed is optional: it
   // is left out, or the node's own part stands, until the archive answers.
   const history = mainnet && tools.history && typeof tools.history.tokenRoutesAvailable === 'function' ? tools.history : null;
   // A component that draws one pool's past prices from the archive (market-views.mjs gives it); none, no chart.
   const PoolChart = typeof tools.PoolChart === 'function' ? tools.PoolChart : null;
+  // The Watch / Watching toggle of a token's page lives in wallets-views.mjs, a page module of its own: it is fetched
+  // with the page tools' importModule once a token page has drawn, at most once, and nothing stands in its place
+  // until it lands, or if it never does. Without importModule (or storage) there is no button.
+  const importModule = typeof tools.importModule === 'function' ? tools.importModule : null;
+  let watchMade = null, watchLoad = null;
+  const loadWatch = () => watchLoad ??= Promise.resolve().then(() => importModule('./wallets-views.mjs')).then(module => {
+    if (typeof module?.createTokenWatchButton !== 'function') return null;
+    return watchMade = module.createTokenWatchButton(React, {storage: tools.storage ?? null, network, events: tools.events ?? globalThis.window ?? null});
+  }).catch(() => null);
 
   /**
    * One slot template as React children: its words, and each place filled by its part. The
@@ -530,7 +545,7 @@ export function createTokenViews(React, tools = {}) {
   function TokenRow({row, entry = null, added = false, tipSlot, receivers = false}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
-    const readable = isTokenId(id) && row?.unlinked !== true;
+    const readable = row ? !oddRow(row) : isTokenId(id);
     // An archive row carries read_at_slot: its mark needs the tip it was read at (tipSlot), and is left out when that row is old.
     const who = row ? identity(row, tipSlot === undefined ? {} : {tipSlot}) : {id, symbol: clean(entry?.symbol, SYMBOL_MAX), name: clean(entry?.name, NAME_MAX), hidden: false, lookalike: null, markWords: false, mark: null};
     const decimals = row ? decimalsOf(row) : null, slot = row ? slotOf(row.created_slot) : null;
@@ -750,7 +765,8 @@ export function createTokenViews(React, tools = {}) {
   /** One page of an archive list of tokens: the line above it, the table with receiving wallets, and the pager by the archive's cursor. */
   function archiveTable({answer, list, after, path, extra = '', lifetime = null, counted = null, caption = 'Tokens, 25 per page'}) {
     const tipSlot = tipOf(answer) ?? undefined;
-    const rows = answer.data.filter(row => plain(row) && typeof row.token_id === 'string').map(row => ({row, tipSlot}));
+    // A row whose ID cannot be shown as it is (broken text, or too long) is left out; an odd one is written out unlinked.
+    const rows = answer.data.filter(row => plain(row) && isShownId(row.token_id)).map(row => ({row, tipSlot}));
     const paging = cursorPaging(list, {after, result: {next: answer.next}, path, extra, param: 'cursor'});
     return h(React.Fragment ?? 'div', null,
       hints(paging.pageNumber !== null && paging.pageNumber > 1 ? h('span', null, `Page ${count(paging.pageNumber)}`) : null,
@@ -811,12 +827,14 @@ export function createTokenViews(React, tools = {}) {
       const tipSlot = archived ? tipOf(archived) ?? undefined : undefined;
       if (found?.timeout) return {timeout: true};
       const first = Array.isArray(found?.rows) ? found.rows[0] : null;
-      if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && first.unlinked !== true) return {open: typed};
+      if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && !oddRow(first)) return {open: typed};
       const seen = new Set(listed.rows.map(item => item.entry.token_id));
       const rows = [...listed.rows];
       for (const row of Array.isArray(found?.rows) ? found.rows : []) {
         if (rows.length >= PAGE_SIZE) break;
-        if (!plain(row) || typeof row.token_id !== 'string' || seen.has(row.token_id)) continue;
+        // The archive's rows are kept as its own lists keep them (an ID that cannot be shown as it is is left out);
+        // the Testnet filter's are kept as the node's All tokens keeps them, any text written out.
+        if (!plain(row) || !(archived ? isShownId(row.token_id) : typeof row.token_id === 'string') || seen.has(row.token_id)) continue;
         seen.add(row.token_id); rows.push(tipSlot === undefined ? {row} : {row, tipSlot});
       }
       return {rows, searched: Boolean(found), more: found?.more === true, counted: archived ? countedThrough(archived, 'newest') : null};
@@ -939,6 +957,7 @@ export function createTokenViews(React, tools = {}) {
     // The archive's record of the token, read beside the node's: what it adds is drawn when it lands, never waited for.
     const record = useArchive(() => history.tokenRecord(id), 'record:' + id, readable);
     const ready = state.status === 'ready' ? state.value : null;
+    const WatchButton = useWatchButton(Boolean(ready?.token));
     const archived = record.status === 'ready' && plain(record.value?.data) && plain(record.value.data.token) ? record.value : null;
     const data = archived && ready?.token ? archived.data : null;
     // Pools of the token the archive lists whose live reserves the node's reads did not give: at most LIVE_POOL_READS
@@ -976,7 +995,7 @@ export function createTokenViews(React, tools = {}) {
       attempt(() => { if (globalThis.document) globalThis.document.title = `Token · ⁨${who.hidden ? middleId(id) : shortName(who)}⁩ · ${site}`; });
     }, [who ? shortName(who) + (who.hidden ? '#' : '') : null, id]);
     const back = {to: '/tokens', label: 'Back to Tokens'};
-    const header = title => h(RecordHeader, {back, icon: 'token', title, id: readable ? id : null, copyLabel: 'Copy token ID'});
+    const header = (title, tag = null) => h(RecordHeader, {back, icon: 'token', title, id: readable ? id : null, copyLabel: 'Copy token ID', tag});
     if (!readable) return page('token', header('Token'), empty('This token\'s ID cannot be opened on its own page.',
       h('p', null, h('code', {className: 'market-id is-odd', translate: 'no'}, id))));
     if (!ready) return page('token', header('Token'), state.status === 'loading' ? loading() : failed('This token could not be loaded', retry, state.error));
@@ -1009,8 +1028,12 @@ export function createTokenViews(React, tools = {}) {
       ...sharedSymbolNotes({data, who, id, token}),
     ].filter(Boolean);
     const chartPool = priced.pool ? live.get(priced.pool.id) ?? priced.pool : null;
+    // Watch / Watching beside the token's ID, as on a wallet's page. It is handed what this page read, with the real
+    // symbol and name (the watchlist cuts them and its page cleans them); the holder count once the holders are in.
+    const watched = {token_id: id, symbol: token.symbol, name: token.name, decimals, current_supply: token.current_supply,
+      holder_count: Number.isSafeInteger(holders?.total) ? holders.total : null};
     return page('token',
-      header(title),
+      header(title, WatchButton ? h(WatchButton, {token: watched}) : null),
       who.hidden ? h('p', {className: 'market-token-subtitle market-quiet'}, 'Name hidden by Xeris')
         : who.name && who.name !== symbol ? h('p', {className: 'market-token-subtitle', translate: 'no', dir: 'auto'}, who.name) : null,
       notes.length ? h('div', {className: 'market-notes'}, ...notes) : null,
@@ -1034,12 +1057,23 @@ export function createTokenViews(React, tools = {}) {
         h('h2', {className: 'market-section-title', id: 'market-pools-title'}, term('pool', complete ? 'Pools' : 'Pools found')),
         complete && Number.isSafeInteger(data.pool_count) && data.pool_count > mirrored.length
           // The archive's count stops at 1,001: past 1,000 it is no longer exact.
-          ? h('p', {className: 'market-section-lede'}, data.pool_count > 1000 ? `Pools: more than 1,000. Showing the ${count(mirrored.length)} largest.`
+          ? h('p', {className: 'market-section-lede'}, data.pool_count > 1000 ? `Pools: more than ${count(1000)}. Showing the ${count(mirrored.length)} largest.`
             : `Pools: ${count(data.pool_count)}. Showing the ${count(mirrored.length)} largest.`) : null,
         h(PoolTable, {pools: shownPools, meta: new Map([...meta, [id, token]]), caption: complete ? 'Pools' : 'Pools found for this token', from: 'tokens', supplyOf: {id, raw: token.current_supply}}),
         inPools !== null ? quiet(term('in-pools', `In pools: ${percentText(inPools)} of the total supply.`)) : null) : null,
       h(Holders, {id, after: holdersAfter, read: holdersRead, token, decimals, units, supply, launch: ready.launch, reserves, pooledAll: inPools !== null ? pooled : null}),
       history ? h(Movements, {id, cursor: query.moves, token, decimals, units}) : null);
+  }
+  /** The token page's Watch button component once its module has landed (`wanted`: the token was read); null until then and if it fails. */
+  function useWatchButton(wanted) {
+    const [Button, setButton] = React.useState(() => watchMade);
+    React.useEffect(() => {
+      if (!wanted || Button || !importModule) return undefined;
+      let alive = true;
+      loadWatch().then(made => { if (alive && typeof made === 'function') setButton(() => made); });
+      return () => { alive = false; };
+    }, [wanted]);
+    return typeof Button === 'function' ? Button : null;
   }
   /** True when a pool's other side is wXRS or xUSDC: a pool that may price the token. */
   const quotes = (pool, tokenId) => [XRS_TOKEN, USDC_TOKEN].includes(pool.token_a === tokenId ? pool.token_b : pool.token_a);
@@ -1051,7 +1085,7 @@ export function createTokenViews(React, tools = {}) {
   function sharedSymbolNotes({data, who, id, token}) {
     const others = data?.same_symbol_count;
     if (!Number.isSafeInteger(others) || others < 1 || who.hidden || !who.symbol) return [];
-    const words = others > 1000 ? 'Other tokens with this symbol: more than 1,000' : `Other tokens with this symbol: ${count(others)}`;
+    const words = others > 1000 ? `Other tokens with this symbol: more than ${count(1000)}` : `Other tokens with this symbol: ${count(others)}`;
     const folded = fold(clean(token.symbol, SYMBOL_MAX));
     const listedOne = attempt(() => trust.listed(network), []).find(entry => entry.token_id !== id && fold(clean(entry.symbol, SYMBOL_MAX)) === folded);
     return [note(link('/tokens?q=' + enc(who.symbol), term('token-id', words), {className: 'market-sentence-link'}), 'same'),
@@ -1066,7 +1100,7 @@ export function createTokenViews(React, tools = {}) {
     const made = data?.maker_count;
     const makers = [...new Set([launch?.creator, token.mint_authority].filter(isAddress))];
     if (!Number.isSafeInteger(made) || made < 1 || makers.length !== 1) return null;
-    const words = made > 1000 ? 'Tokens made by this wallet: more than 1,000' : `Tokens made by this wallet: ${count(made)}`;
+    const words = made > 1000 ? `Tokens made by this wallet: more than ${count(1000)}` : `Tokens made by this wallet: ${count(made)}`;
     return quiet(link('/tokens?maker=' + makers[0], words, {className: 'market-sentence-link'}), {className: 'market-maker-line'});
   }
 
