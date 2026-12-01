@@ -89,12 +89,26 @@ export function tradeRows(answer, {meta, base} = {}) {
  * 'behind'. N is the archive's complete_through_slot (every trade up to that block is listed) when it gives one,
  * else the last event's block. `live` is the pool's state from the node now; a missing or kept copy of it, or a
  * trades page that is itself a kept copy (`stale`), never lets the list be called complete.
+ * `trades` is the trades answer the table is drawn from. When the chart's answer is not 'ready' (the prices
+ * read could not be checked, as when both first pages are copies the site kept while the archive is down) and
+ * that trades answer is a kept copy with rows, the line still comes, from the trades answer alone: N is its
+ * complete_through_slot, else its newest row's block, and the reason is read from its replay.
  */
-export function tradesEnding(history, live, {stale = false} = {}) {
+export function tradesEnding(history, live, {stale = false, trades = null} = {}) {
   const ending = history?.status === 'ready' ? history.ending : null;
-  if (!ending || !slotOf(ending.throughSlot)) return null;
+  if (!ending) return keptTradesEnding(trades, stale);
+  if (!slotOf(ending.throughSlot)) return null;
   const current = ending.complete === true && live && typeof live === 'object' && live.stale !== true && stale !== true;
   if (current) return null;
   const through = slotOf(ending.completeThroughSlot) ? ending.completeThroughSlot : ending.throughSlot;
   return Object.freeze({throughSlot: through, reason: ['waiting', 'check', 'stopped'].includes(ending.reason) ? ending.reason : 'behind'});
+}
+function keptTradesEnding(trades, stale) {
+  if (!trades || typeof trades !== 'object' || !Array.isArray(trades.data) || trades.data.length === 0) return null;
+  if (stale !== true && trades.coverage?.stale !== true) return null;
+  const through = slotOf(trades.complete_through_slot) ? trades.complete_through_slot : trades.data[0]?.slot;
+  if (!slotOf(through)) return null;
+  const replay = trades.replay && typeof trades.replay === 'object' ? trades.replay : {};
+  const reason = replay.waiting_for === 'check' ? 'check' : ['waiting', 'stopped'].includes(replay.status) ? replay.status : 'behind';
+  return Object.freeze({throughSlot: through, reason});
 }

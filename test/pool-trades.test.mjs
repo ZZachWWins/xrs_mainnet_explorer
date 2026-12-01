@@ -121,3 +121,21 @@ test('the ending line: none when the history runs on the live reserves, else up 
   for (const history of [null, {status: 'not-replayable'}, {status: 'checking'}, {status: 'ready'}, ready({throughSlot: -1})])
     assert.equal(tradesEnding(history, live), null, JSON.stringify(history));
 });
+
+test('a kept trades page with no checked prices answer still ends with the block it reaches, never as if current', () => {
+  const live = {reserve_a: '1', reserve_b: '1'};
+  const kept = (extra = {}) => ({...page(ROWS()), coverage: {stale: true}, ...extra});
+  // Both first pages are copies the site kept, so the chart's answer is null.
+  assert.deepEqual(tradesEnding(null, live, {stale: true, trades: kept({replay: {status: 'running', through_slot: 95}, complete_through_slot: 95})}),
+    {throughSlot: 95, reason: 'behind'});
+  // The page's own stale mark is enough without the option.
+  assert.deepEqual(tradesEnding(null, live, {trades: kept()}), {throughSlot: 900, reason: 'behind'});
+  assert.deepEqual(tradesEnding({status: 'checking'}, null, {stale: true, trades: kept({complete_through_slot: null})}), {throughSlot: 400, reason: 'behind'});
+  assert.deepEqual(tradesEnding(null, live, {stale: true, trades: kept({replay: {status: 'waiting', waiting_for: 'check'}})}), {throughSlot: 900, reason: 'check'});
+  for (const status of ['waiting', 'stopped'])
+    assert.deepEqual(tradesEnding(null, live, {stale: true, trades: kept({replay: {status}})}), {throughSlot: 900, reason: status}, status);
+  // A fresh trades page, an empty one, or none at all leaves the line to the chart's answer.
+  assert.equal(tradesEnding(null, live, {trades: page(ROWS())}), null);
+  assert.equal(tradesEnding(null, live, {stale: true, trades: kept({data: []})}), null);
+  assert.equal(tradesEnding(null, live, {stale: true}), null);
+});
