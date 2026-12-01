@@ -700,6 +700,57 @@ test('a page of 25 token rows reads each token once, writes whole tokens and nam
   } finally { ui.dispose(); }
 });
 
+test('a wallet page of 25 token rows is named by one archive read when the archive serves token routes, and exactly as before when it does not', async () => {
+  const tokens = {lp_mvmnt_764612: {symbol: 'MVMNT', decimals: 9}, fake_xrs: {symbol: 'XRS', decimals: 9}, xeris_usdc: {symbol: 'xUSDC', decimals: 6}};
+  const ids = [...Object.keys(tokens), 'gone_token'].sort();
+  const unit = {lp_mvmnt_764612: '12500000000', fake_xrs: '100000000000', xeris_usdc: '3200000', gone_token: '1000000'};
+  for (const state of ['ready', 'counting', 'old']) {
+    const reads = [], asked = [];
+    const node = createExplorerAPI('mainnet', {cacheStorage: null, fetchImpl: async url => {
+      const path = url.slice('/networks/mainnet'.length), headers = {'x-xeris-network': 'mainnet', 'x-xeris-chain-id': NETWORKS.mainnet.chainId};
+      if (path === '/identity/checkpoint') return new Response(JSON.stringify({success: true, data: {slot: 27201, hash: NETWORKS.mainnet.checkpointHash}}), {headers});
+      reads.push(path);
+      const after = new URL(path, 'https://node.invalid').searchParams.get('after') ?? '';
+      const id = ids.find(value => value > after && Object.hasOwn(tokens, value));
+      return new Response(JSON.stringify({success: true, data: id ? [{token_id: id, name: 'Name ' + id, ...tokens[id]}] : [], next_after: null}), {headers});
+    }});
+    const records = Array.from({length: 25}, (_, i) => {
+      const token = ids[i % ids.length], tx = archived(i + 1, 990 - i, {type: 'token_transfer', amount: unit[token]});
+      tx.instructions[0].decoded.token_id = token;
+      return tx;
+    });
+    const api = {...liveApi([]), block: async () => null, tokenMeta: (...args) => node.tokenMeta(...args)};
+    // The history client's token side: the gate the archive's coverage gives, and its one names read.
+    const client = {...archiveClient(records), record: async () => { throw Error('none'); },
+      tokenRoutesAvailable: async () => state !== 'old',
+      tokenMeta: async wanted => {
+        asked.push(wanted);
+        if (state === 'counting') return {notReady: {through: 5, tip: 9}};
+        return {data: wanted.filter(id => Object.hasOwn(tokens, id)).map(id => ({token_id: id, name: 'Name ' + id, read_at_slot: 980, ...tokens[id]})), next: null, coverage};
+      }};
+    const ui = mount(React => {
+      const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, search: ''}), client, {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+      return () => React.createElement(View.AccountActivity, {address: WALLET});
+    });
+    try {
+      const tree = await ui.ready(), rows = find(tree, n => n.type === 'tr').slice(1);
+      assert.equal(rows.length, 25);
+      const amount = token => text(find(rows[ids.indexOf(token)], n => n.props?.['data-label'] === 'Amount')[0]).replace(/\s+/g, ' ').trim();
+      if (state === 'ready') {
+        assert.deepEqual(asked, [ids], 'one archive read for the whole page');
+        // The token the archive does not hold is the only one the node is asked for.
+        assert.equal(reads.length, 1); assert.ok(reads[0].startsWith('/v2/tokens?limit=1&after=gone_tokem'), reads[0]);
+      } else {
+        assert.equal(asked.length, state === 'counting' ? 1 : 0, state);
+        assert.equal(reads.length, 4, `${state}: one exact read per token, as before`);
+      }
+      assert.equal(amount('lp_mvmnt_764612'), '−12.5 MVMNT', state);
+      assert.match(amount('fake_xrs'), /^−100 XRS fake_xrs$/, state);
+      assert.equal(amount('gone_token'), '1,000,000 raw units gone_token', state);
+    } finally { ui.dispose(); }
+  }
+});
+
 test('a symbol two tokens on one page share is followed by each token’s ID; a symbol of its own is not', async () => {
   const metas = {pepe_a: {symbol: 'PEPE', decimals: 9}, pepe_b: {symbol: 'pepe', decimals: 9}, moon_one: {symbol: 'MOON', decimals: 9}};
   const ids = Object.keys(metas);
