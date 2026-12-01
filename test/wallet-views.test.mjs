@@ -1096,6 +1096,40 @@ test('"Too many holders" only when the read shows more than one read holds; any 
   } finally { ui.dispose(); delete WORLD.tok_short; }
 });
 
+test('a token on the Xeris list keeps its words when it has too many holders to look up, and only it costs a record read', async () => {
+  setNumberLocale('en-US');
+  const saved = WORLD.xeris_usdc;
+  const rows = Array.from({length: 100}, (_, index) => ({address: 'H' + String(index).padStart(43, 'a'), balance: '1'}));
+  WORLD.xeris_usdc = {...saved, holders: {rows, complete: false, total: 400, next: rows[99].address}};
+  const ui = tokensWorld({pages: [[touched('xeris_usdc', 500, 950), touched('tok_many', 800)]]});
+  try {
+    const [usdc, many] = tokenRowsOf(await ui.ready(16));
+    assert.equal(clean(cellOf(usdc, 'Token')), 'xUSDC Made by the Xeris network');
+    assert.equal(find(cellOf(usdc, 'Balance now'), withClass('wallet-token-missing'))[0].props.title, 'Too many holders to look this up here.');
+    assert.equal(find(cellOf(usdc, 'Value'), withClass('fiat')).length, 0, 'no value without a balance');
+    // A token not on the list reads nothing more than its holders.
+    assert.equal(clean(cellOf(many, 'Token')), 'BIG');
+    assert.deepEqual(ui.asked.records, ['xeris_usdc']); assert.deepEqual(ui.asked.exact, []);
+  } finally { ui.dispose(); WORLD.xeris_usdc = saved; }
+  // The answer itself: the state stays 'too-many', with the record's row and tip for the words; a record that is
+  // not the token's own, or that cannot be read, gives no row.
+  const page = {holdersPage: async () => ({rows, complete: false, total: 400, next: 'x'})};
+  const record = {data: {token: {token_id: 'xeris_usdc', symbol: 'xUSDC', decimals: 6}}, coverage: {tip: {slot: TIP}}};
+  assert.deepEqual(await walletTokenBalance({api: page, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xeris_usdc'}),
+    {state: 'too-many', token: record.data.token, tipSlot: TIP});
+  for (const tokenRecord of [async () => ({...record, data: {token: {token_id: 'other'}}}), async () => { throw new Error('busy'); }, async () => null])
+    assert.deepEqual(await walletTokenBalance({api: page, history: {tokenRecord}, address: WALLET, tokenId: 'xeris_usdc'}), {state: 'too-many'});
+  // A failed holder read of a listed token still names it; for a token not on the list, nothing more is read.
+  const failed = {holdersPage: async () => { throw new Error('offline'); }};
+  assert.equal((await walletTokenBalance({api: failed, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xeris_usdc'})).token, record.data.token);
+  let reads = 0;
+  for (const api of [page, failed]) {
+    const answer = await walletTokenBalance({api, history: {network: 'mainnet', tokenRecord: async () => { reads++; return record; }}, address: WALLET, tokenId: 'tok_x'});
+    assert.equal(answer.token, undefined);
+  }
+  assert.equal(reads, 0);
+});
+
 test('when the archive cannot name the tokens, the node\'s name reads and the balance reads never run more than three at once', async () => {
   setNumberLocale('en-US');
   for (let index = 0; index < 10; index++) WORLD['tok_q' + index] = {meta: {symbol: 'Q' + index, name: 'Q', decimals: 0}, holders: {rows: [{address: OTHER, balance: '1'}], complete: true, total: 1}, supply: '1', pools: []};
