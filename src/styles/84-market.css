@@ -198,7 +198,7 @@
 .market-activity-note{margin:0;color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif}
 .market-activity .market-counted{margin:2px 0 14px}
 /* The last 24 hours beside a price: the change in plain text, the count quiet under it. */
-.market-day-change{color:var(--x-text);font-weight:500}
+.market-day-change{color:var(--x-text);font-weight:400}
 .market-updated{margin-top:14px}
 /* Trades: when, what, what went in and out, the price after and the wallet that signed. The head cell is the phone
    card's first line only. */

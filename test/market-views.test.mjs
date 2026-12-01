@@ -1201,3 +1201,8 @@ test('a trade is a five-line card on a phone: what and when first, the table\'s 
   // The line rule comes before the one that hides the When and What cells, so it never shows them again.
   assert.ok(phone.indexOf('#root .market-trades td[data-label]{') < phone.indexOf('#root .market-trades td.market-trade-when,'));
 });
+
+test('the 24-hour change line is in normal weight and the text colour, so the price and its dollar line stay the only bold figures', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /\.market-day-change\{color:var\(--x-text\);font-weight:400\}/);
+});
