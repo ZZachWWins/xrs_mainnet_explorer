@@ -2135,9 +2135,17 @@ def bind(db, anchor, serving, through, epoch):
             and {found['token_a'], found['token_b']} == {token, XRS} and found['token_a'] != found['token_b']
             and type(found['created_slot']) is int and found['created_slot'] >= 1):
         return unbound('not_bound')
-    if db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND method='__deploy__' LIMIT 1", (pool,)).fetchone() \
-            or db.execute("SELECT 1 FROM call_index WHERE target IN (?,?) AND kind='deploy' LIMIT 1", (pool, launch_id)).fetchone():
+    # A deploy to the pool's or the launch's ID that went through means some other contract holds
+    # it. A failed one changed nothing (anyone can send one to these predictable IDs); one whose
+    # outcome is not known yet holds the binding until it is.
+    deploys = {row[0] for row in db.execute("SELECT outcome FROM pool_call WHERE pool_id=? AND method='__deploy__' "
+                                            "AND outcome!='failed'", (pool,))}
+    deploys |= {row[0] for row in db.execute("SELECT outcome FROM call_index WHERE target IN (?,?) AND kind='deploy' "
+                                             "AND outcome!='failed'", (pool, launch_id))}
+    if 'confirmed' in deploys:
         return unbound('not_bound')
+    if deploys:
+        return None
     created = found['created_slot']
     if through < created:
         return None

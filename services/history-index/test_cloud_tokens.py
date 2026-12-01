@@ -2709,6 +2709,23 @@ class LaunchPoolProofTests(LaunchPoolTests):
         self.quiet(3)
         self.assertEqual(self.query("SELECT count(*) FROM pool_anchor WHERE pool_id='lp_late_xrs_pool'"), [(1,)])
 
+    def test_deploys_to_the_pools_or_launchs_id_that_fail_never_keep_it_from_being_proven(self):
+        self.finish_launch()
+        params = {'token_a': 'xrs_native', 'token_b': 'tok_b', 'amount_a': 1000, 'amount_b': 1000, 'fee_bps': 0}
+        failed = [tx(self.next_seed(), 41, deploy(self.pool_id, params)), tx(self.next_seed(), 41, deploy(self.launch_id, params))]
+        waiting = tx(self.next_seed(), 41, deploy(self.launch_id, params))
+        for value in failed:
+            self.outcomes[signature_of(value)] = [False]
+        self.outcomes[signature_of(waiting)] = None
+        self.block(*failed, waiting)
+        self.quiet(6)
+        # A deploy whose outcome is not known yet holds the binding.
+        self.assertEqual(self.status(), 'binding')
+        self.outcomes[signature_of(waiting)] = [False]
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
+        self.assertTrue(self.served())
+
     def test_the_graduation_receipt_never_arriving_still_proves_the_pool(self):
         self.finish_launch(outcome=None)
         self.quiet(10)
