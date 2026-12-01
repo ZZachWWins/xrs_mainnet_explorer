@@ -37,6 +37,32 @@ export const isCursorText = text => typeof text === 'string' && text.length >= 1
   !CONTROL.test(text) && !LONE_SURROGATE.test(text);
 
 /**
+ * The cursor that carries a list on past the row whose ID is `id`, or null when none can. An ID
+ * that is a cursor already is its own. For any other, the node is the one that chose the ID, so
+ * one stranger's token must not end the list for everyone: the cursor is the nearest text after
+ * it that can be sent, and it passes over only IDs that could not be sent either.
+ * - A control character at position k: the text before it, then a space (above every C0
+ *   control) or, for DEL and the C1 controls, U+00A0 (above them in UTF-8).
+ * - Too long: its first 254 UTF-16 units (never half a character), then U+10FFFF, the
+ *   character that sorts above every other.
+ * The result sorts after `id` in byte order, or there is no cursor.
+ */
+export function cursorPast(id) {
+  if (typeof id !== 'string' || LONE_SURROGATE.test(id)) return null;
+  if (isCursorText(id)) return id;
+  let cursor = id;
+  const control = CONTROL.exec(cursor);
+  if (control) cursor = cursor.slice(0, control.index) + (control[0] <= '\u001F' ? ' ' : ' ');
+  else if (cursor === '') cursor = ' ';
+  if (cursor.length > 256) {
+    let cut = 254;
+    if (/[\uD800-\uDBFF]/.test(cursor[cut - 1])) cut--;
+    cursor = cursor.slice(0, cut) + TOP;
+  }
+  return isCursorText(cursor) && sortsBefore(id, cursor) ? cursor : null;
+}
+
+/**
  * The cursor that sorts just below `id` in byte order, so `after=<it>` starts at `id` itself: the
  * ID with its last character lowered by one byte, then U+10FFFF repeated. Throws for text that is
  * not an ID.

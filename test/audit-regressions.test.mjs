@@ -44,9 +44,12 @@ test('registry pages cannot silently exceed the requested bound or use malformed
   // An answer longer than asked is cut to the limit, and the last row kept is the next cursor.
   const long=await make(async()=>reply(Array.from({length:101},(_,i)=>({token_id:'t'+String(i).padStart(3,'0')})))).page('tokens',{limit:25});
   assert.equal(long.rows.length,25); assert.equal(long.cut,true); assert.equal(long.next,'t024');
-  // A cursor that is not printable text stops the pager instead of being sent on.
+  // A cursor that is not printable text is never sent on: the list goes on from the first text after it
+  // that can be sent (so one stranger's token cannot stop it), and stops only when there is none.
   const page=await make(async()=>new Response(JSON.stringify({data:[{token_id:'a'}],next_after:'x\ny'}),{headers:{'x-xeris-network':'mainnet'}})).page('tokens');
-  assert.equal(page.next,null); assert.equal(page.stopped,true);
+  assert.equal(page.next,'x '); assert.equal(page.stopped,false);
+  const broken=await make(async()=>new Response(JSON.stringify({data:[{token_id:'a'}],next_after:'x\ud800'}),{headers:{'x-xeris-network':'mainnet'}})).page('tokens');
+  assert.equal(broken.next,null); assert.equal(broken.stopped,true);
   await assert.rejects(make(async()=>reply({})).page('tokens',{after:'x\ny'}),{code:'INVALID_REQUEST'});
 });
 test('reported partial/failed/unknown outcomes cannot appear as a green success',()=>{

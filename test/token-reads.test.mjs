@@ -6,9 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NETWORKS} from '../src/network.mjs';
-import {createExplorerAPI} from '../src/explorer-api.mjs';
-import {proxyResponse} from '../src/proxy.mjs';
-import {ID_ORDER, TOP, TOP_RUN, isCursorText, isTokenId, justBelow, searchText, sortsBefore} from '../src/token-ids.mjs';
+import {createExplorerAPI, NETWORK_META} from '../src/explorer-api.mjs';
+import {NETWORK_TOKENS} from '../src/verified-tokens.mjs';
+import {proxyResponse, routeRequest} from '../src/proxy.mjs';
+import {ID_ORDER, TOP, TOP_RUN, cursorPast, isCursorText, isTokenId, justBelow, searchText, sortsBefore} from '../src/token-ids.mjs';
 
 const answer = (value, network, headers = {}) => new Response(JSON.stringify(value), {headers: {'x-xeris-network': network,
   ...(network === 'mainnet' ? {'x-xeris-chain-id': NETWORKS.mainnet.chainId} : {}), ...headers}});
@@ -190,9 +191,37 @@ test('an exact read that answers another order or a longer page still names only
   // A node in another order answers some other row first: that is "not found", not the other token.
   const other = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'xrs_native'}], next_after: null}));
   assert.equal(await other.api.token('xeris_usdc'), null);
-  // An ID the routes cannot carry is never read.
-  assert.equal(await other.api.token('with space'), null);
+  // An ID the routes cannot carry is never read, and is not called missing: the caller is told
+  // the explorer cannot open it.
+  for (const id of ['with space', '', 'a'.repeat(129)])
+    await assert.rejects(other.api.token(id), {code: 'UNOPENABLE_ID', retryable: false});
   assert.equal(other.calls.length, 1);
+});
+test('an unreadable exact answer is never "no such token"', async () => {
+  // A first row that is not a token record.
+  for (const row of [5, null, 'xeris_usdc', [], {token_id: 7}]) {
+    const {api} = nodeAPI('mainnet', () => ({success: true, data: [row], next_after: null}));
+    await assert.rejects(api.token('xeris_usdc', {optional: true}), {code: 'INVALID_RESPONSE'}, JSON.stringify(row));
+  }
+  // No row at all: nothing sorts at or after the ID, so there is no such token.
+  assert.equal(await nodeAPI('mainnet', () => ({success: true, data: [], next_after: null})).api.token('xeris_usdc'), null);
+  // The wider read: a short page proves the end of the list only when the node says nothing follows.
+  const cursor = justBelow('xeris_usdc');
+  const short = next => nodeAPI('mainnet', () => ({success: true, data: [{token_id: cursor + 'a'}], next_after: next}));
+  assert.equal(await short(null).api.token('xeris_usdc', {optional: true}), null);
+  await assert.rejects(short(cursor + 'a').api.token('xeris_usdc', {optional: true}), {code: 'INVALID_RESPONSE'});
+  // Testnet: a row that is not a record is an unreadable answer too.
+  const testnet = nodeAPI('testnet', () => ({success: true, data: [5]}));
+  await assert.rejects(testnet.api.token('lp_mvmnt_764612', {optional: true}), {code: 'INVALID_RESPONSE'});
+});
+test('a Testnet token past the registry limits says so: the network answered, and trying again will not help', async () => {
+  const {api} = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet', 'x-xeris-error': 'too_large'}}));
+  await assert.rejects(api.token('lp_mvmnt_764612'), {code: 'TOO_LARGE_REGISTRY', retryable: false});
+  // Any other failure keeps its own code and its retry.
+  const down = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet'}}));
+  await assert.rejects(down.api.token('lp_mvmnt_764612'), {code: 'HTTP_ERROR', retryable: true});
+  const slow = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet', 'x-xeris-error': 'timeout'}}));
+  await assert.rejects(slow.api.token('lp_mvmnt_764612'), {code: 'TIMEOUT'});
 });
 test('one Testnet token is one exact token_id read', async () => {
   const {api, calls} = nodeAPI('testnet', (path, query) => ({success: true, data: [{token_id: query.get('token_id'), decimals: 9, mint_policy: 'Standard'}]}));
@@ -255,7 +284,7 @@ test('an ID with a space as the next cursor pages on', async () => {
   assert.equal(target, 'https://mainnetrpc.xerisweb.com/v2/tokens?limit=2&after=odd%20id');
 });
 test('a repeated, empty or unprintable cursor stops the pager', async () => {
-  for (const next of ['same', '', 'tab\there', '\ud800', 'a'.repeat(257), 5]) {
+  for (const next of ['same', '', '\ud800', 'a'.repeat(257), 'ab\u0007', 5]) {
     const {api} = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'x'}], next_after: next}));
     const result = await api.page('tokens', {after: 'same'});
     assert.equal(result.next, null, String(next)); assert.equal(result.stopped, true);
@@ -271,8 +300,59 @@ test('a repeated, empty or unprintable cursor stops the pager', async () => {
   const twice = ['a', ...Array.from({length: 24}, (_, i) => 'r' + String(i).padStart(2, '0')), 'a', 'z'].map(id => ({token_id: id}));
   const looping = nodeAPI('mainnet', () => ({success: true, data: twice, next_after: null}));
   assert.deepEqual(await looping.api.page('tokens', {after: 'a'}).then(page => [page.rows.length, page.cut, page.next, page.stopped]), [25, true, null, true]);
+  // An empty ID goes on from the first text after it that can be sent.
   const blank = nodeAPI('mainnet', () => ({success: true, data: [{token_id: ''}, {token_id: 'c'}], next_after: null}));
-  assert.deepEqual(await blank.api.page('tokens', {limit: 1}).then(page => [page.next, page.stopped]), [null, true]);
+  assert.deepEqual(await blank.api.page('tokens', {limit: 1}).then(page => [page.next, page.stopped]), [' ', false]);
+});
+test('the cursor past an ID that cannot be sent passes over only IDs that could not be sent either', () => {
+  for (const id of ['a', 'with space', 'ペペ', 'a'.repeat(256)]) assert.equal(cursorPast(id), id);
+  assert.equal(cursorPast('zz_ctl\u0007'), 'zz_ctl ');
+  assert.equal(cursorPast('zz\u0000tail'), 'zz ');
+  assert.equal(cursorPast('del\u007f'), 'del\u00a0');
+  assert.equal(cursorPast('c1\u0085x'), 'c1\u00a0');
+  assert.equal(cursorPast(''), ' ');
+  const long = 'zz_long' + 'x'.repeat(300);
+  assert.equal(cursorPast(long), long.slice(0, 254) + TOP);
+  // Never half a character: a cut that would split a pair keeps the pair out.
+  const pairs = 'a' + '😀'.repeat(200);
+  assert.equal(cursorPast(pairs), pairs.slice(0, 253) + TOP);
+  for (const id of ['zz_ctl\u0007', 'del\u007f', 'c1\u0085x', '', long, pairs, 'x\ty' + 'z'.repeat(400)]) {
+    const cursor = cursorPast(id);
+    assert.ok(isCursorText(cursor), JSON.stringify(id)); assert.ok(sortsBefore(id, cursor), JSON.stringify(id));
+  }
+  // What sorts between the ID and its cursor could not be a cursor itself.
+  for (const [id, between] of [['zz_ctl\u0007', ['zz_ctl\u0008', 'zz_ctl\u001f~']], ['del\u007f', ['del\u0080', 'del\u009fz']]])
+    for (const other of between) { assert.ok(sortsBefore(id, other) && sortsBefore(other, cursorPast(id))); assert.equal(isCursorText(other), false); }
+  for (const bad of [null, 5, '\ud800', 'a' + '\udc00'.repeat(3)]) assert.equal(cursorPast(bad), null);
+  // An ID that is the top character all the way past the cut has no text after it short enough.
+  assert.equal(cursorPast(TOP.repeat(200)), null);
+});
+test('one token with a control character or an over-long ID never stops the list (tokens, pools and contracts)', async () => {
+  // Before, the pager stopped at such a row ('The list cannot be read past this point.'), and every later token was out of reach.
+  const ctl = 'zz_ctl\u0007', long = 'zz_long' + 'x'.repeat(300);
+  for (const [kind, key, idKey] of [['tokens', 'data', 'token_id'], ['pools', 'pools', 'pool_id'], ['contracts', 'contracts', 'contract_id']]) {
+    for (const trap of [ctl, long]) {
+      const ids = [...Array.from({length: 24}, (_, i) => 'zz_a' + String(i).padStart(2, '0')), trap, 'zz_more', 'zz_zafter'].sort((a, b) => sortsBefore(a, b) ? -1 : 1);
+      const routes = (path, query, raw, limit = Number(query.get('limit'))) => {
+        const after = query.get('after');
+        const rows = ids.filter(id => after === null || sortsBefore(after, id));
+        const taken = rows.slice(0, limit), more = taken.length < rows.length;
+        return {success: true, count: ids.length, [key]: taken.map(id => ({[idKey]: id})), next_after: more ? taken.at(-1) : null};
+      };
+      const {api, calls} = nodeAPI('mainnet', routes);
+      const first = await api.page(kind);
+      assert.equal(first.rows.at(-1)[idKey], trap); assert.equal(first.stopped, false, kind);
+      assert.equal(first.next, cursorPast(trap));
+      const second = await api.page(kind, {after: first.next});
+      assert.deepEqual(second.rows.map(row => row[idKey]), ['zz_more', 'zz_zafter'], kind);
+      // The proxy takes the cursor and sends it on.
+      assert.doesNotThrow(() => routeRequest('/networks/mainnet' + calls.at(-1)));
+      // A node that sends more than asked (and no cursor) is cut and carried on the same way.
+      const loose = nodeAPI('mainnet', (path, query, raw) => ({...routes(path, query, raw, 100), next_after: null}));
+      const cut = await loose.api.page(kind);
+      assert.equal(cut.cut, true); assert.equal(cut.next, cursorPast(trap)); assert.equal(cut.stopped, false);
+    }
+  }
 });
 test('a page refuses a bad request and a bad answer', async () => {
   const {api, calls} = nodeAPI('mainnet', () => ({success: true, data: [1, 2]}));
@@ -442,22 +522,36 @@ test('symbols for amounts ask the archive 25 IDs at a time, as its meta route ta
   const found = await api.tokenMeta(ids, {archive});
   assert.deepEqual(asked, [25, 5]); assert.equal(found.size, 30); assert.equal(calls.length, 0);
 });
-test('symbols for amounts on Testnet: 2 at a time and at most 5 tokens a call', async () => {
-  let open = 0, most = 0;
+test('symbols for amounts on Testnet: up to 25 tokens in one read of the registry, never the network\'s own', async () => {
   const reads = [];
   const api = createExplorerAPI('testnet', {cacheStorage: null, fetchImpl: async url => {
     const path = url.slice('/networks/testnet'.length);
     if (isIdentity('testnet', path)) return identity('testnet');
-    reads.push(path); open++; most = Math.max(most, open);
-    await new Promise(resolve => setTimeout(resolve, 2));
-    open--;
-    const id = new URL(path, 'https://node.invalid').searchParams.get('token_id');
-    return answer({success: true, data: [{token_id: id, symbol: 'T', decimals: 9}]}, 'testnet');
+    reads.push(path);
+    const ids = new URL(path, 'https://node.invalid').searchParams.get('ids')?.split(',') ?? [];
+    return answer({success: true, data: ids.filter(id => id !== 'tok_gone').map(id => ({token_id: id, symbol: 'T', decimals: 9})), coverage: 'exact_tokens'}, 'testnet');
   }});
-  const meta = await api.tokenMeta(Array.from({length: 8}, (_, i) => 'tok_' + i));
-  assert.equal(meta.size, 5); assert.equal(reads.length, 5); assert.ok(most <= 2);
+  // Before, each token was a read of its own, at most 5 a call: the Pools page made 9 downloads of the registry.
+  const wanted = ['tok_9', 'xeris_usdc', ...Array.from({length: 8}, (_, i) => 'tok_' + i), 'xrs_native', 'tok_gone', 'tok_0'];
+  const meta = await api.tokenMeta(wanted);
+  assert.deepEqual(reads, ['/v2/tokens?ids=tok_0,tok_1,tok_2,tok_3,tok_4,tok_5,tok_6,tok_7,tok_9,tok_gone']);
+  assert.equal(meta.size, 11);
+  // The network's own tokens are written into the site, as verified-tokens.mjs has them.
+  assert.deepEqual(meta.get('xeris_usdc'), {token_id: 'xeris_usdc', symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6});
+  assert.deepEqual(meta.get('xrs_native'), {token_id: 'xrs_native', symbol: 'wXRS', name: 'Wrapped XRS', decimals: 9});
+  const facts = rows => [...rows].sort((a, b) => a.token_id < b.token_id ? -1 : 1).map(({token_id, symbol, name, decimals}) => ({token_id, symbol, name, decimals}));
+  for (const network of ['mainnet', 'testnet']) assert.deepEqual(facts(NETWORK_META), facts(NETWORK_TOKENS[network]));
+  // Known tokens cost nothing; the first 25 unknown ones are one read; a failed read leaves them in raw units.
+  await api.tokenMeta(['tok_1', 'xrs_native']);
+  assert.equal(reads.length, 1);
+  const many = Array.from({length: 40}, (_, i) => 'many_' + String(i).padStart(2, '0'));
+  assert.equal((await api.tokenMeta(many)).size, 25);
+  assert.equal(reads.length, 2); assert.equal(reads[1].split(',').length, 25);
+  const down = nodeAPI('testnet', () => new Response('{}', {status: 502, headers: {'x-xeris-network': 'testnet', 'x-xeris-error': 'too_large'}}));
+  assert.deepEqual([...(await down.api.tokenMeta(['tok_1', 'xeris_usdc'])).keys()], ['xeris_usdc']);
+  // The read is in the one spelling the proxy takes.
+  assert.equal(routeRequest('/networks/testnet' + reads[0]).legacyTokens.ids.length, 10);
 });
-
 test('a Testnet name search is one read of the proxy filter; Mainnet has none', async () => {
   const rows = Array.from({length: 3}, (_, i) => ({token_id: 'pepe_' + i, symbol: 'PEPE', decimals: 9}));
   const {api, calls} = nodeAPI('testnet', () => ({success: true, data: rows, total: 64084, more: false, coverage: 'name_search', next_after: null}));
@@ -513,4 +607,66 @@ test('the earlier list methods never walk a list', async () => {
   // Pools for name tags: the first page only.
   assert.equal((await api.pools({optional: true})).length, 100);
   assert.deepEqual(calls, ['/v2/tokens?limit=100', '/v2/pools?limit=100']);
+});
+
+test('a Testnet pools or contracts cursor that is not in the list is lost, never page 1 shown as the page after it', async () => {
+  // Before, a cursor carried over from Mainnet (or a pool since gone) showed the first 25 rows as if they followed it.
+  for (const [kind, key, idKey] of [['pools', 'pools', 'pool_id'], ['contracts', 'contracts', 'contract_id']]) {
+    const rows = Array.from({length: 66}, (_, i) => ({[idKey]: 'row_' + String(i).padStart(2, '0')}));
+    const {api} = nodeAPI('testnet', () => ({success: true, count: 66, [key]: rows}));
+    const lost = await api.page(kind, {after: 'lp_n0000014_abcdef_xrs_pool'});
+    assert.deepEqual(lost.rows, []); assert.equal(lost.lost, true); assert.equal(lost.next, null); assert.equal(lost.total, 66);
+    // A cursor that is in the list still pages on, and the first page is not lost.
+    const second = await api.page(kind, {after: 'row_24'});
+    assert.equal(second.rows[0][idKey], 'row_25'); assert.equal(second.lost, undefined);
+    assert.equal((await api.page(kind)).lost, undefined);
+    // A short list with the cursor not in it is lost too.
+    const small = nodeAPI('testnet', () => ({success: true, count: 2, [key]: rows.slice(0, 2)}));
+    assert.equal((await small.api.page(kind, {after: 'gone'})).lost, true);
+  }
+  // A node that pages (it sends next_after) is trusted to have started after the cursor; Mainnet always pages.
+  const paging = nodeAPI('testnet', () => ({success: true, pools: [{pool_id: 'b'}], next_after: null}));
+  assert.deepEqual((await paging.api.page('pools', {after: 'a'})).rows, [{pool_id: 'b'}]);
+  const mainnet = nodeAPI('mainnet', () => ({success: true, pools: [{pool_id: 'b'}]}));
+  assert.equal((await mainnet.api.page('pools', {after: 'a'})).lost, undefined);
+});
+test('a page and a pool state say when they are a copy kept from an earlier visit', async () => {
+  const values = new Map();
+  const cacheStorage = {getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key)};
+  const swap = {fee_bps: 30, reserve_a: 100, reserve_b: 200, token_a: 'big', token_b: 'xrs_native'};
+  let down = false;
+  const {api} = nodeAPI('mainnet', path => {
+    if (down) return new Response('{}', {status: 503, headers: {'x-xeris-network': 'mainnet'}});
+    return path === '/v2/pools' ? {success: true, count: 1, pools: [{pool_id: 'big_pool'}], next_after: null}
+      : {success: true, contract: {contract_id: 'big_pool', contract_type: 'Swap', is_active: true, owner: 'o', state: {Swap: swap}}};
+  }, {cacheStorage});
+  const fresh = [await api.page('pools'), await api.poolState('big_pool')];
+  assert.deepEqual(fresh.map(value => value.stale), [undefined, undefined]);
+  down = true;
+  // Before, these came back from the kept copy looking like the node's answer now, and a price turned into money from them.
+  const [page, pool] = [await api.page('pools', {optional: true}), await api.poolState('big_pool', {optional: true})];
+  assert.equal(page.stale, true); assert.deepEqual(page.rows, [{pool_id: 'big_pool'}]);
+  assert.equal(pool.stale, true); assert.equal(pool.reserve_a, '100');
+  down = false;
+  assert.equal((await api.poolState('big_pool')).stale, undefined);
+});
+test('the Testnet token list is read in its one spelling and cut here to the size asked', async () => {
+  const data = Array.from({length: 100}, (_, i) => ({token_id: 't' + i}));
+  const {api, calls} = nodeAPI('testnet', () => ({success: true, data, total: 64084, truncated: true, next_after: null}));
+  const page = await api.page('tokens', {limit: 25, optional: true});
+  assert.equal(page.rows.length, 25); assert.equal(page.next, null); assert.equal(page.stopped, false);
+  await api.page('tokens', {limit: 100, optional: true});
+  assert.deepEqual(calls, ['/v2/tokens?limit=100', '/v2/tokens?limit=100']);
+  assert.doesNotThrow(() => routeRequest('/networks/testnet' + calls[0]));
+});
+test('a registry download that took too long is asked again by the next visitor', async () => {
+  let downloads = 0;
+  const stuck = (url, {signal}) => { downloads++; return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))); };
+  for (let i = 0; i < 2; i++) {
+    const response = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?token_id=pepe'), {fetchImpl: stuck, timeoutMs: 5});
+    assert.equal(response.status, 502); assert.equal(response.headers.get('x-xeris-error'), 'timeout');
+    // The download's own deadline is the same as the first visitor's; let it pass.
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(downloads, 2);
 });
