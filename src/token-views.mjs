@@ -1182,7 +1182,8 @@ export function createTokenViews(React, tools = {}) {
     const meta = {token_id: id, symbol: token.symbol, name: token.name, decimals};
     return h('section', {className: 'market-section market-moves', 'aria-labelledby': 'market-moves-title'},
       h('h2', {className: 'market-section-title', id: 'market-moves-title', tabIndex: -1}, term('token-movements', 'Movements')),
-      h('p', {className: 'market-section-lede'}, translated('Issues, sends and burns of {token}. Trades inside pools and launch buys are listed on the pool\'s or launch contract\'s page.',
+      // Trades inside pools and launch buys are listed on no page yet: the lede says only that they are not here.
+      h('p', {className: 'market-section-lede'}, translated('Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.',
         {token: chain(units)})),
       paging.pageNumber !== null && paging.pageNumber > 1 ? hints(h('span', null, `Page ${count(paging.pageNumber)}`)) : null,
       !rows.length ? quiet('None yet') : h('div', {className: 'history-table-wrap market-table-wrap'},

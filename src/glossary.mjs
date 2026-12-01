@@ -312,7 +312,7 @@ export const GLOSSARY = Object.freeze({
     "It adds up this token's side of every pool that holds it, as a share of the total supply."),
   'token-movements': entry('Movements',
     'Every issue, send and burn of this token.',
-    "Trades inside pools and launch buys are listed on the pool's or the launch contract's page instead."),
+    'Trades inside pools and buys during a launch are not listed here.'),
   'wallet-tokens': entry('Tokens of a wallet',
     'Tokens this wallet has issued, sent, received or burned.',
     'Only moves that went through are counted. Tokens it got only by trading in a pool or buying in a launch are not listed yet.'),

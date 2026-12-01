@@ -1321,7 +1321,8 @@ test('a token with the archive: lifetime issued, the date it was made, the maker
   // MVMNT's holders add up to more than exists: no "In pools", no top-10 line.
   assert.doesNotMatch(words(tree), /In pools:|Largest 10 wallets/);
   const moves = all(tree, cls('market-moves'))[0];
-  assert.match(words(moves), /^Movements.*Issues, sends and burns of MVMNT\. Trades inside pools and launch buys are listed on the pool's or launch contract's page\./);
+  assert.match(words(moves), /^Movements.*Issues, sends and burns of MVMNT\. Trades inside pools and buys during a launch are not listed here\./);
+  assert.doesNotMatch(words(moves), /listed on the pool/);
   const rows = all(moves, node => node.type === 'tr').slice(1).map(words);
   assert.match(rows[0], /^Nov 29, 2026.*Sent12\.5 MVMNT.*Not known yet$/);
   assert.match(rows[1], /^Block 1,615,803Issued1,000,000,000 MVMNT—.*Confirmed$/);

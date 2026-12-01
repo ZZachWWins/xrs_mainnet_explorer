@@ -237,6 +237,9 @@ test('the token pages\' words each have an entry, and every id those pages ask f
     long: 'It includes any units burned since. Total supply is what exists now.'});
   assert.deepEqual(GLOSSARY['token-value'], {term: 'Token value', short: "What this amount would fetch in the token's pool right now.",
     long: "It is counted after the pool's fee. A large amount moves the price, so it is worth less per token than a small one."});
+  // Trades inside pools and launch buys are listed on no other page yet, so the bubble sends the reader nowhere.
+  assert.deepEqual(GLOSSARY['token-movements'], {term: 'Movements', short: 'Every issue, send and burn of this token.',
+    long: 'Trades inside pools and buys during a launch are not listed here.'});
   assert.equal(GLOSSARY['holders-count'].long, 'It counts the holders the network lists. Tokens sitting in a pool are not counted as held by a wallet.');
   assert.match(GLOSSARY['token-id'].long, /^Anyone can copy a name or a symbol\. No one can copy an ID/);
   // The bubble sits on every "Right to issue more" row, whatever the token's issuing rule, so it says only what the node
