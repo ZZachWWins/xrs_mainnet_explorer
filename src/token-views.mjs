@@ -89,6 +89,8 @@ export const TOKEN_TEXT = Object.freeze([
   'Finished: moved to a pool', 'Finished', 'Started by', 'Xeris list first, then exact matches, oldest first.', 'All tokens with this symbol',
   'Oldest first. Only the ID tells them apart: get it from the project itself, then compare.', 'Tokens with this symbol, 25 per page',
   'The Xeris team adds each token by hand, after checking its ID against what its maker published.',
+  // What a token has done over the chain's whole life, from the archive's count of its moves.
+  'Activity', 'Lifetime sends', 'Lifetime burned', 'Last moved', 'Trades in pools and launches are not counted.',
 ]);
 
 // ---- Amounts and identifiers --------------------------------------------------------
@@ -336,6 +338,8 @@ export function createTokenViews(React, tools = {}) {
   let routesNoted = false, routesChecking = null, routesCheckedAt = -Infinity;
   // A component that draws one pool's past prices from the archive (market-views.mjs gives it); none, no chart.
   const PoolChart = typeof tools.PoolChart === 'function' ? tools.PoolChart : null;
+  // A component that writes a pool's last 24 hours beside its price (market-views.mjs gives it); none, no lines.
+  const PoolDay = typeof tools.PoolDay === 'function' ? tools.PoolDay : null;
   // The Watch / Watching toggle of a token's page lives in wallets-views.mjs, a page module of its own: it is fetched
   // with the page tools' importModule once a token page has drawn, at most once, and nothing stands in its place
   // until it lands, or if it never does. Without importModule (or storage) there is no button.
@@ -1423,27 +1427,40 @@ export function createTokenViews(React, tools = {}) {
     // `stale`: the token read is a copy the site kept (the watchlist never takes it as now); `price`: watchPrice().
     const watched = {token_id: id, symbol: token.symbol, name: token.name, decimals, current_supply: token.current_supply,
       holder_count: Number.isSafeInteger(holders?.total) ? holders.total : null, stale: token.stale === true, price: watchPrice(priced, id)};
+    // The chart of the pool that prices the token, in that pool's terms, each side's decimals from the reads in hand.
+    const chartDecimals = chartPool ? {a: chartPool.token_a === id ? decimals : decimalsOf(meta.get(chartPool.token_a)),
+      b: chartPool.token_b === id ? decimals : decimalsOf(meta.get(chartPool.token_b))} : null;
+    const charted = Boolean(PoolChart && data && current && chartPool);
+    // With the archive's launch-day fields: the Activity card, and the pool's last 24 hours beside the price, under the
+    // chart's own conditions (the same pool, the same read).
+    const activity = fourth === true && data ? activityCard({archived, token, decimals, units, launch: ready.launch, current}) : null;
+    const day = fourth === true && charted && PoolDay && [chartDecimals.a, chartDecimals.b].every(goodDecimals)
+      ? {poolId: chartPool.id, live: chartPool, base: chartPool.token_a === id ? 'a' : 'b'} : null;
+    const launchCard = ready.launch ? launchSection({launch: ready.launch, who, decimals, units}) : null;
+    // The summary, the Launch card and the Activity card stand on the left, the Details card beside them: the class says
+    // how many stand on the left. One alone leads across the page, the facts under it in two columns.
+    const left = 1 + (launchCard ? 1 : 0) + (activity ? 1 : 0);
     return page('token',
       header(title, WatchButton ? h(WatchButton, {token: watched}) : null),
       who.hidden ? h('p', {className: 'market-token-subtitle market-quiet'}, 'Name hidden by Xeris')
         : who.name && who.name !== symbol ? h('p', {className: 'market-token-subtitle', translate: 'no', dir: 'auto'}, who.name) : null,
       notes.length ? h('div', {className: 'market-notes'}, ...notes) : null,
-      // Without a launch the summary alone would sit short beside the tall facts: it then leads across the page.
-      h('div', {className: 'market-cards' + (ready.launch ? '' : ' is-single')},
-        h('div', {className: 'market-column'},
-          h('section', {className: 'market-card market-lead market-summary', 'aria-label': 'Token'},
-            h('p', {className: 'market-summary-text'}, ...summary({token, who, id, symbol: units, decimals, supply, limit, launch: ready.launch, contract: ready.contract})),
-            makerLine({data: counts, token, launch: ready.launch, countedTo,
-              named: summaryNames({token, who, supply, limit, launch: ready.launch, contract: ready.contract})})),
-          ready.launch ? launchSection({launch: ready.launch, who, decimals, units}) : null),
-        h('section', {className: 'market-card', 'aria-label': 'Details'},
-          h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null, current})),
-          ready.slot !== null ? quiet(`Figures read at block ${count(ready.slot)}`, {className: 'market-read-at'}) : null)),
+      // Reading order on every width: the summary, the facts (the Xeris list first), the launch, the activity.
+      h('div', {className: 'market-cards ' + (left === 1 ? 'is-single' : 'is-rows-' + left)},
+        h('section', {className: 'market-card market-lead market-summary', 'aria-label': 'Token'},
+          h('p', {className: 'market-summary-text'}, ...summary({token, who, id, symbol: units, decimals, supply, limit, launch: ready.launch, contract: ready.contract})),
+          makerLine({data: counts, token, launch: ready.launch, countedTo,
+            named: summaryNames({token, who, supply, limit, launch: ready.launch, contract: ready.contract})})),
+        h('section', {className: 'market-card market-details', 'aria-label': 'Details'},
+          h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null, current,
+            issuedHere: !activity, day})),
+          ready.slot !== null ? quiet(`Figures read at block ${count(ready.slot)}`, {className: 'market-read-at'}) : null),
+        launchCard,
+        activity),
       // The price over time in the pool that prices the token, rebuilt by the archive; drawn only where the archive answers.
       // A copy of the record kept from an earlier visit says the archive cannot answer now: no chart is drawn from then.
-      PoolChart && data && current && chartPool ? h(PoolChart, {key: 'chart:' + chartPool.id, poolId: chartPool.id, live: chartPool, tokenId: id,
-        base: chartPool.token_a === id ? 'a' : 'b', decimals: {a: chartPool.token_a === id ? decimals : decimalsOf(meta.get(chartPool.token_a)),
-          b: chartPool.token_b === id ? decimals : decimalsOf(meta.get(chartPool.token_b))},
+      charted ? h(PoolChart, {key: 'chart:' + chartPool.id, poolId: chartPool.id, live: chartPool, tokenId: id,
+        base: chartPool.token_a === id ? 'a' : 'b', decimals: chartDecimals,
         // Each side named by the pool table's own rule (a copy, a shared or a hidden symbol carries its ID).
         names: chartNames(chartPool, id, new Map([...meta, [id, token]])),
         title: h('span', null, ...translated('Price in the pool {pool}', {pool: contractLink(chartPool.id)}))}) : null,
@@ -1456,7 +1473,7 @@ export function createTokenViews(React, tools = {}) {
         h(PoolTable, {pools: shownPools, meta: new Map([...meta, [id, token]]), caption: complete ? 'Pools' : 'Pools found for this token', from: 'tokens', supplyOf: {id, raw: token.current_supply}}),
         inPools !== null ? quiet(term('in-pools', `In pools: ${percentText(inPools)} of the total supply.`)) : null) : null,
       h(Holders, {id, after: holdersAfter, read: holdersRead, token, decimals, units, supply, launch: ready.launch, reserves, pooledAll: inPools !== null ? pooled : null}),
-      history ? h(Movements, {id, cursor: query.moves, read: moves, token, decimals, units}) : null);
+      history ? h(Movements, {id, cursor: query.moves, read: moves, token, decimals, units, fourth: fourth === true, pool: priced.pool?.id ?? null}) : null);
   }
   /** The token page's Watch button component once its module has landed (`wanted`: the token was read); null until then and if it fails. */
   function useWatchButton(wanted) {
@@ -1552,7 +1569,7 @@ export function createTokenViews(React, tools = {}) {
    * `read` is the page's useArchive() of tokenMoves(id, cursor). A later page the archive refuses (a cut cursor, or one
    * from before a reorganisation) keeps the heading, says so, and links the first page.
    */
-  function Movements({id, cursor, read, token, decimals, units}) {
+  function Movements({id, cursor, read, token, decimals, units, fourth = false, pool = null}) {
     useFocusAfter('market-moves-title', read.status === 'ready', cursor ?? '');
     if (read.status === 'waiting') {
       const progress = countedLine(read.value.notReady);
@@ -1571,9 +1588,11 @@ export function createTokenViews(React, tools = {}) {
     const meta = {token_id: id, symbol: token.symbol, name: token.name, decimals};
     return h('section', {className: 'market-section market-moves', 'aria-labelledby': 'market-moves-title'},
       heading,
-      // Trades inside pools and launch buys are listed on no page yet: the lede says only that they are not here.
-      h('p', {className: 'market-section-lede'}, translated('Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.',
-        {token: chain(units)})),
+      // Trades are not moves: with the archive's launch-day routes the pool that prices the token lists its own.
+      h('p', {className: 'market-section-lede'}, !fourth
+        ? translated('Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.', {token: chain(units)})
+        : pool ? translated('Issues, sends and burns of {token}. Its trades are listed on the page of the pool {pool}.', {token: chain(units), pool: contractLink(pool)})
+          : translated('Issues, sends and burns of {token}. Trades in pools and launches are not listed here.', {token: chain(units)})),
       paging.pageNumber !== null && paging.pageNumber > 1 ? hints(h('span', null, `Page ${count(paging.pageNumber)}`)) : null,
       !rows.length ? quiet('None yet') : h('div', {className: 'history-table-wrap market-table-wrap'},
         h('table', {className: 'history-table market-table market-moves-table'},
@@ -1639,7 +1658,7 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /** The facts list. Its first row is the Xeris list, the only place on the page the mark can appear. */
-  function facts({token, who, id, units, decimals, ready, money, priced, archived = null, current = true}) {
+  function facts({token, who, id, units, decimals, ready, money, priced, archived = null, current = true, issuedHere = true, day = null}) {
     const authority = token.mint_authority;
     const slot = slotOf(token.created_slot);
     // From the archive: everything ever issued (its sum of confirmed issues) and when the token was made.
@@ -1648,7 +1667,8 @@ export function createTokenViews(React, tools = {}) {
     // with what it saw burned cannot reach the supply now has missed some, so it is not what was ever issued and is not shown.
     // A copy kept from an earlier visit (not `current`) gives no sum: issues since then would be missing from it.
     const summed = current ? amountOf(data?.activity?.mint_sum_raw) : null, burned = amountOf(data?.activity?.burn_sum_raw) ?? 0n, now = amountOf(token.current_supply);
-    const issued = summed !== null && now !== null && summed - burned >= now ? summed : null;
+    // With the Activity card, "Lifetime issued" is one of its rows instead.
+    const issued = issuedHere && summed !== null && now !== null && summed - burned >= now ? summed : null;
     const countedTo = slotOf(archived?.counted_through_slot) ?? tipOf(archived);
     const made = slot !== null && slot > 0 && slotOf(data?.token?.created_slot) === slot ? timeMs(data?.created_time_ms) : null;
     const policy = typeof token.mint_policy === 'string' ? clean(token.mint_policy, POLICY_MAX) : '';
@@ -1670,10 +1690,50 @@ export function createTokenViews(React, tools = {}) {
           : ready.contract ? contractLink(ready.contract)
             : authority == null || authority === '' ? 'No one' : figure('—'), 'authority'),
       policy && policy !== 'Standard' ? fact('Issuing rule', chain(policy), 'policy') : null,
-      fact(term('pool-price', 'Price'), priceBlock({answer: priced, who, id, money}), 'price'),
+      fact(term('pool-price', 'Price'), priceBlock({answer: priced, who, id, money, day}), 'price'),
       fact(term('token-id', 'ID'), h('span', {className: 'market-id-row'}, h('code', {className: 'market-id', translate: 'no'}, id), h(CopyButton, {value: id, label: 'Copy token ID'})), 'id'),
     ].filter(Boolean);
   }
+  /**
+   * Activity: what the archive counted of the token's issues, sends and burns over the chain's whole life (Mainnet,
+   * a record with counted_through_slot). Every token has one, wXRS too (its wraps and unwraps are its issues and
+   * burns). Trades in pools and launches are not moves, and the card says so first. "Lifetime issued" needs what was
+   * issued less what was burned to reach the supply now (else some issues were missed); "Lifetime burned" needs it
+   * to be the supply exactly, and is left out at 0 for a token made by a launch. "Last moved" is the newest move
+   * that went through. A copy of the record kept from an earlier visit keeps its counts with its own block, and
+   * leaves out what would be set against the supply now, and the last move. Null when the record has no count.
+   */
+  function activityCard({archived, token, decimals, units, launch = null, current = true}) {
+    const counted = slotOf(archived?.counted_through_slot);
+    if (counted === null) return null;
+    // A record whose token never moved has no activity yet: every count is 0.
+    const activity = plain(archived?.data?.activity) ? archived.data.activity : {};
+    const tally = value => count(Number.isSafeInteger(value) && value >= 0 ? value : 0);
+    const supply = amountOf(token.current_supply);
+    const mint = current ? amountOf(activity.mint_sum_raw) : null, burn = current ? amountOf(activity.burn_sum_raw) : null;
+    const issued = mint !== null && supply !== null && mint - (burn ?? 0n) >= supply ? mint : null;
+    const burned = mint !== null && burn !== null && supply !== null && mint - burn === supply && !(burn === 0n && launch) ? burn : null;
+    const title = `Counted up to block ${count(counted)}`;
+    const moved = current ? slotOf(activity.last_confirmed_slot) : null, signature = activity.last_confirmed_signature;
+    const last = moved !== null && moved > 0 && typeof signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature) ? moved : null;
+    const lastMs = last !== null ? timeMs(activity.last_confirmed_time_ms) : null;
+    const rows = [
+      fact(term('receiving-wallets', 'Lifetime receiving wallets'), figure(tally(activity.receivers_confirmed)), 'receivers'),
+      fact(term('lifetime-sends', 'Lifetime sends'), figure(tally(activity.sends_confirmed)), 'sends'),
+      issued !== null && decimals !== null ? fact(term('lifetime-issued', 'Lifetime issued'), h('span', {title}, amount(String(issued), decimals, units)), 'issued') : null,
+      burned !== null && decimals !== null ? fact(term('lifetime-burned', 'Lifetime burned'), h('span', {title}, amount(String(burned), decimals, units)), 'burned') : null,
+      last !== null ? fact(term('last-moved', 'Last moved'), lastMs === null ? link(`/tx/${signature}`, `Block ${count(last)}`)
+        : h('span', {className: 'market-stack'}, link(`/tx/${signature}`, `Block ${count(last)}`),
+          h('time', {className: 'market-quiet-inline', dateTime: attempt(() => new Date(lastMs).toISOString(), undefined)},
+            attempt(() => formatDateTime(lastMs), '—'), ' · ', attempt(() => relativeAge(lastMs), '—'))), 'moved') : null,
+    ].filter(Boolean);
+    return h('section', {className: 'market-card market-activity', 'aria-labelledby': 'market-activity-title'},
+      h('h2', {className: 'market-card-title', id: 'market-activity-title'}, 'Activity'),
+      h('p', {className: 'market-activity-note'}, 'Trades in pools and launches are not counted.'),
+      quiet(`Counted up to block ${count(counted)}.`, {className: 'market-counted'}),
+      h('dl', {className: 'market-facts'}, ...rows));
+  }
+
   /** The worth of a network token's supply, as before: wXRS at the XRS price, xUSDC as dollars. */
   function networkWorth(id, raw, decimals) {
     const value = amountOf(raw);
@@ -1703,7 +1763,7 @@ export function createTokenViews(React, tools = {}) {
     return answer;
   }
   /** The price: in the pool's own terms with the pool's size beside it, then in money when it may be shown; or the reason there is none. */
-  function priceBlock({answer, who, id, money}) {
+  function priceBlock({answer, who, id, money, day = null}) {
     if (!answer.pool || !answer.price) {
       const reason = Object.hasOwn(NO_PRICE_TEXT, answer.none) ? answer.none : 'not-found';
       return h('span', {className: 'no-price', ...(reason === 'not-found' && answer.complete !== true ? {title: SOME_POOLS_CHECKED} : {})}, NO_PRICE_TEXT[reason]);
@@ -1712,23 +1772,44 @@ export function createTokenViews(React, tools = {}) {
     const ratio = poolRatioText(n, d);
     const poolId = answer.pool.id;
     const value = answer.via ? attempt(() => money?.fromRatio?.(n, d, {via: answer.via, minSignificant: 2})) : null;
-    return h('span', {className: 'market-stack market-price'},
-      h('span', {className: 'market-price-line'}, translated('1 {token} = {amount}', {token: chain(who.symbol || who.name || middleId(id)),
-        amount: h('span', {translate: 'no', className: 'market-amount'}, ratio === null ? '—' : localText(ratio), unit(quoteUnit))})),
-      h('span', {className: 'market-quiet-inline'}, term('pool-price', `In the pool: ${localText(downText(quoteSideRaw, QUOTE_DECIMALS[quote]) ?? '—')} ${quoteUnit}`)),
-      value ? fiat({via: answer.via, ratio: {n, d}, prefix: 'About ', minSignificant: 2, className: 'market-price-money'}) : null,
-      value ? h('span', {className: 'market-quiet-inline market-price-source'}, quote === USDC_TOKEN
+    const line = h('span', {className: 'market-price-line'}, translated('1 {token} = {amount}', {token: chain(who.symbol || who.name || middleId(id)),
+      amount: h('span', {translate: 'no', className: 'market-amount'}, ratio === null ? '—' : localText(ratio), unit(quoteUnit))}));
+    const rest = [
+      h('span', {key: 'held', className: 'market-quiet-inline'}, term('pool-price', `In the pool: ${localText(downText(quoteSideRaw, QUOTE_DECIMALS[quote]) ?? '—')} ${quoteUnit}`)),
+      value ? h(React.Fragment ?? 'span', {key: 'money'}, fiat({via: answer.via, ratio: {n, d}, prefix: 'About ', minSignificant: 2, className: 'market-price-money'})) : null,
+      value ? h('span', {key: 'source', className: 'market-quiet-inline market-price-source'}, quote === USDC_TOKEN
         ? translated('Estimated from the pool {pool}.', {pool: contractLink(poolId)})
-        : translated('Estimated from the pool {pool} and the XRS / xUSDC pool.', {pool: contractLink(poolId)})) : null);
+        : translated('Estimated from the pool {pool} and the XRS / xUSDC pool.', {pool: contractLink(poolId)})) : null,
+    ].filter(Boolean);
+    // The pool's last 24 hours come right under the price, in the pool's own terms. The pool they describe is always named
+    // in the same block: by the money's source line, or else by "From the pool {pool}." after them.
+    if (day && PoolDay && day.poolId === poolId) return h('span', {className: 'market-stack market-price'}, line,
+      h(PoolDay, {key: 'day:' + poolId, ...day, named: Boolean(value),
+        from: h('span', {className: 'market-quiet-inline market-price-source'}, translated('From the pool {pool}.', {pool: contractLink(poolId)}))}, ...rest));
+    return h('span', {className: 'market-stack market-price'}, line, ...rest);
   }
 
-  /** The launch: who started it, how far it got, and what its maker wrote, as plain text. */
-  function launchSection({launch, who, decimals, units}) {
+  /**
+   * The launch: who started it, how far it got, and what its maker wrote, as plain text. On the launch contract's own
+   * page (`selfContract`) the line naming the contract is left out, `tokenLine` adds a first line naming the token it
+   * made (linked; by its shortened ID when the token could not be read), and `updated` (when the figures are a copy
+   * the site kept: the time the node was read for them) adds a quiet "Last updated …" under the lines. Without `who`,
+   * the token's own row (`token`, or none) decides what may be shown of it.
+   */
+  function launchSection({launch, who = null, decimals = null, units = null, token = null}, {selfContract = false, tokenLine = false, updated = null} = {}) {
+    const tokenId = launch.tokenId;
+    const known = plain(token) && token.token_id === tokenId ? token : null;
+    who ??= known ? identity(known, {description: launch.description ?? null}) : {hidden: false, describedMarkWords: false, symbol: '', name: ''};
+    const shown = known && !who.hidden ? who.symbol || who.name : '';
+    units ??= shown || middleId(tokenId ?? '');
     const description = !who.hidden && typeof launch.description === 'string' ? clean(launch.description, DESCRIPTION_MAX) : '';
     const xrs = raw => launch[raw] === null || launch[raw] === undefined ? '—' : localText(downText(launch[raw], 9) ?? '—');
+    const tokenName = tokenId ? link(tokenPath(tokenId), chain(shown || middleId(tokenId)),
+      {className: 'market-sentence-link', title: tokenId, 'aria-label': shown ? shown + ' ' + tokenId : tokenId}) : null;
     const lines = [
+      tokenLine && tokenName ? h('li', {key: 'token'}, translated('Token: {token}', {token: tokenName})) : null,
       launch.creator ? h('li', {key: 'starter'}, translated('Started by wallet {wallet}', {wallet: h('span', {className: 'market-owner'}, walletLink(launch.creator), nameTag(launch.creator))})) : null,
-      h('li', {key: 'contract'}, translated('Launch contract: {contract}', {contract: contractLink(launch.contractId)})),
+      selfContract ? null : h('li', {key: 'contract'}, translated('Launch contract: {contract}', {contract: contractLink(launch.contractId)})),
       launch.raised !== null ? h('li', {key: 'raised'}, `Raised so far: ${xrs('raised')} XRS`) : null,
       launch.goal !== null ? h('li', {key: 'goal'}, `Goal before it moves to a pool: ${xrs('goal')} XRS`, hint('launch-goal')) : null,
       launch.left !== null && decimals !== null ? h('li', {key: 'left'}, translated('Left for sale: {amount}', {amount: amount(launch.left, decimals, units)})) : null,
@@ -1737,9 +1818,11 @@ export function createTokenViews(React, tools = {}) {
         {pool: contractLink(launch.poolId, {state: {from: 'tokens'}})}))
         : launch.finished === false ? h('li', {key: 'open'}, 'The launch is still open.') : null,
     ].filter(Boolean);
+    const age = Number.isSafeInteger(updated) && updated > 0 ? attempt(() => relativeAge(updated, clock()), null) : null;
     return h('section', {className: 'market-card market-launch', 'aria-labelledby': 'market-launch-title'},
       h('h2', {className: 'market-card-title', id: 'market-launch-title'}, term('launchpad', 'Launch')),
       h('ul', {className: 'market-lines'}, ...lines),
+      age && age !== '—' ? quiet(`Last updated ${age}`, {className: 'market-updated'}) : null,
       description ? h('div', {className: 'market-wrote'},
         h('h3', {className: 'market-subtitle'}, 'What the maker wrote'),
         h('p', {className: 'market-description', translate: 'no', dir: 'auto'}, description),
@@ -1916,5 +1999,6 @@ export function createTokenViews(React, tools = {}) {
   }
 
   return Object.freeze({TokensView, TokenView,
-    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, sideNames, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId})});
+    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, sideNames, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId,
+      launchSection, moveAmount, walletLink, contractLink})});
 }

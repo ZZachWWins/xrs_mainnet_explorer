@@ -2911,3 +2911,142 @@ test('the token page hands the watchlist a price only from a pool read live now,
   const none = await handed({api: fakeApi({extra: [GOOD]}), history: fakeHistory({answers: {tokenRecord: goodRecord([])}})}, 'good_tok');
   assert.deepEqual(none.price, {cleared: true});
 });
+
+// ---- Activity, and the last 24 hours beside the price ------------------------------------------
+
+const MOVED_SIG = '4'.repeat(40) + 'm'.repeat(48);
+const activityRecord = (activity, extra = {}) => mvmntRecord({activity: {sends_confirmed: 7, receivers_confirmed: 3, mint_sum_raw: String(E18), burn_sum_raw: '0',
+  last_confirmed_slot: 1615880, last_confirmed_time_ms: Date.UTC(2026, 10, 29, 9), last_confirmed_signature: MOVED_SIG, ...activity}, ...extra});
+const cardOrder = tree => all(all(tree, cls('market-cards'))[0], node => node.type === 'section' && cls('market-card')(node))
+  .map(node => node.props.className.split(' ').find(name => ['market-summary', 'market-details', 'market-launch', 'market-activity'].includes(name)));
+
+test('with the archive\'s launch-day fields a token gets an Activity card: the caveat first, then its lifetime counts and when it last moved', async () => {
+  const history = fakeHistory({fourth: true, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}});
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history});
+  const card = all(tree, cls('market-activity'))[0];
+  assert.ok(card, 'the Activity card is drawn');
+  // Reading order: summary, facts, launch, activity; three cards stand on the left.
+  assert.deepEqual(cardOrder(tree), ['market-summary', 'market-details', 'market-launch', 'market-activity']);
+  assert.ok(all(tree, cls('market-cards'))[0].props.className.split(' ').includes('is-rows-3'));
+  assert.equal(all(tree, cls('market-column')).length, 0);
+  assert.equal(words(all(card, node => node.type === 'h2')[0]), 'Activity');
+  assert.equal(words(all(card, node => node.type === 'p')[0]), 'Trades in pools and launches are not counted.');
+  assert.equal(words(all(card, cls('market-quiet-line'))[0]), 'Counted up to block 212,990.');
+  const rows = all(card, cls('market-fact')).map(words);
+  assert.equal(rows[0], 'Lifetime receiving wallets3');
+  assert.equal(rows[1], 'Lifetime sends7');
+  assert.equal(rows[2], 'Lifetime issued1,000,000,000 MVMNT');
+  // Burned is 0 and the token was made by a launch: left out.
+  assert.ok(!rows.some(row => row.startsWith('Lifetime burned')));
+  assert.match(rows[3], /^Last movedBlock 1,615,880Nov 29, 2026/);
+  assert.ok(links(card).some(item => item.to === '/tx/' + MOVED_SIG && item.text === 'Block 1,615,880'));
+  assert.deepEqual(terms(card).filter(Boolean), ['receiving-wallets', 'lifetime-sends', 'lifetime-issued', 'last-moved']);
+  assert.doesNotMatch(words(tree), /Last movement/);
+  // "Lifetime issued" moved out of the facts.
+  assert.ok(!all(all(tree, cls('market-details'))[0], node => node.type === 'dt').map(words).includes('Lifetime issued'));
+  unmount();
+});
+
+test('"Lifetime burned" is shown only when issues less burns are the supply exactly', async () => {
+  for (const [activity, shown] of [
+    [{mint_sum_raw: '1200', burn_sum_raw: '200'}, 'Lifetime burned200 GOOD'],
+    [{mint_sum_raw: '1201', burn_sum_raw: '200'}, null],
+    [{mint_sum_raw: '1000', burn_sum_raw: '0'}, 'Lifetime burned0 GOOD']]) {
+    const record = envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(GOOD), activity: {sends_confirmed: 1, receivers_confirmed: 1, ...activity}}});
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}), history: fakeHistory({fourth: true, answers: {tokenRecord: record}})});
+    const fact = all(all(tree, cls('market-activity'))[0], cls('market-fact')).map(words).find(item => item.startsWith('Lifetime burned'));
+    assert.equal(fact, shown ?? undefined, JSON.stringify(activity));
+    // One card on the left besides the summary.
+    assert.ok(all(tree, cls('market-cards'))[0].props.className.includes('is-rows-2'));
+    unmount();
+  }
+});
+
+test('a record with no moves counted gives zeros; a kept copy keeps its counts and block but says nothing set against the supply now', async () => {
+  let made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}),
+    history: fakeHistory({fourth: true, answers: {tokenRecord: envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(GOOD), activity: null}})}})});
+  assert.deepEqual(all(all(made.tree, cls('market-activity'))[0], cls('market-fact')).map(words), ['Lifetime receiving wallets0', 'Lifetime sends0']);
+  made.unmount();
+  const kept = activityRecord({});
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({fourth: true, answers: {tokenRecord: {...kept, coverage: {...kept.coverage, stale: true}}}})});
+  const card = all(made.tree, cls('market-activity'))[0];
+  assert.match(words(card), /Counted up to block 212,990\./);
+  assert.deepEqual(all(card, cls('market-fact')).map(words), ['Lifetime receiving wallets3', 'Lifetime sends7']);
+  made.unmount();
+});
+
+test('wXRS gets its Activity card too; without the launch-day fields, or on Testnet, the page is as before', async () => {
+  const wxrs = envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(NETWORK[1]), activity: {sends_confirmed: 40, receivers_confirmed: 9, mint_sum_raw: '2466055199338', burn_sum_raw: '0'}}});
+  let made = await settle('token', {params: {id: 'xrs_native'}, history: fakeHistory({fourth: true, answers: {tokenRecord: wxrs}})});
+  assert.match(words(all(made.tree, cls('market-activity'))[0]), /Lifetime sends40/);
+  made.unmount();
+  for (const fourth of [false, undefined]) {
+    made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({fourth, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}})});
+    assert.equal(all(made.tree, cls('market-activity')).length, 0);
+    assert.ok(all(made.tree, node => node.type === 'dt').map(words).includes('Lifetime issued'), 'Lifetime issued stays in the facts');
+    assert.match(words(made.tree), /Issues, sends and burns of MVMNT\. Trades inside pools and buys during a launch are not listed here\./);
+    assert.ok(all(made.tree, cls('market-cards'))[0].props.className.includes('is-rows-2'));
+    made.unmount();
+  }
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({network: 'testnet'}), network: 'testnet', history: fakeHistory({fourth: true, answers: {tokenRecord: activityRecord({})}})});
+  assert.equal(all(made.tree, cls('market-activity')).length, 0);
+  made.unmount();
+});
+
+test('the Movements lede names the pool that lists the token\'s trades, or says trades in pools and launches are not listed', async () => {
+  const history = fakeHistory({fourth: true, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}});
+  let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history});
+  const lede = all(all(made.tree, cls('market-moves'))[0], cls('market-section-lede'))[0];
+  assert.equal(words(lede), 'Issues, sends and burns of MVMNT. Its trades are listed on the page of the pool lp_mvmnt_764612_xrs_pool.');
+  assert.ok(links(lede).some(item => item.to === '/contract/lp_mvmnt_764612_xrs_pool'));
+  made.unmount();
+  made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}),
+    history: fakeHistory({fourth: true, answers: {tokenRecord: goodRecord([]), tokenMoves: envelope({data: MOVES})}})});
+  assert.match(words(made.tree), /Issues, sends and burns of GOOD\. Trades in pools and launches are not listed here\./);
+  made.unmount();
+});
+
+test('the last 24 hours come right under the price from the pool that prices it, and the pool is named when no money line names it', async () => {
+  const given = [];
+  let h0 = null;
+  const PoolDay = props => { given.push(props); return [h0('span', {key: 'c', className: 'day-line'}, 'Up 18% in the pool in the last 24 hours'), ...[].concat(props.children ?? []), props.named ? null : props.from]; };
+  const run = async (price, fourth = true, PoolChart = () => null) => {
+    given.length = 0;
+    const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), price, PoolChart, tools: {PoolDay},
+      history: fakeHistory({fourth, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}})});
+    h0 = made.React.createElement;
+    made.render(); await flush(); made.render(); await flush(); made.render(); await flush();
+    return {...made, tree: made.render()};
+  };
+  let made = await run(true);
+  assert.equal(given.at(-1).poolId, 'lp_mvmnt_764612_xrs_pool');
+  assert.equal(given.at(-1).base, 'a');
+  assert.equal(given.at(-1).live.reserve_a, MVMNT_POOL.reserve_a);
+  let price = words(all(made.tree, cls('market-price'))[0]);
+  assert.match(price, /^1 MVMNT = 0\.0006424 wXRSUp 18% in the pool in the last 24 hoursIn the pool: 321,212\.1 wXRSAbout \$.*Estimated from the pool lp_mvmnt_764612_xrs_pool and the XRS \/ xUSDC pool\.$/);
+  assert.doesNotMatch(price, /From the pool/);
+  made.unmount();
+  // No money: the pool is named by "From the pool {pool}." after the lines.
+  made = await run(false);
+  price = words(all(made.tree, cls('market-price'))[0]);
+  assert.match(price, /In the pool: 321,212\.1 wXRSFrom the pool lp_mvmnt_764612_xrs_pool\.$/);
+  made.unmount();
+  // Without the launch-day fields, or without the chart, no lines are asked for.
+  for (const [fourth, chart] of [[false, () => null], [true, null]]) {
+    made = await run(true, fourth, chart);
+    assert.equal(given.length, 0);
+    assert.doesNotMatch(words(made.tree), /in the last 24 hours/);
+    made.unmount();
+  }
+});
+
+test('the token cards keep reading order on a phone, and stand two columns wide from a tablet up', () => {
+  const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const [desktop, phone] = css.split('@media(max-width:767px)');
+  assert.match(desktop, /\.market-cards\.is-rows-2\{grid-template-rows:auto 1fr\}/);
+  assert.match(desktop, /\.market-cards\.is-rows-3\{grid-template-rows:auto auto 1fr\}/);
+  assert.match(desktop, /\.market-cards\.is-rows-3>\.market-details\{grid-column:2;grid-row:1\/span 3\}/);
+  assert.match(phone, /\.market-cards\.is-rows-2,\.market-cards\.is-rows-3\{grid-template-rows:none\}/);
+  assert.match(phone, /grid-column:auto;grid-row:auto/);
+  assert.doesNotMatch(css, /market-column/);
+});

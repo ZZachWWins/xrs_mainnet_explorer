@@ -79,6 +79,14 @@
 .market-cards.is-single{grid-template-columns:minmax(0,1fr)}
 .market-cards.is-single .market-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:48px}
 .market-cards.is-single .market-fact:nth-child(2){padding-top:0;border-top:0}
+/* A token with a launch or an activity card: those stand under the summary on the left, in reading order, and the
+   facts stand on the right beside all of them. The last left row takes what is left of the facts' height, so no gap
+   opens between the cards on the left. */
+.market-cards.is-rows-2{grid-template-rows:auto 1fr}
+.market-cards.is-rows-3{grid-template-rows:auto auto 1fr}
+.market-cards.is-rows-2>.market-card,.market-cards.is-rows-3>.market-card{grid-column:1}
+.market-cards.is-rows-2>.market-details{grid-column:2;grid-row:1/span 2}
+.market-cards.is-rows-3>.market-details{grid-column:2;grid-row:1/span 3}
 .market-card{box-sizing:border-box;min-width:0;padding:24px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .history-view .market-label{margin:0 0 8px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none}
 .market-figure{margin:0;color:var(--x-text);font:700 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
@@ -186,7 +194,17 @@
 .market-price .market-quiet-inline{font-size:14px}
 .market-price-money{color:var(--x-text)}
 .no-price{color:var(--x-text-body);font-weight:500}
-.market-column{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0}
+/* Activity: the counts over the token's whole life, under the plain line on what they leave out. */
+.market-activity-note{margin:0;color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif}
+.market-activity .market-counted{margin:2px 0 14px}
+/* The last 24 hours beside a price: the change in plain text, the count quiet under it. */
+.market-day-change{color:var(--x-text);font-weight:500}
+.market-updated{margin-top:14px}
+/* Trades: when, what, what went in and out, the price after and the wallet that signed. The head cell is the phone
+   card's first line only. */
+.market-trades td{white-space:normal}
+.market-trades .market-trade-head{display:none}
+.market-pool-block .market-quiet-line+.market-quiet-line{margin-top:4px}
 .history-view .market-card-title{margin:0 0 10px;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
 .market-lines{margin:0;padding:0;list-style:none}
 .market-lines li{padding:12px 0;border-top:1px solid var(--x-border-soft);color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
@@ -236,7 +254,14 @@
   .market-cards.is-single .market-facts{display:block}
   .market-cards.is-single .market-fact:nth-child(2){padding-top:14px;border-top:1px solid var(--x-border-soft)}
   .market-summary-text{font-size:16px}
-  .market-column{gap:16px}
+  /* One column in reading order: the summary, the facts (the Xeris list first), the launch, the activity. */
+  .market-cards.is-rows-2,.market-cards.is-rows-3{grid-template-rows:none}
+  .market-cards.is-rows-2>.market-card,.market-cards.is-rows-3>.market-card,
+  .market-cards.is-rows-2>.market-details,.market-cards.is-rows-3>.market-details{grid-column:auto;grid-row:auto}
+  /* A trade is a card of five lines: what and when, then what went in and out, the price after and the wallet. */
+  .market-trades tr{grid-template-columns:minmax(0,1fr)}
+  #root .market-trades td.market-trade-head{display:block;color:var(--x-text);font:600 15px/1.45 Inter,system-ui,sans-serif}
+  #root .market-trades td.market-trade-when,#root .market-trades td.market-trade-what{display:none}
   .market-id-row{justify-content:flex-start}
   .history-view a.market-pager-link{width:100%}
 }
