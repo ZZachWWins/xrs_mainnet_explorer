@@ -131,7 +131,7 @@ const HISTORY = {range: 'all', fromMs: START, toMs: NOW, recordingSinceMs: null,
   sample(Date.UTC(2026, 10, 28, 19, 30, 56), 2466055199338, 35101886, 'liquidity_added', 156168),
   {...sample(Date.UTC(2026, 10, 30, 6), 2466055199338, 35101886, null, 192000), kind: 'heartbeat', source: 'recorded', signature: null, blockHash: 'a'.repeat(64)}]};
 
-function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null} = {}) {
+function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null, history} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const loads = [];
   const imports = importModule ?? (async path => {
@@ -142,7 +142,7 @@ function page(view, {api = fakeApi(), params = {}, location = null, price = true
   const kit = fakeKit(h, {price});
   if (wording) kit.t = value => wording[value] ?? value;
   const Route = createMarketViews(harness.React, {Link: 'Link', api, kit, network, useParams: () => params, useLocation: () => location,
-    useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified});
+    useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified, history});
   const element = h(Route, {view, Fallback: () => h('compiled', null, 'compiled view')});
   return {api, loads, element, render: () => harness.render(element), unmount: harness.unmount};
 }
@@ -594,4 +594,59 @@ test('a pool\'s token links are named by the symbol they show, never by the bare
   assert.deepEqual(tokens.map(node => [node.props.to, words(node), node.props['aria-label']]),
     [['/token/xrs_native', 'wXRS', undefined], ['/token/xeris_usdc', 'xUSDC', undefined]]);
   unmount();
+});
+
+// ---- Any pool's past prices, rebuilt by the archive (stage 3) --------------------------
+
+const archivePool = ({result, open = true}) => {
+  const asked = [], imported = [];
+  const history = {tokenRoutesAvailable: async () => open};
+  const importModule = async path => {
+    imported.push(path);
+    if (path === './charts.mjs') return chartsModule;
+    if (path === './price-history.mjs') return {createPriceHistory: options => ({load: async () => null,
+      pool: async (poolId, given) => { asked.push({poolId, given, client: options.historyClient === history}); return result; }})};
+    throw new Error('Unknown module ' + path);
+  };
+  return {history, importModule, asked, imported};
+};
+const replayed = (a, b, slot, timeMs) => ({...sample(timeMs, a, b, 'swap', slot), source: 'archive', feeBps: null});
+const READY = (() => {
+  const samples = [replayed(5000000000000, 9000000000000, 100, START), replayed(4000000000000, 11250000000000, 500, NOW - 3_600_000)];
+  return {status: 'ready', value: {range: 'all', fromMs: START, toMs: NOW - 3_600_000, recordingSinceMs: null, seededThroughMs: null, recordedIncluded: false, thinned: false, samples},
+    points: samples.map(item => ({x: item.timeMs, y: Number(item.numerator) / Number(item.denominator), sample: item})),
+    ending: {complete: false, throughSlot: 500, reason: 'stopped'}, start: {complete: true, fromSlot: 100},
+    priceOf: item => ({n: BigInt(item.numerator) * 10n ** 9n, d: BigInt(item.denominator) * 10n ** 9n})};
+})();
+
+test('a pool that is not the price pool: its prices over time from the archive in its own terms, ending where the replay stopped', async () => {
+  const made = archivePool({result: READY});
+  const {tree, unmount} = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.equal(made.asked.length >= 1, true);
+  assert.deepEqual({pool: made.asked[0].poolId, base: made.asked[0].given.base, decimals: made.asked[0].given.decimals, live: made.asked[0].given.live, created: made.asked[0].given.createdSlot, client: made.asked[0].client},
+    {pool: 'pool_fake_xrs', base: 'a', decimals: {a: 9, b: 9}, live: {reserve_a: '5000000000000', reserve_b: '9000000000000'}, created: 90, client: true});
+  const text = words(tree);
+  assert.match(text, /Price over timeRebuilt from every confirmed trade in this pool\./);
+  assert.match(text, /Prices up to block 500\./);
+  assert.doesNotMatch(text, /Pool history/, 'the events are in the chart\'s own table view');
+  unmount();
+});
+
+test('a pool the archive cannot rebuild says so; with no token routes nothing is fetched, not even the chart\'s code', async () => {
+  let made = archivePool({result: {status: 'not-replayable'}});
+  let shown = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  assert.match(words(shown.tree), /Past prices for this pool are not available\./);
+  shown.unmount();
+  for (const [result, open] of [[null, true], [READY, false]]) {
+    made = archivePool({result, open});
+    shown = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+    assert.doesNotMatch(words(shown.tree), /Price over time|Past prices|Prices up to/);
+    if (!open) assert.deepEqual(made.imported, []);
+    shown.unmount();
+  }
+  // Testnet has no archive: nothing is asked.
+  made = archivePool({result: READY});
+  shown = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule, network: 'testnet'});
+  assert.deepEqual(made.asked, []);
+  shown.unmount();
 });
