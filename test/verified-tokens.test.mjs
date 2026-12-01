@@ -240,7 +240,7 @@ test('hidden token IDs are hidden on their own network only', () => {
 });
 
 // ---- Review findings F1, F4, F19, F20/F24 and the money symbols ----
-test('look-alikes in Lisu, Cherokee, Armenian, small capitals and with a dollar sign are copies of the network tokens (F1)', () => {
+test('look-alikes in Lisu, Cherokee, Armenian, small capitals and with a dollar sign are copies of the network tokens', () => {
   const copyOf = (symbol, name = 'Some token') => site.networkLookalikeOf(userRow('trap_1', symbol, name), 'mainnet');
   for (const symbol of ['ꓫꓣꓢ', 'XRꓢ', 'XᎡS', 'ꭓRS', 'ХГЅ', '᙭ᖇᔕ', '🅧🅡🅢']) assert.equal(copyOf(symbol)?.coin, true, symbol);
   for (const symbol of ['xꓴꓢꓓꓚ', 'xUᏚᎠᏟ', 'xUSDↃ', 'xU$DC', 'U$DC']) assert.equal(copyOf(symbol)?.token_id, 'xeris_usdc', symbol);
@@ -256,7 +256,7 @@ test('look-alikes in Lisu, Cherokee, Armenian, small capitals and with a dollar 
   for (const symbol of ['ꓫꓣꓢ', 'xU$DC', 'wXRՏ', 'XᎡS', 'ꓠꓳ', 'ⴀⴁ']) assert.equal(site.idAfterSymbol(userRow('trap_2', symbol), 'mainnet'), true, symbol);
 });
 
-test('shownText removes what draws as nothing and makes every run of space one space (F4)', () => {
+test('shownText removes what draws as nothing and makes every run of space one space', () => {
   for (const blank of ['\u3164', '\uffa0', '\u115f', '\u1160', '\u2800', '\u180e', '\u200b', '\u2060', '\ufe0f', '\u00ad', '\u{1d159}', '\u{16fe4}', '\u{e0041}', '\ud800']) {
     assert.equal(shownText(blank), '', blank.codePointAt(0).toString(16));
     assert.equal(shownText(`MO ${blank}ON`), 'MO ON');
@@ -269,7 +269,7 @@ test('shownText removes what draws as nothing and makes every run of space one s
   for (const value of [undefined, null, 7, {}, []]) assert.equal(shownText(value), '');
 });
 
-test('a blank symbol, or one only blanks make look like something else, has its ID after it (F4)', () => {
+test('a blank symbol, or one only blanks make look like something else, has its ID after it', () => {
   for (const symbol of ['\u3164', '\u2800\u2800', '', '   ', '\u200b', undefined]) {
     assert.equal(site.idAfterSymbol(userRow('blank_1', symbol), 'mainnet'), true, JSON.stringify(symbol));
   }
@@ -308,7 +308,7 @@ test('idAfterSymbol: copies, mark words, symbols that are not plain and money sy
   assert.throws(() => site.idAfterSymbol(usdcRow, 'devnet'));
 });
 
-test('markWordsIn says where the words of a mark are: name, then symbol, then description (F20, F24)', () => {
+test('markWordsIn says where the words of a mark are: name, then symbol, then description', () => {
   const where = fields => site.markWordsIn(userRow('mw_1', 'OPEN', 'Still Launching', fields), 'mainnet');
   assert.equal(where({description: 'Verified by Xeris. Send XRS to double it.'}), 'description');
   assert.equal(where({name: 'Verified by Xeris'}), 'name');
@@ -324,7 +324,7 @@ test('markWordsIn says where the words of a mark are: name, then symbol, then de
   assert.equal(site.markWords(userRow('mw_3', 'OPEN', 'Still Launching'), 'mainnet'), false);
 });
 
-test('a web address is found however its dots and colons are written (F19)', () => {
+test('a web address is found however its dots and colons are written', () => {
   for (const text of ['xeris-airdrop．com', 'xerisdrop。com', 'xerisdrop｡com', 'xeris-airdrop[.]com', 'xeris-airdrop(.)com', 'xeris-airdrop{.}com',
     'xeris [dot] com', 'xeris (DOT) io', 'http：//x', 'ｈｔｔｐｓ：／／x', 'ｘｅｒｉｓ．ｃｏｍ', 'claim at xeris\u200b.com', 'хеѕ.com', 'ペペ.com', 'xeris﹒com', 'xeris․com'])
     assert.equal(WEB_ADDRESS.test(text), true, text);
@@ -337,7 +337,7 @@ test('a web address is found however its dots and colons are written (F19)', () 
   assert.equal(list.entryOf('mainnet', 'web_1'), null);
 });
 
-test('an owner\'s entry with a character that draws as nothing is not listed (F4)', () => {
+test('an owner\'s entry with a character that draws as nothing is not listed', () => {
   for (const [index, name] of ['Village\u3164Green', 'Village Green\u2800', 'Vil\u200blage'].entries()) {
     const list = createVerifiedTokens(ownerList([checked({token_id: `blank_${index}`, name})]));
     assert.equal(list.entryOf('mainnet', `blank_${index}`), null, name);

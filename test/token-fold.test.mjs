@@ -62,7 +62,7 @@ test('the build\'s fold gives every out of the shared vectors, and the archive\'
   });
 });
 
-// ---- Look-alikes in other scripts (review finding F1) and characters that draw as nothing (F4) ----
+// ---- Look-alikes in other scripts, and characters that draw as nothing ----
 test('the review\'s look-alikes in Lisu, Cherokee, Armenian, small capitals and Latin chi fold to the reserved words', () => {
   for (const text of ['ꓫꓣꓢ', 'XRꓢ', 'XᎡS', 'ꭓRS', 'ХГЅ', 'XRՏ', '᙭ᖇᔕ', '🅧🅡🅢', '🇽🇷🇸']) assert.equal(fold(text), 'xrs', text);
   for (const text of ['xꓴꓢꓓꓚ', 'xUᏚᎠᏟ', 'xUSDↃ', '🆇🆄🆂🅳🅲']) assert.equal(fold(text), 'xusdc', text);

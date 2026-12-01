@@ -246,7 +246,7 @@ test('wallet page accepts a numeric balance, and asks for no value when the bala
     try {
       ui.render(); const tree = await ui.settled();
       assert.deepEqual(fiatRaws(tree), expected, String(balance));
-      // A wallet that stakes nothing and has proposed no blocks has no stake card: it would only say two zeros (F39).
+      // A wallet that stakes nothing and has proposed no blocks has no stake card: it would only say two zeros.
       assert.equal(withClass(tree, 'wallet-fact').length, 0); assert.doesNotMatch(text(tree), /Staked|Staking|Lifetime blocks proposed/);
       assert.deepEqual(nodes(tree, node => typeof node.props.className === 'string' && node.props.className.startsWith('grid ')).map(node => node.props.className), ['grid grid-cols-1 gap-8 mb-12']);
       // Without an exact balance the value line is empty; the price of 1 XRS does not depend on the balance.

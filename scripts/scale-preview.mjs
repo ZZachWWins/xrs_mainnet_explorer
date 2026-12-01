@@ -23,8 +23,7 @@
 //             the real archive (which has none), as the site sees it before the redeploy.
 // SCALE_ODD_IDS=off leaves the tokens whose IDs hold a space or another unusual printable
 // character out of the archive's answers. By default they are in them, marked odd_id, as the
-// real archive keeps them; the history Function refuses any answer holding one today, so a
-// search or a list page that reaches one is unavailable (reported to the lead).
+// real archive keeps them, and the pages show them written out with no link.
 // SCALE_LOG=<file> writes one line per stood-in read (node and archive) for counting.
 //
 // Run python3 build.py first: it serves dist/ like preview.mjs. Nothing here is published.
