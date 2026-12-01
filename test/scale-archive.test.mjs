@@ -226,6 +226,36 @@ test('a receivers tail page stops after looking at its bound of tokens and its c
   assert.deepEqual(walked, empty);
 });
 
+test("rows above the cursor's tip are hidden, by each order's own slot field, also when the cursor is followed at a later tip", () => {
+  const {archive, world} = stack();
+  const OLD = {slot: 150000, hash: 'd'.repeat(64)};
+  const walk = (path, field, pages = 3) => {
+    const rows = []; let body = archive.answer(path, envelope(OLD)).body;
+    for (let n = 0; ; n++) {
+      assert.ok(Array.isArray(body.data), path);
+      rows.push(...body.data);
+      if (!body.next || n + 1 >= pages) break;
+      // A cursor made at the older tip, followed after the archive has moved on.
+      body = archive.answer(path + (path.includes('?') ? '&' : '?') + 'cursor=' + body.next, envelope()).body;
+    }
+    assert.ok(rows.length > 0, path);
+    assert.ok(rows.every(row => row[field] <= OLD.slot), `${path}: ${rows.find(row => row[field] > OLD.slot)?.[field]}`);
+    return rows;
+  };
+  const newest = walk('/history/tokens/newest', 'created_slot');
+  assert.equal(newest[0].created_slot, 150000 - 150000 % 20, 'the newest token at that tip comes first');
+  walk(`/history/tokens/maker/${makerAddress(1)}`, 'created_slot');
+  const whale = walk(`/history/address/${WHALE}/tokens`, 'first_slot');
+  assert.ok(!whale.some(row => SPECIALS.some(f => f.id === row.token_id)), 'trouble tokens made after that tip are not listed');
+  // A token made at 200,0xx has no moves yet at block 150,000; one made before has them.
+  const big = archive.answer('/history/token/lp_zbig_aaaaaa/moves', envelope(OLD)).body;
+  assert.ok(SPECIALS.find(f => f.id === 'lp_zbig_aaaaaa').slot > 200000);
+  assert.deepEqual(big.data, []); assert.equal(big.next, null);
+  assert.ok(archive.answer(`/history/token/${world.tokenId(12)}/moves`, envelope(OLD)).body.data.length > 0);
+  // A pool's events, the same.
+  assert.deepEqual(archive.answer('/history/pool/lp_zbig_aaaaaa_xrs_pool/prices', envelope(OLD)).body.data, []);
+});
+
 test('SCALE_ARCHIVE=counting: coverage says how far the tables are counted and every token route is not ready yet', async () => {
   const {client, upstream, handle} = stack({state: 'counting'});
   assert.equal(await client.tokenRoutesAvailable(), true);
