@@ -564,3 +564,21 @@ test('the side priced as base swaps the decimals, and a swap that also grows the
     assert.equal(await loadPoolPriceHistory(archive(bent), POOL, {decimals: {a: 6, b: 6}, now: NOW}), null, side);
   }
 });
+
+test('a confirmed swap of nothing is a step with no change, drawn like any other; one that moves the reserves is refused', async () => {
+  // The archive writes a confirmed swap of 0 (with a minimum output of 0) with both reserves as they were.
+  const rows = events(['1000000', '500000'], [['swap', 'a', '1000', '499'], ['swap', 'b', '0', '0']]);
+  assert.equal(rows.at(-1).amount_in, '0');
+  assert.equal(rows.at(-1).reserve_b, rows.at(-2).reserve_b);
+  const read = await readPoolEvents(archive(rows), POOL);
+  assert.ok(read, 'the read stands');
+  assert.equal(read.events.length, 3);
+  const result = await loadPoolPriceHistory(archive(rows), POOL, {decimals: {a: 6, b: 6}, live: live(rows), now: NOW});
+  assert.equal(result.status, 'ready');
+  assert.equal(result.ending.reason, 'live');
+  // A swap of nothing that still moved a reserve does not follow, on either side.
+  for (const [key, value] of [['reserve_a', '1001001'], ['reserve_b', '499502']]) {
+    const bent = structuredClone(rows); bent.at(-1)[key] = value;
+    assert.equal(await readPoolEvents(archive(bent), POOL), null, key);
+  }
+});
