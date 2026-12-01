@@ -636,7 +636,8 @@ const dayOf = async (client, options = {}) => poolDay(await readPoolEvents(clien
 test('the last 24 hours: the trade count and the change in the pool, each only when every gate holds', async () => {
   const rows = events(['1000', '500'], [['swap', 'b', '95', '0']]);
   const good = await dayOf(dayArchive(rows));
-  assert.deepEqual(good.trades, {count: 412, more: false});
+  // The count says the block it is counted up to: the answer's own tip.
+  assert.deepEqual(good.trades, {count: 412, more: false, throughSlot: TIP});
   assert.deepEqual(good.change, {direction: 'up', percent: 19n, less: false, more: false});
   assert.ok(Object.isFrozen(good));
   // Each gate of the count, one at a time: nothing at all is said.
@@ -661,7 +662,7 @@ test('the last 24 hours: the trade count and the change in the pool, each only w
     ['a live reserve of 0', dayArchive(rows), {live: {...LIVE_UP, reserve_a: '0'}}],
   ]) {
     const day = await dayOf(client, options);
-    assert.deepEqual(day.trades, {count: 412, more: false}, name);
+    assert.deepEqual(day.trades, {count: 412, more: false, throughSlot: TIP}, name);
     assert.equal(day.change, null, name);
   }
   // A pool whose newest event is behind the live reserves still gets the change: it is measured against the node now.
@@ -670,9 +671,9 @@ test('the last 24 hours: the trade count and the change in the pool, each only w
   const other = await dayOf(dayArchive(rows), {base: 'b'});
   assert.deepEqual([other.change.direction, other.change.percent], ['down', 15n]);
   // Past the archive's cap; no trade and no change says only that there was no trade.
-  assert.deepEqual((await dayOf(dayArchive(rows, {recent: {swaps: 10_001}}))).trades, {count: 10_000, more: true});
+  assert.deepEqual((await dayOf(dayArchive(rows, {recent: {swaps: 10_001}}))).trades, {count: 10_000, more: true, throughSlot: TIP});
   const quiet = await dayOf(dayArchive(rows, {recent: {swaps: 0}}), {live: {...LIVE_UP, reserve_b: '500'}});
-  assert.deepEqual(quiet, {trades: {count: 0, more: false}, change: null});
+  assert.deepEqual(quiet, {trades: {count: 0, more: false, throughSlot: TIP}, change: null});
   // Trades with the price back where it was: "No change".
   assert.equal((await dayOf(dayArchive(rows), {live: {...LIVE_UP, reserve_b: '500'}})).change.direction, 'none');
   // Anything that is not a read is nothing.

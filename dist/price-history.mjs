@@ -374,8 +374,8 @@ export const DAY_TRADES_CAP = 10_000;
 /**
  * The pool's last 24 hours from a readPoolEvents() result (its first prices page): {trades, change}, each null
  * when it cannot be said. Pure.
- * - trades {count, more}: the archive's count of trades that went through in the 24 hours up to its tip
- *   (more: past DAY_TRADES_CAP, count is then the cap). Said only when the archive counted every call in the window
+ * - trades {count, more, throughSlot}: the archive's count of trades that went through in the 24 hours up to its tip
+ *   (more: past DAY_TRADES_CAP, count is then the cap; throughSlot: the block it is counted up to). Said only when the archive counted every call in the window
  *   (no outcome unknown), the answer is not a kept copy, it is as of the answer's own tip, and that tip's block time is
  *   within DAY_SKEW_MS of `now`. A pool that cannot be replayed still gets it: the count comes from kept calls.
  * - change: priceChange() from the reserves just before the window (recent.open) to the node's live reserves now
@@ -390,7 +390,8 @@ export function poolDay(read, {live = null, base = 'a', now = Date.now()} = {}) 
     if (!recent || typeof recent !== 'object' || !['a', 'b'].includes(base) || !Number.isSafeInteger(now)) return nothing;
     if (recent.unknown !== 0 || read.stale === true || !count(recent.through_slot) || recent.through_slot !== read.snapshotSlot ||
         !count(recent.through_ms) || Math.abs(now - recent.through_ms) > DAY_SKEW_MS || !count(recent.swaps)) return nothing;
-    const trades = Object.freeze(recent.swaps > DAY_TRADES_CAP ? {count: DAY_TRADES_CAP, more: true} : {count: recent.swaps, more: false});
+    const trades = Object.freeze({...(recent.swaps > DAY_TRADES_CAP ? {count: DAY_TRADES_CAP, more: true} : {count: recent.swaps, more: false}),
+      throughSlot: recent.through_slot});
     const open = recent.open, liveA = rawOf(live?.reserve_a ?? live?.reserveA), liveB = rawOf(live?.reserve_b ?? live?.reserveB);
     if (read.replay?.status !== 'running' || read.completeThroughSlot !== recent.through_slot || !open || live?.stale === true ||
         !liveA || !liveB) return Object.freeze({trades, change: null});
