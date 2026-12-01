@@ -134,7 +134,7 @@ const HISTORY = {range: 'all', fromMs: START, toMs: NOW, recordingSinceMs: null,
   sample(Date.UTC(2026, 10, 28, 19, 30, 56), 2466055199338, 35101886, 'liquidity_added', 156168),
   {...sample(Date.UTC(2026, 10, 30, 6), 2466055199338, 35101886, null, 192000), kind: 'heartbeat', source: 'recorded', signature: null, blockHash: 'a'.repeat(64)}]};
 
-function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null, history, ratios = false} = {}) {
+function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null, history, ratios = false, tools: more = {}} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const loads = [];
   const imports = importModule ?? (async path => {
@@ -145,7 +145,7 @@ function page(view, {api = fakeApi(), params = {}, location = null, price = true
   const kit = fakeKit(h, {price, ratios});
   if (wording) kit.t = value => wording[value] ?? value;
   const Route = createMarketViews(harness.React, {Link: 'Link', api, kit, network, useParams: () => params, useLocation: () => location,
-    useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified, history});
+    useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified, history, ...more});
   const element = h(Route, {view, Fallback: () => h('compiled', null, 'compiled view')});
   return {api, loads, element, render: () => harness.render(element), unmount: harness.unmount};
 }
@@ -965,6 +965,65 @@ test('trades still being counted say how far; a later page is a link of its own 
   assert.deepEqual(made.asked, [['pool_fake_xrs', 'OLD_1'], ['pool_fake_xrs', null]]);
   assert.equal(all(shown.tree, cls('market-trades-section')).length, 1);
   shown.unmount();
+});
+
+/** A stand-in document whose visibility the test sets, and timers the test fires by hand. */
+function pageClock() {
+  const timers = [], listeners = new Set();
+  const doc = {visibilityState: 'visible', addEventListener: (type, run) => { if (type === 'visibilitychange') listeners.add(run); },
+    removeEventListener: (type, run) => listeners.delete(run), getElementById: () => null};
+  return {timers, listeners, doc, tools: {document: doc, setTimer: (run, ms) => { const timer = {run, ms}; timers.push(timer); return timer; },
+    clearTimer: timer => { timer.cleared = true; }}};
+}
+
+test('trades still being counted are asked for again after a growing wait and drawn once ready; a closed page asks no more', async () => {
+  const clock = pageClock();
+  let ready = false;
+  const made = launchDay({prices: LIVE, trades: () => ready ? tradesPage() : {notReady: {through: 150000, tip: 206548}}});
+  const shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule, tools: clock.tools});
+  const turn = async () => { for (let round = 0; round < 4; round++) { shown.render(); await flush(); } return shown.render(); };
+  assert.equal(made.asked.length, 1);
+  assert.deepEqual(clock.timers.map(timer => timer.ms), [15_000]);
+  clock.timers.at(-1).run(); await turn();
+  assert.equal(made.asked.length, 2);
+  assert.deepEqual(clock.timers.map(timer => timer.ms), [15_000, 30_000]);
+  ready = true;
+  clock.timers.at(-1).run();
+  const tree = await turn();
+  assert.deepEqual(made.asked, [['pool_fake_xrs', null], ['pool_fake_xrs', null], ['pool_fake_xrs', null]]);
+  assert.equal(all(tree, cls('market-trades')).length, 1);
+  assert.doesNotMatch(words(tree), /still being counted/);
+  assert.equal(clock.timers.length, 2, 'a ready answer sets no timer');
+  shown.unmount();
+  // A page closed while it waits clears its timer.
+  const other = pageClock();
+  const waiting = launchDay({prices: LIVE, trades: {notReady: {through: 1, tip: 2}}});
+  const closed = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: waiting.history, importModule: waiting.importModule, tools: other.tools});
+  closed.unmount();
+  assert.equal(other.timers.length, 1);
+  assert.equal(other.timers[0].cleared, true);
+});
+
+test('trades still being counted are never asked for again while the page is hidden, only once it is shown', async () => {
+  const clock = pageClock();
+  clock.doc.visibilityState = 'hidden';
+  const made = launchDay({prices: LIVE, trades: {notReady: {through: 150000, tip: 206548}}});
+  const shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule, tools: clock.tools});
+  assert.equal(made.asked.length, 1);
+  assert.equal(clock.timers.length, 0);
+  assert.equal(clock.listeners.size, 1);
+  clock.doc.visibilityState = 'visible';
+  for (const run of [...clock.listeners]) run();
+  for (let round = 0; round < 4; round++) { shown.render(); await flush(); }
+  assert.equal(made.asked.length, 2);
+  // Hidden again when the timer is due: nothing is asked, it waits to be shown.
+  clock.doc.visibilityState = 'hidden';
+  clock.timers.at(-1).run();
+  for (let round = 0; round < 4; round++) { shown.render(); await flush(); }
+  assert.equal(made.asked.length, 2);
+  assert.equal(clock.listeners.size, 1);
+  shown.unmount();
+  assert.equal(clock.listeners.size, 0);
 });
 
 test('without the launch-day routes, and on Testnet, a pool\'s page is as before and asks for no trades', async () => {

@@ -11,7 +11,7 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {formatDateTime, relativeAge} from './chain-time.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
-import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, isAddress, templateParts, TOKEN_TEXT} from './token-views.mjs';
+import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, isAddress, templateParts, archiveRetryMs, TOKEN_TEXT} from './token-views.mjs';
 import {ratioText, changeText} from './token-value.mjs';
 import {tradeRows, tradeBase, tradesEnding} from './pool-trades.mjs';
 import {launchState} from './explorer-api.mjs';
@@ -27,8 +27,6 @@ const RANGES = Object.freeze([['7d', '7 days'], ['30d', '30 days'], ['90d', '90 
 const EVENTS = Object.freeze({pool_created: 'Pool created', liquidity_added: 'Liquidity added', swap: 'Trade', first_known: 'Earliest exact figures'});
 // A page of trades by its cursor (?trades=), as the archive's cursors are written.
 const TRADES_CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
-// How long Trades waits before it asks again while the archive is still counting them.
-const TRADES_RETRY_MS = 15_000;
 
 /** True when the node answered that it does not hold a record, as opposed to not answering (as the history pages tell them apart). */
 const notHeld = error => error?.retryable !== true && (['RECORD_UNAVAILABLE', 'RECORD_MISMATCH', 'INVALID_IDENTIFIER', 'NOT_FOUND'].includes(error?.code) || error?.status === 404);
@@ -822,19 +820,36 @@ export function createMarketViews(React, tools = {}) {
 
   // ---- A pool's history: its chart, how far it reaches, its last 24 hours and its trades --------------
 
+  // The page's document, for whether it is hidden, and the timer Trades asks again by (both given in tests).
+  const doc = tools.document ?? globalThis.document ?? null;
+  const hidden = () => attempt(() => doc?.visibilityState === 'hidden', false);
+  const setTimer = typeof tools.setTimer === 'function' ? tools.setTimer : (run, ms) => setTimeout(run, ms);
+  const clearTimer = typeof tools.clearTimer === 'function' ? tools.clearTimer : timer => clearTimeout(timer);
+
   /**
    * A pool's trades (history client poolTrades()): {status: 'off'|'loading'|'ready'|'waiting'|'absent', value, first}.
-   * 'waiting': the archive is still counting them; asked again after a while, with no button. A later page the archive
-   * refuses (a cursor from before a reorganisation) gives the first page instead, with `first` true.
+   * 'waiting': the archive is still counting them; asked again after archiveRetryMs(), a wait that grows with each such
+   * answer, with no button, and never while the page is hidden: a hidden page asks again once it is shown. `retry`
+   * false: a 'waiting' answer is not asked again. A later page the archive refuses (a cursor from before a
+   * reorganisation) gives the first page instead, with `first` true.
    */
-  function useTrades(poolId, cursor, enabled) {
+  function useTrades(poolId, cursor, enabled, {retry = true} = {}) {
     const on = Boolean(enabled && poolId && typeof tools.history?.poolTrades === 'function');
     const key = (poolId ?? '') + '|' + (cursor ?? '');
     const [state, setState] = React.useState({key: null, status: 'loading', value: null, first: false});
     const [turn, setTurn] = React.useState(0);
+    // How many answers in a row said these trades are still being counted.
+    const counting = React.useRef({key: null, answers: 0});
+    const again = React.useRef(retry);
+    again.current = retry;
     React.useEffect(() => {
       if (!on) return undefined;
-      let alive = true, timer = null;
+      let alive = true, timer = null, listening = false;
+      const next = () => { if (alive) setTurn(value => value + 1); };
+      const shown = () => { if (alive && !hidden()) { unlisten(); next(); } };
+      const unlisten = () => { if (listening) { listening = false; attempt(() => doc.removeEventListener('visibilitychange', shown)); } };
+      const listen = () => { if (!listening && doc && typeof doc.addEventListener === 'function') { listening = true; attempt(() => doc.addEventListener('visibilitychange', shown)); } };
+      const due = () => { timer = null; if (!alive) return; if (hidden()) listen(); else next(); };
       const ask = at => Promise.resolve().then(() => tools.history.poolTrades(poolId, at)).then(answer => answer, () => null);
       ask(cursor).then(answer => answer === null && cursor !== null ? ask(null).then(value => ({answer: value, first: true})) : {answer, first: false})
         .then(({answer, first}) => {
@@ -842,9 +857,13 @@ export function createMarketViews(React, tools = {}) {
           const good = answer !== null && typeof answer === 'object' && !Array.isArray(answer);
           const waiting = good && answer.notReady !== null && typeof answer.notReady === 'object';
           setState({key, status: waiting ? 'waiting' : good && Array.isArray(answer.data) ? 'ready' : 'absent', value: good ? answer : null, first});
-          if (waiting) { timer = setTimeout(() => { if (alive) setTurn(value => value + 1); }, TRADES_RETRY_MS); attempt(() => timer.unref?.()); }
+          const before = counting.current.key === key ? counting.current.answers : 0;
+          counting.current = {key, answers: waiting ? before + 1 : 0};
+          if (!waiting || !again.current) return;
+          if (hidden()) listen();
+          else { timer = setTimer(due, archiveRetryMs(before)); attempt(() => timer?.unref?.()); }
         });
-      return () => { alive = false; if (timer) clearTimeout(timer); };
+      return () => { alive = false; if (timer) clearTimer(timer); unlisten(); };
     }, [key, on, turn]);
     if (!on) return {status: 'off', value: null, first: false};
     return state.key === key ? state : {status: 'loading', value: null, first: false};
