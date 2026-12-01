@@ -421,7 +421,7 @@ export function createWalletsViews(React, tools = {}) {
     return h('span', {className: 'token-follow-supply'},
       h('span', {className: 'wallets-amount', translate: 'no', title: amount.kind === 'tokens' && amount.cut ? localText(amount.full) : undefined},
         amount.kind === 'tokens' ? localText(amount.number) : localText(amount.text)),
-      signed ? h('span', {className: 'token-follow-change'}, ...templateParts(TOKEN_CHANGE_TEMPLATE, say(TOKEN_CHANGE_TEMPLATE)).map((part, index) =>
+      signed ? h('span', {className: 'token-follow-change'}, ...templateParts(TOKEN_CHANGE_TEMPLATE, say('Total supply changed since your last visit: {amount}')).map((part, index) =>
         part.text !== undefined ? part.text : h('span', {key: 's' + index, translate: 'no', className: 'token-follow-delta'}, part.slot === 'amount' ? localText(signed) : ''))) : null);
   }
   function TokensFollowed({onEmpty}) {
