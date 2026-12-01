@@ -486,10 +486,15 @@ Deploy it before the Mainnet Launchpad opens: the same release proves launch
 pools' histories from the node's own reads (below), and a pool is proven from
 its creation only when its first quiet read comes before many trades.
 
-1. Back up as in step 1 above, then copy token_tables.py and cloud_archive.py
-   into /opt/xeris/history-index (no other file changes) and restart the unit.
+1. Back up as in step 1 above, then copy token_tables.py, cloud_archive.py and
+   history_index.py (it must accept an archive holding the earlier token
+   tables, token_tables.EARLIER_TOKEN_TABLES) into /opt/xeris/history-index (no
+   other file changes) and restart the unit.
 2. The open adds token_activity.last_confirmed_slot, launch.owner and the
-   indexes pool_call_swap and launch_pool. TOKENS_WIRE_VERSION 3 rebuilds the
+   indexes pool_call_swap, launch_pool, pool_replay_proven and
+   pool_replay_sweep. pool_event and pool_replay are made again, empty, in
+   their new shape (a launch pool's first row has no signature), and the
+   wire's state is removed with them. TOKENS_WIRE_VERSION 3 rebuilds the
    wire tables from block 1 (about ten refreshes on today's archive); the token
    routes that need them answer 503 not_ready meanwhile. TOKENS_MIRROR_VERSION
    2 builds a new mirror generation beside the served one, so lists keep

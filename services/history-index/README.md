@@ -216,7 +216,9 @@ read that matched each replayed pool, and the reads that disagreed).
 - **Window.** Every pool state read in a refresh (list page or contract read) is kept for a
   pool that wants one (a launch pool being bound or proven, one waiting at a gate, and any
   replayed pool without a match in its last 400 blocks and a call since), at most 64 a
-  refresh and 3 waiting a pool. Its window runs from the lower of the node's slot and the
+  refresh and 3 waiting a pool: a read whose window is open, or a clean one the replay has
+  not reached yet, waits; the oldest clean one, or one held by an outcome not known yet, makes
+  room for a new read unless a proof or check names it. Its window runs from the lower of the node's slot and the
   ledger end before the reads, less 2, to the higher of the next refresh's ledger end and the
   node's slot, plus 2. Without the node's slot, or with one behind the ledger, none is kept.
 - **Clean read.** Once the wire has passed its window, a read is `clean` when no call of
@@ -226,9 +228,13 @@ read that matched each replayed pool, and the reads that disagreed).
   hash of the window's last block, and a read whose block was replaced is judged again.
 - **Binding.** A pool `lp_<L>_xrs_pool` is proven only when the latest reads agree: `L` is a
   `Launchpad` contract, finished, naming this pool and the token `lp_<L>`; the pool's owner is
-  `__launchpad_pool__`, its tokens `lp_<L>` and wXRS, made at block G; no deploy was ever sent
-  to the pool or `L`, and no call to the pool went through below G (else `unprovable`,
-  `call_before_creation`). Every other launch pool stays `stopped`, `no_deploy`.
+  `__launchpad_pool__`, its tokens `lp_<L>` and wXRS, made at block G; no deploy to the pool or
+  `L` went through (a failed one changed nothing; one whose outcome is not known yet holds the
+  binding until it is), and no call to the pool went through below G (else `unprovable`,
+  `call_before_creation`). Every other launch pool stays `stopped`, `no_deploy`. A launch pool
+  is put up for binding by a call to it that went through (also one whose outcome turns
+  confirmed later) and by a read of it or of its finished launch; calls that failed put up
+  nothing.
 - **Walk back.** From the earliest clean read after the pool's start (its creation at the
   last call to `L` in block G before the pool's first call, or the gate or stop its history
   last broke at), the archive steps back over the pool's calls, keeping every state that
@@ -238,8 +244,10 @@ read that matched each replayed pool, and the reads that disagreed).
   agrees; otherwise the earliest point with a single state. That state replayed forward must
   land on the read. The first row is `pool_created` (no signature) only when the start
   itself is that single state and equals the launch's own figures (total supply, XRS
-  collected); otherwise `first_known` (no signature, no amounts) at the proven point. A
-  single start that differs from the launch's figures is counted (`h1_differs`).
+  collected); otherwise `first_known` (no signature, no amounts) at the proven point. A state
+  proven only after the walk's barrier (a gate, or a call it could not step back over) is
+  drawn at that barrier, never at the start below it. A single start that differs from the
+  launch's figures is counted (`h1_differs`).
 - **Check.** Nothing worked out this way is served until a swap with a fee of at least
   1,000,000 raw units is checked: by the launch's figures being one of the states that land on
   the read (when the walk reached the creation), or by a later clean read from another
@@ -250,11 +258,19 @@ read that matched each replayed pool, and the reads that disagreed).
 - **Gates.** An instruction that could change a launch pool without calling it: a call to
   `L` at or after G, a move to or from the pool or `L`, a move of `lp_<L>` or wXRS to or from
   `__launchpad_pool__` (wXRS holds every launch pool), and a call to a contract the archive
-  does not know in a transaction that moves `lp_<L>`. A failed one is nothing. The replay
+  does not know (no pool it replays, no listed pool, no launch or launch pool; a contract only
+  ever sent a pool method's call is not known) in a transaction that moves `lp_<L>`. A failed
+  one is nothing. In the walk back a gate is a barrier. The replay
   waits at the first other one (`waiting`, `waiting_for: "check"`) until a clean read after
   it, with no call of the pool since, equals the held state; a read that differs, or calls
   since, start a new proof from the gate, and the history proven before stays served (and
-  says it waits) until the new one is checked.
+  says it waits) until the new one is checked; then its events are deleted, 10,000 a refresh
+  until none are left. A clearing marks the pool's own gates after the replay's position; for
+  the moves of wXRS to or from the holder it keeps one cleared range on the pool's replay
+  (never a copy per pool), so each pool reads only those ahead of it. A reorganisation ends
+  that range at the kept blocks, and a proof worked out again drops it with the pool's own
+  cleared marks. Confirmations, self-tests and gate checks take up to 64 clean reads a refresh,
+  going round from a cursor, so reads a replay has not reached yet never hold up the others.
 - **Self-test.** Every clean read a replay has passed is compared with it (deployed pools
   too). A disagreement is only counted. A second disagreeing read from a later refresh that
   equals the first one replayed forward, with a checking swap between, is a confirmed
