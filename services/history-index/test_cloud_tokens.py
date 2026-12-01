@@ -1001,8 +1001,28 @@ class MirrorTests(unittest.TestCase):
         with history.atomic(self.index.db):
             tokens.queue_token(self.index.db, 'tok_a', read_at + 1, supply=True)
             tokens.queue_token(self.index.db, 'tok_a', read_at + 2, supply=True)
-            tokens.queue_token(self.index.db, 'tok_a', read_at + tokens.REREAD_SLOTS + 5)
         self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [('supply', 'tok_a')])
+
+    def test_a_send_after_the_hour_raises_a_waiting_supply_read_to_the_hourly_re_read(self):
+        self.refresh()
+        read_at = self.rows("SELECT read_at_slot FROM token_registry WHERE token_id='tok_a'")[0][0]
+        with history.atomic(self.index.db):
+            tokens.queue_token(self.index.db, 'tok_a', read_at + 1, supply=True)
+            tokens.queue_token(self.index.db, 'tok_a', read_at + tokens.REREAD_SLOTS)
+        self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [('supply', 'tok_a')])
+        with history.atomic(self.index.db):
+            tokens.queue_token(self.index.db, 'tok_a', read_at + tokens.REREAD_SLOTS + 5)
+        self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [('token', 'tok_a')])
+        # An issue after the hour is the hourly re-read too, and is never lowered again.
+        with history.atomic(self.index.db):
+            tokens.queue_token(self.index.db, 'tok_b', read_at + tokens.REREAD_SLOTS + 5, supply=True)
+            tokens.queue_token(self.index.db, 'tok_a', read_at + tokens.REREAD_SLOTS + 6, supply=True)
+        self.assertEqual(self.rows('SELECT kind,id FROM token_queue ORDER BY id'), [('token', 'tok_a'), ('token', 'tok_b')])
+
+    def test_the_queue_is_taken_in_order_through_its_index_without_a_sort(self):
+        plan = ' '.join(row[-1] for row in self.index.db.execute('EXPLAIN QUERY PLAN ' + tokens.QUEUE_ORDER, (12,)))
+        self.assertIn('token_queue_order', plan)
+        self.assertNotIn('TEMP B-TREE', plan)
 
     def test_supply_reads_take_only_the_exact_reads_the_others_leave(self):
         for n in range(30):
@@ -1567,6 +1587,19 @@ class OpeningTests(unittest.TestCase):
         history.Index(self.path, daily=True).close()
         self.assertIn('token_search', self.tables())
         self.assertIn(self.tables(), history.KNOWN_TABLES)
+
+    def test_an_archive_without_the_queue_order_index_gets_it_on_open(self):
+        history.Index(self.path, daily=True).close()
+        db = sqlite3.connect(self.path)
+        db.execute('DROP INDEX token_queue_order')
+        db.commit()
+        db.close()
+        index = history.Index(self.path, daily=True)
+        try:
+            names = {r[0] for r in index.db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+            self.assertIn('token_queue_order', names)
+        finally:
+            index.close()
 
     def test_an_archive_with_the_old_name_index_gets_the_newest_first_one_on_open(self):
         history.Index(self.path, daily=True).close()

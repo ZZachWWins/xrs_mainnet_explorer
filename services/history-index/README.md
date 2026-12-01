@@ -164,8 +164,11 @@ metadata keys, so neither can clear the other.
   read again when its copy is more than 1,200 blocks old; a confirmed issue or burn reads
   it again whenever its copy is older than that block, so lists show the new supply after
   the next refresh. These supply reads come last among the 12, after first reads, contract
-  reads and the hourly re-reads, and a token is queued once at a time, so a flood of issues
-  delays none of those and never takes the sweep's reads. The sweep takes any well-formed
+  reads and the hourly re-reads, and a token is queued once at a time (a supply read still
+  waiting when the token is named more than 1,200 blocks after its copy becomes its hourly
+  re-read), so a flood of issues delays none of those and never takes the sweep's reads.
+  `token_queue_order` lets each refresh take the first 12 in that order without reading
+  the whole queue. The sweep takes any well-formed
   cursor of up to 256 UTF-16 units without control characters, so an ID written with other
   characters never stops it; such rows are still kept only by the odd-ID rule.
 - `token_search`, an FTS5 trigram table over the folded ID, symbol and name, exists only

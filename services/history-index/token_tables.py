@@ -261,18 +261,28 @@ NAME_INDEX = ('CREATE INDEX IF NOT EXISTS token_registry_name_newest '
               'ON token_registry(generation,fold_name,created_slot DESC,token_id)')
 
 
+# read_node takes the queue in this order (supply reads last) by walking this index, without
+# reading and sorting the whole queue.
+QUEUE_INDEX = "CREATE INDEX IF NOT EXISTS token_queue_order ON token_queue(kind='supply')"
+QUEUE_ORDER = "SELECT kind,id FROM token_queue ORDER BY kind='supply',rowid LIMIT ?"
+
+
 def name_index(db):
     """Give an archive made before equal names came newest first the index they are read by.
 
     SCHEMA runs only while token tables are missing, so an archive that already has them
-    gets the index here, on its next open, and loses the one it replaces.
+    gets the index here, on its next open, and loses the one it replaces. The queue's order
+    index comes the same way.
     """
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='token_registry_name_newest'").fetchone():
+    have = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name IN "
+                                         "('token_registry_name_newest','token_queue_order')")}
+    if len(have) == 2:
         return
     db.execute('BEGIN IMMEDIATE')
     try:
         db.execute(NAME_INDEX)
         db.execute('DROP INDEX IF EXISTS token_registry_name')
+        db.execute(QUEUE_INDEX)
     except BaseException:
         db.rollback()
         raise
@@ -394,12 +404,14 @@ def queue_token(db, token_id, slot, supply=False):
     """
     read_at = mirrored_token(db, token_id)
     if read_at is not None:
-        if queued(db, token_id):
-            return
-        if supply and read_at < slot:
+        if slot - read_at > REREAD_SLOTS:
+            # The hourly re-read keeps its place ahead of the supply reads: a supply read
+            # already waiting for this token is raised to one.
+            db.execute("UPDATE token_queue SET kind='token' WHERE kind='supply' AND id=?", (token_id,))
+            if not queued(db, token_id):
+                queue(db, 'token', token_id, slot)
+        elif supply and read_at < slot and not queued(db, token_id):
             queue(db, 'supply', token_id, slot)
-        elif slot - read_at > REREAD_SLOTS:
-            queue(db, 'token', token_id, slot)
         return
     absent = db.execute('SELECT absent_at_slot FROM token_absent WHERE token_id=?', (token_id,)).fetchone()
     if absent is None or slot > absent[0]:
@@ -1035,8 +1047,7 @@ def read_node(index, fetch, clock=time.monotonic):
         return get(path)
 
     # Re-reads after an issue or a burn take only what the other exact reads leave.
-    for kind, ident in db.execute("SELECT kind,id FROM token_queue ORDER BY kind='supply',rowid LIMIT ?",
-                                  (EXACT_READS,)).fetchall():
+    for kind, ident in db.execute(QUEUE_ORDER, (EXACT_READS,)).fetchall():
         if not room() or share <= 0:
             break
         before = share
