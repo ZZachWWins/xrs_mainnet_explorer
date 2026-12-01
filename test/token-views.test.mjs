@@ -1868,3 +1868,20 @@ test('a Mainnet search whose answer holds only copies of a network token reads t
   assert.deepEqual(closed.api.calls.filter(call => call[0] === 'token'), [['token', 'usdc']]);
   closed.unmount();
 });
+
+// ---- What the token page claims from copies kept from an earlier visit ----------------------------
+
+test('pool reserves kept from an earlier visit are shown in the table, but never counted for "In pools", the top-10 line or the whole list', async () => {
+  const pool = goodPool('good_pool', 'xrs_native', '300', '5000000000000');
+  for (const kept of [false, true]) {
+    const api = fakeApi({extra: [GOOD], holders: goodHolders, pools: [pool]});
+    const page = api.page;
+    api.page = async (kind, options) => { const answer = await page(kind, options); return kind === 'pools' && kept ? {...answer, stale: true} : answer; };
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: goodRecord([pool])}})});
+    const table = all(tree, node => node.type === 'table' && cls('market-pool-table')(node))[0];
+    assert.match(words(table), /300 GOOD/, 'the table keeps showing the pool');
+    if (kept) assert.doesNotMatch(words(tree), /In pools:|Largest 10 wallets/);
+    else assert.match(words(tree), /In pools: 30% of the total supply\..*Largest 10 wallets: 64% of the total supply\. In pools: 30%\./);
+    unmount();
+  }
+});

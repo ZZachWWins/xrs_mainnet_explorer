@@ -1056,12 +1056,15 @@ export function createTokenViews(React, tools = {}) {
     const extraLive = liveRead.status === 'ready' && Array.isArray(liveRead.value) ? liveRead.value : [];
     const livePools = [...(ready?.pools || []), ...extraLive.filter(pool => !liveIds.has(pool.id))];
     const live = new Map(livePools.map(pool => [pool.id, pool]));
+    // The pools whose reserves were read now: a copy kept from an earlier visit (`stale`) still fills the table, but
+    // never counts as read live for "In pools", the top-10 line or the final "No price.".
+    const fresh = new Map(livePools.filter(pool => pool.stale !== true).map(pool => [pool.id, pool]));
     // The archive's list of pools is the whole list only when it says so (pools_complete), and then it is the table.
     const complete = data?.pools_complete === true;
     const shownPools = data ? [...mirrored.map(pool => live.get(pool.id) ?? {...pool, stale: true, mirrored: true}),
       ...(complete ? [] : livePools.filter(pool => !mirrored.some(other => other.id === pool.id)))] : livePools;
     // Every pool of the token, each with its live reserves: only then can the page say how much of it is in pools.
-    const allLive = complete && Number.isSafeInteger(data.pool_count) && data.pool_count === mirrored.length && mirrored.every(pool => live.has(pool.id));
+    const allLive = complete && Number.isSafeInteger(data.pool_count) && data.pool_count === mirrored.length && mirrored.every(pool => fresh.has(pool.id));
     const who = ready?.token ? identity(ready.token, {description: ready.launch?.description ?? null}) : null;
     const meta = useMeta([...(ready?.others ?? []), ...mirrored.flatMap(pool => [pool.token_a, pool.token_b]).filter(other => other !== id)]);
     // The browser tab: "Token · MVMNT · Xeris Mainnet Beta Explorer", joined parts, so no pattern holds the symbol. The
@@ -1087,11 +1090,11 @@ export function createTokenViews(React, tools = {}) {
     const reserves = livePools.map(pool => pool.token_a === id ? pool.reserve_a : pool.reserve_b);
     // The price, by the live reserves only; "No price." rather than "No price found." needs the whole list, each pool that
     // could price it read live.
-    const priceComplete = complete && mirrored.filter(pool => quotes(pool, id)).every(pool => live.has(pool.id));
+    const priceComplete = complete && mirrored.filter(pool => quotes(pool, id)).every(pool => fresh.has(pool.id));
     const priced = priceAnswer({token, who, id, decimals, pools: livePools, complete: priceComplete, ready, money});
     const holders = holdersRead[0].status === 'ready' && plain(holdersRead[0].value) ? holdersRead[0].value : null;
     const guard = holders ? holdersCheck(token.current_supply, (holders.rows || []).map(row => row?.balance ?? row?.amount), reserves) : 'unreadable';
-    const pooled = allLive ? mirrored.reduce((sum, pool) => sum + (amountOf(live.get(pool.id)[pool.token_a === id ? 'reserve_a' : 'reserve_b']) ?? 0n), 0n) : null;
+    const pooled = allLive ? mirrored.reduce((sum, pool) => sum + (amountOf(fresh.get(pool.id)[pool.token_a === id ? 'reserve_a' : 'reserve_b']) ?? 0n), 0n) : null;
     const inPools = pooled !== null && guard === 'adds-up' ? shareFraction(pooled, supply) : null;
     const notes = [
       who.lookalike ? note(who.lookalike.coin
