@@ -237,7 +237,7 @@ test('symbols are read once per token for the whole visit, a few at a time, neve
   assert.deepEqual([...(await createTokenMetaReader(null).read(['a'])).keys()], [], 'no API, no reads');
 });
 
-// ---- Stage 3: the archive names every token on a page in one read ----
+// ---- The archive names every token on a page in one read ----
 
 // A history client in miniature: its gate, its meta method, and every call it was given.
 function fakeHistory({available = true, answer = ids => ({data: ids.map(id => ({...meta(id, id.toUpperCase()), read_at_slot: 900}))}), delayMs = 0} = {}) {

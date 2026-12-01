@@ -74,7 +74,7 @@ Look at the pages that use the archive in all three:
 | --- | --- | --- | --- |
 | `ready` (default) | carries `tokens`, every part ready | answered for the made-up registry | show every archive part |
 | `counting` | carries `tokens`, the tables still being counted | 503 `not_ready` with the archive's progress | see the list below |
-| `old` | no `tokens` part (the real archive today) | passed to the real archive, which has none | look and read exactly as before stage 3; no token route is asked |
+| `old` | no `tokens` part (the real archive today) | passed to the real archive, which has none | look and read exactly as they do today, without the archive's token tables; no token route is asked |
 
 With `counting`, look for these exact words, and for nothing else in their place:
 
@@ -85,7 +85,7 @@ With `counting`, look for these exact words, and for nothing else in their place
 - name search (`/tokens?q=BIG`): "Name search is not available right now" with "You can still
   open a token by its full ID." (an ID typed in full still opens its token).
 
-Every other part that uses the archive is left out or falls back to the node, as before stage 3
+Every other part that uses the archive is left out or falls back to the node, as it does without the archive's token tables
 (the tokens list in ID order from the node, "Pools found", "No price found.", no dates, no
 "Lifetime issued", no maker or shared-symbol lines), and every node part shows as usual.
 

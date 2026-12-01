@@ -6,7 +6,7 @@
 // in between. Every field the server sends is checked here again; anything wrong
 // means no history, never a guess.
 //
-// Any other pool's past prices come from the archive (design 5.3): it replays each pool
+// Any other pool's past prices come from the archive: it replays each pool
 // from its confirmed instructions and serves the reserves after every event, newest
 // first, 500 to a page, with the state of that replay. The one function pages call is
 //
@@ -42,7 +42,7 @@
 // An event without a block time cannot be placed in time: it is left out and the next drawn
 // sample carries gapBefore, so the step across that stretch is drawn as unknown.
 //
-// Bounded: one page of 500 events by default (design 4.1: the token page reads one prices page
+// Bounded: one page of 500 events by default (the token page reads one prices page
 // when the chart opens); a page that asks for more on purpose may read up to POOL_PAGES (4 × 500
 // = 2,000 events, as many samples as the XRS chart draws), one after the other, whatever the
 // pool's age. Events older than those are left out (olderLeftOut: true) and the chart starts at

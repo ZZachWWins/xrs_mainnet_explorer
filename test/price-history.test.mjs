@@ -395,7 +395,7 @@ test('events that do not follow one another are refused whole, never drawn', asy
   }
 });
 
-test('a pool chart reads one prices page of 500 by default (design 4.1), at most four when a page asks, and says that older events were left out', async () => {
+test('a pool chart reads one prices page of 500 by default, at most four when a page asks, and says that older events were left out', async () => {
   const steps = Array.from({length: 2600}, (_, index) => index % 2 ? ['swap', 'b', '1000', '990'] : ['swap', 'a', '1000', '990']);
   const rows = events(['10000000000', '10000000000'], steps, {every: 60_000});
   const options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
