@@ -73,13 +73,27 @@ Look at the pages that use the archive in all three:
 | `SCALE_ARCHIVE` | Coverage (`/history/coverage`) | Token routes | What the pages should do |
 | --- | --- | --- | --- |
 | `ready` (default) | carries `tokens`, every part ready | answered for the made-up registry | show every archive part |
-| `counting` | carries `tokens`, the tables still being counted | 503 `not_ready` with the archive's progress | show the quiet waiting words, and every node part as usual |
+| `counting` | carries `tokens`, the tables still being counted | 503 `not_ready` with the archive's progress | see the list below |
 | `old` | no `tokens` part (the real archive today) | passed to the real archive, which has none | look and read exactly as before stage 3; no token route is asked |
+
+With `counting`, look for these exact words, and for nothing else in their place:
+
+- token page (`/token/<id>`): the Movements section says "Movements are still being counted"
+  with "Counted up to block N of M." (M is the archive's latest block, N about 62% of it);
+- wallet (`/account/<address>`): the Tokens section says "This wallet's tokens are still being
+  counted.";
+- name search (`/tokens?q=BIG`): "Name search is not available right now" with "You can still
+  open a token by its full ID." (an ID typed in full still opens its token).
+
+Every other part that uses the archive is left out or falls back to the node, as before stage 3
+(the tokens list in ID order from the node, "Pools found", "No price found.", no dates, no
+"Lifetime issued", no maker or shared-symbol lines), and every node part shows as usual.
 
 `node scripts/scale-check.mjs` opens the token pages against it and prints what each page
 asked the network for, with the archive routes it asked; it fails when a page walks a whole
 list. Its default list includes a wallet with a long Tokens list (`WHALE` in
-`scripts/scale-archive.mjs`). Run against the plain
+`scripts/scale-archive.mjs`). Any holder listed on a launch token's page (`/token/lp_n…`) also
+works: its wallet lists that one token, from the first visit. Run against the plain
 `node preview.mjs` or the real site, `--stand-in` only reports the five extra pages as
 "not found". The pages rely on these records of the stand-in:
 

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer} from '../src/history-client.mjs';
@@ -385,4 +386,13 @@ test("any launch-token holder's wallet lists that token from the first request, 
   const {world, archive} = stack();
   const stranger = archive.answer(`/history/address/${world.holders(world.token(world.tokenId(12)))[0].slice(0, -1)}2/tokens`, envelope()).body;
   assert.equal(stranger.total, 0);
+});
+
+test("the QA guide names the design's exact not-ready words for SCALE_ARCHIVE=counting, page by page", () => {
+  const guide = readFileSync(new URL('../scripts/qa-matrix.md', import.meta.url), 'utf8');
+  const counting = guide.slice(guide.indexOf('With `counting`'), guide.indexOf('`node scripts/scale-check.mjs`'));
+  for (const words of ['"Movements are still being counted"', '"Counted up to block N of M."', '"This wallet\'s tokens are still being\n  counted."',
+    '"Name search is not available right now"', '"You can still\n  open a token by its full ID."', 'left out or falls back to the node'])
+    assert.ok(counting.includes(words), words);
+  assert.doesNotMatch(guide, /quiet waiting words/);
 });
