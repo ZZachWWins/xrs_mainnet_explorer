@@ -253,7 +253,7 @@ test('Pools: the price pool keeps its box, then every pool in a table of 25 with
   assert.ok(links(card).some(item => item.to === '/contract/' + PRICE_POOL && item.text === 'View pool'));
   // The node's apr, volume and value fields are not measured figures, and the raw ratio is never shown.
   assert.doesNotMatch(shown, /0\.05\b|0\.0332|70\.2037|0\.00001423|WXRS|XUSDC|VIEW/);
-  assert.match(words(tree), /All poolsPage: 1Pools: 1/);
+  assert.match(words(tree), /All poolsPage 1Pools: 1/);
   const table = all(tree, cls('market-pool-table'))[0];
   assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Pair', 'Price in the pool', 'In the pool', 'Fee']);
   assert.match(words(all(table, node => node.type === 'tr')[1]), /^wXRS \/ xUSDCxrs-xusdc-mainnet-v11 wXRS = 0\.01423 xUSDC2,466\.0551 wXRS35\.1018 xUSDC0\.3%$/);
@@ -276,7 +276,7 @@ test('Pools: one page per read, the pager carries the cursor, and a later page h
   made = await settle('pools', {api, location: {search: '?after=' + PRICE_POOL + '&page=2'}});
   assert.deepEqual(asked.at(-1), ['pools', {limit: 25, after: PRICE_POOL}]);
   assert.equal(all(made.tree, cls('market-pool')).length, 0);
-  assert.match(words(made.tree), /Page: 2/);
+  assert.match(words(made.tree), /Page 2/);
   assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]).map(item => item.text), ['First', 'Previous', 'Next']);
   made.unmount();
 });

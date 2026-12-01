@@ -795,9 +795,7 @@ const configPattern = start => STRINGS_CONFIG.patterns.find(pattern => pattern.m
 
 test('the token pages\' label-and-number patterns hold only numbers, amounts of XRS, wXRS or xUSDC, or money: never chain text', () => {
   const cases = [
-    ['^Page: ', 'Page: 1,204', ['Page: MVMNT']],
     ['^Pools: ', 'Pools: 66', ['Pools: wXRS / xUSDC']],
-    ['^Tokens: ', 'Tokens: 5,000', ['Tokens: PEPE']],
     ['^Lifetime tokens created: ', 'Lifetime tokens created: 1.000.000', ['Lifetime tokens created: many']],
     ['^Tokens with this symbol: ', 'Tokens with this symbol: 3', ['Tokens with this symbol: PEPE', 'Tokens with this symbol: 3 PEPE']],
     ['^Figures read at block ', 'Figures read at block 207,128', ['Figures read at block xeris_usdc']],
@@ -830,7 +828,7 @@ test('no pattern captures a pair of token symbols, and the token page\'s tab and
     assert.doesNotMatch(pattern.match, /pool \(/, `${pattern.match} would capture a pool's ID`);
   }
   const ignored = new Map(STRINGS_CONFIG.ignoreDynamic.map(entry => [entry.text, entry.note]));
-  assert.match(ignored.get('Token · ${} · ${}'), /part by part in <title>/);
+  assert.match(ignored.get('Token · \u2068${}\u2069 · ${}'), /part by part in <title>/);
   assert.match(ignored.get('Estimated from the pool ${}.'), /chain text/);
   assert.match(ignored.get('Estimated from the pool ${} and the XRS / xUSDC pool'), /slot template/);
   // The tab title is joined parts: translated one part at a time, so the symbol stays as it is.

@@ -38,7 +38,7 @@ export const TOKEN_TEXT = Object.freeze([
   'Not on the Xeris list', 'Name hidden by Xeris', 'Token', 'ID', 'Total supply', 'None yet', 'Created', 'At the start of the chain',
   'Supply limit', 'Decimals', 'Right to issue more', 'Issuing rule', 'No one', 'Price', 'Launch', 'What the maker wrote',
   'The launch is still open.', 'Pools found', 'Pair', 'Price in the pool', 'In the pool', 'Fee', 'Holders', 'Wallet', 'Balance',
-  'Share of the total supply', 'Holds the right to issue more', 'Started its launch', 'Every token on Xeris. Look one up by name, symbol or ID.',
+  'Share of supply', 'Holds the right to issue more', 'Started its launch', 'Every token on Xeris. Look one up by name, symbol or ID.',
   'No tokens yet', 'Tokens could not be loaded', 'No token found with this name', 'Name search is not available right now',
   'You can still open a token by its full ID.', 'Names can be spelled many ways. Try the symbol or the token\'s ID.',
   'More than 25 match. Add more letters.', 'Only the ID tells them apart: get it from the project itself, then compare.', 'None exists yet.',
@@ -46,7 +46,7 @@ export const TOKEN_TEXT = Object.freeze([
   'This token\'s name uses the words of a Xeris mark. It is not on the Xeris list.',
   'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.',
   'The list cannot be read past this point.', 'Too many to list here. Open a token or pool by its ID.', 'The search took too long',
-  'Testnet is slow to answer. Try again in a minute.', 'Not the XRS coin: different ID', 'First', 'Previous', 'Next', 'Tokens pages',
+  'Testnet is slow to answer. Try again in a minute.', 'Not the XRS coin: different ID', 'First', 'Previous', 'Next', 'Token pages',
   'Holder pages', 'Tokens, 25 per page', 'Back to Tokens', 'Copy token ID', 'Loading…', 'Try again', 'The network could not be reached.',
   'This token could not be loaded', 'Token not found', 'Added to the list', 'Tokens on the Xeris list, 25 per page', 'Holders, 25 per page',
   'Pools found for this token', 'Tokens found', 'Testnet holds too many tokens for the explorer to read right now.',
@@ -554,7 +554,7 @@ export function createTokenViews(React, tools = {}) {
       state.status === 'loading' ? loading() : state.status === 'error' ? failed('Tokens could not be loaded', retry, state.error, {tokens: true})
         : h(TokenTable, {rows: state.value.rows, caption: 'Tokens on the Xeris list, 25 per page', added: all}),
       more ? h('p', {className: 'market-more'}, link('/tokens?show=list', 'All tokens on the Xeris list')) : null,
-      all && pages > 1 ? h(Pager, {label: 'Tokens pages', first: at > 1 ? '/tokens?show=list' : null,
+      all && pages > 1 ? h(Pager, {label: 'Token pages', first: at > 1 ? '/tokens?show=list' : null,
         previous: at > 2 ? `/tokens?show=list&page=${at - 1}` : null, next: at < pages ? `/tokens?show=list&page=${at + 1}` : null}) : null);
   }
 
@@ -575,12 +575,12 @@ export function createTokenViews(React, tools = {}) {
         : !rows.length && after === null ? empty('No tokens yet')
           : h(React.Fragment ?? 'div', null,
             paging ? hints(
-              paging.pageNumber !== null ? h('span', null, `Page: ${count(paging.pageNumber)}`)
+              paging.pageNumber !== null ? h('span', null, `Page ${count(paging.pageNumber)}`)
                 : h('span', null, translated('25 tokens, starting after {id}', {id: h('code', {className: 'market-id', translate: 'no', title: after}, middleId(after))})),
               lifetime !== null && after !== null ? h('span', null, lifetime) : null) : null,
             // Testnet has no pages: its one table is the newest tokens, and its caption says so.
             h(TokenTable, {rows: rows.map(row => ({row})), caption: mainnet ? 'Tokens, 25 per page' : 'The newest tokens, with the network\'s own first.'}),
-            paging ? h(Pager, {label: 'Tokens pages', ...paging}) : null));
+            paging ? h(Pager, {label: 'Token pages', ...paging}) : null));
   }
 
   /**
@@ -787,7 +787,7 @@ export function createTokenViews(React, tools = {}) {
     const name = chain(who.hidden ? middleId(id) : symbol || middleId(id), {className: 'market-strong'});
     const slot = slotOf(token.created_slot);
     const parts = [];
-    if (who.mark === 'network') parts.push(translated('{token} is made by the Xeris network.', {token: name}));
+    if (who.mark === 'network') parts.push(translated("{token} is one of the Xeris network's own tokens.", {token: name}));
     else if (launch && contract && launch.creator && slot !== null && slot > 0)
       parts.push(translated('{token} was made through launch contract {contract}, started by wallet {wallet}, in block {block}.',
         {token: name, contract: contractLink(contract), wallet: walletLink(launch.creator), block: blockLink(slot)}));
@@ -928,19 +928,19 @@ export function createTokenViews(React, tools = {}) {
       : null;
     else body = h(React.Fragment ?? 'div', null,
       guard === 'too-many' ? note('The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.', 'guard') : null,
-      paging?.pageNumber && paging.pageNumber > 1 ? hints(h('span', null, `Page: ${count(paging.pageNumber)}`)) : null,
+      paging?.pageNumber && paging.pageNumber > 1 ? hints(h('span', null, `Page ${count(paging.pageNumber)}`)) : null,
       h('div', {className: 'history-table-wrap market-table-wrap'},
         h('table', {className: 'history-table market-table market-holders'},
           h('caption', {className: 'sr-only'}, 'Holders, 25 per page'),
           h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'Wallet'), h('th', {scope: 'col', className: 'is-numeric'}, 'Balance'),
-            show ? h('th', {scope: 'col', className: 'is-numeric'}, 'Share of the total supply') : null)),
+            show ? h('th', {scope: 'col', className: 'is-numeric'}, 'Share of supply') : null)),
           h('tbody', null, ...rows.map(row => h('tr', {key: row.address},
             h('td', {'data-label': 'Wallet', className: 'market-token-cell'},
               h('span', {className: 'market-owner'}, isAddress(row.address) ? walletLink(row.address) : contractLink(row.address), nameTag(row.address)),
               row.address === authority ? h('span', {className: 'market-quiet'}, 'Holds the right to issue more') : null,
               row.address === starter ? h('span', {className: 'market-quiet'}, 'Started its launch') : null),
             h('td', {'data-label': 'Balance', className: 'is-numeric'}, show ? amount(row.balance ?? row.amount, decimals, units) : figure('—')),
-            show ? h('td', {'data-label': 'Share of the total supply', className: 'is-numeric'}, figure(percentText(shareFraction(row.balance ?? row.amount, supply)))) : null))))),
+            show ? h('td', {'data-label': 'Share of supply', className: 'is-numeric'}, figure(percentText(shareFraction(row.balance ?? row.amount, supply)))) : null))))),
       paging ? h(Pager, {label: 'Holder pages', ...paging}) : null);
     return h('section', {className: 'market-section market-holders-section', 'aria-labelledby': 'market-holders-title'},
       h('h2', {className: 'market-section-title', id: 'market-holders-title', tabIndex: -1}, 'Holders'),

@@ -358,7 +358,7 @@ export function createMarketViews(React, tools = {}) {
           h('h2', {className: 'market-section-title', id: 'market-all-pools', tabIndex: -1}, 'All pools'),
           !ready.pools.length && after === null ? empty('No pools yet') : h(React.Fragment ?? 'div', null,
             h('div', {className: 'market-hints', role: 'status'},
-              paging.pageNumber !== null ? h('span', null, `Page: ${localCount(paging.pageNumber)}`) : null,
+              paging.pageNumber !== null ? h('span', null, `Page ${localCount(paging.pageNumber)}`) : null,
               total !== null ? h('span', null, `Pools: ${localCount(total)}`) : null),
             // A cursor Testnet's whole list does not hold has no page after it: the pager says so, over no empty table.
             ready.pools.length ? h(PoolTable, {pools: ready.pools, meta}) : null,
@@ -407,7 +407,7 @@ export function createMarketViews(React, tools = {}) {
       h(PageHeader, {title: 'Contracts', hint: 'contract', lede: 'Programs stored on the chain, such as liquidity pools, and who owns them.'}),
       state.status === 'loading' ? loading() : state.status === 'error' ? failed('Contracts could not be loaded', retry, state.error) : !rows.length && after === null ? empty('No contracts yet') :
         h(React.Fragment ?? 'div', null,
-          paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints', role: 'status'}, h('span', null, `Page: ${localCount(paging.pageNumber)}`)) : null,
+          paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints', role: 'status'}, h('span', null, `Page ${localCount(paging.pageNumber)}`)) : null,
           !rows.length ? null : h('div', {className: 'history-table-wrap market-table-wrap'},
             h('table', {className: 'history-table market-table market-contracts'},
               h('caption', {className: 'sr-only'}, 'Contracts, 25 per page'),

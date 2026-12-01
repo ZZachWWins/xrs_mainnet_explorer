@@ -231,13 +231,13 @@ test('the token pages\' words each have an entry, and every id those pages ask f
   // The design's own words for these entries.
   assert.deepEqual(GLOSSARY['xeris-list'].short, 'Tokens the Xeris team has checked.');
   assert.match(GLOSSARY['xeris-list'].long, /"Made by the Xeris network" marks the network's own tokens\. "Checked by Xeris" marks a project token whose ID the team has confirmed\. Anyone can copy a name or a symbol, but no one can copy an ID\.$/);
-  assert.deepEqual(GLOSSARY['receiving-wallets'], {term: 'Lifetime receiving wallets', short: 'Different wallets that received it.',
-    long: "How many different wallets have received this token in a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here."});
-  assert.deepEqual(GLOSSARY['lifetime-issued'], {term: 'Lifetime issued', short: 'Everything ever issued.',
-    long: 'All the units ever issued, including any burned since. Total supply is what exists now.'});
-  assert.deepEqual(GLOSSARY['token-value'], {term: 'Token value', short: 'What its pool would pay now.',
-    long: 'The value is what the pool would pay for this amount right now, after its fee. A large amount moves the price, so it is worth less per token than a small one.'});
-  assert.equal(GLOSSARY['holders-count'].long, 'Wallets only. Tokens sitting in a pool are not counted as held by a wallet.');
+  assert.deepEqual(GLOSSARY['receiving-wallets'], {term: 'Lifetime receiving wallets', short: 'How many different wallets have ever received this token.',
+    long: "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here."});
+  assert.deepEqual(GLOSSARY['lifetime-issued'], {term: 'Lifetime issued', short: 'All the units of this token ever issued.',
+    long: 'It includes any units burned since. Total supply is what exists now.'});
+  assert.deepEqual(GLOSSARY['token-value'], {term: 'Token value', short: "What this amount would fetch in the token's pool right now.",
+    long: "It is counted after the pool's fee. A large amount moves the price, so it is worth less per token than a small one."});
+  assert.equal(GLOSSARY['holders-count'].long, 'It counts the holders the network lists. Tokens sitting in a pool are not counted as held by a wallet.');
   assert.match(GLOSSARY['token-id'].long, /^Anyone can copy a name or a symbol\. No one can copy an ID/);
   // The bubble sits on every "Right to issue more" row, whatever the token's issuing rule, so it says only what the node
   // reports: who holds the right. It claims no rule (who alone may mint, or that the supply limit holds) the page cannot know.
@@ -254,7 +254,7 @@ test('token amounts are explained in whole tokens, with raw units only as the fa
     assert.doesNotMatch(GLOSSARY[id].long, /Any amount on the row is in raw units/, id);
   }
   assert.match(GLOSSARY['token-transfer'].long, /If the symbol or decimals cannot be read, it is in raw units/);
-  assert.match(GLOSSARY['raw-units'].long, /only when its decimals cannot be read/);
+  assert.match(GLOSSARY['raw-units'].long, /only when its symbol or decimals cannot be read/);
   // The Pools page has no "fee tier" any more.
   assert.doesNotMatch(words(GLOSSARY['pool-fee']), /fee tier/i);
   // Nothing on a token says verified, scam, safe, risk, locked, audit, freeze, trending or market cap.

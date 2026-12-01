@@ -231,9 +231,9 @@ for (const size of [5000, 1_000_000]) {
     for (const cell of all(tree, node => node.type === 'td')) assert.ok(cell.props['data-label'], 'each cell is labelled for the phone card');
     assert.equal(all(tables[1], node => node.type === 'caption').map(words)[0], 'Tokens, 25 per page');
     assert.match(words(tree), new RegExp('Lifetime tokens created: ' + (size + 2).toLocaleString('en-US')));
-    assert.match(words(tree), /Page: 1/);
+    assert.match(words(tree), /Page 1/);
     const pager = all(tree, node => node.type === 'nav')[0];
-    assert.equal(pager.props['aria-label'], 'Tokens pages');
+    assert.equal(pager.props['aria-label'], 'Token pages');
     assert.deepEqual(links(pager), [{to: '/tokens?after=lp_n0000024&page=2', text: 'Next'}], 'no Previous and no First on page 1');
     unmount();
   });
@@ -244,7 +244,7 @@ test('the next page says its number only when this visit came to it; a shared li
   let made = await settle('tokens');
   made.unmount();
   made = await settle('tokens', {search: '?after=lp_n0000024&page=2'});
-  assert.match(words(made.tree), /Page: 2/);
+  assert.match(words(made.tree), /Page 2/);
   assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]).map(item => [item.text, item.to]),
     [['First', '/tokens'], ['Previous', '/tokens'], ['Next', '/tokens?after=lp_n0000049&page=3']]);
   assert.equal(all(made.tree, cls('market-listed')).length, 0, 'the Xeris list block is on the first page only');
@@ -522,7 +522,7 @@ test('holders that add up: each balance rounded down with its share, the authori
     holders: {xeris_usdc: {rows, next: rows[24].address, total: 30, complete: false}}});
   const {tree, unmount} = await settle('token', {params: {id: 'xeris_usdc'}, api});
   const section = all(tree, cls('market-holders-section'))[0];
-  assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Wallet', 'Balance', 'Share of the total supply']);
+  assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Wallet', 'Balance', 'Share of supply']);
   assert.match(words(all(section, node => node.type === 'tr')[1]), /^4p897n…4vnLoLValidatorHolds the right to issue more1 xUSDC0\.11%$/);
   const pager = all(section, node => node.type === 'nav')[0];
   assert.equal(pager.props['aria-label'], 'Holder pages');
@@ -534,7 +534,7 @@ test('a network token: its sentence, the mark in its own row, and a price only f
   const api = fakeApi({states: {'xrs-xusdc-mainnet-v1': {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true}}});
   const {tree, unmount} = await settle('token', {params: {id: 'xeris_usdc'}, api});
   assert.equal(words(all(tree, cls('market-summary-text'))[0]),
-    'xUSDC is made by the Xeris network. Total supply now: 35.1018 xUSDC, out of a limit of 1,000,000,000 xUSDC. Wallet ' + shortIdentifier(AUTH) + ' holds the right to issue more.');
+    'xUSDC is one of the Xeris network\'s own tokens. Total supply now: 35.1018 xUSDC, out of a limit of 1,000,000,000 xUSDC. Wallet ' + shortIdentifier(AUTH) + ' holds the right to issue more.');
   assert.equal(all(tree, cls('market-fact')).map(words)[0], 'Xeris listMade by the Xeris network');
   assert.equal(words(tree).split('Made by the Xeris network').length, 2, 'the mark appears once on the page');
   assert.match(words(all(tree, cls('market-price'))[0]), /^1 xUSDC = 70\.25 wXRSIn the pool: 2,466\.0551 wXRS$/);
