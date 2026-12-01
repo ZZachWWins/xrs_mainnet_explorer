@@ -215,7 +215,8 @@ test('every token route answers unavailable before any stored file is read', asy
   const { adapter, state } = fakeAdapter(), handler = createHistoryApiHandler({ adapter });
   for (const path of ['/tokens/newest', '/tokens/receivers?cursor=abc', '/tokens/search?q=MVMNT', '/tokens/meta?ids=a,b',
     `/tokens/maker/${address}`, '/token/xeris_usdc', '/token/xeris_usdc/moves', '/pool/xrs-xusdc-mainnet-v1/prices',
-    `/address/${address}/tokens`, '/tokens', '/token/a/b/c']) {
+    `/address/${address}/tokens`, '/tokens', '/token/a/b/c', '/tokens/symbol?q=PEPE', '/tokens/symbol?q=PEPE&cursor=abc',
+    '/pool/xrs-xusdc-mainnet-v1/trades', '/pool/xrs-xusdc-mainnet-v1/trades?cursor=abc']) {
     const { response, body } = await request(handler, '/api/history' + path);
     assert.equal(response.status, 503, path);
     assert.equal(body.error.code, 'archive_unavailable', path);

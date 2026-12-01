@@ -138,18 +138,30 @@ metadata keys, so neither can clear the other.
   and burn, with its outcome; a `wrap_xrs` is counted as an issue of wXRS, `xrs_native`, to
   the signer and an `unwrap_xrs` as a burn of it from the signer, the same raw amount, which
   is how the node's receipt names them and how wXRS's supply moves on Mainnet), `token_activity` (running totals per token, including
-  lifetime receiving wallets), `address_token` (each wallet's tokens), `pool_call`,
+  lifetime receiving wallets and `last_confirmed_slot`, the block of the newest issue, send or
+  burn that went through: raised by each confirmed move, and counted again from `token_move`
+  only when a confirmed move at or above it is taken back, so failed and unknown moves never
+  cost a recount), `address_token` (each wallet's tokens), `pool_call`,
   `pool_event` and `pool_replay` (each pool created on the chain, replayed from its
   confirmed instructions with the constant-product rule; every `pool_event` row changes
   the reserves, so a confirmed swap or deposit of 0 is passed without a row; it waits at an instruction whose
-  outcome is unknown and stops at a method whose effect is not documented), and
+  outcome is unknown and stops at a method whose effect is not documented). Calls are kept
+  for every pool from its first one: a deployed pool's, and also any call whose method is a
+  pool method (`swap_a_to_b`, `swap_b_to_a`, `add_liquidity`, `remove_liquidity`) or whose
+  contract is the pool a mirrored launch names (`launch.dex_pool_id`). A pool met first by
+  such a call, which is how a launch's pool appears when the launch finishes (no
+  `contract_deploy`, so no starting reserves), is kept `stopped` with `stopped_reason:
+  "no_deploy"`: its calls are counted (its last 24 hours of trades), nothing is replayed,
+  and a reorganisation keeps it so. A deploy met after such calls starts its replay from
+  the beginning. A swap-method call to a contract that is no pool adds only such a row. And
   `tokens_dirty` (slots whose outcome arrived later). They are built like the daily summary,
   behind a watermark, at most 20,000 blocks, 50,000 transactions and 2 seconds per refresh,
   and rebuilt from nothing after a fault, a version change or an unexpected revision. Only
   confirmed instructions change a wallet's tokens, receiving-wallet counts or prices. A
   reorganisation takes back each removed row from the running totals.
 - **Mirror tables** (`tokens_mirror_state`), a copy of the node's own lists:
-  `token_registry`, `pool_registry`, `token_pool`, `launch`, with `token_absent`,
+  `token_registry`, `pool_registry`, `token_pool`, `launch` (with the launch contract's
+  `owner` as the chain records it), with `token_absent`,
   `token_unreadable` and `token_queue` beside them. Before each refresh's writer transaction
   the service reads at most 30 answers from the same host's node within 2 seconds: single
   tokens or contracts the chain has just named, the next pages of the token, pool and
@@ -200,13 +212,37 @@ and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` an
 | --- | --- |
 | `/history/tokens/receivers[?cursor]` | 25 tokens by lifetime receiving wallets, then by ID |
 | `/history/tokens/newest[?cursor]` | 25 tokens by `created_slot`, newest first |
-| `/history/tokens/maker/<address>[?cursor]` | tokens whose launch creator or mint authority is the address |
-| `/history/tokens/search?q=` | up to 25: exact ID, folded symbol equal, folded name equal, prefixes, then trigram substrings, newest first within each equal text; `more` when cut |
+| `/history/tokens/maker/<address>[?cursor]` | tokens whose mint authority is the address, or whose launch the address started when the token's own mint authority is that launch contract; each row's `launch`: `null`, or `{contract_id, finalized, dex_pool_id, read_at_slot}` (the mirror's copy, read at that block); the record's `maker_count` follows the same rule |
+| `/history/tokens/search?q=` | up to 25: exact ID, then folded symbol or name equal as one group, oldest first (created slot up, then ID down; no created slot last, by ID), then prefixes (newest first within each text), then trigram substrings; `more` when cut; `same_symbol_count` (tokens whose folded symbol is the text's, up to 1,001) and `equal_order: "oldest"` |
+| `/history/tokens/symbol?q=[&cursor]` | 25 tokens whose folded symbol is the text's, oldest first, made at or below the answer's tip, and `total` (up to 1,001); the cursor is bound to the folded text |
 | `/history/tokens/meta?ids=a,b` | `{token_id, symbol, name, decimals, read_at_slot}` for up to 25 IDs |
-| `/history/token/<id>` | the registry row with `activity`, `launch`, up to 20 `pools`, `pool_count`, `pools_complete`, `same_symbol_count`, `maker_count`, `created_time_ms` |
+| `/history/token/<id>` | the registry row with `activity` (its totals and `last_confirmed_slot`, `last_confirmed_time_ms`, `last_confirmed_signature`: the newest issue, send or burn that went through, all three `null` when none is counted), `launch`, up to 20 `pools`, `pool_count`, `pools_complete`, `same_symbol_count`, `maker_count`, `created_time_ms` |
 | `/history/token/<id>/moves[?cursor]` | 25 moves, newest first |
-| `/history/pool/<id>/prices[?cursor]` | 500 replayed reserves, newest first, and `replay` |
+| `/history/pool/<id>/prices[?cursor]` | 500 replayed reserves, newest first, `replay`, `complete_through_slot` and, on the first page only, `recent` |
+| `/history/pool/<id>/trades[?cursor]` | 25 trades, newest first: `{signature, slot, position, ix, kind, side, in_a, in_b, out_a, out_b, reserve_a, reserve_b, signer, block_time_ms}`, with `replay` and `complete_through_slot` (no `recent`) |
 | `/history/address/<address>/tokens[?cursor]` | 10 tokens by first touch, newest first, and `total` (up to 1,001) |
+
+A trades row's amounts are worked out from the event before it, whole numbers with no
+rounding: a swap paid `in_<side>` (the replayed `amount_in`) and took `out_<other side>`
+(which can be `"0"`), the other two `null`; liquidity added and a pool's creation put both
+sides in (`out_*` `null`). The page's extra row is the last row's event before it; only a
+creation has none, and a page that does not balance fails the answer. `signer` is the
+transaction's signer when it is a 32-byte address, else `null`.
+`complete_through_slot` is the block before the first call the replay has not passed (a
+call waiting for its outcome, or calls still to replay), the tip when none; `null` without a
+replay or when it stopped. `recent` is the pool's last 24 hours, measured back from the
+block time of the answer's tip: `{since_slot, through_slot, through_ms, swaps, unknown,
+open}`, where `since_slot` is the first dated block with a time no more than 24 hours before
+(found by halving, at most 42 steps of 8 blocks, then checked against the dated block before
+it), `swaps` the confirmed swap calls from it to the tip (up to 10,001, by the
+`pool_call_swap` index, so a launch's pool, which is not replayed, has them too), `unknown`
+1 when a call in it has no known outcome yet, and `open` the reserves `{slot, reserve_a,
+reserve_b}` after the pool's last event before it, or `null`. `recent` is `null` when a block
+time it needs is missing.
+A search or symbol-list row's `launch_creator` is the wallet that started its launch, only
+when the token's mint authority is a launch contract (an ID, not a wallet) whose launch
+names the token and whose creator is a 32-byte address equal to the contract's owner;
+otherwise `null`.
 
 Search, meta and the token record always answer `next: null` and `truncated: false`. A
 paged answer may be shorter than a page and still have `next`: the receiving-wallets order
@@ -224,7 +260,16 @@ names it. Moves rows name their wallets `from_addr` and `to_addr`.
 Counts that could grow without end stop at 1,001 (meaning "more than 1,000"). A route
 whose tables are not ready answers 503 `not_ready` with `progress` and reads nothing; the
 stored Blobs copy answers 503 for every token route. `/history/coverage` carries
-`tokens: {wire, mirror, search_mode}`. The daily summary keeps the 1,000 busiest tokens
+`tokens: {wire, mirror, search_mode}`; `wire.routes` is 2 from the release that added the
+trades route, the symbol list, the last confirmed move, launch outcomes, starters, the
+oldest-first equal group and `recent` (`TOKEN_ROUTES_VERSION`). A site reads none of those
+until coverage says 2. That release also raised `TOKENS_WIRE_VERSION` to 3 and
+`TOKENS_MIRROR_VERSION` to 2, so an archive with token tables from before rebuilds its wire
+tables from block 1 and its mirror as a new generation; opening it adds
+`token_activity.last_confirmed_slot`, `launch.owner` and the `pool_call_swap` and
+`launch_pool` indexes first. Once the archive answers with `routes: 2`, a site deploy from
+before that release must not be published again: it refuses the new fields and loses its
+token lists and records (CLOUD-OPERATIONS.txt says the order). The daily summary keeps the 1,000 busiest tokens
 of each day in `token_transfers`; every transfer is still counted in `kinds`. The refresh
 checks up to 16 outcomes, token and pool instructions first. Coverage and the kept tables'
 checks read running counts that SQLite triggers (`running_*`) keep in metadata, instead
