@@ -58,13 +58,15 @@ export function createMoneyViews(React, money) {
    * xUSDC raw units (`usdMicros`). Renders `fallback` while no estimate exists.
    * With `via` ({pool, quote} from token-value.mjs) the value came through a token's
    * pool: `ratio` ({n, d}) is an exact figure in whole units of the pool's quote token,
-   * or `raw` an amount in its raw units; the title then names that pool.
+   * or `raw` an amount in its raw units; the title then names that pool. With `parts` ({xrsRaw, usdMicros}) the
+   * value adds up several holdings (money.fromParts), and the title says each token's pool was used.
    */
-  function Fiat({raw, usdMicros, compact = false, className = '', prefix = '', fallback = null, decimals, via, ratio, minSignificant} = {}) {
+  function Fiat({raw, usdMicros, compact = false, className = '', prefix = '', fallback = null, decimals, via, ratio, minSignificant, parts} = {}) {
     const source = useMoney();
     let value = null;
     try {
-      if (via != null) {
+      if (parts != null) value = typeof source.fromParts === 'function' ? source.fromParts(parts, {compact}) : null;
+      else if (via != null) {
         const scale = VIA_DECIMALS[via?.quote];
         value = !scale ? null : ratio != null ? source.fromRatio(ratio.n, ratio.d, {via, compact, minSignificant})
           : source.fromRatio(typeof raw === 'number' ? String(raw) : raw, 10n ** scale, {via, compact, minSignificant});

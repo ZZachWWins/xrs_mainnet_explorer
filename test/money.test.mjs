@@ -1128,3 +1128,55 @@ test('NoPrice says why a token has no price, and "No price found." says only som
   assert.equal(withList('not-found', false).props.title, 'Only some pools were checked.');
   assert.deepEqual(withList('no-pool', true).props, {className: 'no-price'});
 });
+
+// ---- Several holdings added up (a wallet's tokens on one page) ----
+const MANY = "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price.";
+
+test('several holdings add up exactly and are rounded once: wXRS at the XRS price, xUSDC as dollars', async () => {
+  const {money} = await ready();
+  // 1,000 wXRS held and 500 wXRS a token would fetch (1,500 × $0.01423 = $21.345), plus $1 of xUSDC held and $2.50 fetched.
+  const parts = {xrsRaw: String(1_500n * XRS), usdMicros: 3_500_000n};
+  assert.deepEqual(money.fromParts(parts), {text: '$24.85', code: 'USD', approximate: true, stale: false, title: MANY});
+  // Rounded once at the end, half up.
+  assert.equal(money.fromParts({usdMicros: 15_000n}).text, '$0.02');
+  assert.equal(money.fromParts({usdMicros: 10_000n}).text, '$0.01');
+  assert.equal(money.fromParts({usdMicros: 4_999n}).text, '<$0.01');
+  // Parts past u64 (several large holdings) stay exact.
+  const big = 10n ** 30n;
+  assert.equal(money.fromParts({xrsRaw: big}).text, money.fromParts({xrsRaw: String(big)}).text);
+  assert.equal(money.fromParts({xrsRaw: '0', usdMicros: '0'}).text, '$0.00');
+  assert.equal(money.fromParts({xrsRaw: String(1_000n * XRS)}).text, money.value(1_000n * XRS).text);
+  assert.equal(money.fromParts({xrsRaw: String(1_000n * XRS)}, {compact: true}).text, '$14.23');
+  assert.equal(money.provenance({many: true}), MANY);
+  // Followed by the currency the reader picked, in the same words as every other value.
+  money.setCurrency('EUR');
+  assert.equal(money.fromParts(parts).title, MANY + ' EUR uses the reference rate of Nov 30, 2026.');
+  money.setCurrency('GBP');
+  assert.equal(money.fromParts(parts).title, MANY + ' Shown in US dollars because no GBP rate is available right now.');
+});
+
+test('no sum without a price, with an out-of-date price, or from parts that are not amounts', async () => {
+  const none = await ready({price: null});
+  assert.equal(none.money.fromParts({xrsRaw: '1'}), null);
+  assert.equal(none.money.provenance({many: true}), null);
+  const {money, state} = await ready();
+  for (const parts of [{xrsRaw: -1n}, {xrsRaw: '1.5'}, {xrsRaw: '01'}, {usdMicros: 7}, {usdMicros: '1'.repeat(41)}, {xrsRaw: 10n ** 40n}, {xrsRaw: null}])
+    assert.equal(money.fromParts(parts), null, String(Object.values(parts)[0]));
+  assert.deepEqual(money.fromParts(), money.fromParts({}));
+  state.clock = NOW + 10_000; state.price = Error('offline');
+  await money.refresh();
+  assert.equal(money.fromParts({xrsRaw: '1000'}), null);
+});
+
+test('Fiat adds up parts with the sum\'s own title, and repaints on a currency switch', async () => {
+  const {money} = await ready();
+  const {React, mount} = stubReact(), {Fiat} = createMoneyViews(React, money);
+  const total = mount(React.createElement(Fiat, {parts: {xrsRaw: String(1_500n * XRS), usdMicros: '3500000'}, prefix: 'Value of the tokens listed on this page: about '}));
+  assert.deepEqual(total.tree, {type: 'span', children: ['Value of the tokens listed on this page: about $24.85'],
+    props: {className: 'fiat', title: MANY, 'data-currency': 'USD'}});
+  money.setCurrency('EUR');
+  assert.equal(total.flush(), true);
+  assert.equal(textOf(total.tree), 'Value of the tokens listed on this page: about €22.65');
+  const bad = mount(React.createElement(Fiat, {parts: {xrsRaw: 'x'}, fallback: null}));
+  assert.equal(bad.tree, null);
+});
