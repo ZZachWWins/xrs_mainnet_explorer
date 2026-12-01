@@ -462,7 +462,8 @@ export function createMarketViews(React, tools = {}) {
       fact('Kind', swap ? term('pool', 'Liquidity pool') : kindText(typeOf(contract)), 'kind'),
       fact(term('contract-owner', 'Owner'), owner(contract.owner), 'owner'),
       swap ? fact('Tokens', h('span', {className: 'market-stack'}, ...[swap.token_a, swap.token_b].map(token =>
-        h('span', {key: token}, link(`/token/${encodeURIComponent(token)}`, pairPart(token, tokens), {'aria-label': token})))), 'tokens') : null,
+        // The symbol it shows is the link's name, so a reader hears it and a voice user can say it.
+        h('span', {key: token}, link(`/token/${encodeURIComponent(token)}`, pairPart(token, tokens))))), 'tokens') : null,
       swap ? fact('Share of supply', h('span', {className: 'market-stack'}, ...[[swap.token_a, swap.reserveA], [swap.token_b, swap.reserveB]].map(([token, held]) => {
         const share = shareFraction(held, tokens.get(token)?.current_supply);
         return h('span', {key: token, className: 'market-share'}, pairPart(token, tokens), ' ', figure(percent(share)));

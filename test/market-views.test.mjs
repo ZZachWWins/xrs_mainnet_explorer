@@ -587,3 +587,11 @@ test('a pool\'s own page isolates each symbol of its price, so one written right
   assert.deepEqual(all(price, node => node.type === 'bdi').map(words), ['אבג t_rtl', 'wXRS']);
   unmount();
 });
+
+test('a pool\'s token links are named by the symbol they show, never by the bare ID (WCAG 2.5.3)', async () => {
+  const {tree, unmount} = await settle('contract', {params: {id: PRICE_POOL}});
+  const tokens = all(all(tree, cls('market-facts'))[0], node => node.type === 'Link' && /^\/token\//.test(node.props.to));
+  assert.deepEqual(tokens.map(node => [node.props.to, words(node), node.props['aria-label']]),
+    [['/token/xrs_native', 'wXRS', undefined], ['/token/xeris_usdc', 'xUSDC', undefined]]);
+  unmount();
+});
