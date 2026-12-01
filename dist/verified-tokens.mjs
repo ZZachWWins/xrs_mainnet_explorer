@@ -174,6 +174,9 @@ function checkedEntry(entry) {
   if (typeof entry.added !== 'string' || !DATE.test(entry.added)) return null;
   // An entry that would itself be called a copy of a network token is not listed (the build refuses it).
   if (copyHit(entry.symbol, entry.name)) return null;
+  // Nor one whose symbol or name repeats the words of a mark: it would show "Checked by Xeris" beside a name that
+  // says it again, and markWordsIn says nothing for a token on the list (the build refuses it).
+  if (usesMarkWords(entry.symbol) || usesMarkWords(entry.name)) return null;
   const result = {token_id: entry.token_id, kind: 'checked', symbol: entry.symbol, name: entry.name, decimals: entry.decimals,
     mint_authority: entry.mint_authority, added: entry.added};
   if (entry.note !== undefined) {

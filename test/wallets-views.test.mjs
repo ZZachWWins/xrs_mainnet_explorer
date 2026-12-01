@@ -431,7 +431,7 @@ test('Tokens you watch: under the wallets, each with its symbol, supply as last 
     assert.match(words(cell(odd, 'Total supply')), /Not available right now/); assert.match(words(cell(odd, 'Holders')), /Not available right now/);
     assert.equal(all(odd, cls('token-follow-change')).length, 0);
     // The visit is remembered at once, and the lines stay while the page is open.
-    assert.equal(followed(storage).list().find(item => item.token_id === 'lp_mvmnt_764612').shown, '999500000000000');
+    assert.equal(followed(storage).list().find(item => item.token_id === 'lp_mvmnt_764612').shown.supply, '999500000000000');
     tree = ui.draw();
     assert.equal(all(tokenSection(tree), cls('token-follow-change')).length, 2);
     // Stop watching takes the token off, and focus goes to the next row's button.
@@ -534,7 +534,7 @@ test('the Watch button on a token\'s page: a toggle that keeps what the page rea
   // The page is opened again later and reads a lower supply: the entry takes it, and the change is kept for the watchlist.
   clock += 1000;
   tree = render(React.createElement(Button, {token: {...read, current_supply: '500'}}));
-  assert.deepEqual([tokens.list()[0].supply, tokens.list()[0].shown], ['500', '1000']);
+  assert.deepEqual([tokens.list()[0].supply, tokens.list()[0].shown.supply], ['500', '1000']);
   button().props.onClick();
   tree = render(React.createElement(Button, {token: read}));
   assert.equal(tokens.has('lp_mvmnt_764612'), false);

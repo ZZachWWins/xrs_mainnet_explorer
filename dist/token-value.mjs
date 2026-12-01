@@ -212,7 +212,90 @@ export function tokenPrice(candidates, {tokenId, decimals, complete, xrsQuote, x
 }
 
 /**
- * The one writer of a pool price: the exact ratio n / d as decimal text with English grouping
+ * What a token's value would fetch now, for a wallet's balance of it (`amountRaw`): the same pool rule as
+ * tokenPrice() (floor, pairing, largest quote side, ties to the lower ID) over `candidates` (live pool states
+ * from the node), then what that pool would pay for the whole amount after its fee (saleValue), never
+ * amount × price. Pools whose token side holds more than `supplyRaw` (the token's current supply) cannot be
+ * real and are left out. Returns {pool, via: {pool, quote}, quote, quoteRaw, complete}, or {none, complete}
+ * where none is one of NO_PRICE_REASONS or:
+ *   'network'  the token is wXRS or xUSDC itself (valued without a pool), or the network is not Mainnet;
+ *   'copy'     the token uses a network token's name (`lookalike`): no value, even through its own pool;
+ *   'kept'     the chosen pool's figures are a copy the site kept (`stale`), not the node's answer now;
+ *   'zero'     the pool would pay nothing for this amount.
+ * Needs no decimals: the value stays in the quote token's raw units for money.fromRatio().
+ */
+export function holdingValue(candidates, {tokenId, amountRaw, supplyRaw = null, complete = false, xrsQuote = null, floorXrsRaw = FLOOR_XRS_RAW,
+  network = 'mainnet', lookalike = false} = {}) {
+  complete = complete === true;
+  if (network !== 'mainnet' || isQuote(tokenId)) return {none: 'network', complete};
+  if (lookalike === true) return {none: 'copy', complete};
+  const supply = supplyRaw === null || supplyRaw === undefined ? null : bigRaw(supplyRaw);
+  const real = (Array.isArray(candidates) ? candidates : []).filter(pool => {
+    const side = supply === null ? null : sides(pool, tokenId);
+    return !side || side.tokenRaw <= supply;
+  });
+  const choice = pickPricePool(real, {complete, xrsQuote, floorXrsRaw, tokenId});
+  if (!choice.pool) return choice;
+  if (choice.pool.stale === true) return {none: 'kept', complete: choice.complete};
+  const sale = saleValue(choice.pool, tokenId, amountRaw);
+  if (!sale) return {none: 'not-found', complete: choice.complete};
+  if (sale.quoteRaw === '0') return {none: 'zero', complete: choice.complete};
+  return {pool: choice.pool, via: Object.freeze({pool: poolId(choice.pool), quote: sale.quote}), quote: sale.quote, quoteRaw: sale.quoteRaw, complete: choice.complete};
+}
+
+/** The largest change priceChange() names as a figure; above it the change is "more than" this. */
+export const CHANGE_CAP_PERCENT = 1_000_000n;
+/**
+ * How a pool price moved between two pairs of reserves, exactly: t0, q0 the token and quote sides then, t1, q1
+ * now (raw units; the decimals cancel). The change is (q1/t1) / (q0/t0) − 1. Returns {direction: 'up'|'down'|'none',
+ * percent, less, more}: percent is the whole percent as a BigInt, cut toward zero so it never says more than the
+ * price moved (null for 'none'); `less` when it moved by less than 1%; `more` when it rose by more than
+ * 1,000,000% (percent is then that cap). Null unless all four are raw amounts above 0.
+ */
+export function priceChange({q0, t0, q1, t1} = {}) {
+  const [a, b, c, d] = [q0, t0, q1, t1].map(bigRaw);
+  if (![a, b, c, d].every(value => value !== null && value > 0n)) return null;
+  const num = c * b - a * d, den = a * d;
+  if (num === 0n) return Object.freeze({direction: 'none', percent: null, less: false, more: false});
+  const up = num > 0n, size = up ? num : -num;
+  const more = up && size * 100n > CHANGE_CAP_PERCENT * den;
+  const percent = more ? CHANGE_CAP_PERCENT : size * 100n / den;
+  return Object.freeze({direction: up ? 'up' : 'down', percent, less: percent === 0n, more});
+}
+
+const percentWriters = new Map();
+const percentOf = (whole, locale) => {
+  let format = percentWriters.get(locale);
+  if (!format) {
+    try { format = new Intl.NumberFormat(locale, {style: 'percent', maximumFractionDigits: 0}); }
+    catch { format = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 0}); }
+    if (percentWriters.size > 20) percentWriters.clear();
+    percentWriters.set(locale, format);
+  }
+  // A whole percent of at most 1,000,000 is exact as a Number.
+  return format.format(Number(whole) / 100);
+};
+/**
+ * The words for a priceChange() answer. Without `lead`, the token page's line about the last 24 hours: "Up 18% in
+ * the pool in the last 24 hours", "Down 4% …", "Up less than 1% …", "Down less than 1% …", "Up more than
+ * 1,000,000% …", or "No change in the pool in the last 24 hours". With `lead` (fixed English words of the site, never
+ * chain text), "{lead}: up 24%" and the same forms in lower case, and null for no change. The percent is written
+ * by Intl in `locale` (English by default: the page turns its numbers into the reader's writing). Null for anything
+ * that is not a change.
+ */
+export function changeText(change, {lead = null, locale = 'en-US'} = {}) {
+  if (!change || typeof change !== 'object' || !['up', 'down', 'none'].includes(change.direction)) return null;
+  if (lead !== null && (typeof lead !== 'string' || !lead)) return null;
+  if (change.direction === 'none') return lead === null ? 'No change in the pool in the last 24 hours' : null;
+  const percent = change.more ? 'more than ' + percentOf(CHANGE_CAP_PERCENT, locale) : change.less ? 'less than ' + percentOf(1n, locale)
+    : typeof change.percent === 'bigint' && change.percent > 0n ? percentOf(change.percent, locale) : null;
+  if (percent === null) return null;
+  const word = change.direction === 'up' ? 'up' : 'down';
+  return lead === null ? `${word[0].toUpperCase()}${word.slice(1)} ${percent} in the pool in the last 24 hours` : `${lead}: ${word} ${percent}`;
+}
+
+/**
+ * The one writer of a pool price:the exact ratio n / d as decimal text with English grouping
  * ("10,000,000,000", "1,234", "0.000321"), which the page puts into the reader's number style with
  * localText(). It keeps `significant` significant digits (never fewer than the whole part has), at
  * most `maxPlaces` decimals, and is rounded down once, so it never shows a figure the pool does not

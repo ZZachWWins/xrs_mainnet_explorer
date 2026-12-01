@@ -1628,8 +1628,8 @@ test('the real Watch button on a token page keeps the token in this browser, for
   button = all(tree, cls('watch-toggle'))[0];
   assert.equal(button.props['aria-pressed'], true);
   assert.equal(words(button), 'Watching');
-  const kept = JSON.parse(storage.map.get('xeris:explorer:tokenwatch:v1:mainnet'));
-  assert.deepEqual(kept.items.map(item => [item.token_id, item.symbol, item.name, item.decimals, item.supply, item.holders]),
+  const kept = JSON.parse(storage.map.get('xeris:explorer:tokenwatch:v2:mainnet'));
+  assert.deepEqual(kept.items.map(item => [item.token_id, item.symbol, item.name, item.decimals, item.now.supply, item.now.holders]),
     [['lp_mvmnt_764612', 'MVMNT', 'Movement', 9, String(E18), 3]]);
   made.unmount();
 });

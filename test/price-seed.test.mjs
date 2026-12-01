@@ -35,7 +35,7 @@ test('the archive\'s replay of the XRS / xUSDC pool draws exactly the seed\'s st
   const result = await loadPoolPriceHistory(archive, 'xrs-xusdc-mainnet-v1', {decimals: {a: 9, b: 6},
     live: {reserve_a: SEED.checked.reserve_a, reserve_b: SEED.checked.reserve_b}, now: SEED.checked.observed_at_ms});
   assert.equal(result.status, 'ready');
-  assert.deepEqual(result.ending, {complete: true, throughSlot: SEED.entries.at(-1).slot, reason: 'live'});
+  assert.deepEqual(result.ending, {complete: true, throughSlot: SEED.entries.at(-1).slot, reason: 'live', completeThroughSlot: null});
   // What the price history Function serves from the seed, read as the page reads it.
   const seeded = SEED.entries.map(entry => readPriceSample({...servedSeed(entry, 30), gap_before: false}));
   const drawn = ['timeMs', 'kind', 'slot', 'signature', 'event', 'numerator', 'denominator', 'reserveA', 'reserveB', 'gapBefore'];

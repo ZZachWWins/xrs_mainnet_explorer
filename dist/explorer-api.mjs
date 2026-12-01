@@ -370,7 +370,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
    * One page of tokens, pools or contracts: {rows, next, total, cut, stopped, partial, stale?, lost?}.
    * `next` is the cursor of the following page or null; `total` is the node's count of the whole
    * list; `stopped` says the list goes on but cannot be read past this page; `stale: true` says the
-   * answer is a copy kept from an earlier visit; `lost: true` (Testnet, which sends whole lists)
+   * answer is a copy the site kept, not the node's answer now; `lost: true` (Testnet, which sends whole lists)
    * says the cursor is not in the list at all, so no page follows it.
    */
   async function page(kind, {limit = 25, after = null, optional = false} = {}) {
@@ -404,8 +404,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   /**
    * One page of a token's holders: {rows, next, total (the node's holder_count), complete, stopped, stale?}.
    * `complete` says these rows are every holder: a first page, nothing cut, no next page, as many
-   * rows as the count, and the node's answer now. `stale: true` says the list is a copy kept from
-   * an earlier visit.
+   * rows as the count, and the node's answer now. `stale: true` says the list is a copy the site kept
+   * (from storage, or one the proxy marked stale), not the node's answer now.
    */
   async function holdersPage(id, {limit = 25, after = null, optional = false} = {}) {
     if (!isTokenId(id)) throw refused('INVALID_IDENTIFIER');
@@ -419,13 +419,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     // A holder cursor is a wallet address, which the proxy carries only in the ID's characters.
     const result = onePage(answer, rows, 'address', limit, after, address => isTokenId(address) ? address : null);
     const total = count(answer.holder_count);
-    // A list kept from an earlier visit is never called complete: holders may have changed since.
+    // A kept list is never called complete: holders may have changed since.
     const stale = keptCopies.has(answer);
     const complete = !stale && after == null && !result.sliced && !result.cut && !result.stopped && result.next === null &&
       answer.next_after == null && total !== null && result.rows.length === total;
     return {rows: result.rows, next: result.next, total, complete, stopped: result.stopped, ...(stale ? {stale: true} : {})};
   }
-  // A token row read from a copy kept from an earlier visit, marked so: never the node's answer now.
+  // A token row read from a copy the site kept, marked so: never the node's answer now.
   const marked = (row, answer) => row && keptCopies.has(answer) ? {...row, stale: true} : row;
   // How many rows are read past IDs that sit between an exact read's cursor and its token.
   const EXACT_SCAN = 100;
@@ -435,10 +435,18 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
    * as interface 7.1 fixes; a page that must tell "cannot be opened" from "no such token" asks
    * isTokenId() from token-ids.mjs before reading. On Testnet, a registry
    * past the proxy's limits is refused with the code TOO_LARGE_REGISTRY: the network answered, and
-   * trying again will not help. A row from a copy kept from an earlier visit comes marked
-   * `stale: true`, as pool states and pages do.
+   * trying again will not help. A row from a copy the site kept comes marked `stale: true`, as pool
+   * states and pages do. With `withState: true` the answer is {row, stale} instead (row null when the
+   * network has no such token), so a caller that must never take a copy for the node's answer now
+   * reads it in one place.
    */
-  async function token(id, {optional = false} = {}) {
+  async function token(id, {optional = false, withState = false} = {}) {
+    if (withState === true) {
+      const row = await token(id, {optional});
+      if (!row) return {row: null, stale: false};
+      const {stale, ...rest} = row;
+      return {row: rest, stale: stale === true};
+    }
     if (!isTokenId(id)) return null;
     const options = optional ? {reportError: false} : {};
     if (network === 'testnet') {
@@ -542,6 +550,23 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     });
     return found;
   }
+  /**
+   * Whole rows of up to 25 Testnet tokens in one read of the registry (the read tokenMeta() makes there,
+   * in its one spelling: distinct IDs in byte order): {rows: Map<id, row>, stale}. A token the network
+   * does not have is left out. Null on Mainnet, which has no such read, and for a list that is not 1 to
+   * 25 IDs the routes can carry.
+   */
+  async function tokenRows(ids, {optional = false} = {}) {
+    if (network !== 'testnet') return null;
+    const wanted = Array.isArray(ids) ? [...new Set(ids)] : [];
+    if (!wanted.length || wanted.length > TESTNET_META_MAX || !wanted.every(isTokenId)) return null;
+    const spelled = wanted.sort((a, b) => a < b ? -1 : a > b ? 1 : 0).join(',');
+    const answer = await read(`/v2/tokens?ids=${spelled}`, {reportError: !optional, retain: false});
+    if (!Array.isArray(answer.data) || answer.data.length > TESTNET_META_MAX || !answer.data.every(plainObject)) throw invalid();
+    const asked = new Set(wanted), rows = new Map();
+    for (const row of answer.data) if (asked.has(row.token_id) && !rows.has(row.token_id)) rows.set(row.token_id, row);
+    return {rows, stale: keptCopies.has(answer) || stalePaths.has(`/v2/tokens?ids=${spelled}`)};
+  }
   // One contract's record, or null when the node holds no such contract.
   const contractRecord = async (id, optional) => {
     try {
@@ -555,28 +580,11 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       throw cause;
     }
   };
-  const DESCRIPTION_MAX = 4096;
-  const rawAmount = value => (typeof value === 'number' ? Number.isSafeInteger(value) : typeof value === 'string') &&
-    /^(0|[1-9]\d{0,19})$/.test(String(value)) && BigInt(value) <= 18446744073709551615n ? String(value) : null;
-  /**
-   * A launch contract's progress, or null when the ID is not a launch contract. Amounts are raw
-   * digit strings (raised and goal in XRS units, left in the token's units). A value the node did
-   * not give in a readable form is null, never 0. `tokenId` is the token the launch made.
-   */
+  /** A launch contract's progress (launchState()), from one contract read; null when the ID is not a launch contract. */
   async function launch(contractId, {optional = false} = {}) {
     if (!isTokenId(contractId)) return null;
     const record = await contractRecord(contractId, optional);
-    const state = record?.contract.contract_type === 'Launchpad' ? record.contract.state?.Launchpad : null;
-    if (!plainObject(state)) return null;
-    return {contractId, tokenId: isTokenId(state.token_id) ? state.token_id : null,
-      creator: typeof state.creator === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(state.creator) ? state.creator : null,
-      raised: rawAmount(state.xrs_collected), goal: rawAmount(state.target_liquidity_xrs), left: rawAmount(state.tokens_remaining),
-      trades: Number.isSafeInteger(state.trade_count) && state.trade_count >= 0 ? state.trade_count : null,
-      finished: typeof state.finalized === 'boolean' ? state.finalized : null,
-      poolId: isTokenId(state.dex_pool_id) ? state.dex_pool_id : null,
-      // What the maker wrote, cut to a fixed length (never dropped); null when it is not text, so an
-      // unreadable value never reads as "nothing written".
-      description: typeof state.description === 'string' ? Array.from(state.description.slice(0, 2 * DESCRIPTION_MAX)).slice(0, DESCRIPTION_MAX).join('') : null};
+    return record ? launchState(contractId, record.contract) : null;
   }
   /** A pool's live reserves, or null when the ID is not a pool. Reserves are raw digit strings. */
   async function poolState(poolId, {optional = false} = {}) {
@@ -592,7 +600,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
         !Number.isInteger(state.fee_bps) || state.fee_bps < 0 || state.fee_bps >= 10000) throw invalid();
     const active = typeof record.contract.is_active === 'boolean' ? record.contract.is_active
       : typeof state.is_active === 'boolean' ? state.is_active : null;
-    // `stale: true`: these reserves are a copy kept from an earlier visit, not the node's answer now.
+    // `stale: true`: these reserves are a copy the site kept, not the node's answer now.
     return {token_a: state.token_a, token_b: state.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: state.fee_bps, is_active: active,
       ...(keptCopies.has(record.answer) ? {stale: true} : {})};
   }
@@ -698,7 +706,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     return value;
   };
   return Object.freeze({network, ready, probe, stats,
-    // A list kept from an earlier visit, or one the proxy marks stale, is behind the chain like a list the archive
+    // A list the site kept, or one the proxy marks stale, is behind the chain like a list the archive
     // itself marks stale: `stale: true`, so a wallet missing from it is never called one with no transactions.
     accountAges: async () => {
       if (network !== 'mainnet') return {data:[],basis:'unavailable',truncated:false};
@@ -749,15 +757,49 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
           !/^(0|[1-9]\d{0,19})$/.test(String(value)) || BigInt(value) > 18446744073709551615n)) throw new Error('Invalid balance map');
       return result;
     },
-    token, tokenMeta, page, holdersPage, launch, poolState, searchTokens,
+    token, tokenMeta, tokenRows, page, holdersPage, launch, poolState, searchTokens,
     tokens: () => firstHundred(options => page('tokens', options)),
     holders: id => firstHundred(options => holdersPage(id, options)),
     contracts: () => firstHundred(options => page('contracts', options)),
-    contract: async id => normalizeContract((await read(`/v2/contract/${encodeURIComponent(id)}`)), id),
+    // A contract record. One the site kept (from storage, or marked stale by the proxy) comes with `stale: true` and
+    // `observedAtMs`, when the node was read for it.
+    contract: async id => {
+      const path = `/v2/contract/${encodeURIComponent(id)}`, answer = await read(path), record = normalizeContract(answer, id);
+      return keptCopies.has(answer) ? {...record, stale: true, observedAtMs: observedAt.get(path) ?? now()} : record;
+    },
     quote: async (id, token, amount) => (await read(`/v2/contract/${encodeURIComponent(id)}/quote?input_token=${encodeURIComponent(token)}&amount=${encodeURIComponent(amount)}`)).quote,
     // The first page of pools only, for name tags: lists of pools read page().
     pools: async ({optional = false} = {}) => (await page('pools', {limit: 100, optional})).rows,
   });
+}
+
+const DESCRIPTION_MAX = 4096;
+const rawAmount = value => (typeof value === 'number' ? Number.isSafeInteger(value) : typeof value === 'string') &&
+  /^(0|[1-9]\d{0,19})$/.test(String(value)) && BigInt(value) <= 18446744073709551615n ? String(value) : null;
+const plainRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/**
+ * A launch contract's progress from its contract record (the node's `contract`, as read or as
+ * normalizeContract() gives it), or null when it is not a launch contract, or a record of another ID.
+ * Amounts are raw digit strings (raised and goal in XRS units, left in the token's units). A value the
+ * node did not give in a readable form is null, never 0. `tokenId` is the token the launch made. Pure:
+ * api.launch() and a launch contract's own page read the same facts the same way.
+ */
+export function launchState(contractId, contract) {
+  if (!isTokenId(contractId) || !plainRecord(contract)) return null;
+  const id = contract.contract_id ?? contract.id;
+  if (id !== undefined && id !== contractId) return null;
+  const type = contract.raw_contract_type ?? contract.contract_type;
+  const state = type === 'Launchpad' ? contract.state?.Launchpad : null;
+  if (!plainRecord(state)) return null;
+  return {contractId, tokenId: isTokenId(state.token_id) ? state.token_id : null,
+    creator: typeof state.creator === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(state.creator) ? state.creator : null,
+    raised: rawAmount(state.xrs_collected), goal: rawAmount(state.target_liquidity_xrs), left: rawAmount(state.tokens_remaining),
+    trades: Number.isSafeInteger(state.trade_count) && state.trade_count >= 0 ? state.trade_count : null,
+    finished: typeof state.finalized === 'boolean' ? state.finalized : null,
+    poolId: isTokenId(state.dex_pool_id) ? state.dex_pool_id : null,
+    // What the maker wrote, cut to a fixed length (never dropped); null when it is not text, so an
+    // unreadable value never reads as "nothing written".
+    description: typeof state.description === 'string' ? Array.from(state.description.slice(0, 2 * DESCRIPTION_MAX)).slice(0, DESCRIPTION_MAX).join('') : null};
 }
 
 export function normalizeContract(response, expectedId) {

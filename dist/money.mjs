@@ -31,6 +31,13 @@ function ratioPart(value) {
   return typeof value === 'string' && /^\d{1,80}$/.test(value) ? BigInt(value) : null;
 }
 const roundHalfUp = (n, d) => (2n * n + d) / (2n * d);
+/** One part of a sum of holdings: a bigint or digit text of at most 40 digits, at least 0; else null. */
+function sumPart(value) {
+  if (typeof value === 'bigint') return value >= 0n && value < 10n ** 40n ? value : null;
+  return typeof value === 'string' && /^(?:0|[1-9]\d{0,39})$/.test(value) ? BigInt(value) : null;
+}
+/** Where a sum of several tokens' values comes from. */
+export const MANY_PROVENANCE = "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price.";
 
 /** Raw XRS units from a digit string, bigint or safe integer (0..u64); else null. */
 function rawUnits(value) {
@@ -337,12 +344,14 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
   /**
    * Where a value comes from, in plain words. withAge also says when a fresh price was updated.
    * With `via` the value came through a token's pool: through wXRS it also rests on the XRS price,
-   * through xUSDC (1 xUSDC is $1) on that pool alone.
+   * through xUSDC (1 xUSDC is $1) on that pool alone. With `many` the value adds up several tokens, each through
+   * its own pool (fromParts); it is never worked out from an out-of-date price, so it has no age.
    */
-  function provenance(withAge, via = null) {
+  function provenance(withAge, via = null, many = false) {
     const age = relativeAge(price.observedAtMs, clock()), known = age !== DASH;
     let text;
-    if (via?.quote === 'xeris_usdc') text = `Estimated from the pool ${via.pool}.`;
+    if (many) text = MANY_PROVENANCE;
+    else if (via?.quote === 'xeris_usdc') text = `Estimated from the pool ${via.pool}.`;
     else {
       text = via ? `Estimated from the pool ${via.pool} and the XRS / xUSDC pool` : 'Estimated from the XRS / xUSDC pool';
       if (priceStale()) text += `${known ? `, last updated ${age}` : ''}. It may be out of date.`;
@@ -354,12 +363,12 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     return `${text} ${currency} uses ${day ? `the reference rate of ${day}` : 'a reference exchange rate'}${ratesStale() ? ', which may be out of date' : ''}.`;
   }
   /** n/d is an exact whole-dollar amount. Null when there is no price to stand behind it. */
-  function estimate(n, d, {compact = false, minSignificant, via = null} = {}) {
+  function estimate(n, d, {compact = false, minSignificant, via = null, many = false} = {}) {
     if (!price) return null;
     const rate = rateFor(currency), code = rate ? currency : BASE_CURRENCY;
     const text = formatRatio(rate ? n * rate.int : n, rate ? d * pow10(rate.scale) : d, code, {locale: tag(), compact: compact === true, minSignificant});
     if (text === DASH) return null;
-    return {text, code, title: provenance(false, via), approximate: true, stale: priceStale() || Boolean(rate) && ratesStale()};
+    return {text, code, title: provenance(false, via, many), approximate: true, stale: priceStale() || Boolean(rate) && ratesStale()};
   }
 
   return Object.freeze({
@@ -421,10 +430,27 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
         return source.quote === 'xeris_usdc' ? estimate(num, den, options) : estimate(num * XRS_RAW * price.numerator, den * price.denominator * MICRO, options);
       } catch { return null; }
     },
-    /** The provenance sentence for a value, with `via` for one that came through a token's pool; null without a price. */
-    provenance({via, withAge = false} = {}) {
+    /**
+     * Estimated money for several holdings added up: `xrsRaw` raw wXRS / XRS units (each token's sale value in its wXRS
+     * pool, plus wXRS held, counted at the XRS price) and `usdMicros` raw xUSDC units (sale values in xUSDC pools, plus
+     * xUSDC held). Exact, rounded once: (X × price + U) dollars. Null without a price, while the XRS price is out of date,
+     * or for parts that are not digit strings or BigInts of at most 40 digits (a part left out counts as 0).
+     */
+    fromParts({xrsRaw = 0n, usdMicros = 0n} = {}, {compact = false} = {}) {
+      try {
+        const x = sumPart(xrsRaw), u = sumPart(usdMicros);
+        if (!price || priceStale() || x === null || u === null) return null;
+        return estimate(x * price.numerator + u * price.denominator, price.denominator * MICRO, {compact: compact === true, many: true});
+      } catch { return null; }
+    },
+    /**
+     * The provenance sentence for a value, with `via` for one that came through a token's pool, or `many` for one that
+     * adds up several tokens' values (fromParts); null without a price.
+     */
+    provenance({via, withAge = false, many = false} = {}) {
       try {
         if (!price) return null;
+        if (many === true) return provenance(false, null, true);
         const source = via == null ? null : readVia(via);
         return via != null && !source ? null : provenance(withAge === true, source);
       } catch { return null; }
