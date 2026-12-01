@@ -18,17 +18,19 @@
 .market-status.is-inactive{color:var(--x-text-dim)}
 
 /* Lists: the shared table, numbers to the right, the first cell names the row. */
-.market-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+/* A figure longer than its column wraps inside it; it never runs under the next column. */
+.market-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;overflow-wrap:anywhere}
 /* Token tables share one set of column widths, so two stacked on one page line up, and a long name wraps
    inside its column instead of pushing the figures out of view. */
 .market-tokens{table-layout:fixed;width:100%}
-.market-col-token{width:28%}
-.market-col-list{width:18%}
-.market-col-id{width:22%}
-.market-col-supply{width:17%}
+/* The supply column holds "999,999,999.9999" on one line down to a tablet's width. */
+.market-col-token{width:27%}
+.market-col-list{width:17%}
+.market-col-id{width:21%}
+.market-col-supply{width:20%}
 .market-col-created{width:15%}
-.market-tokens.has-added .market-col-token{width:24%}
-.market-tokens.has-added .market-col-id{width:19%}
+.market-tokens.has-added .market-col-token{width:23%}
+.market-tokens.has-added .market-col-id{width:18%}
 .market-tokens.has-added .market-col-added{width:12%}
 .market-tokens.has-added .market-col-created{width:10%}
 .market-table .market-token-cell{max-width:22rem}
@@ -64,7 +66,8 @@
 .history-view a.market-sentence-link{font-weight:500}
 
 /* A pool: its name and the way to its page, then three boxes: price, what it holds, its fee. */
-.market-pools{display:grid;gap:24px}
+/* One column that cannot grow past the page: a table wider than a tablet's screen scrolls inside its own frame. */
+.market-pools{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
 .market-pool-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:0 0 20px}
 .market-pool-name{min-width:0}
 .history-view .market-pool-title{margin:0 0 4px;font:800 24px/1.25 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
@@ -152,7 +155,7 @@
 .market-price .market-quiet-inline{font-size:14px}
 .market-price-money{color:var(--x-text)}
 .no-price{color:var(--x-text-body);font-weight:500}
-.market-column{display:grid;gap:24px;min-width:0}
+.market-column{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;min-width:0}
 .history-view .market-card-title{margin:0 0 10px;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
 .market-lines{margin:0;padding:0;list-style:none}
 .market-lines li{padding:12px 0;border-top:1px solid var(--x-border-soft);color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
