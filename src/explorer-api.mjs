@@ -577,8 +577,11 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     let answer;
     try { answer = await listRead(`/v2/tokens?q=${encodeURIComponent(text)}`, {reportError: false, retain: false}); }
     catch (cause) { if (cause?.code === 'TIMEOUT') return {timeout: true}; throw cause; }
-    if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row => plainObject(row) && isTokenId(row.token_id)))
-      throw invalid();
+    // A token whose ID the routes cannot carry (empty, or with spaces) comes marked `unlinked: true`:
+    // it exists, and a page shows its ID written out with no link. Any other row needs an ID.
+    const row = value => plainObject(value) && (isTokenId(value.token_id) ? value.unlinked === undefined
+      : value.unlinked === true && typeof value.token_id === 'string' && value.token_id.length <= 256);
+    if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row)) throw invalid();
     return {rows: answer.data, more: answer.more === true, total: count(answer.total)};
   }
   // The earlier whole-list methods, kept for views that have not moved to page() yet. None walks a

@@ -670,3 +670,14 @@ test('a registry download that took too long is asked again by the next visitor'
   }
   assert.equal(downloads, 2);
 });
+test('a Testnet name search passes on a token whose ID has no page, marked so, and refuses an unmarked one', async () => {
+  // Before, the answer for 'spaced' was refused as unreadable once the proxy found such tokens.
+  const rows = [{token_id: 'spaced_ok', symbol: 'SPX', decimals: 9}, {token_id: 'spaced id 0', symbol: 'SP0', decimals: 9, unlinked: true},
+    {token_id: '', symbol: 'NOID', decimals: 9, unlinked: true}];
+  const {api} = nodeAPI('testnet', () => ({success: true, data: rows, total: 3, more: false}));
+  assert.deepEqual((await api.searchTokens('spaced')).rows, rows);
+  for (const bad of [{token_id: 'spaced id 0', decimals: 9}, {token_id: 'fine', unlinked: true}, {token_id: 'x'.repeat(257), unlinked: true}, {token_id: 7, unlinked: true}]) {
+    const odd = nodeAPI('testnet', () => ({success: true, data: [bad]}));
+    await assert.rejects(odd.api.searchTokens('spaced'), {code: 'INVALID_RESPONSE'}, JSON.stringify(bad).slice(0, 60));
+  }
+});
