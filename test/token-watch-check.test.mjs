@@ -186,6 +186,12 @@ test('a pool that no longer prices the token is an answer: the check stores no p
   const rate = {numerator: '1', denominator: '1000'};   // 1 raw xUSDC per 1,000 raw XRS
   assert.deepEqual(poolPriceParts(cases.usdc_no_rate, {pool: 'p', quote: 'xeris_usdc', tokenId: 'usdc_no_rate', supply, xrsQuote: rate}), {rt: '100', rq: '1000000000000'});
   assert.equal(poolPriceParts(cases.usdc_no_rate, {pool: 'p', quote: 'xeris_usdc', tokenId: 'usdc_no_rate', supply, xrsQuote: null}), null);
+  // A pool that would price the token, but against another quote token than the entry's: no price.
+  assert.equal(poolPriceParts(cases.usdc_no_rate, {pool: 'p', quote: 'xrs_native', tokenId: 'usdc_no_rate', supply, xrsQuote: rate}), null);
+  const moved = await checkRound(fakeApi({tokens: {usdc_no_rate: row('usdc_no_rate', supply)}, pools: {pool_usdc: cases.usdc_no_rate}}),
+    [entry('usdc_no_rate', T0 - MIN, {pool: 'pool_usdc', quote: 'xrs_native'})], {now: () => T0, xrsQuote: rate});
+  assert.deepEqual(moved.failed, []);
+  assert.deepEqual(['rt', 'rq', 'pool'].map(name => moved.fresh.get('usdc_no_rate')[name]), [null, null, null]);
   const flipped = {token_a: 'xrs_native', token_b: 'tok', reserve_a: String(XRS_FLOOR), reserve_b: '5', fee_bps: 30, is_active: true};
   assert.deepEqual(poolPriceParts(flipped, {pool: 'p', quote: 'xrs_native', tokenId: 'tok', supply: '5'}), {rt: '5', rq: String(XRS_FLOOR)});
 });
