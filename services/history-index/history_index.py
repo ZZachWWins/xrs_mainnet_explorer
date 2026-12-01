@@ -34,8 +34,11 @@ ACCOUNT_TABLES={'account_first'}
 # search table exists only where SQLite has FTS5 with the trigram tokenizer; SQLite keeps
 # five tables of its own for it, and removes them with it.
 TOKEN_TABLES=set(token_tables.TOKEN_TABLES)
+# The token tables of the release before launch pools were proven: such an archive opens and gains the rest.
+EARLIER_TOKEN_TABLES=set(token_tables.EARLIER_TOKEN_TABLES)
 SEARCH_TABLES={'token_search','token_search_config','token_search_content','token_search_data','token_search_docsize','token_search_idx'}
 KNOWN_TABLES=(TABLES,TABLES|DAILY_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES,
+    TABLES|DAILY_TABLES|ACCOUNT_TABLES|EARLIER_TOKEN_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES|EARLIER_TOKEN_TABLES|SEARCH_TABLES,
     TABLES|DAILY_TABLES|ACCOUNT_TABLES|TOKEN_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES|TOKEN_TABLES|SEARCH_TABLES)
 # Running counts kept by SQLite itself, so coverage and the kept tables' checks never count
 # the whole history again. Each trigger changes only metadata rows named 'running:...'.

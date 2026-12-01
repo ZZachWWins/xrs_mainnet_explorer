@@ -1743,6 +1743,18 @@ class OpeningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unrelated index database'):
             history.Index(self.path)
 
+    def test_an_archive_with_the_earlier_token_tables_opens_and_gains_the_new_ones(self):
+        history.Index(self.path, daily=True).close()
+        db = sqlite3.connect(self.path)
+        for name in set(tokens.TOKEN_TABLES) - set(tokens.EARLIER_TOKEN_TABLES):
+            db.execute('DROP TABLE %s' % name)
+        db.commit()
+        db.close()
+        self.assertEqual(self.tables() - history.SEARCH_TABLES,
+                         history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES | history.EARLIER_TOKEN_TABLES)
+        history.Index(self.path, daily=True).close()
+        self.assertEqual(self.tables(), history.KNOWN_TABLES[-1])
+
     def test_going_back_leaves_a_set_the_earlier_code_knows(self):
         history.Index(self.path, daily=True).close()
         db = sqlite3.connect(self.path)
