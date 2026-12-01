@@ -27,6 +27,8 @@ import urllib.request
 
 import wire
 
+# Raise the mirror's number whenever token_fold.json changes on a host that already holds token
+# tables: the folded names and symbols kept there were written with the old map.
 TOKENS_WIRE_VERSION = 1
 TOKENS_MIRROR_VERSION = 1
 # The wire keeper's work per refresh, checked between chunks.

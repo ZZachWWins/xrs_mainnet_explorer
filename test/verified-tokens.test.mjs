@@ -297,6 +297,13 @@ test('idAfterSymbol: copies, mark words, symbols that are not plain and money sy
   const list = createVerifiedTokens(ownerList([checked({token_id: 'pp_1', symbol: 'ペペ', name: 'Pepe Japan'})]));
   assert.equal(list.idAfterSymbol(userRow('pp_1', 'ペペ'), 'mainnet'), false);
   assert.equal(list.idAfterSymbol(userRow('pp_2', 'ペペ'), 'mainnet'), true);
+  // A plain symbol that reads like a checked project's symbol: no notice, but the ID tells the two apart.
+  const project = createVerifiedTokens(ownerList([checked({token_id: 'vg_1', symbol: 'VG', name: 'Very Good'})]));
+  assert.equal(project.idAfterSymbol(userRow('vg_1', 'VG', 'Very Good'), 'mainnet'), false);
+  for (const symbol of ['VG', 'vg', 'V G'.replace(' ', '')]) assert.equal(project.idAfterSymbol(userRow('vg_2', symbol, 'Another'), 'mainnet'), true, symbol);
+  assert.equal(project.idAfterSymbol(userRow('vg_3', 'VGX', 'Another'), 'mainnet'), false);
+  assert.equal(project.networkLookalikeOf(userRow('vg_2', 'VG', 'Another'), 'mainnet'), null, 'a checked project token makes no copy notice');
+  assert.equal(site.idAfterSymbol(userRow('vg_2', 'VG', 'Another'), 'mainnet'), false, 'without the entry the symbol stands alone');
   assert.equal(site.idAfterSymbol(null, 'mainnet'), true);
   assert.throws(() => site.idAfterSymbol(usdcRow, 'devnet'));
 });

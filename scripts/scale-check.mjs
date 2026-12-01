@@ -31,7 +31,8 @@ for (const target of pages) {
   page.on('request', request => { const k = kind(request.url()); if (!k) return; counts[k] = (counts[k] || 0) + 1;
     if (['tokens', 'pools', 'contracts'].includes(k)) lists.push(new URL(request.url()).search); });
   page.on('pageerror', error => errors.push(String(error).slice(0, 160)));
-  const url = BASE + target + (target.includes('?') ? '&' : '?') + 'network=mainnet';
+  // A path that names its network keeps it ("/tokens?network=testnet"); every other page is opened on Mainnet.
+  const url = BASE + target + (/[?&]network=/.test(target) ? '' : (target.includes('?') ? '&' : '?') + 'network=mainnet');
   const started = Date.now();
   try { await page.goto(url, {waitUntil: 'domcontentloaded', timeout: 30000}); } catch (error) { errors.push('goto: ' + String(error).slice(0, 120)); }
   // Settled when no request of ours has started for 2.5 s (or 25 s have passed).
