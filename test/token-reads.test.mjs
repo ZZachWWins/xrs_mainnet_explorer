@@ -652,6 +652,36 @@ test('a page and a pool state say when they are a copy kept from an earlier visi
   down = false;
   assert.equal((await api.poolState('big_pool')).stale, undefined);
 });
+test('a token and its holders say when they are a copy kept from an earlier visit, and a kept holder list is never complete', async () => {
+  for (const network of ['mainnet', 'testnet']) {
+    const values = new Map();
+    const cacheStorage = {getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key)};
+    const row = {token_id: 'big', symbol: 'BIG', name: 'Big', decimals: 6, current_supply: '300', max_supply: '300'};
+    const holders = [{address: 'wallet_a', balance: '200'}, {address: 'wallet_b', balance: '100'}];
+    let down = false;
+    const {api} = nodeAPI(network, pathname => {
+      if (down) return new Response('{}', {status: 503, headers: {'x-xeris-network': network}});
+      if (pathname === '/v2/token/big/holders') return {success: true, token_id: 'big', holder_count: 2, holders, next_after: null};
+      if (pathname === '/v2/tokens') return {success: true, data: [row], truncated: false, next_after: null};
+      return null;
+    }, {cacheStorage});
+    const fresh = [await api.token('big'), await api.holdersPage('big')];
+    assert.equal(fresh[0].stale, undefined, network); assert.equal(fresh[1].stale, undefined, network);
+    assert.equal(fresh[1].complete, true, network);
+    down = true;
+    const [token, list] = [await api.token('big', {optional: true}), await api.holdersPage('big', {optional: true})];
+    assert.equal(token.stale, true, network); assert.equal(token.current_supply, '300', network);
+    assert.equal(list.stale, true, network); assert.equal(list.complete, false, network);
+    assert.deepEqual(list.rows, holders, network); assert.equal(list.total, 2, network);
+    // The names of a kept token still serve its amounts, unmarked.
+    const meta = await api.tokenMeta(['big']);
+    if (network === 'mainnet') assert.deepEqual(meta.get('big'), {token_id: 'big', symbol: 'BIG', name: 'Big', decimals: 6});
+    down = false;
+    assert.equal((await api.token('big')).stale, undefined, network);
+    const again = await api.holdersPage('big');
+    assert.equal(again.stale, undefined, network); assert.equal(again.complete, true, network);
+  }
+});
 test('the Testnet token list is read in its one spelling and cut here to the size asked', async () => {
   const data = Array.from({length: 100}, (_, i) => ({token_id: 't' + i}));
   const {api, calls} = nodeAPI('testnet', () => ({success: true, data, total: 64084, truncated: true, next_after: null}));

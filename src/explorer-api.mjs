@@ -388,9 +388,10 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       stopped: testnetTokens ? false : result.stopped, partial, ...stale};
   }
   /**
-   * One page of a token's holders: {rows, next, total (the node's holder_count), complete, stopped}.
-   * `complete` says these rows are every holder: a first page, nothing cut, no next page, and as
-   * many rows as the count.
+   * One page of a token's holders: {rows, next, total (the node's holder_count), complete, stopped, stale?}.
+   * `complete` says these rows are every holder: a first page, nothing cut, no next page, as many
+   * rows as the count, and the node's answer now. `stale: true` says the list is a copy kept from
+   * an earlier visit.
    */
   async function holdersPage(id, {limit = 25, after = null, optional = false} = {}) {
     if (!isTokenId(id)) throw refused('INVALID_IDENTIFIER');
@@ -404,10 +405,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     // A holder cursor is a wallet address, which the proxy carries only in the ID's characters.
     const result = onePage(answer, rows, 'address', limit, after, address => isTokenId(address) ? address : null);
     const total = count(answer.holder_count);
-    const complete = after == null && !result.sliced && !result.cut && !result.stopped && result.next === null &&
+    // A list kept from an earlier visit is never called complete: holders may have changed since.
+    const stale = keptCopies.has(answer);
+    const complete = !stale && after == null && !result.sliced && !result.cut && !result.stopped && result.next === null &&
       answer.next_after == null && total !== null && result.rows.length === total;
-    return {rows: result.rows, next: result.next, total, complete, stopped: result.stopped};
+    return {rows: result.rows, next: result.next, total, complete, stopped: result.stopped, ...(stale ? {stale: true} : {})};
   }
+  // A token row read from a copy kept from an earlier visit, marked so: never the node's answer now.
+  const marked = (row, answer) => row && keptCopies.has(answer) ? {...row, stale: true} : row;
   // How many rows are read past IDs that sit between an exact read's cursor and its token.
   const EXACT_SCAN = 100;
   /**
@@ -416,7 +421,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
    * as interface 7.1 fixes; a page that must tell "cannot be opened" from "no such token" asks
    * isTokenId() from token-ids.mjs before reading. On Testnet, a registry
    * past the proxy's limits is refused with the code TOO_LARGE_REGISTRY: the network answered, and
-   * trying again will not help.
+   * trying again will not help. A row from a copy kept from an earlier visit comes marked
+   * `stale: true`, as pool states and pages do.
    */
   async function token(id, {optional = false} = {}) {
     if (!isTokenId(id)) return null;
@@ -429,7 +435,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
         throw cause;
       }
       if (!Array.isArray(answer.data) || !answer.data.every(plainObject)) throw invalid();
-      return answer.data.find(row => row.token_id === id) ?? null;
+      return marked(answer.data.find(row => row.token_id === id) ?? null, answer);
     }
     // Mainnet: the first row after the cursor just below the ID is the token, or it does not exist.
     const after = `&after=${encodeURIComponent(justBelow(id))}`;
@@ -440,7 +446,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     if (!answer.data.length) return null;
     const row = answer.data[0];
     if (!plainObject(row) || typeof row.token_id !== 'string') throw invalid();
-    if (row.token_id === id) return row;
+    if (row.token_id === id) return marked(row, answer);
     // A first row that sorts before the ID sits in the little room the cursor leaves (an ID made
     // of the cursor's own padding). The token may still follow it, so the page of rows is read
     // before anything is called missing; a wall of such rows is an unreadable answer, not "no such token".
@@ -448,7 +454,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     const wide = await read(`/v2/tokens?limit=${EXACT_SCAN}${after}`, options);
     if (!Array.isArray(wide.data) || !wide.data.every(entry => plainObject(entry) && typeof entry.token_id === 'string')) throw invalid();
     const found = wide.data.find(entry => entry.token_id === id);
-    if (found) return found;
+    if (found) return marked(found, wide);
     // A row past the ID proves it absent. A short page proves the list ended only when the node
     // also says nothing follows: a node may send fewer rows than asked and go on.
     if (wide.data.some(entry => !sortsBefore(entry.token_id, id)) || wide.data.length < EXACT_SCAN && wide.next_after == null) return null;
