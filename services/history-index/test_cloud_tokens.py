@@ -965,6 +965,46 @@ class MirrorTests(unittest.TestCase):
             tokens.update_token_mirror(self.index, staged)
         self.assertEqual(self.rows("SELECT id FROM token_queue WHERE kind='token' ORDER BY id"), [(i,) for i in ids[6:]])
 
+    def test_a_supply_read_is_queued_only_for_a_copy_older_than_the_block(self):
+        self.refresh()
+        read_at = self.rows("SELECT read_at_slot FROM token_registry WHERE token_id='tok_a'")[0][0]
+        with history.atomic(self.index.db):
+            # A rebuild counting old blocks again reads nothing again.
+            tokens.queue_token(self.index.db, 'tok_a', read_at, supply=True)
+            tokens.queue_token(self.index.db, 'tok_b', read_at + 1)
+        self.assertFalse(self.rows('SELECT 1 FROM token_queue'))
+        with history.atomic(self.index.db):
+            tokens.queue_token(self.index.db, 'tok_a', read_at + 1, supply=True)
+            tokens.queue_token(self.index.db, 'tok_a', read_at + 2, supply=True)
+            tokens.queue_token(self.index.db, 'tok_a', read_at + tokens.REREAD_SLOTS + 5)
+        self.assertEqual(self.rows('SELECT kind,id FROM token_queue'), [('supply', 'tok_a')])
+
+    def test_supply_reads_take_only_the_exact_reads_the_others_leave(self):
+        for n in range(30):
+            self.node.token('s%02d' % n, 'S', 'Supply')
+        self.refresh()
+        self.node.calls.clear()
+        with history.atomic(self.index.db):
+            for n in range(30):
+                tokens.queue(self.index.db, 'supply', 's%02d' % n, 5)
+            tokens.queue(self.index.db, 'token', 'tok_a', 5)
+            tokens.queue(self.index.db, 'contract', 'pool_ab', 5)
+        staged = tokens.read_node(self.index, self.node)
+        read = [(s.get('kind', 'contract'), s['id']) for s in staged if s['read'] in ('token', 'contract')]
+        self.assertEqual(read[:2], [('token', 'tok_a'), ('contract', 'pool_ab')])
+        self.assertEqual(len(read), tokens.EXACT_READS)
+        self.assertEqual({kind for kind, _ in read[2:]}, {'supply'})
+        # The sweep keeps its own reads.
+        lists = [c.split('?')[0] for c in self.node.calls if '%F4%8F%BF%BF' not in c and '/v2/contract/' not in c]
+        self.assertIn('/v2/tokens', lists)
+        self.assertIn('/v2/pools', lists)
+        with history.atomic(self.index.db):
+            tokens.queue(self.index.db, 'supply', 'tok_a', 6)
+            tokens.update_token_mirror(self.index, staged)
+        # Only the entries read leave the queue; one queued after the read stays.
+        self.assertEqual(self.rows("SELECT count(*) FROM token_queue WHERE kind='supply'"), [(30 - 10 + 1,)])
+        self.assertEqual(self.rows("SELECT kind FROM token_queue WHERE id='tok_a'"), [('supply',)])
+
     def test_the_sweep_goes_on_past_ids_written_with_any_characters(self):
         for n in range(250):
             self.node.token('p%03d' % n, 'P', 'Plain')
@@ -1556,6 +1596,38 @@ class OpeningTests(unittest.TestCase):
             self.assertEqual(tokens.fold(vector['in']), vector['out'], vector['in'])
         for value in (None, 5, ['x'], {'a': 1}):
             self.assertEqual(tokens.fold(value), '')
+
+
+class SupplyRereadTests(TokenService):
+    """A confirmed issue or burn reads its token again, whatever the age of the mirrored copy."""
+
+    def exact_reads(self, token_id):
+        return [c for c in self.node.calls if c.startswith('/v2/tokens?limit=1&after=' + token_id[:-1])]
+
+    def test_an_issue_after_the_copy_queues_a_supply_read_and_the_next_refresh_makes_it(self):
+        self.assertEqual(self.query("SELECT max(read_at_slot) FROM token_registry WHERE token_id='tok_a'"), [(8,)])
+        self.node.tokens['tok_a']['current_supply'] = 1_001_000
+        self.node.calls.clear()
+        self.grow(range(9, 11), {10: [tx(80, 10, mint('tok_a', wallet(11), 1_000_000))]})
+        # Two blocks after the copy, far inside the hourly re-read: queued for its supply.
+        self.assertEqual(self.query('SELECT kind,id FROM token_queue'), [('supply', 'tok_a')])
+        self.assertFalse(self.exact_reads('tok_a'))
+        self.service.refresh()
+        self.assertEqual(len(self.exact_reads('tok_a')), 1)
+        self.assertFalse(self.query("SELECT 1 FROM token_queue WHERE id='tok_a'"))
+        self.assertEqual(self.get('/history/token/tok_a')['data']['current_supply'], '1001000')
+
+    def test_a_burn_queues_a_supply_read_and_a_send_does_not(self):
+        self.grow(range(9, 11), {9: [tx(81, 11, send('tok_a', wallet(11), wallet(13), 1))],
+                                 10: [tx(82, 12, burn('tok_b', wallet(12), 1))]})
+        self.assertEqual(self.query('SELECT kind,id FROM token_queue'), [('supply', 'tok_b')])
+
+    def test_a_failed_issue_queues_nothing(self):
+        failed = tx(83, 10, mint('tok_a', wallet(11), 5))
+        self.outcomes[signature_of(failed)] = [False]
+        self.grow(range(9, 11), {10: [failed]})
+        self.settle(1)
+        self.assertFalse(self.query('SELECT 1 FROM token_queue'))
 
 
 class CoverageTests(TokenService):

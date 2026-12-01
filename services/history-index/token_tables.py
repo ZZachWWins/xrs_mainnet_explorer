@@ -59,7 +59,10 @@ STAGED_ROWS = 5000
 SWEEP_LIMIT = 100
 NODE_URL = 'http://127.0.0.1:50008'
 # A mirrored token named again by a confirmed instruction is read again after about an
-# hour (Mainnet makes a block about every three seconds).
+# hour (Mainnet makes a block about every three seconds). A confirmed issue or burn changes
+# the token's supply, so it is read again whenever its copy is older than that block: as a
+# 'supply' read, which takes only the exact reads left after first reads, contract reads
+# and the hourly re-reads, so a flood of issues never delays those or the sweep.
 REREAD_SLOTS = 1200
 # Rows of an older generation deleted per refresh once a newer one is served.
 MIRROR_DELETE_ROWS = 10_000
@@ -376,11 +379,25 @@ def mirrored_token(db, token_id):
     return db.execute('SELECT max(read_at_slot) FROM token_registry WHERE token_id=?', (token_id,)).fetchone()[0]
 
 
-def queue_token(db, token_id, slot):
-    """Queue an exact read for a token a confirmed instruction names, when it is needed."""
+def queued(db, token_id):
+    return db.execute("SELECT 1 FROM token_queue WHERE kind IN ('token','supply') AND id=? LIMIT 1",
+                      (token_id,)).fetchone() is not None
+
+
+def queue_token(db, token_id, slot, supply=False):
+    """Queue an exact read for a token a confirmed instruction names, when it is needed.
+
+    supply: the instruction changed the token's supply (an issue or a burn), so a copy
+    read before its block is out of date whatever its age. A token is queued once at a
+    time, so the queue never holds more than one row for it.
+    """
     read_at = mirrored_token(db, token_id)
     if read_at is not None:
-        if slot - read_at > REREAD_SLOTS:
+        if queued(db, token_id):
+            return
+        if supply and read_at < slot:
+            queue(db, 'supply', token_id, slot)
+        elif slot - read_at > REREAD_SLOTS:
             queue(db, 'token', token_id, slot)
         return
     absent = db.execute('SELECT absent_at_slot FROM token_absent WHERE token_id=?', (token_id,)).fetchone()
@@ -539,6 +556,17 @@ def ingest(db, tx, slot, position, activity, touched, state):
     instructions = decoded_instructions(tx)
     outcomes = instruction_outcomes(tx, len(instructions))
     moves = []
+
+    def add(token_id, ix, kind, sender, receiver, raw, outcome):
+        move = {'token_id': token_id, 'slot': slot, 'position': position, 'ix': ix, 'signature': tx['signature'],
+                'kind': kind, 'from_addr': sender if type(sender) is str and ACCOUNT.fullmatch(sender) else None,
+                'to_addr': receiver if type(receiver) is str and ACCOUNT.fullmatch(receiver) else None,
+                'amount_raw': raw, 'outcome': outcome}
+        moves.append(move)
+        activity.apply(1, move, outcome)
+        if outcome == 'confirmed':
+            queue_token(db, token_id, slot, supply=kind != 'send')
+
     for ix, decoded in instructions:
         kind, outcome = decoded.get('type'), outcomes[ix]
         if kind in KINDS:
@@ -547,15 +575,7 @@ def ingest(db, tx, slot, position, activity, touched, state):
             if type(token_id) is not str or not TOKEN_ID.fullmatch(token_id) or raw is None:
                 state['odd_ids'] += 1
                 continue
-            sender, receiver = decoded.get('from'), decoded.get('to')
-            move = {'token_id': token_id, 'slot': slot, 'position': position, 'ix': ix, 'signature': tx['signature'],
-                    'kind': KINDS[kind], 'from_addr': sender if type(sender) is str and ACCOUNT.fullmatch(sender) else None,
-                    'to_addr': receiver if type(receiver) is str and ACCOUNT.fullmatch(receiver) else None,
-                    'amount_raw': raw, 'outcome': outcome}
-            moves.append(move)
-            activity.apply(1, move, outcome)
-            if outcome == 'confirmed':
-                queue_token(db, token_id, slot)
+            add(token_id, ix, KINDS[kind], decoded.get('from'), decoded.get('to'), raw, outcome)
         elif kind == 'contract_deploy':
             contract = decoded.get('contract_id')
             if type(contract) is not str or not TOKEN_ID.fullmatch(contract):
@@ -803,7 +823,7 @@ def update_token_wire(index, reorg_slot=None, budget=None):
                 activity.apply(-1, move, move['outcome'])
                 activity.apply(1, move, new)
                 if new == 'confirmed':
-                    queue_token(db, move['token_id'], slot)
+                    queue_token(db, move['token_id'], slot, supply=move['kind'] != 'send')
             for call in db.execute('SELECT * FROM pool_call INDEXED BY pool_call_slot WHERE slot=? AND position=?',
                                    (slot, tx_row['position'])).fetchall():
                 new = outcomes[call['ix']] if call['ix'] < len(outcomes) else 'unknown'
@@ -999,15 +1019,17 @@ def read_node(index, fetch, clock=time.monotonic):
         share -= 1
         return get(path)
 
-    for kind, ident in db.execute('SELECT kind,id FROM token_queue ORDER BY rowid LIMIT ?', (EXACT_READS,)).fetchall():
+    # Re-reads after an issue or a burn take only what the other exact reads leave.
+    for kind, ident in db.execute("SELECT kind,id FROM token_queue ORDER BY kind='supply',rowid LIMIT ?",
+                                  (EXACT_READS,)).fetchall():
         if not room() or share <= 0:
             break
         before = share
         try:
-            if kind == 'token':
+            if kind in ('token', 'supply'):
                 # Only a row past the ID, or the end of the list, says the token is absent;
                 # anything else, a list route the node says is missing included, leaves it queued.
-                staged.append({'read': 'token', 'id': ident, 'row': exact_token(exact_get, ident)})
+                staged.append({'read': 'token', 'kind': kind, 'id': ident, 'row': exact_token(exact_get, ident)})
             else:
                 try:
                     value = exact_get('/v2/contract/' + quote(ident, safe=''))
@@ -1266,7 +1288,8 @@ def update_token_mirror(index, staged, reorg_slot=None):
     for item in staged:
         read = item['read']
         if read == 'token':
-            db.execute("DELETE FROM token_queue WHERE kind='token' AND id=?", (item['id'],))
+            # Only the entry read: one queued since (a later issue, say) waits for its own read.
+            db.execute('DELETE FROM token_queue WHERE kind=? AND id=?', (item.get('kind', 'token'), item['id']))
             # None is staged only when the node's list proved the token absent (exact_token).
             if item.get('row') is not None:
                 fields = registry_fields(item['row'])

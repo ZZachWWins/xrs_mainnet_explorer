@@ -157,7 +157,12 @@ metadata keys, so neither can clear the other.
   first row that sorts before it with one read of 100 rows; it goes into `token_absent` only
   when a row after it shows it, or the end of the list (fewer than 100 rows and the node's
   `next_after` empty). The single-token reads never take more than their 12: a read they
-  cannot afford waits for the next refresh. The sweep takes any well-formed
+  cannot afford waits for the next refresh. A token named by a confirmed instruction is
+  read again when its copy is more than 1,200 blocks old; a confirmed issue or burn reads
+  it again whenever its copy is older than that block, so lists show the new supply after
+  the next refresh. These supply reads come last among the 12, after first reads, contract
+  reads and the hourly re-reads, and a token is queued once at a time, so a flood of issues
+  delays none of those and never takes the sweep's reads. The sweep takes any well-formed
   cursor of up to 256 UTF-16 units without control characters, so an ID written with other
   characters never stops it; such rows are still kept only by the odd-ID rule.
 - `token_search`, an FTS5 trigram table over the folded ID, symbol and name, exists only

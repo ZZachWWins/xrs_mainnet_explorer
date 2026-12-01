@@ -245,7 +245,10 @@ single tokens or contracts the chain has just named (token_queue), 15 pages of
 the token, pool and contract lists (10, 3 and 2), and 3 launches still open.
 Reads one share does not use pass to the next; no share takes reads from
 another, so a read the single-token share cannot afford waits for the next
-refresh. One token is read by asking for the token after a cursor just below
+refresh. A confirmed issue or burn queues its token again (kind 'supply')
+whenever the copy was read before that block; these reads come after every
+other single read, one per token at a time, so they never delay new tokens,
+contracts or the list pages. One token is read by asking for the token after a cursor just below
 its ID: the ID with its last character lowered by one byte, then the highest
 character (U+10FFFF) 32 times, sent percent-encoded as UTF-8, as the site
 does. If the first row is another ID that sorts before it, one wider read of
