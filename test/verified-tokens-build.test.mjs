@@ -248,3 +248,16 @@ test('the build publishes the checked list inside the module and as /verified-to
   // The tree's own file is unchanged.
   assert.equal(readFileSync(join(ROOT, 'data/verified-tokens.json'), 'utf8'), SHIPPED);
 });
+
+// ---- The documents around the token pages say what this version of the site does ----
+test('the README promises Mainnet name search, orders and dates from the archive only once the pages ask the archive for them', () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const pages = ['token-views.mjs', 'market-views.mjs'].map(file => readFileSync(join(ROOT, 'src', file), 'utf8')).join('\n');
+  const asksArchive = /\b(?:tokenSearch|tokensNewest|tokenRecord|tokenMoves|poolPrices|tokenRoutesAvailable)\b/.test(pages);
+  if (asksArchive) return; // stage 3: the pages use the archive's token routes, and the README may say so.
+  // Stage 1: redeploying the archive changes nothing on the token pages, so the README must not say it does.
+  assert.doesNotMatch(readme, /it asks for token routes only when/);
+  assert.doesNotMatch(readme, /Until the archive serves its token routes/);
+  assert.match(readme, /This version of the site does not ask for the token routes yet, so the redeploy alone changes nothing on the token pages/);
+  assert.match(readme, /need both the redeployed archive \(see Operations\) and a later site update/);
+});
