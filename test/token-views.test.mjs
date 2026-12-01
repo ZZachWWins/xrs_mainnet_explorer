@@ -1074,3 +1074,17 @@ test('Testnet: an ID the filter cannot take (past 64 characters, or no letter or
     made.unmount();
   }
 });
+
+test('holders: two pools holding the whole supply say "its pools"; with no pool found, the general sentence, never a bare "0" (F26)', async () => {
+  const coin = {token_id: 'coin_t', name: 'Coin', symbol: 'COINT', decimals: 9, current_supply: '1000000000000', max_supply: '1000000000000', mint_authority: OTHER, created_slot: 4};
+  const none = {coin_t: {rows: [], next: null, total: 0, complete: true}};
+  const pools = [
+    {pool_id: 'coin_pool_a', token_a: 'coin_t', token_b: 'xrs_native', reserve_a: '600000000000', reserve_b: '1000000000', fee_bps: 30, is_active: true},
+    {pool_id: 'coin_pool_b', token_a: 'xrs_native', token_b: 'coin_t', reserve_a: '1000000000', reserve_b: '400000000000', fee_bps: 30, is_active: true}];
+  let made = await settle('token', {params: {id: 'coin_t'}, api: fakeApi({extra: [coin], pools, holders: none})});
+  assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0No wallet holds COINT outside its pools.');
+  made.unmount();
+  made = await settle('token', {params: {id: 'coin_t'}, api: fakeApi({extra: [coin], pools: [], holders: none})});
+  assert.equal(words(all(made.tree, cls('market-holders-section'))[0]), 'HoldersWallets holding it: 0Tokens sitting in a pool are not counted as held by a wallet.');
+  made.unmount();
+});

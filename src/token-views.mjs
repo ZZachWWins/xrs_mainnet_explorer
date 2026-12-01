@@ -919,8 +919,9 @@ export function createTokenViews(React, tools = {}) {
     else if (!holders) body = state.error?.code === 'TOO_MANY' ? quiet('Too many to list here. Open a token or pool by its ID.')
       : h('div', {className: 'history-state', role: 'alert'}, h('p', null, 'Holders could not be loaded. The network could not be reached.'),
         h('button', {type: 'button', onClick: retry}, 'Try again'));
-    else if (!rows.length) body = total === 0 && supply !== null && supply > 0n && inPools.length
-      ? quiet(pooled === supply
+    // With no pool found that holds it (a pool past the first page, or a read that failed), the general sentence still says why.
+    else if (!rows.length) body = total === 0 && supply !== null && supply > 0n
+      ? quiet(inPools.length && pooled === supply
         ? translated(inPools.length > 1 ? 'No wallet holds {token} outside its pools.' : 'No wallet holds {token} outside its pool.', {token: chain(units)})
         : 'Tokens sitting in a pool are not counted as held by a wallet.')
       : null;
