@@ -652,10 +652,9 @@ export function createMarketViews(React, tools = {}) {
     if (history.status !== 'ready' && !(history.status === 'loading' && history.tools)) return null;
     const result = history.result, C = history.tools.kit;
     const value = result?.value ?? null, samples = value ? [...value.samples] : [];
-    const priceText = sample => { const ratio = attempt(() => { const {n, d} = result.priceOf(sample); return ratioText(n, d); });
+    const priceText = sample => { const ratio = attempt(() => { const {n, d} = result.priceOf(sample); return ratioText(n, d, {maxPlaces: 36}); });
       return ratio ? `${localText(ratio)} ${names.quote ?? ''}`.trim() : '—'; };
-    const tickText = tick => { if (typeof tick !== 'number' || !Number.isFinite(tick) || tick < 0) return '';
-      const text = attempt(() => ratioText(BigInt(Math.round(tick * 1e18)), 10n ** 18n)); return text ? localText(text) : ''; };
+    const tickText = tick => { const text = attempt(() => tickFigure(tick)); return text ? localText(text) : ''; };
     const what = sample => sample.event && Object.hasOwn(EVENTS, sample.event) ? EVENTS[sample.event] : 'Reserves changed';
     const ending = result?.ending, start = result?.start;
     const [symbolA, symbolB] = base === 'a' ? [names.base, names.quote] : [names.quote, names.base];
@@ -776,6 +775,21 @@ export function createMarketViews(React, tools = {}) {
     if (!View) return Fallback ? h(Fallback) : null;
     return h(View, {key: view});
   };
+}
+
+/**
+ * A y tick of a pool's price chart as exact decimal text ("100,000", "0.00000000000000000001"), written
+ * by the one writer of a pool price. The tick is read as its 15 significant digits over a power of ten,
+ * never through a float times 10^18, so a round tick stays round and no digit is made up. "0" only for 0;
+ * "" for a tick above 0 too small for 36 places (no figure, never 0) and for anything that is not a tick.
+ */
+export function tickFigure(tick) {
+  if (typeof tick !== 'number' || !Number.isFinite(tick) || tick < 0) return '';
+  const [mantissa, exponent = '0'] = tick.toPrecision(15).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const places = fraction.length - Number(exponent), digits = BigInt(whole + fraction);
+  const [n, d] = places >= 0 ? [digits, 10n ** BigInt(places)] : [digits * 10n ** BigInt(-places), 1n];
+  return ratioText(n, d, {maxPlaces: 36}) ?? '';
 }
 
 /** A y tick of the price chart: dollars for one XRS, written by the same writer as the prices themselves. */

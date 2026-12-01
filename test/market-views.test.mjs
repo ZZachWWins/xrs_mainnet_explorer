@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as chartsModule from '../src/charts.mjs';
 import {createMarketViews, unitsText, ratioText, poolPriceText, percentText, shareFraction, feeFraction, contractKind, clean, pairName,
-  poolShape, samplePrice, samplePicoDollars, stepPath, stepArea, unwatched, heldIndex, rawAmount, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
+  poolShape, samplePrice, samplePicoDollars, stepPath, stepArea, unwatched, heldIndex, rawAmount, tickFigure, MARKET_TEXT, PRICE_POOL} from '../src/market-views.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {ratioText as tokenValueRatio} from '../src/token-value.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
@@ -686,4 +686,44 @@ test('a pool\'s chart says what is priced in what: its words, its accessible nam
   const tip = words(all(shown.render(), cls('chart-tip'))[0]);
   assert.match(tip, /1 XRS fake_xrs = [\d.,]+ wXRS/);
   unmount();
+});
+
+test('a pool chart\'s axis figure is the tick exactly: round ticks stay round, no digit is made up, and a tick above 0 is never 0', () => {
+  for (const [tick, want] of [[0, '0'], [1e5, '100,000'], [2e5, '200,000'], [4e5, '400,000'], [1e6, '1,000,000'], [1.5e6, '1,500,000'],
+    [1e20, '100,000,000,000,000,000,000'], [0.1 + 0.2, '0.3'], [0.00025, '0.00025'], [4e-19, '0.0000000000000000004'], [1e-20, '0.00000000000000000001']]) {
+    assert.equal(tickFigure(tick), want, String(tick));
+  }
+  // Too small for 36 places, or not a tick at all: no figure.
+  for (const tick of [1e-40, -1, NaN, Infinity, '5', null]) assert.equal(tickFigure(tick), '', String(tick));
+});
+
+// A pool whose side a is worth a lot of side b (1 wXRS = hundreds of thousands of a launch token), or almost nothing.
+const priced = (prices, priceOf) => {
+  const samples = prices.map((y, index) => replayed(1000000000, Math.round(y * 1e9), 100 + index, START + index * 3_600_000));
+  return {status: 'ready', value: {range: 'all', fromMs: START, toMs: START + prices.length * 3_600_000, recordingSinceMs: null, seededThroughMs: null, recordedIncluded: false, thinned: false, samples},
+    points: samples.map((item, index) => ({x: item.timeMs, y: prices[index], sample: item})),
+    ending: {complete: true, throughSlot: 100 + prices.length, reason: 'live'}, start: {complete: true, fromSlot: 100}, priceOf};
+};
+const yTicks = tree => all(tree, node => node.type === 'text' && cls('chart-tick')(node) && node.props.textAnchor === 'end').map(words);
+
+test('a pool chart writes its round axis ticks exactly, never 199,999 for 200,000', async () => {
+  const made = archivePool({result: priced([180000, 420000], item => ({n: BigInt(item.numerator), d: BigInt(item.denominator)}))});
+  const {tree, unmount} = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  const ticks = yTicks(tree);
+  assert.ok(ticks.includes('200,000') && ticks.includes('400,000'), ticks.join(' / '));
+  assert.ok(ticks.every(tick => !/99,999/.test(tick)), ticks.join(' / '));
+  unmount();
+});
+
+test('a pool chart gives a figure to a price far below 1e-18, on its pointer and in its table, and its ticks are not 0', async () => {
+  const made = archivePool({result: priced([2e-19, 4e-19], () => ({n: 1n, d: 10n ** 19n}))});
+  const shown = await settle('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  const ticks = yTicks(shown.tree);
+  assert.ok(ticks.length > 1 && ticks.slice(1).every(tick => tick !== '0' && /^0\.0+[1-9]/.test(tick)), ticks.join(' / '));
+  all(shown.tree, cls('chart-plot'))[0].props.onKeyDown({key: 'End', preventDefault() {}});
+  assert.equal(words(all(shown.render(), cls('chart-tip-value'))[0]), '1 XRS fake_xrs = 0.0000000000000000001 wXRS');
+  all(shown.render(), cls('chart-toggle'))[0].props.onClick();
+  const cells = all(shown.render(), node => node.type === 'td').map(words).filter(cell => /wXRS/.test(cell));
+  assert.deepEqual(cells, ['0.0000000000000000001 wXRS', '0.0000000000000000001 wXRS']);
+  shown.unmount();
 });
