@@ -8,7 +8,7 @@ import {createWatchlist, readRecord, isWalletAddress, watchKey, WATCH_LIMIT, WAT
   TOKEN_WATCH_LIMIT, TOKEN_RECORD_LIMIT} from '../src/watchlist.mjs';
 
 const A = '8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj', B = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', C = '86TZWQYSiRkccYEAWfU2zbTvwcDouRFFWJ4TLkuYmkB1';
-const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
+const T0 = Date.UTC(2026, 10, 30, 12, 0, 0), EARLIEST_MOMENT = Date.UTC(2020, 0, 1);
 // Synthetic real addresses: 32 bytes each.
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const made = index => { let n = (1n << 255n) + BigInt(index), text = ''; while (n > 0n) { text = ALPHABET[Number(n % 58n)] + text; n /= 58n; } return text; };
@@ -135,23 +135,170 @@ function priceChange({q0, t0, q1, t1}) {
 const changes = (item, visit) => tokenChanges(item, visit, {priceChange});
 const one = (store, id) => store.list().find(item => item.token_id === id);
 
-// The token store as the page before this version ran it: it reads and checks only the version 1
-// key, and removes that key when its record fails the check. Used to show an older tab is untouched.
-function olderPage(storage, network = 'mainnet') {
-  const key = `xeris:explorer:tokenwatch:v1:${network}`, heard = [];
-  return {
-    list() {
-      const text = storage.getItem(key);
-      if (text === null) return [];
-      const items = readTokenRecordV1(text, T0 + 10 * HOUR);
-      if (items) return items;
-      storage.removeItem(key);
-      return [];
-    },
-    onStorage(event) { if (event.key === key || event.key === null) heard.push(event.key); },
-    heard,
-  };
+// ---- Frozen fixture: the token store of the page before version 2 (commit 27607bd), copied unchanged
+// but for dropped exports, so the older tab in the tests below runs that page's own code and never
+// this module's. Do not tidy it: it stands for tabs already open in readers' browsers.
+const oldPage = (() => {
+const VERSION = 1;
+const EARLIEST = Date.UTC(2020, 0, 1), AHEAD_MS = 86_400_000;
+/** The most tokens one list holds. */
+const TOKEN_WATCH_LIMIT = 100;
+/** The longest token record that is read at all (100 full entries take about 45,000 characters). */
+const TOKEN_RECORD_LIMIT = 65_536;
+const TOKEN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const DIGITS = /^(?:0|[1-9]\d{0,19})$/;
+const U64_MAX = 18_446_744_073_709_551_615n;
+const TOKEN_KEYS = 'added,decimals,holders,name,seen,shown,supply,symbol,token_id';
+const SYMBOL_KEPT = 20, NAME_KEPT = 64;
+
+/** The storage key of one network's token list. */
+const tokenWatchKey = network => `xeris:explorer:tokenwatch:v1:${network === 'testnet' ? 'testnet' : 'mainnet'}`;
+
+const units = value => {
+  const text = typeof value === 'string' ? value : Number.isSafeInteger(value) && value >= 0 ? String(value) : null;
+  return text !== null && DIGITS.test(text) && BigInt(text) <= U64_MAX ? text : null;
+};
+// Chain text kept as at most `max` characters of one line, no control characters; null for nothing usable.
+const keptText = (value, max) => {
+  if (typeof value !== 'string') return null;
+  const chars = Array.from(value.replace(/[\p{Cc}\p{Cs}\u2028\u2029]/gu, '').trim());
+  return chars.length ? chars.slice(0, max).join('').trim() || null : null;
+};
+const textOk = (value, max) => value === null || typeof value === 'string' && keptText(value, max) === value;
+const decimalsOk = value => value === null || Number.isInteger(value) && value >= 0 && value <= 18;
+const countOk = value => value === null || Number.isSafeInteger(value) && value >= 0;
+const supplyOk = value => value === null || typeof value === 'string' && units(value) === value;
+
+/**
+ * The token list inside a stored text, newest first, or null when the text is not a record this
+ * module wrote: exact keys, version 1, at most TOKEN_WATCH_LIMIT tokens, each with a real token ID,
+ * plausible times and well-formed figures, and no token twice.
+ */
+function readTokenRecord(text, now = Date.now()) {
+  if (typeof text !== 'string' || !text || text.length > TOKEN_RECORD_LIMIT) return null;
+  let value;
+  try { value = JSON.parse(text); } catch { return null; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (Object.keys(value).sort().join() !== 'items,version' || value.version !== VERSION || !Array.isArray(value.items) || value.items.length > TOKEN_WATCH_LIMIT) return null;
+  const seen = new Set(), latest = (Number.isSafeInteger(now) ? now : Date.now()) + AHEAD_MS;
+  const when = moment => Number.isSafeInteger(moment) && moment >= EARLIEST && moment <= latest;
+  for (const item of value.items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).sort().join() !== TOKEN_KEYS) return null;
+    if (typeof item.token_id !== 'string' || !TOKEN_ID.test(item.token_id) || seen.has(item.token_id)) return null;
+    if (!when(item.added) || !when(item.seen)) return null;
+    if (!textOk(item.symbol, SYMBOL_KEPT) || !textOk(item.name, NAME_KEPT) || !decimalsOk(item.decimals) || !countOk(item.holders)) return null;
+    if (!supplyOk(item.supply) || !supplyOk(item.shown)) return null;
+    seen.add(item.token_id);
+  }
+  return value.items.map(item => Object.freeze({...item})).sort((a, b) => b.added - a.added);
 }
+
+/**
+ * What a token's page read, made ready to keep: {token_id, symbol, name, decimals, supply, holders}
+ * with each figure that was not read (or not well formed) as null. Null when there is no token ID.
+ */
+function tokenReading(reading) {
+  if (!reading || typeof reading !== 'object' || typeof reading.token_id !== 'string' || !TOKEN_ID.test(reading.token_id)) return null;
+  const decimals = reading.decimals ?? null, holders = reading.holders ?? reading.holder_count ?? null;
+  return {token_id: reading.token_id, symbol: keptText(reading.symbol, SYMBOL_KEPT), name: keptText(reading.name, NAME_KEPT),
+    decimals: decimalsOk(decimals) ? decimals : null, supply: units(reading.supply ?? reading.current_supply), holders: countOk(holders) ? holders : null};
+}
+
+/**
+ * The reader's tokens. Same tools as createWatchlist. Returns {key, available, add, remove, has, list,
+ * seen, markShown, subscribe}:
+ *  - add(reading) → 'added' | 'present' | 'full' | 'invalid' | 'unavailable'; `reading` is what the token's
+ *    page read ({token_id, symbol, name, decimals, current_supply|supply, holder_count|holders}); its supply
+ *    becomes the figure the reader has seen.
+ *  - seen(reading) → true when a followed token's entry took the newer figures; nothing is written for a
+ *    token that is not followed. A figure that was not read keeps the one before.
+ *  - markShown() → takes every token's newest supply as seen by the reader (the watchlist was visited).
+ *  - list() → the entries, newest followed first: {token_id, symbol, name, decimals, supply, holders, seen, shown, added}.
+ */
+function createTokenWatchlist({storage = null, now = () => Date.now(), network = 'mainnet', events = null} = {}) {
+  const key = tokenWatchKey(network), listeners = new Set(), KEYS = TOKEN_KEYS.split(',');
+  const clock = () => { try { const value = now(); return Number.isSafeInteger(value) ? value : Date.now(); } catch { return Date.now(); } };
+  const usable = () => Boolean(storage) && typeof storage.getItem === 'function' && typeof storage.setItem === 'function';
+  function read() {
+    if (!usable()) return [];
+    let text;
+    try { text = storage.getItem(key); } catch { return []; }
+    if (text === null || text === undefined) return [];
+    const items = readTokenRecord(text, clock());
+    if (items) return items;
+    try { storage.removeItem?.(key); } catch { /* it is read as empty either way */ }
+    return [];
+  }
+  function write(items) {
+    if (!usable()) return false;
+    try {
+      if (items.length) storage.setItem(key, JSON.stringify({version: VERSION, items: items.map(item => Object.fromEntries(KEYS.map(name => [name, item[name] ?? null])))}));
+      else storage.removeItem?.(key);
+      return true;
+    } catch { return false; }
+  }
+  function tell() { for (const listener of [...listeners]) { try { listener(); } catch { /* one listener never stops the others */ } } }
+  const onStorage = event => { try { if (event?.key === key || event?.key === null) tell(); } catch { /* ignore */ } };
+  let listening = false;
+  const listen = on => {
+    if (!events || typeof events.addEventListener !== 'function' || on === listening) return;
+    try { if (on) events.addEventListener('storage', onStorage); else events.removeEventListener?.('storage', onStorage); listening = on; } catch { /* no cross-tab updates */ }
+  };
+  function available() {
+    if (!usable()) return false;
+    try { storage.getItem(key); return true; } catch { return false; }
+  }
+  function add(reading) {
+    const fresh = tokenReading(reading);
+    if (!fresh) return 'invalid';
+    if (!available()) return 'unavailable';
+    const items = read();
+    if (items.some(item => item.token_id === fresh.token_id)) return 'present';
+    if (items.length >= TOKEN_WATCH_LIMIT) return 'full';
+    const at = clock(), added = Math.max(at, (items[0]?.added ?? 0) + 1);
+    if (!write([{...fresh, seen: at, shown: fresh.supply, added}, ...items])) return 'unavailable';
+    tell();
+    return 'added';
+  }
+  function seen(reading) {
+    const fresh = tokenReading(reading);
+    if (!fresh) return false;
+    const items = read(), at = items.findIndex(item => item.token_id === fresh.token_id);
+    if (at < 0) return false;
+    // The newer figures over the older ones; a figure that was not read keeps the one before.
+    const item = items[at], next = {...item, symbol: fresh.symbol ?? item.symbol, name: fresh.name ?? item.name, decimals: fresh.decimals ?? item.decimals,
+      supply: fresh.supply ?? item.supply, holders: fresh.holders ?? item.holders, seen: clock()};
+    // A token followed before any supply was read takes its first figure as the one the reader has seen.
+    if (next.shown === null) next.shown = next.supply;
+    if (!write(items.map((old, index) => index === at ? next : old))) return false;
+    if (KEYS.some(name => name !== 'seen' && next[name] !== item[name])) tell();
+    return true;
+  }
+  function markShown() {
+    const items = read();
+    if (!items.some(item => item.supply !== null && item.shown !== item.supply)) return true;
+    if (!write(items.map(item => item.supply === null ? item : {...item, shown: item.supply}))) return false;
+    tell();
+    return true;
+  }
+  function remove(id) {
+    const items = read(), kept = items.filter(item => item.token_id !== id);
+    if (kept.length === items.length) return true;
+    if (!write(kept)) return false;
+    tell();
+    return true;
+  }
+  function subscribe(listener) {
+    if (typeof listener !== 'function') return () => {};
+    listeners.add(listener); listen(true);
+    return () => { listeners.delete(listener); if (!listeners.size) listen(false); };
+  }
+  return Object.freeze({key, available, add, remove, has: id => typeof id === 'string' && read().some(item => item.token_id === id),
+    list: () => read().slice(), seen, markShown, subscribe});
+}
+return {readTokenRecord, createTokenWatchlist, tokenWatchKey};
+})();
+// ---- End of the frozen fixture.
 
 test('tokens are watched in a list of their own, per network, newest first, beside the wallets', () => {
   let clock = T0;
@@ -298,23 +445,51 @@ test('a version 1 list is converted once, its supply line carries on, and the ve
 
 test('an older tab never sees the version 2 key, and its version 1 list survives every change made here', () => {
   let clock = T0 + HOUR;
-  const old = v1Text([v1Entry('tok_old', {supply: '20', shown: '10', added: T0 - HOUR})]);
+  const old = v1Text([v1Entry('tok_old', {supply: '20', shown: '10', added: T0 - HOUR}), v1Entry('tok_two', {added: T0 - 2 * HOUR})]);
   const handlers = new Set(), events = {addEventListener: (name, handler) => handlers.add(handler), removeEventListener: (name, handler) => handlers.delete(handler)};
-  const storage = memory({[OLD]: old}), older = olderPage(storage);
+  const storage = memory({[OLD]: old});
+  // The older tab runs the page before version 2 itself, on the same storage; every key it asks for is noted.
+  const oldReads = [], oldHandlers = new Set();
+  const olderStorage = {getItem: key => { oldReads.push(key); return storage.getItem(key); }, setItem: (key, value) => storage.setItem(key, value),
+    removeItem: key => storage.removeItem(key)};
+  const older = oldPage.createTokenWatchlist({storage: olderStorage, now: () => clock,
+    events: {addEventListener: (name, handler) => oldHandlers.add(handler), removeEventListener: (name, handler) => oldHandlers.delete(handler)}});
+  const oldHeard = []; older.subscribe(() => oldHeard.push('v1'));
+  assert.equal(oldPage.tokenWatchKey('mainnet'), OLD, 'the older page keeps its list under the version 1 key');
   const before = older.list();
+  assert.deepEqual(before.map(item => item.token_id), ['tok_old', 'tok_two']);
+  const unchanged = step => {
+    assert.equal(storage.data.get(OLD), old, step);
+    assert.deepEqual(older.list(), before, step);
+    assert.ok(oldPage.readTokenRecord(storage.data.get(OLD), clock), step);
+  };
   const tokens = createTokenWatchlist({storage, now: () => clock, events});
   const heard = []; tokens.subscribe(() => heard.push('v2'));
-  tokens.list(); tokens.openVisit(); clock += MIN;
-  tokens.add(reading('tok_new', '5')); tokens.seen(reading('tok_old', '30'));
-  tokens.checked('tok_new', {at: clock + 1, supply: '6', holders: 2, rt: null, rq: null, pool: null}); tokens.remove('tok_new');
-  // Every write went to the version 2 key; the version 1 text is byte for byte what the older page wrote.
+  tokens.list(); unchanged('after conversion');
+  tokens.openVisit(); unchanged('after a visit'); clock += MIN;
+  tokens.add(reading('tok_new', '5')); unchanged('after a Watch press');
+  tokens.seen(reading('tok_old', '30')); unchanged('after a token page');
+  tokens.checked('tok_new', {at: clock + 1, supply: '6', holders: 2, rt: null, rq: null, pool: null}); unchanged('after a check');
+  tokens.remove('tok_new'); unchanged('after a removal');
+  tokens.remove('tok_old'); tokens.remove('tok_two'); unchanged('after the list was emptied');
+  storage.data.set(MAIN, 'broken'); tokens.list(); unchanged('after a broken version 2 record was dropped');
+  // Every write here went to the version 2 key; the older page never asked for it.
   assert.deepEqual([...new Set(storage.log.map(([, key]) => key))], [MAIN]);
-  assert.equal(storage.data.get(OLD), old);
-  assert.deepEqual(older.list(), before);
+  assert.ok(oldReads.length > 0); assert.deepEqual([...new Set(oldReads)], [OLD]);
   // A change announced for the version 2 key reaches this store's listeners, never the older page's.
   for (const handler of handlers) handler({key: MAIN});
-  older.onStorage({key: MAIN});
-  assert.deepEqual(older.heard, []); assert.ok(heard.length > 0);
+  for (const handler of oldHandlers) handler({key: MAIN});
+  assert.deepEqual(oldHeard, []); assert.ok(heard.length > 0);
+  // What is converted is exactly what the older page reads: the two checks agree on good and bad records alike.
+  const texts = [old, v1Text([]), v1Text([v1Entry('a', {symbol: 'S'.repeat(20), name: 'N'.repeat(64), decimals: 18, holders: null, supply: null, shown: null})]),
+    v1Text([v1Entry('a', {supply: '18446744073709551615'})]), v1Text([v1Entry('a', {added: EARLIEST_MOMENT})]),
+    v1Text([v1Entry('a', {seen: T0 + 86_400_000})]), v1Text([v1Entry('a', {seen: T0 + 86_400_001})]),
+    v1Text([v1Entry('a', {supply: '18446744073709551616'})]), v1Text([v1Entry('a', {supply: '01'})]), v1Text([v1Entry('a', {holders: -1})]),
+    v1Text([v1Entry('a', {decimals: 19})]), v1Text([v1Entry('a', {symbol: ' S'})]), v1Text([v1Entry('a', {token_id: 'bad id'})]),
+    v1Text([v1Entry('a'), v1Entry('a')]), v1Text([{...v1Entry('a'), extra: 1}]), JSON.stringify({version: 1, items: [], extra: 1}),
+    v1Text(Array.from({length: TOKEN_WATCH_LIMIT + 1}, (_, index) => v1Entry('t' + index))), v1Text([v1Entry('a')]).replace('}]', '}] '.padEnd(65_540, ' ')),
+    'nope', '', JSON.stringify([1])];
+  for (const text of texts) assert.deepEqual(readTokenRecordV1(text, T0), oldPage.readTokenRecord(text, T0), text.slice(0, 120));
 });
 
 test('a visit: a reload within half an hour keeps the lines, a gap of more than half an hour or a visit over 12 hours moves the base', () => {
