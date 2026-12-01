@@ -1415,6 +1415,18 @@ test('"In pools" and the largest 10 wallets need every listed pool read live; on
   }
 });
 
+test('"Lifetime issued" is shown only when what the archive saw issued, less what it saw burned, reaches the supply now', async () => {
+  const record = activity => goodRecord([], {activity});
+  for (const [activity, shown] of [[{mint_sum_raw: '1000'}, '1,000 GOOD'], [{mint_sum_raw: '1500', burn_sum_raw: '500'}, '1,500 GOOD'],
+    [{mint_sum_raw: '0'}, null], [{mint_sum_raw: '999'}, null], [{mint_sum_raw: '1200', burn_sum_raw: '300'}, null]]) {
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}),
+      history: fakeHistory({answers: {tokenRecord: record(activity)}})});
+    const fact = all(tree, cls('market-fact')).map(words).find(item => item.startsWith('Lifetime issued'));
+    assert.equal(fact, shown === null ? undefined : 'Lifetime issued' + shown, JSON.stringify(activity));
+    unmount();
+  }
+});
+
 test('the shared-symbol lines name the listed token only on another token\'s page; a date is given only for the node\'s own block', async () => {
   const usdc = await settle('token', {params: {id: 'xeris_usdc'}, history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(NETWORK[0]),
     same_symbol_count: 3, created_time_ms: Date.UTC(2026, 0, 1)}})}})});

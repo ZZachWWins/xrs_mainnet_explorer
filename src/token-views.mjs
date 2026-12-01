@@ -1149,7 +1149,10 @@ export function createTokenViews(React, tools = {}) {
     const slot = slotOf(token.created_slot);
     // From the archive: everything ever issued (its sum of confirmed issues) and when the token was made.
     const data = archived?.data ?? null;
-    const issued = amountOf(data?.activity?.mint_sum_raw);
+    // The archive adds up issues it saw (never the chain's first block, nor any made inside a contract's call): a sum that
+    // with what it saw burned cannot reach the supply now has missed some, so it is not what was ever issued and is not shown.
+    const summed = amountOf(data?.activity?.mint_sum_raw), burned = amountOf(data?.activity?.burn_sum_raw) ?? 0n, now = amountOf(token.current_supply);
+    const issued = summed !== null && now !== null && summed - burned >= now ? summed : null;
     const countedTo = slotOf(archived?.counted_through_slot) ?? tipOf(archived);
     const made = slot !== null && slot > 0 && slotOf(data?.token?.created_slot) === slot ? timeMs(data?.created_time_ms) : null;
     const policy = typeof token.mint_policy === 'string' ? clean(token.mint_policy, POLICY_MAX) : '';
