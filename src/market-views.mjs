@@ -706,9 +706,12 @@ export function createMarketViews(React, tools = {}) {
   }
 
   const CHECKING_TEXT = 'Past prices and trades for this pool are being checked against the node\'s figures. They are shown here only if they match exactly.';
-  /** "Worked out from the pool's trades and checked …": where a launch pool's proven history comes from; null for any other pool. */
+  /**
+   * "Checked against the node's own figures …": the block a launch pool's proven history was checked at; null for any
+   * other pool. That the prices come from the pool's trades is said once, in the chart's summary.
+   */
   const provenanceLine = launch => Number.isSafeInteger(launch?.checkedThroughSlot)
-    ? h('p', {key: 'proven', className: 'market-quiet-line'}, `Worked out from the pool's trades and checked against the node's own figures for this pool at block ${localCount(launch.checkedThroughSlot)}.`) : null;
+    ? h('p', {key: 'proven', className: 'market-quiet-line'}, `Checked against the node's own figures for this pool at block ${localCount(launch.checkedThroughSlot)}.`) : null;
 
   /**
    * A pool's price over time in its own terms (1 base token = n quote tokens), rebuilt from the confirmed trades the

@@ -930,7 +930,9 @@ test('a launch pool proven from a later trade says where its history starts and 
     trades: tradesPage({data: [TRADE_ROWS[0], created], replay: {status: 'running', through_slot: 500, start: {from: 'later', from_slot: 300, checked_through_slot: 450, launch_id: 'fake_launch'}, waiting_for: null}})});
   const {tree, unmount} = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
   const lines = quietLines(tree);
-  assert.ok(lines.includes('Worked out from the pool\'s trades and checked against the node\'s own figures for this pool at block 450.'), lines.join(' | '));
+  // Where the prices come from is said once, by the chart; this line adds only where they were checked.
+  assert.ok(lines.includes('Checked against the node\'s own figures for this pool at block 450.'), lines.join(' | '));
+  assert.ok(!lines.some(line => /^Worked out from/.test(line)), lines.join(' | '));
   assert.ok(lines.includes('Prices and trades from block 300 on. Earlier ones cannot be worked out exactly.'));
   assert.ok(!lines.includes('Prices from block 300 on.'));
   const row = all(all(tree, cls('market-trades'))[0], node => node.type === 'tr').at(-1);
