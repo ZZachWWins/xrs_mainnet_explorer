@@ -323,6 +323,11 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   }catch{}};
   const retained=path=>{const stored=cached(path);if(!stored)return null;const age=Math.max(0,now()-stored.observedAtMs);
     return{...stored.value,coverage:{...stored.value.coverage,stale:true,snapshot_age_ms:age}}};
+  // The newest block the archive said it holds, from its last fresh answer. A block after it is
+  // not asked for (the live node has it), which saves a "not found" answer for every new block.
+  let tipSeen=null;
+  const sawTip=body=>{const slot=body?.coverage?.tip?.slot;if(body?.coverage?.stale!==true&&Number.isSafeInteger(slot))tipSeen={slot,at:now()};};
+  const archiveTip=()=>tipSeen&&now()-tipSeen.at<60_000?tipSeen.slot:null;
   async function read(path,{persist=true,check=null}={}) {
     if(network!=='mainnet') throw new HistoryError('DISABLED','Historical archive is available on Mainnet. Testnet remains selected.');
     if(!/^\/(coverage|blocks|transactions|block\/[^/?]+|transaction\/[^/?]+|address\/[^/?]+)(\?cursor=[A-Za-z0-9_-]+)?$/.test(path)&&!/^\/search\?q=[A-Za-z0-9_-]{1,128}$/.test(path)&&path!=='/daily'
@@ -355,7 +360,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
       const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
       const body=parseArchiveJSON(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
       if(!response.ok){
-        if(response.status===404&&body.coverage){validateCoverage(body);throw new HistoryError('NOT_INDEXED','No matching record in this archive generation.',body);}
+        if(response.status===404&&body.coverage){validateCoverage(body);sawTip(body);throw new HistoryError('NOT_INDEXED','No matching record in this archive generation.',body);}
         const retryAfterMs=response.status===429||response.status===503?retryAfterMilliseconds(response.headers.get('retry-after'),now()):0;
         // An archive older than its token routes, and a token table still being counted.
         if(response.status===404&&body?.error?.code==='not_deployed')throw new HistoryError('NOT_DEPLOYED','The archive does not serve this route yet.',{status:404});
@@ -367,7 +372,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
         throw new HistoryError(response.status===410?'EXPIRED':'UNAVAILABLE',response.status===410?'This archive page expired. Start again from the latest snapshot.':'Historical archive is not published or is temporarily unavailable.',{retryAfterMs,status:response.status});
       }
       // A checked answer only is kept, so a retained copy is never a malformed one.
-      validateCoverage(body);if(check)check(body);retryNotBefore.delete(path);retryFailures.delete(path);if(persist)remember(path,body);return body;
+      validateCoverage(body);if(check)check(body);sawTip(body);retryNotBefore.delete(path);retryFailures.delete(path);if(persist)remember(path,body);return body;
     }catch(error){if(reader)void reader.cancel().catch(()=>{});const failure=error instanceof HistoryError?error:new HistoryError('UNAVAILABLE','Historical archive is not published or is temporarily unavailable.');
       if(['UNAVAILABLE','NOT_READY'].includes(failure.code)&&failure.retryAfterMs>0){retryNotBefore.set(path,now()+failure.retryAfterMs);retryFailures.set(path,failure)}
       const fallback=failure.code==='UNAVAILABLE'?retained(path):null;if(fallback)return fallback;throw failure;}
@@ -417,7 +422,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);return tokenRead(kind,query===null?null:base+query,request,{persist:query===''});};
   return Object.freeze({network,
     readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
-    tokenRoutesAvailable,
+    tokenRoutesAvailable,archiveTip,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),
