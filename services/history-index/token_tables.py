@@ -1531,22 +1531,23 @@ def answer(index, coverage, kind, ident, query, cursor):
         result.update(swept_through_slot=mirror.get('swept_through_slot'), cycle_started_slot=mirror.get('cycle_started_slot'))
     revision = int(index.meta('revision') or 0)
     page = {'token_moves': PAGE, 'pool_prices': PRICES_PAGE, 'address_tokens': ADDRESS_PAGE}.get(kind, PAGE)
+    # One Guard for the whole answer: the block-time lookup of a list page counts against the
+    # same steps and seconds as the reader.
     with Guard(db):
         data, extra, *resume = ROUTE_READERS[kind](db, serving, wired, ident, query, tip, before, page)
-    # Every answer carries next and truncated; only the paged routes ever set them.
-    result.update(next=None, truncated=False)
-    if kind in CURSOR_ROUTES:
-        more = len(data) > page
-        data = data[:page]
-        if more:
-            result.update(next=encode_cursor(kind, ident, revision, tip, extra(data[-1])), truncated=True)
-        elif resume and resume[0] is not None:
-            # A reader that stopped at its own bound gives where the next page goes on from.
-            result.update(next=encode_cursor(kind, ident, revision, tip, resume[0]), truncated=True)
-    elif kind == 'tokens_search':
-        result['more'] = extra
-    if kind in REGISTRY_ROUTES:
-        with Guard(db):
+        # Every answer carries next and truncated; only the paged routes ever set them.
+        result.update(next=None, truncated=False)
+        if kind in CURSOR_ROUTES:
+            more = len(data) > page
+            data = data[:page]
+            if more:
+                result.update(next=encode_cursor(kind, ident, revision, tip, extra(data[-1])), truncated=True)
+            elif resume and resume[0] is not None:
+                # A reader that stopped at its own bound gives where the next page goes on from.
+                result.update(next=encode_cursor(kind, ident, revision, tip, resume[0]), truncated=True)
+        elif kind == 'tokens_search':
+            result['more'] = extra
+        if kind in REGISTRY_ROUTES:
             made_times(db, data, tip)
     result['data'] = data
     return result

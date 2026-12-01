@@ -9,6 +9,7 @@ import struct
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import cloud_archive as cloud
@@ -1349,6 +1350,31 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.answer('tokens_search', query={'q': 'Gamma'})['data'][0]['created_time_ms'], time(7))
         body = tokens.route_answer(self.index, coverage(self.index), 'tokens_receivers', None, {}, older)
         self.assertEqual({r['token_id']: r['created_time_ms'] for r in body['data']}, {'c1': None, 'd1': None, 'e1': None})
+
+    def test_the_block_time_lookup_counts_against_the_answers_one_budget(self):
+        self.put([('a1', 'A', 'Alpha', 1)])
+        now = [1000.0]
+        readers, real_stamps = dict(tokens.ROUTE_READERS), tokens.stamps
+
+        def slow(reader):
+            def read(*args):
+                now[0] += 1.5  # most of the answer's 2 s, but still inside it
+                return reader(*args)
+            return read
+
+        def stamps(db, slots):
+            now[0] += 1.0  # the lookup takes the answer past 2 s
+            return real_stamps(db, slots)
+        clock = SimpleNamespace(monotonic=lambda: now[0])
+        with patch.object(tokens, 'time', clock), patch.object(tokens, 'stamps', stamps), \
+                patch.dict(tokens.ROUTE_READERS, {k: slow(r) for k, r in readers.items()}):
+            for kind, ident, query in (('tokens_newest', None, None), ('tokens_maker', wallet(9), None),
+                                       ('tokens_receivers', None, None), ('tokens_search', None, {'q': 'alpha'})):
+                with self.assertRaisesRegex(ValueError, 'time bound', msg=kind):
+                    self.answer(kind, ident, query)
+            # Inside the bound the answer is whole.
+            with patch.object(tokens, 'QUERY_SECONDS', 3):
+                self.assertEqual(self.answer('tokens_newest')['data'][0]['token_id'], 'a1')
 
     def test_a_token_without_a_created_slot_leaves_its_maker_records_working(self):
         self.put([('a1', 'A', 'Alpha', 1), ('nodate', 'N', 'No date', None)])
