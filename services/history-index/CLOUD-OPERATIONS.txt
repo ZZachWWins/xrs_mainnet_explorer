@@ -370,7 +370,7 @@ COMPATIBILITY. The service opens an index written by either earlier version
 (the five original tables, or those plus the four daily-summary tables written
 by the not-yet-deployed daily-summary code, or those plus account_first) and adds
 what is missing: the four summary tables, account_first, an index on
-addresses(signature), the fourteen token tables, the search table where SQLite
+addresses(signature), the nineteen token tables, the search table where SQLite
 allows it, and the counting triggers. Tables already built are kept, not rebuilt. The offline history_index.py commands
 (query, export and the rest) add none of these, so reading the step-1 backup
 with the new files leaves it usable by the earlier code. The EARLIER code cannot
@@ -481,29 +481,51 @@ DEPLOYING THE TOKEN TABLES (owner step O2)
 
 THE RELEASE WITH TRADES, THE SYMBOL LIST AND LAUNCH OUTCOMES (coverage
 tokens.wire.routes = 2). Deploy the site first, from a build that knows these
-fields (it shows nothing new until coverage says routes 2), then the archive:
+fields (it shows nothing new until coverage says routes 2), then the archive.
+Deploy it before the Mainnet Launchpad opens: the same release proves launch
+pools' histories from the node's own reads (below), and a pool is proven from
+its creation only when its first quiet read comes before many trades.
 
-1. Back up as in step 1 above, then copy token_tables.py into
-   /opt/xeris/history-index (no other file changes) and restart the unit.
+1. Back up as in step 1 above, then copy token_tables.py and cloud_archive.py
+   into /opt/xeris/history-index (no other file changes) and restart the unit.
 2. The open adds token_activity.last_confirmed_slot, launch.owner and the
    indexes pool_call_swap and launch_pool. TOKENS_WIRE_VERSION 3 rebuilds the
    wire tables from block 1 (about ten refreshes on today's archive); the token
    routes that need them answer 503 not_ready meanwhile. TOKENS_MIRROR_VERSION
    2 builds a new mirror generation beside the served one, so lists keep
-   answering; every launch is read again for its owner.
+   answering; every launch is read again for its owner, its contract type and
+   its total supply, and every pool read by contract for its owner and created
+   slot. The open creates five new tables: call_index and pool_gate (wire
+   tables, rebuilt with them) and pool_obs, pool_anchor and pool_check (kept
+   through wire rebuilds: the node's reads of launch pools and what was proven
+   from them). There is nothing to export or import: a read that is lost only
+   makes a later, shorter proof. Each refresh reads the node's /v2/stats first
+   (one of the twelve single reads).
 3. Check, once wire says ready:
      curl -s http://127.0.0.1:56003/history/coverage | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["tokens"]["wire"])'
      curl -s http://127.0.0.1:56003/history/pool/xrs-xusdc-mainnet-v1/trades | head -c 400
      curl -s 'http://127.0.0.1:56003/history/tokens/symbol?q=xUSDC' | head -c 400
-   The first prints "routes": 2; the others answer 200.
+   The first prints "routes": 2; the others answer 200. Then watch the launch
+   pools' proofs:
+     curl -s http://127.0.0.1:56003/history/coverage | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["tokens"]["anchors"])'
+   "bound" counts launch pools tied to their launch, "confirmed" those whose
+   history is served. Look into it when "unprovable" grows with "bound" (the
+   node's swaps follow another rule for launch pools: none is ever served),
+   when "disagreements" keeps rising (the node's reads disagree with the
+   replay; one alone only reports), or when "diverged" is above 0 (two reads
+   agree with each other and not with the replay: that pool stopped at its last
+   match and starts again by itself when a read agrees). "status" says
+   "unavailable" after a fault in that step; its rows are kept and the next
+   refresh goes on.
 4. On the reverse proxy nothing changes if /history/tokens/ and /history/pool/
    are forwarded as prefixes; otherwise publish /history/tokens/symbol and
    /history/pool/{id}/trades as the other token routes, query string passed on.
 5. From now on publish only a site deploy that knows these fields: an older
    site refuses the archive's new fields and loses its token lists and token
    records. Going back to the archive before this release is the token tables'
-   GOING BACK below (it drops every token table, the new column and indexes
-   with them), followed by its steps 3 and 4.
+   GOING BACK below (it drops every token table, the five new tables, the new
+   columns and indexes with them, and the tokens_anchor_state key), followed by
+   its steps 3 and 4.
 
 GOING BACK FROM THE TOKEN TABLES. Stop the service, remove the token tables on
 the SAME host (its SQLite made the search table), put back the files kept in
