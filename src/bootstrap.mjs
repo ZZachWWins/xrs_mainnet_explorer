@@ -7,7 +7,7 @@ const BUNDLE_DEADLINE_MS = 30_000;
 // The bundle waits at most this long for the optional layer; a later module still
 // upgrades the views (see experience.mjs).
 const EXPERIENCE_WAIT_MS = 300, LANGUAGE_WAIT_MS = 1500;
-// A page waits at most this long for the archive to say whether it names tokens, then asks the node.
+// A page waits at most this long, from asking, for the archive to name its tokens (gate, module and read together), then asks the node.
 const ARCHIVE_META_WAIT_MS = 2500;
 // The network buttons work before any other module has loaded, so the two names
 // are known here too (network.mjs holds their details).
@@ -287,15 +287,18 @@ if (network) {
   // cannot answer in time, the node answers exactly as before. The module holding the seam loads only after that answer,
   // so nothing at start-up waits for it and a page before the archive's redeploy loads nothing new.
   let metaRoute = null;
+  // One deadline covers the whole ask (the gate, the seam's module and the names read), so a page hands its tokens to
+  // the node at most ARCHIVE_META_WAIT_MS after asking. The module keeps its own deadline too, so a stalled load is retried.
   const archiveMeta = async ids => {
     if (network !== 'mainnet') return null;
-    try {
-      if (await withDeadline(Promise.resolve().then(() => historyClient.tokenRoutesAvailable()), ARCHIVE_META_WAIT_MS, timers) !== true) return null;
+    const ask = async () => {
+      if (await historyClient.tokenRoutesAvailable() !== true) return null;
       const route = await (metaRoute ??= withDeadline(Promise.resolve().then(() => importModule('./token-amounts.mjs')), ARCHIVE_META_WAIT_MS, timers)
         .then(module => module.archiveMetaRoute(historyClient, {setTimer: setTimeout, clearTimer: clearTimeout}))
         .catch(error => { metaRoute = null; throw error; }));
       return typeof route === 'function' ? await route(ids) : null;
-    } catch { return null; }
+    };
+    try { return await withDeadline(Promise.resolve().then(ask), ARCHIVE_META_WAIT_MS, timers); } catch { return null; }
   };
   const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context, archiveMeta});
   window.XerisExplorerAPI = api;

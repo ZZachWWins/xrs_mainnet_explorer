@@ -357,6 +357,34 @@ test('every page\'s token names come from the archive first once it serves token
   }
 });
 
+test('a slow archive hands a page\'s token names to the node 2.5 s after it asked, however the wait is shared out', async t => {
+  // The gate answers in 2.3 s; the names read then takes 2.4 s, or never answers.
+  for (const meta of ['slow', 'hangs']) {
+    let clock = null;
+    const later = (ms, value) => new Promise(resolve => clock.setTimeout(() => resolve(value), ms));
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const seen = {options: null};
+    const core = async specifier => {
+      const module = await real(specifier);
+      if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        tokenRoutesAvailable: () => later(2_300, true),
+        tokenMeta: ids => meta === 'hangs' ? new Promise(() => {}) : later(2_400, {data: ids.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 6, read_at_slot: 7}))})})};
+      return module;
+    };
+    const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
+    clock = ui.clock;
+    await ui.started; await ui.clock.advance(400);
+    let settled = false, answer;
+    seen.options.archiveMeta(['tok_a']).then(value => { settled = true; answer = value; });
+    await ui.clock.advance(2_499);
+    assert.equal(settled, false, meta);
+    await ui.clock.advance(1);
+    assert.equal(settled, true, `${meta}: the node is asked 2.5 s after the page asked, not later`);
+    assert.equal(answer, null, meta);
+  }
+});
+
 test('one core module that fails or never answers ends in a message with a working Refresh', async t => {
   for (const mode of ['fails', 'stalls']) {
     const ui = page(t, {core: specifier => specifier === './history-views.mjs'
