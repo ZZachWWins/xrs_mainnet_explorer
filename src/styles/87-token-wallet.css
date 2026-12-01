@@ -5,9 +5,8 @@
    isolated element and may be long, so it wraps rather than pushing the row wider. */
 
 /* The section on a wallet's page: a heading like Transactions above it, one plain sentence,
-   the lifetime count, then the table. */
-.wallet-tokens{margin-top:32px}
-.wallet-tokens-heading{display:flex;align-items:center;gap:8px}
+   the lifetime count, then the table, in the same card as Transactions above it. */
+.wallet-tokens-heading{display:flex;align-items:center;justify-content:flex-start;gap:8px}
 #root .wallet-tokens-heading h2{margin:0}
 .wallet-tokens-heading h2:focus{outline:none}
 .wallet-tokens-heading h2:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
@@ -45,7 +44,6 @@
 .token-follow-delta{color:var(--x-text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 @media(max-width:767px){
-  .wallet-tokens{margin-top:24px}
   .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value{grid-column:auto}

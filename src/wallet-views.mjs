@@ -770,7 +770,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     const titled = h('div', {className: 'history-section-heading wallet-tokens-heading'},
       h('h2', {id: 'wallet-tokens-title', tabIndex: -1, ref: heading}, 'Tokens'), hint('wallet-tokens'));
     const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has issued, sent, received or burned.');
-    const frame = (...children) => h('section', {className: 'history-view wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede, ...children);
+    const frame = (...children) => h('section', {className: 'history-view activity-embedded wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede, ...children);
 
     if (current.status === 'counting') return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
     if (current.status === 'error') return frame(h('div', {className: 'history-state', role: 'alert'},
