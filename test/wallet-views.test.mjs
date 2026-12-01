@@ -1697,7 +1697,8 @@ test('no pool is read for a value on Testnet, without the archive, while countin
   ui = valuesWorld({four: false}, ['tok_snack', 'tok_dolr', 'xeris_usdc']);
   try {
     const tree = await ui.ready(30);
-    assert.deepEqual(find(tree, node => node.props?.['data-term']).map(node => node.props['data-term']), ['fiat-value', 'last-moved']);
+    // Stage 3's headings exactly: no bubble on Last moved until the archive serves the launch-day routes.
+    assert.deepEqual(find(tree, node => node.props?.['data-term']).map(node => node.props['data-term']), ['fiat-value']);
     assert.equal(fiatOf(valueCell(tree, 'xUSDC')).props['data-usd'], '2500000');
     assert.equal(clean(fiatOf(valueCell(tree, 'xUSDC'))), 'value', 'no "About" before the launch-day routes');
     assert.equal(clean(valueCell(tree, 'SNACK')), '— Not available right now');

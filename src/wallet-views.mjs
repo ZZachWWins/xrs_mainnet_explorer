@@ -786,8 +786,6 @@ export const VALUE_DASH = Object.freeze({
 const LAUNCH_LEDE = 'Tokens bought in a launch or in a pool are not listed yet.';
 const ADDING_UP = 'Adding up the value of the tokens on this page…';
 const TOTAL_PREFIX = 'Value of the tokens listed on this page: about ';
-// The bubble on the "Last moved" heading: the last issue, send or burn of the token that went through.
-const LAST_MOVED_BUBBLE = 'last-moved';
 // A pool read that failed or could not be made, told apart from a contract that is not a pool (null).
 const UNREAD = Object.freeze({unread: true});
 
@@ -1058,8 +1056,6 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     const money = attempt(() => typeof K.useMoney === 'function' ? K.useMoney() : K.money ?? null);
     const snapshot = attempt(() => money?.snapshot?.()) || {};
     const fresh = snapshot.available === true && snapshot.priceStale !== true;
-    const moneyNow = React.useRef(null);
-    moneyNow.current = money;
     const [pages, setPages] = React.useState({address, stack: [null], index: 0});
     const [state, setState] = React.useState({key: null, status: 'loading'}), [retry, setRetry] = React.useState(0);
     const shown = React.useRef(null), heading = React.useRef(null), moved = React.useRef(false);
@@ -1192,7 +1188,9 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
             h('th', {scope: 'col'}, 'Token'),
             h('th', {scope: 'col', className: 'history-number'}, 'Balance now'),
             valued ? h('th', {scope: 'col', className: 'history-number'}, valuing ? term('token-value', 'Value') : term('fiat-value', 'Value')) : null,
-            h('th', {scope: 'col'}, term(LAST_MOVED_BUBBLE, 'Last moved')))),
+            // The bubble on "Last moved" (the last issue, send or burn that went through) is stage 4's: before the
+            // archive serves the launch-day routes the heading is as it was.
+            h('th', {scope: 'col'}, view.four === true ? term('last-moved', 'Last moved') : 'Last moved'))),
           h('tbody', null, ...view.rows.map(row => {
             const meta = view.meta.get(row.token_id) ?? null, balance = view.balances.get(row.token_id) ?? null;
             return h('tr', {key: row.token_id},
