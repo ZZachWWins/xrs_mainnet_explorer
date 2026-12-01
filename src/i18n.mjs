@@ -127,6 +127,28 @@ function fill(text, params) {
 }
 
 const JOINED = ' · ', MAX_JOINED_PARTS = 4;
+// In a browser tab's name, a part a page wraps in U+2068 ... U+2069 (first-strong isolate, pop directional
+// isolate) is chain text, such as a token's symbol: it is never looked up, so a symbol called "Verified" or
+// "Price" stays as its creator wrote it. A " · " inside such a part does not split it.
+const OPENS_ISOLATE = /[⁦-⁨]/, CLOSES_ISOLATE = '⁩', ISOLATES = /[⁦-⁩]/;
+/** The parts of a tab's name, split at " · " outside isolates; null when an isolate is left open or closed unopened. */
+function titleParts(key) {
+  const parts = [];
+  let depth = 0, start = 0;
+  for (let index = 0; index < key.length; index++) {
+    const character = key[index];
+    if (OPENS_ISOLATE.test(character)) depth++;
+    else if (character === CLOSES_ISOLATE) { if (--depth < 0) return null; }
+    else if (depth === 0 && key.startsWith(JOINED, index)) { parts.push(key.slice(start, index)); start = index + JOINED.length; index = start - 1; }
+  }
+  if (depth !== 0) return null;
+  parts.push(key.slice(start));
+  return parts;
+}
+/** True for a part of a tab's name that holds chain text: it is shown exactly as written. */
+const chainPart = piece => ISOLATES.test(piece);
+/** The parts of a tab's name holding chain text that the page wrote itself and that may be translated. */
+const ownTitleParts = key => (titleParts(key) || []).filter(piece => !chainPart(piece) && translatableKey(piece));
 /** (normalized key, patternsOnly) -> translation or null. Null when there is nothing to look up in. */
 function createLookup(catalog) {
   const strings = catalog?.strings instanceof Map ? catalog.strings : null;
@@ -155,12 +177,17 @@ function createLookup(catalog) {
   // with no translation stays as written. Only the tab's name is read this way: anywhere else a part
   // could be somebody's own name (a validator called "Pool"), which must never be translated.
   return (key, patternsOnly = false, joined = false) => {
-    const found = whole(key, patternsOnly);
+    // A tab's name that holds chain text is only read part by part, so no exact string or pattern ever sees that text.
+    const data = joined && chainPart(key);
+    const found = data ? null : whole(key, patternsOnly);
     if (found !== null || !joined || !key.includes(JOINED)) return found;
-    const pieces = key.split(JOINED);
-    if (pieces.length > MAX_JOINED_PARTS || pieces.some(piece => !piece.trim())) return null;
+    const pieces = data ? titleParts(key) : key.split(JOINED);
+    if (!pieces || pieces.length > MAX_JOINED_PARTS || pieces.some(piece => !piece.trim())) return null;
     let changed = false;
-    const text = pieces.map(piece => { const part = whole(piece, patternsOnly); if (part !== null) changed = true; return part ?? piece; }).join(JOINED);
+    const text = pieces.map(piece => {
+      if (chainPart(piece)) return piece;
+      const part = whole(piece, patternsOnly); if (part !== null) changed = true; return part ?? piece;
+    }).join(JOINED);
     return changed ? text : null;
   };
 }
@@ -175,7 +202,8 @@ function translatorFrom(lookup) {
   const translate = (source, options) => {
     if (!lookup || typeof source !== 'string' || source.length > MAX_TEXT * 4) return null;
     const key = normalizeSource(source);
-    try { return translatableKey(key) ? lookup(key, options?.patternsOnly === true, options?.joined === true) : null; } catch { return null; }
+    const joined = options?.joined === true;
+    try { return (joined && chainPart(key) ? ownTitleParts(key).length : translatableKey(key)) ? lookup(key, options?.patternsOnly === true, joined) : null; } catch { return null; }
   };
   const t = (source, params) => {
     let text = '';
@@ -315,8 +343,14 @@ export function createI18n({storage = null, languages = globalThis.navigator?.la
   function render(source, patternsOnly, joined = false) {
     if (source.length > MAX_TEXT * 4) return null;
     const key = normalizeSource(source);
-    if (!translatableKey(key)) return null;
-    remember(key);
+    // Chain text in a tab's name is judged and collected by the page's own parts alone: a symbol that looks
+    // like an address does not keep "Token" in English, and no symbol is collected as English to translate.
+    if (joined && chainPart(key)) {
+      const own = ownTitleParts(key);
+      if (!own.length) return null;
+      own.forEach(remember);
+    } else if (!translatableKey(key)) return null;
+    else remember(key);
     const found = lookup ? lookup(key, patternsOnly, joined) : null;
     return found === null ? null : withEdges(source, found);
   }

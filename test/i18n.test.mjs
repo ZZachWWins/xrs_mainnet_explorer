@@ -838,3 +838,63 @@ test('no pattern captures a pair of token symbols, and the token page\'s tab and
     patterns: STRINGS_CONFIG.patterns.filter(pattern => pattern.match.startsWith('^Token ')).map(({match, replace}) => ({match, replace: replace.replace('Token', 'Ficha')}))}, 'es'));
   assert.equal(translate('Token · MVMNT · Xeris Mainnet Beta Explorer', {joined: true}), 'Token (es) · MVMNT · Explorador de Xeris Mainnet Beta');
 });
+
+// ---- chain text in the browser tab: a part wrapped in U+2068 ... U+2069 is never looked up ----
+const FSI = '⁨', PDI = '⁩', isolated = text => `${FSI}${text}${PDI}`;
+
+test('in a tab\'s name, a part wrapped in U+2068 ... U+2069 is kept exactly while the parts beside it are translated', () => {
+  const site = 'Xeris Mainnet Beta Explorer';
+  const catalog = validateCatalog({code: 'de', strings: {Token: 'Token (DE)', [site]: 'Xeris Mainnet Beta Explorer (DE)', Verified: 'Geprüft', Price: 'Preis',
+    // Even an exact string or a pattern for the whole name never sees the symbol.
+    [`Token · ${isolated('Verified')} · ${site}`]: 'Token · Geprüft (whole)'},
+  patterns: [{match: '^Token · (.+) · Xeris Mainnet Beta Explorer$', replace: 'Token · $1 (pattern)'}, {match: '^.*Price.*$', replace: 'Preis (pattern)'}]}, 'de');
+  const {translate} = createTranslator(catalog), tab = text => translate(text, {joined: true});
+  assert.equal(tab(`Token · ${isolated('Verified')} · ${site}`), `Token (DE) · ${isolated('Verified')} · Xeris Mainnet Beta Explorer (DE)`);
+  assert.equal(tab(`Token · ${isolated('Price')} · ${site}`), `Token (DE) · ${isolated('Price')} · Xeris Mainnet Beta Explorer (DE)`);
+  // A " · " inside the symbol does not split it, and a symbol shaped like an address does not keep "Token" in English.
+  assert.equal(tab(`Token · ${isolated('Price · Verified')} · ${site}`), `Token (DE) · ${isolated('Price · Verified')} · Xeris Mainnet Beta Explorer (DE)`);
+  assert.equal(tab(`Token · ${isolated(ADDRESS)} · ${site}`), `Token (DE) · ${isolated(ADDRESS)} · Xeris Mainnet Beta Explorer (DE)`);
+  // A part holding the symbol beside other words is kept whole, as is a right-to-left symbol with an isolate of its own.
+  assert.equal(tab(`Token ${isolated('Verified')} · ${site}`), `Token ${isolated('Verified')} · Xeris Mainnet Beta Explorer (DE)`);
+  assert.equal(tab(`Token · ${isolated('אבג ⁧Price⁩')} · ${site}`), `Token (DE) · ${isolated('אבג ⁧Price⁩')} · Xeris Mainnet Beta Explorer (DE)`);
+  // Nothing else to translate, or an isolate left open or closed unopened: the caller keeps its own text.
+  assert.equal(tab(`${isolated('Verified')} · Alpha`), null);
+  assert.equal(tab(isolated('Verified')), null);
+  assert.equal(tab(`Token · ${FSI}Verified · ${site}`), null);
+  assert.equal(tab(`Token · Verified${PDI} · ${site}`), null);
+  // Nothing else about tab names changes: a part written without the marks is read as before, so pages must wrap chain text.
+  assert.equal(tab(`Token · Verified · ${site}`), 'Token · Verified (pattern)');
+  assert.equal(tab('Transactions · Price'), 'Preis (pattern)');
+  assert.equal(tab('Alpha · Verified'), 'Alpha · Geprüft');
+  // Outside the tab's name the marks change nothing: there, chain text sits in its own translate="no" element.
+  assert.equal(translate(`Token · ${isolated('Verified')} · ${site}`), 'Token · Geprüft (whole)');
+});
+
+test('in every language, a symbol wrapped in U+2068 ... U+2069 stays as written in the tab while its neighbours are translated', () => {
+  // A symbol may itself hold " · " between catalog words.
+  const words = ['Verified', 'Price', 'Holders', 'Wallet', 'Tokens', 'Token', 'Transactions', 'X · Verified · Y'];
+  for (const code of LANGUAGE_CODES.filter(code => code !== DEFAULT_LANGUAGE)) {
+    const catalog = validateCatalog(JSON.parse(readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8')), code);
+    const {translate, t} = createTranslator(catalog), tab = text => translate(text, {joined: true});
+    assert.notEqual(t('Price'), 'Price', `${code} translates Price`);
+    for (const symbol of words) {
+      assert.equal(tab(`Price · ${isolated(symbol)} · Holders`), `${t('Price')} · ${isolated(symbol)} · ${t('Holders')}`, `${code}: ${symbol}`);
+      assert.equal(tab(`Token · ${isolated(symbol)} · Xeris Mainnet Beta Explorer`), `${t('Token')} · ${isolated(symbol)} · ${t('Xeris Mainnet Beta Explorer')}`, `${code}: ${symbol}`);
+    }
+  }
+});
+
+test('on the page, the tab keeps a wrapped symbol as written, and it is never collected as English to translate', async () => {
+  const dom = createDom();
+  const title = dom.el('title', null, `Search · ${isolated('Loading')} · Loading`);
+  const i18n = await spanishPage(dom);
+  i18n.observe(title);
+  assert.equal(title.textContent, `Buscar · ${isolated('Loading')} · Cargando`);
+  title.textContent = `Loading · ${isolated('Hello, {name}!')}`; dom.deliver();
+  assert.equal(title.textContent, `Cargando · ${isolated('Hello, {name}!')}`);
+  assert.ok(i18n.harvest().includes('Search') && i18n.harvest().includes('Loading'));
+  assert.ok(!i18n.harvest().some(entry => /Hello|[⁦-⁩]/.test(entry)), 'no symbol in the collected text');
+  // A plain tab name is still collected whole, as before.
+  title.textContent = 'Search · Loading'; dom.deliver();
+  assert.equal(title.textContent, 'Buscar · Cargando'); assert.ok(i18n.harvest().includes('Search · Loading'));
+});
