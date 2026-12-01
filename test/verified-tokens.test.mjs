@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import * as site from '../src/verified-tokens.mjs';
 import {createVerifiedTokens, NETWORK_TOKENS, RESERVED, MARK_WORDS, MARK_FRESH_SLOTS, WEB_ADDRESS, shownText, hasWebAddress, webForm} from '../src/verified-tokens.mjs';
 
@@ -410,4 +410,46 @@ test('a web address under a top-level domain in another script, or with its colo
   for (const text of ['г.Москва', 'ул.Ленина', 'xeris.компания', 'xeris.рфx', 'Happy (:)', '.рф', 'A. рф', 'Token 2.中'])
     assert.equal(hasWebAddress(text), false, text);
   assert.equal(webForm('hxxps[:]//x'), 'hxxps://x');
+});
+
+// List-procedure spec 7 item 6: the xeris-list bubble's two texts (the lead's, in src/glossary.mjs) and the
+// /tokens?show=list lede (R2-tokens', in src/token-views.mjs) are in the extracted source catalog and in all 13
+// translated catalogs. Each text is checked from the moment its own words are in src/; until then it is skipped.
+const LIST_TEXTS = [
+  ['the xeris-list bubble, short', 'since anyone can copy a name but not an ID',
+    'Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.'],
+  ['the xeris-list bubble, long', 'Tokens are added by hand, so a new one may not be listed yet',
+    '"Made by the Xeris network" marks the network\'s own tokens. "Checked by Xeris" marks a project token whose ID the team confirmed with its maker. Tokens are added by hand, so a new one may not be listed yet.'],
+  ['the show=list lede', 'adds each token by hand, after confirming its ID with the token',
+    'The Xeris team adds each token by hand, after confirming its ID with the token\'s maker.'],
+];
+const SRC = new URL('../src/', import.meta.url);
+const LOCALES = new URL('../locales/', import.meta.url);
+const sourceText = readdirSync(SRC).filter(name => name.endsWith('.mjs')).map(name => readFileSync(new URL(name, SRC), 'utf8')).join('\n');
+const CATALOGS = readdirSync(LOCALES).filter(name => name.endsWith('.json') && name !== 'source.json').sort();
+
+/** What keeps one text from reaching every reader: [] when it is extracted and in every catalog. */
+function listTextProblems(text, source, catalogs) {
+  const problems = [];
+  if (!source.strings.includes(text)) problems.push('not in locales/source.json (run node scripts/extract-strings.mjs)');
+  for (const [name, catalog] of catalogs) if (!Object.hasOwn(catalog.strings ?? {}, text)) problems.push(`no translation in locales/${name}`);
+  return problems;
+}
+
+test('the Xeris list texts are extracted and in all 13 catalogs', async t => {
+  assert.equal(CATALOGS.length, 13);
+  const source = JSON.parse(readFileSync(new URL('source.json', LOCALES), 'utf8'));
+  const catalogs = CATALOGS.map(name => [name, JSON.parse(readFileSync(new URL(name, LOCALES), 'utf8'))]);
+  // The check itself: a catalog missing the text, or a source that lacks it, is named.
+  const sample = LIST_TEXTS[2][2];
+  const withIt = catalogs.map(([name, catalog]) => [name, {...catalog, strings: {...catalog.strings, [sample]: 'x'}}]);
+  assert.deepEqual(listTextProblems(sample, {strings: [...source.strings, sample]}, withIt), []);
+  const oneShort = withIt.map(([name, catalog], i) => [name, i === 0 ? catalogs[0][1] : catalog]);
+  assert.deepEqual(listTextProblems(sample, {strings: source.strings.filter(text => text !== sample)}, oneShort),
+    ['not in locales/source.json (run node scripts/extract-strings.mjs)', `no translation in locales/${CATALOGS[0]}`]);
+  for (const [what, words, text] of LIST_TEXTS) {
+    await t.test(what, {skip: sourceText.includes(words) ? false : 'its words are not in src/ yet'}, () => {
+      assert.deepEqual(listTextProblems(text, source, catalogs), []);
+    });
+  }
 });
