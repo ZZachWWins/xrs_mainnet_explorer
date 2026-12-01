@@ -941,6 +941,26 @@ test('the XRS / xUSDC pool lists its trades in place of its table of changes, wh
   shown.unmount();
 });
 
+test('the XRS / xUSDC pool never draws its table of changes while it is still asked whether trades can be listed', async () => {
+  for (const open of [true, false]) {
+    let answer;
+    const made = launchDay({trades: tradesPage({data: [trade(500, 'swap', [String(SWAP_STATE.reserve_a), String(SWAP_STATE.reserve_b)], {side: 'b', in_b: '1000000', out_a: '70000000000'})], complete_through_slot: 600})});
+    made.history.stage4 = () => new Promise(resolve => { answer = resolve; });
+    const shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule});
+    // The recorded history is ready; the archive has not answered yet.
+    assert.ok(all(shown.tree, cls('market-frame')).length > 0 || /Price over time/.test(words(shown.tree)));
+    assert.doesNotMatch(words(shown.tree), /Pool history/);
+    assert.equal(all(all(shown.tree, cls('market-history'))[0], cls('view-loading')).length, 1);
+    assert.deepEqual(made.asked, [], 'no trades are asked for before the archive says it lists them');
+    answer(open);
+    for (let round = 0; round < 5; round++) { shown.render(); await flush(); }
+    const tree = shown.render();
+    assert.equal(all(tree, cls('market-trades-section')).length, open ? 1 : 0);
+    assert.equal(/Pool history/.test(words(tree)), !open);
+    shown.unmount();
+  }
+});
+
 // A launch contract as the node reports it.
 const LAUNCH_CONTRACT = {contract_id: 'big_launch', contract_type: 'Recorded contract', raw_contract_type: 'Launchpad', created_slot: 200010, is_active: true, owner: OWNER,
   state: {Launchpad: {token_id: 'lp_big', creator: OWNER, xrs_collected: '250000000000000', target_liquidity_xrs: '10000000000000', tokens_remaining: '0',

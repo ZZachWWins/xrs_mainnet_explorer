@@ -517,9 +517,10 @@ export function createMarketViews(React, tools = {}) {
         : h('div', {className: 'market-cards'}, launchCard, h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)),
           registryAddresses(contract)),
       // The XRS / xUSDC pool keeps its recorded history. With the archive's launch-day routes its trades take the place of
-      // the table of changes, which comes back only when the trades cannot be read.
-      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money, trades: fourth === true && network === 'mainnet' && tools.history
-        ? {poolId: id, cursor, live, decimals, sides} : null}) : null,
+      // the table of changes, which comes back only when the trades cannot be read. While the archive is still asked
+      // whether it lists them (`pending`), a loading line holds their place, so the table is never drawn and then taken away.
+      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money, trades: fourth !== false && network === 'mainnet' && tools.history
+        ? {poolId: id, cursor, live, decimals, sides, pending: fourth !== true} : null}) : null,
       // Any other pool's prices are rebuilt by the archive, where it answers. Its events (up to 500 a read) are in the
       // chart's own table view; with the launch-day routes the chart, one line on how far they reach, the last 24 hours
       // and the trades form one block. While the archive is still being asked, nothing is drawn.
@@ -610,10 +611,11 @@ export function createMarketViews(React, tools = {}) {
   function PoolHistory({history, swap, tokens, money, trades = null}) {
     // The pool's trades, when the archive lists them: asked at once, beside the recorded history. Until that read settles
     // a loading line holds their place; an answer that cannot be listed brings the table of changes back in its place.
-    const tradeRead = useTrades(trades?.poolId ?? null, trades?.cursor ?? null, Boolean(trades));
+    const pending = trades?.pending === true;
+    const tradeRead = useTrades(trades?.poolId ?? null, trades?.cursor ?? null, Boolean(trades) && !pending);
     const listed = Boolean(trades) && tradesShown(tradeRead, null, {alone: true});
-    const withTrades = Boolean(trades) && (tradeRead.status === 'loading' || tradeRead.status === 'waiting' || listed);
-    const tradesPart = !withTrades ? null : tradeRead.status === 'loading' ? h('section', {className: 'market-section market-trades-section'}, loading())
+    const withTrades = Boolean(trades) && (pending || tradeRead.status === 'loading' || tradeRead.status === 'waiting' || listed);
+    const tradesPart = !withTrades ? null : pending || tradeRead.status === 'loading' ? h('section', {className: 'market-section market-trades-section'}, loading())
       : h(TradesSection, {read: tradeRead, poolId: trades.poolId, cursor: tradeRead.first ? null : trades.cursor, swap, tokens, decimals: trades.decimals, sides: trades.sides,
         ending: tradeRead.status === 'ready' ? endingOf(null, trades.live, tradeRead.value, {alone: true, first: !trades.cursor || tradeRead.first}) : null});
     if (!history || history.status === 'off' || history.status === 'absent' || !history.tools && history.status !== 'loading')
