@@ -573,7 +573,8 @@ test('the token page hands over `now` only, so the next visit still tells what i
   assert.equal(recordTokenSeen({storage, now: () => clock}, {token_id: 'lp_mvmnt_764612', current_supply: '500'}), true);
   const item = one(tokens, 'lp_mvmnt_764612');
   assert.deepEqual([item.now.supply, item.now.at, item.shown.supply, item.base.supply], ['500', clock, '1000', '1000']);
-  assert.equal(item.symbol, 'MVMNT', 'a symbol not read this time keeps the one before'); assert.equal(item.now.holders, 3, 'so does a holder count');
+  assert.equal(item.symbol, 'MVMNT', 'a symbol not read this time keeps the one before');
+  assert.equal(item.now.holders, null, 'a holder count not read this time is missing, never one from an earlier moment');
   // The next visit (hours later) says what the token's page read.
   clock += HOUR;
   const visit = tokens.openVisit();
@@ -587,6 +588,27 @@ test('the token page hands over `now` only, so the next visit still tells what i
   assert.equal(one(tokens, 'lp_mvmnt_764612').now.supply, '500');
   // Testnet's page writes to Testnet's list only.
   assert.equal(recordTokenSeen({storage, network: 'testnet', now: () => clock}, reading('lp_mvmnt_764612', '1')), false);
+});
+
+test('a holder count the token page did not read is kept as missing, and the next one read takes its place', () => {
+  let clock = T0;
+  const storage = memory(), tokens = createTokenWatchlist({storage, now: () => clock});
+  tokens.add(reading('tok_a', '400', {decimals: 0, holder_count: 10}));
+  tokens.openVisit();
+  // A month later the page hands over its supply before its holder count is in (or when that read failed).
+  clock = T0 + 30 * 86_400_000;
+  assert.equal(tokens.seen(reading('tok_a', '500', {decimals: 0, holder_count: null})), true);
+  assert.deepEqual(one(tokens, 'tok_a').now, {at: clock, supply: '500', holders: null, rt: null, rq: null});
+  // The count arrives: a later hand-over takes it.
+  clock += 1000;
+  tokens.seen(reading('tok_a', '500', {decimals: 0, holder_count: 12}));
+  assert.deepEqual(one(tokens, 'tok_a').now, {at: clock, supply: '500', holders: 12, rt: null, rq: null});
+  // Next visit, then a hand-over without a count: no holders line, the supply line still shows.
+  clock += 2 * HOUR; tokens.openVisit();
+  clock += MIN; tokens.seen(reading('tok_a', '600', {decimals: 0, holder_count: null}));
+  clock += 2 * HOUR;
+  const visit = tokens.openVisit();
+  assert.deepEqual(changes(one(tokens, 'tok_a'), visit), {lead: 'visit', supply: '+100', holders: null, price: null});
 });
 
 test('the price in the pool: a change from the base, a new pool clears every price, and no pool means no price', () => {

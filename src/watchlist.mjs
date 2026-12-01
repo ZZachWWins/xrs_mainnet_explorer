@@ -499,10 +499,11 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
     // A new pool, or none: a change across two pools is not a change of price.
     if (next.pool !== item.pool) next = {...next, now: noPrice(next.now), shown: noPrice(next.shown), base: noPrice(next.base)};
     // A kept copy never becomes `now`, nor a reading without a supply or not newer than `now`. While
-    // the token has a pool, only a reading priced by that pool is taken: `now` is one moment for every figure.
+    // the token has a pool, only a reading priced by that pool is taken: `now` is one moment for every
+    // figure, so a holder count the page did not read is stored as missing, never carried over from before.
     const at = clock(), priced = price && !price.cleared ? price : null;
     if (!fresh.stale && fresh.supply !== null && at > item.now.at && (next.pool === null || priced)) {
-      next = {...next, now: {at, supply: fresh.supply, holders: fresh.holders ?? item.now.holders, rt: priced?.rt ?? null, rq: priced?.rq ?? null}};
+      next = {...next, now: {at, supply: fresh.supply, holders: fresh.holders, rt: priced?.rt ?? null, rq: priced?.rq ?? null}};
     }
     if (sameItem(next, item)) return true;
     const saved = save({visit: record.visit, items: withItem(record, next)});
