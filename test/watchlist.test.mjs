@@ -497,6 +497,35 @@ test('storage that refuses writes: the store keeps its own copy, so checks and l
   assert.equal(one(createTokenWatchlist({storage, now: () => clock}), 'tok_a').now.supply, '1000');
 });
 
+test('after a refused write, what another tab stored since is never overwritten by the store\'s own copy', () => {
+  let clock = T0, refuse = false;
+  const base = memory(), storage = {...base, setItem: (key, value) => { if (refuse) throw Object.assign(new Error('quota'), {name: 'QuotaExceededError'}); base.setItem(key, value); }};
+  const tab1 = createTokenWatchlist({storage, now: () => clock}), tab2 = createTokenWatchlist({storage, now: () => clock});
+  tab1.add(reading('tok_a', '1000', {decimals: 0}));
+  // One write of tab 1 is refused: it keeps its own copy, with the newer supply.
+  refuse = true; clock += MIN;
+  assert.equal(tab1.seen(reading('tok_a', '1200', {decimals: 0})), true);
+  assert.equal(one(tab1, 'tok_a').now.supply, '1200');
+  // While nothing else was stored, the copy is what tab 1 shows.
+  assert.deepEqual(tab1.list().map(item => [item.token_id, item.now.supply]), [['tok_a', '1200']]);
+  // Storage recovers and tab 2 watches tok_x.
+  refuse = false; clock += MIN;
+  assert.equal(tab2.add(reading('tok_x', '7')), 'added');
+  assert.deepEqual(tab1.list().map(item => [item.token_id, item.now.supply]), [['tok_x', '7'], ['tok_a', '1200']], 'tab 1 sees tok_x, and keeps its newer figure');
+  // Tab 1 opens tok_a's page again: its write keeps tok_x.
+  clock += MIN;
+  assert.equal(tab1.seen(reading('tok_a', '1300', {decimals: 0})), true);
+  assert.deepEqual(readTokenRecord(base.data.get(MAIN), clock).items.map(item => [item.token_id, item.now.supply]), [['tok_x', '7'], ['tok_a', '1300']]);
+  // A token tab 2 removed meanwhile is not brought back by tab 1's copy.
+  refuse = true; clock += MIN;
+  tab1.seen(reading('tok_a', '1400', {decimals: 0}));
+  refuse = false;
+  assert.equal(tab2.remove('tok_x'), true); assert.equal(tab2.remove('tok_a'), true);
+  assert.deepEqual(tab1.list(), []);
+  clock += MIN; tab1.openVisit();
+  assert.deepEqual(readTokenRecord(base.data.get(MAIN), clock).items, []);
+});
+
 test('the token list survives a reload, makes no request, and storage that fails still answers', () => {
   const storage = memory(), fetches = [], saved = globalThis.fetch;
   globalThis.fetch = (...args) => { fetches.push(args); throw new Error('no network here'); };

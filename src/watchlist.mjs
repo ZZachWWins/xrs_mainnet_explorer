@@ -380,8 +380,9 @@ const sameItem = (a, b) => ['symbol', 'name', 'decimals', 'pool', 'quote'].every
  *  - list() → the entries, newest watched first: {token_id, symbol, name, decimals, added, pool, quote,
  *    now, shown, base, supply, holders} (`supply` and `holders` are those of `now`).
  *  - visit() → the stored visit or null.
- * When storage refuses a write (other than add's), the store keeps its own copy for as long as it lives,
- * so the page still shows its checks and lines; a reload starts from what was stored.
+ * When storage refuses a write (other than add's), the store keeps its own copy, so the page still shows
+ * its checks and lines; a reload starts from what was stored. Once another tab has stored something
+ * since, what is stored wins, and the copy lends only the entries it holds newer figures for.
  */
 export function createTokenWatchlist({storage = null, now = () => Date.now(), network = 'mainnet', events = null} = {}) {
   const key = tokenWatchKey(network), oldKey = tokenWatchKeyV1(network), listeners = new Set();
@@ -389,8 +390,9 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
   const usable = () => Boolean(storage) && typeof storage.getItem === 'function' && typeof storage.setItem === 'function';
   const EMPTY = Object.freeze({visit: null, items: Object.freeze([])});
   const EMPTY_TEXT = JSON.stringify({version: TOKEN_VERSION, visit: null, items: []});
-  // The store's own copy, used only after a write was refused.
-  let unsaved = null;
+  // The store's own copy, used only after a write was refused, and the stored text it was made over.
+  let unsaved = null, unsavedOver;
+  const storedText = () => { try { return usable() ? storage.getItem(key) : undefined; } catch { return undefined; } };
   function stored() {
     if (!usable()) return EMPTY;
     let text;
@@ -414,7 +416,19 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
     save(record);
     return record;
   }
-  const read = () => unsaved ?? stored();
+  // The store's own copy while storage still holds what it held when the copy was made. Once another
+  // tab has stored something since, what is stored wins: the copy only lends the entries it holds
+  // newer figures for, and never adds or drops a token.
+  function read() {
+    if (!unsaved) return stored();
+    if (storedText() === unsavedOver) return unsaved;
+    const record = stored();
+    const mine = new Map(unsaved.items.map(item => [item.token_id, item]));
+    return {visit: record.visit, items: newestFirst(record.items.map(item => {
+      const own = mine.get(item.token_id);
+      return own && own.now.at > item.now.at ? own : item;
+    }))};
+  }
   // Writes the whole record; on a refusal keeps it as the store's own copy (unless `keep` is false).
   function save(record, keep = true) {
     const items = newestFirst(record.items);
@@ -427,7 +441,7 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
       unsaved = null;
       return true;
     } catch {
-      if (keep) unsaved = {visit: record.visit === null ? null : Object.freeze({...record.visit}), items};
+      if (keep) { unsaved = {visit: record.visit === null ? null : Object.freeze({...record.visit}), items}; unsavedOver = storedText(); }
       return false;
     }
   }
