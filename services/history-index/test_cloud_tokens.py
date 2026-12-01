@@ -846,6 +846,50 @@ class MirrorTests(unittest.TestCase):
             self.assertEqual(self.rows('SELECT count(*) FROM token_registry WHERE generation=1'), [(0,)])
         self.assertEqual(len(self.answer('tokens_search', query={'q': 'New'})['data']), 25)
 
+    def test_the_sweep_slots_describe_the_generation_served_until_the_new_one_is_served(self):
+        self.refresh()
+        first = tokens.tip_of(self.index.db)
+        for n in range(10):
+            self.node.token('n%03d' % n, 'N', 'New %d' % n)
+        for n in range(30):
+            self.node.pool('p%03d' % n, 'xrs_native', 'tok_a', 1000, 1000)
+        self.index.block([])
+
+        def said():
+            body, part = self.answer('tokens_newest'), tokens.coverage_part(self.index)['mirror']
+            return ((body.get('cycle_started_slot'), body.get('swept_through_slot')),
+                    (part['cycle_started_slot'], part['swept_through_slot']))
+        with patch.object(tokens, 'TOKENS_MIRROR_VERSION', 2), patch.object(tokens, 'SWEEP_LIMIT', 5), \
+                patch.object(tokens, 'SWEEP_READS', {'tokens': 1, 'pools': 1, 'contracts': 1}), \
+                patch.object(tokens, 'EXACT_READS', 0):
+            bumped = tokens.tip_of(self.index.db)
+            state = self.refresh()
+            seen_new_tokens_sweep = False
+            while state['serving_generation'] == 1:
+                seen_new_tokens_sweep |= type(state['lists']['tokens']['completed_start']) is int
+                # Neither the start of the new sweep, nor nothing, while the old rows are served.
+                self.assertEqual(said(), ((first, first), (first, first)))
+                self.assertEqual(state['pools_cycle_started_slot'], first)
+                self.index.block([])
+                state = self.refresh()
+            self.assertTrue(seen_new_tokens_sweep)
+            started = state['lists']['tokens']['completed_start']
+            self.assertGreaterEqual(started, bumped)
+            self.assertEqual(said()[0], (started, state['lists']['tokens']['completed_end']))
+            self.assertEqual(state['pools_cycle_started_slot'], state['lists']['pools']['completed_start'])
+
+    def test_an_answer_leaves_out_a_sweep_slot_it_does_not_know(self):
+        self.refresh()
+        with history.atomic(self.index.db):
+            state = json.loads(self.index.meta('tokens_mirror_state'))
+            state['cycle_started_slot'] = state['swept_through_slot'] = None
+            self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
+        body = self.answer('tokens_newest')
+        self.assertNotIn('cycle_started_slot', body)
+        self.assertNotIn('swept_through_slot', body)
+        part = tokens.coverage_part(self.index)['mirror']
+        self.assertEqual((part['status'], part['cycle_started_slot'], part['swept_through_slot']), ('ready', None, None))
+
     def test_an_oversized_page_is_read_again_smaller_then_one_row_is_skipped(self):
         for n in range(30):
             self.node.token('m%03d' % n, 'M', 'M')
@@ -1289,10 +1333,11 @@ class RouteTests(unittest.TestCase):
         self.put([('tok', 'TOK', 'Token', 1)])
         db = self.index.db
 
-        def set_state(completed, read_at, event):
+        def set_state(completed, read_at, event, building=None):
             with history.atomic(db):
                 state = json.loads(self.index.meta('tokens_mirror_state'))
-                state['lists']['pools']['completed_start'] = completed
+                state['pools_cycle_started_slot'] = completed
+                state['lists']['pools']['completed_start'] = completed if building is None else building
                 self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
                 db.execute('DELETE FROM token_pool')
                 db.execute('DELETE FROM pool_replay')
@@ -1306,6 +1351,9 @@ class RouteTests(unittest.TestCase):
         set_state(3, 5, 3)
         self.assertFalse(self.answer('token', 'tok')['data']['pools_complete'])
         set_state(4, 3, 3)
+        self.assertFalse(self.answer('token', 'tok')['data']['pools_complete'])
+        # A pool sweep of a generation still being built does not count for the one served.
+        set_state(None, 5, 3, building=4)
         self.assertFalse(self.answer('token', 'tok')['data']['pools_complete'])
 
     def test_a_page_of_500_prices_stays_far_below_the_answer_cap(self):
@@ -1474,7 +1522,7 @@ class RouteTests(unittest.TestCase):
         def set_state(finalized, queued, pool):
             with history.atomic(db):
                 state = json.loads(self.index.meta('tokens_mirror_state'))
-                state['lists']['pools']['completed_start'] = 10
+                state['pools_cycle_started_slot'] = 10
                 self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
                 for table in ('launch', 'token_queue', 'token_pool'):
                     db.execute('DELETE FROM ' + table)
@@ -1501,7 +1549,7 @@ class RouteTests(unittest.TestCase):
         db = self.index.db
         with history.atomic(db):
             state = json.loads(self.index.meta('tokens_mirror_state'))
-            state['lists']['pools']['completed_start'] = 2_000_000
+            state['pools_cycle_started_slot'] = 2_000_000
             self.index.setmeta('tokens_mirror_state', tokens.canonical(state))
             db.executemany('INSERT INTO token_pool VALUES(1,?,?,?,?,?)', (
                 ('xrs_native', 'lp_%07d_xrs_pool' % n, 'lp_%07d' % n, None, 1_000_000 + n) for n in range(1_000_000)))

@@ -1379,14 +1379,21 @@ def update_token_mirror(index, staged, reorg_slot=None):
                 break
             left -= db.execute(f'DELETE FROM {table} WHERE rowid IN (SELECT rowid FROM {table} WHERE generation<? LIMIT ?)',
                                (serving, left)).rowcount
-    tokens = lists['tokens']
-    state['cycle_started_slot'] = tokens['completed_start']
-    state['swept_through_slot'] = tokens['completed_end']
+    if state['serving_generation'] == state['generation']:
+        # What the answers say about the sweeps describes the generation they are served
+        # from: while an older one is still served, its last values are kept.
+        state['cycle_started_slot'] = lists['tokens']['completed_start']
+        state['swept_through_slot'] = lists['tokens']['completed_end']
+        state['pools_cycle_started_slot'] = lists['pools']['completed_start']
     index.setmeta('tokens_mirror_state', canonical(state))
     return state
 
 
 # ---- What coverage says ------------------------------------------------------------
+
+def slot_or_none(value):
+    return value if type(value) is int and value >= 0 else None
+
 
 def coverage_part(index):
     wire_state = state_of(index, 'tokens_wire_state') or {}
@@ -1394,8 +1401,8 @@ def coverage_part(index):
     return {'wire': {'status': wire_state.get('status', 'building'), 'through_slot': wire_state.get('through_slot'),
                      'tip_slot': wire_state.get('tip_slot')},
             'mirror': {'status': 'ready' if type(mirror.get('serving_generation')) is int else 'building',
-                       'swept_through_slot': mirror.get('swept_through_slot'),
-                       'cycle_started_slot': mirror.get('cycle_started_slot')},
+                       'swept_through_slot': slot_or_none(mirror.get('swept_through_slot')),
+                       'cycle_started_slot': slot_or_none(mirror.get('cycle_started_slot'))},
             'search_mode': 'trigram' if has_search(index.db) else 'prefix'}
 
 
@@ -1577,7 +1584,10 @@ def answer(index, coverage, kind, ident, query, cursor):
     if wired:
         result['counted_through_slot'] = wire_state['through_slot']
     if mirrored:
-        result.update(swept_through_slot=mirror.get('swept_through_slot'), cycle_started_slot=mirror.get('cycle_started_slot'))
+        # Left out when not known for the generation served: an answer never carries a null slot.
+        for key in ('swept_through_slot', 'cycle_started_slot'):
+            if slot_or_none(mirror.get(key)) is not None:
+                result[key] = mirror[key]
     revision = int(index.meta('revision') or 0)
     page = {'token_moves': PAGE, 'pool_prices': PRICES_PAGE, 'address_tokens': ADDRESS_PAGE}.get(kind, PAGE)
     # One Guard for the whole answer: the block-time lookup of a list page counts against the
@@ -1808,7 +1818,8 @@ def pools_complete(db, serving, wired, token_id, pools, pool_count, launch=None)
         mirror = json.loads(db.execute("SELECT value FROM metadata WHERE key='tokens_mirror_state'").fetchone()[0])
     except (TypeError, ValueError):
         return False
-    started = ((mirror.get('lists') or {}).get('pools') or {}).get('completed_start')
+    # The start of the last whole pool sweep of the generation served, never of one still being built.
+    started = mirror.get('pools_cycle_started_slot')
     if type(started) is not int:
         return False
     if launch is not None:
