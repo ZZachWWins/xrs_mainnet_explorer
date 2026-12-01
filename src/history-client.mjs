@@ -298,7 +298,8 @@ function tradeRow(row,replay){
     case 'swap':{
       if(row.side!=='a'&&row.side!=='b')return false;
       const [paid,other,gave,kept]=row.side==='a'?[row.in_a,row.in_b,row.out_b,row.out_a]:[row.in_b,row.in_a,row.out_a,row.out_b];
-      return !none(paid)&&none(other)&&!none(gave)&&none(kept);}
+      // A swap of nothing pays nothing out; nothing comes out of the pool without something paid in.
+      return !none(paid)&&none(other)&&!none(gave)&&none(kept)&&(BigInt(paid)>0n||BigInt(gave)===0n);}
   }
   return false;
 }

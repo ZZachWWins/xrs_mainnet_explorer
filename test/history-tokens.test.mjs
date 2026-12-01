@@ -1102,6 +1102,8 @@ test('a trades page must follow from row to row and each row must be what its ki
     'a pair that does not balance': body => { body.data[1].in_a = '1001'; },
     'a trade with both sides in': body => { body.data[1].in_b = '1'; },
     'a trade with nothing out': body => { body.data[1].out_b = null; },
+    'a payout with nothing paid in': body => { Object.assign(body.data[1], {in_a: '0', out_b: '1', reserve_a: '1001000', reserve_b: '500'});
+      Object.assign(body.data[0], {reserve_a: '982000', reserve_b: '510'}); },
     'a trade out on its own side': body => { body.data[1].out_a = '0'; },
     'a trade without a side': body => { body.data[1].side = null; },
     'liquidity with an out': body => { body.data[2].out_a = '0'; },
@@ -1137,6 +1139,7 @@ test('a trades page must follow from row to row and each row must be what its ki
     'a launch pool proven from later': body => { body.replay.start = {...launchStart, from: 'later', from_slot: 4100};
       body.data.splice(3, 1); Object.assign(body.data[2], {kind: 'first_known', signature: null, signer: null, in_a: null, in_b: null}); },
     'a trade that fetched nothing': body => { body.data[1].out_b = '0'; },
+    'a swap of nothing': body => { Object.assign(body.data[1], {in_a: '0', out_b: '0', reserve_a: '1001000'}); body.data[0].reserve_a = '982000'; },
     'a signer that is not a wallet': body => { body.data[0].signer = null; },
     'a time not known': body => { body.data[0].block_time_ms = null; },
   })) {
