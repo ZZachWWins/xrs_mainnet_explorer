@@ -514,7 +514,7 @@ five tables with it:
   sudo -u xeris-archive python3 - <<'EOF'
 import sqlite3
 d = sqlite3.connect("/var/lib/xeris-explorer-history/index.sqlite3")
-d.executescript("""DROP TABLE IF EXISTS token_search; DROP TABLE IF EXISTS token_move; DROP TABLE IF EXISTS token_activity; DROP TABLE IF EXISTS address_token; DROP TABLE IF EXISTS pool_call; DROP TABLE IF EXISTS pool_event; DROP TABLE IF EXISTS pool_replay; DROP TABLE IF EXISTS tokens_dirty; DROP TABLE IF EXISTS token_registry; DROP TABLE IF EXISTS pool_registry; DROP TABLE IF EXISTS token_pool; DROP TABLE IF EXISTS launch; DROP TABLE IF EXISTS token_absent; DROP TABLE IF EXISTS token_unreadable; DROP TABLE IF EXISTS token_queue; DELETE FROM metadata WHERE key IN ('tokens_wire_state','tokens_mirror_state','cloud_receipt_priority_cursor');""")
+d.executescript("""DROP TABLE IF EXISTS token_search; DROP TABLE IF EXISTS token_move; DROP TABLE IF EXISTS token_activity; DROP TABLE IF EXISTS address_token; DROP TABLE IF EXISTS pool_call; DROP TABLE IF EXISTS pool_event; DROP TABLE IF EXISTS pool_replay; DROP TABLE IF EXISTS tokens_dirty; DROP TABLE IF EXISTS call_index; DROP TABLE IF EXISTS pool_gate; DROP TABLE IF EXISTS token_registry; DROP TABLE IF EXISTS pool_registry; DROP TABLE IF EXISTS token_pool; DROP TABLE IF EXISTS launch; DROP TABLE IF EXISTS token_absent; DROP TABLE IF EXISTS token_unreadable; DROP TABLE IF EXISTS token_queue; DROP TABLE IF EXISTS pool_obs; DROP TABLE IF EXISTS pool_anchor; DROP TABLE IF EXISTS pool_check; DELETE FROM metadata WHERE key IN ('tokens_wire_state','tokens_mirror_state','tokens_anchor_state','cloud_receipt_priority_cursor');""")
 print(sorted(r[0] for r in d.execute("SELECT name FROM sqlite_master WHERE type='table'")))
 d.close()
 EOF

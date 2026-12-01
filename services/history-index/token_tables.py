@@ -103,16 +103,43 @@ U64 = re.compile(r'(?:0|[1-9][0-9]{0,19})')
 U64_MAX = 2**64 - 1
 ID_ORDER = '-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz'
 
-WIRE_TABLES = ('token_move', 'token_activity', 'address_token', 'pool_call', 'pool_event', 'pool_replay', 'tokens_dirty')
+# Launch pools proven from the node's own reads (update_pool_anchors). A pool a launch makes when
+# it finishes has an ID of this form, with the launch contract's ID inside it.
+LAUNCH_POOL = re.compile(r'lp_([A-Za-z0-9_-]+)_xrs_pool')
+LAUNCH_HOLDER = '__launchpad_pool__'
+# pool_gate's pool ID for an instruction that could change every launch pool (wXRS moved to or
+# from the launchpad's holder).
+EVERY_LAUNCH_POOL = '*'
+# Raise when a rule below changes what a proof means: every anchor is then worked out again.
+ANCHOR_RULES = 1
+STATE_CAP = 64                # candidate states kept while walking back from a read
+FEE_EVIDENCE = 10**6          # the fee, in raw units, of a swap that checks a pool's arithmetic
+OBS_PER_REFRESH = 64          # node reads of pools kept a refresh
+OBS_PENDING_PER_POOL = 3
+OBS_EVAL = 128                # reads judged clean or busy a refresh
+ANCHOR_POOLS = 8              # pools bound, and pools walked back, a refresh
+ANCHOR_STEPS = 20_000         # candidate states stepped back over a refresh
+CHECKS = 64                   # confirmations, self-tests and gate checks a refresh
+CHECK_CALLS = 2_000           # calls replayed to compare two reads that disagree
+ANCHOR_SECONDS = 0.25
+OBS_PRUNE = 256
+OLD_EVENTS = 10_000           # events of a replaced stretch deleted a refresh
+MATCH_SLOTS = 400             # a replayed pool wants a read when its last match is older than this
+
+WIRE_TABLES = ('token_move', 'token_activity', 'address_token', 'pool_call', 'pool_event', 'pool_replay', 'tokens_dirty',
+               'call_index', 'pool_gate')
 MIRROR_TABLES = ('token_registry', 'pool_registry', 'token_pool', 'launch', 'token_absent', 'token_unreadable', 'token_queue')
-TOKEN_TABLES = WIRE_TABLES + MIRROR_TABLES
+# Node reads of pools and what was proven from them: kept through wire rebuilds, never reset.
+ANCHOR_TABLES = ('pool_obs', 'pool_anchor', 'pool_check')
+TOKEN_TABLES = WIRE_TABLES + MIRROR_TABLES + ANCHOR_TABLES
 SEARCH_PROBE = "CREATE VIRTUAL TABLE temp.fts_probe USING fts5(a, tokenize='trigram')"
 # Going back to the code before the token tables (CLOUD-OPERATIONS.txt prints the same
 # statements): the search table first, on the host whose SQLite made it, which removes
 # its five tables with it; then the plain tables and the two state keys.
 GOING_BACK = ('DROP TABLE IF EXISTS token_search; '
               + ' '.join('DROP TABLE IF EXISTS %s;' % name for name in TOKEN_TABLES)
-              + " DELETE FROM metadata WHERE key IN ('tokens_wire_state','tokens_mirror_state','cloud_receipt_priority_cursor');")
+              + " DELETE FROM metadata WHERE key IN ('tokens_wire_state','tokens_mirror_state','tokens_anchor_state',"
+              "'cloud_receipt_priority_cursor');")
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS token_move(token_id TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,
@@ -135,16 +162,41 @@ CREATE INDEX IF NOT EXISTS pool_call_slot ON pool_call(slot,position,ix);
 CREATE INDEX IF NOT EXISTS pool_call_unknown ON pool_call(slot) WHERE outcome='unknown';
 CREATE INDEX IF NOT EXISTS pool_call_swap ON pool_call(pool_id,slot) WHERE outcome='confirmed' AND method IN ('swap_a_to_b','swap_b_to_a');
 CREATE TABLE IF NOT EXISTS pool_event(pool_id TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,
-  signature TEXT NOT NULL,kind TEXT NOT NULL,amount_in TEXT,side TEXT,reserve_a TEXT NOT NULL,reserve_b TEXT NOT NULL,
+  signature TEXT,kind TEXT NOT NULL,amount_in TEXT,side TEXT,reserve_a TEXT NOT NULL,reserve_b TEXT NOT NULL,
   total_lp_shares TEXT,PRIMARY KEY(pool_id,slot,position,ix)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS pool_event_slot ON pool_event(slot);
 CREATE TABLE IF NOT EXISTS pool_replay(pool_id TEXT PRIMARY KEY,status TEXT NOT NULL,through_slot INTEGER,through_position INTEGER,
   through_ix INTEGER,waiting_signature TEXT,stopped_reason TEXT,token_a TEXT,token_b TEXT,fee_bps INTEGER,reserve_a TEXT,
-  reserve_b TEXT,last_event_slot INTEGER NOT NULL,pending INTEGER NOT NULL);
+  reserve_b TEXT,last_event_slot INTEGER NOT NULL,pending INTEGER NOT NULL,waiting_for TEXT,proof TEXT,served_from_slot INTEGER,
+  served_from_position INTEGER,served_from_ix INTEGER,served_through_slot INTEGER,served_through_position INTEGER,
+  served_through_ix INTEGER,start_from TEXT,start_slot INTEGER,checked_slot INTEGER,launch_id TEXT);
 CREATE INDEX IF NOT EXISTS pool_replay_a ON pool_replay(token_a,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_b ON pool_replay(token_b,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_pending ON pool_replay(pool_id) WHERE pending=1;
 CREATE TABLE IF NOT EXISTS tokens_dirty(slot INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS call_index(target TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,
+  signature TEXT NOT NULL,kind TEXT NOT NULL,outcome TEXT NOT NULL,PRIMARY KEY(target,slot,position,ix)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS call_index_slot ON call_index(slot,position,ix);
+CREATE TABLE IF NOT EXISTS pool_gate(pool_id TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,
+  signature TEXT NOT NULL,kind TEXT NOT NULL,outcome TEXT NOT NULL,cleared INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(pool_id,slot,position,ix)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS pool_gate_slot ON pool_gate(slot,position,ix);
+CREATE TABLE IF NOT EXISTS pool_obs(obs_id INTEGER PRIMARY KEY,pool_id TEXT NOT NULL,refresh INTEGER NOT NULL,source TEXT NOT NULL,
+  lo_slot INTEGER NOT NULL,hi_slot INTEGER,node_slot INTEGER NOT NULL,token_a TEXT,token_b TEXT,fee_bps INTEGER,reserve_a TEXT,
+  reserve_b TEXT,verdict TEXT NOT NULL,hi_hash TEXT,epoch INTEGER,role TEXT);
+CREATE INDEX IF NOT EXISTS pool_obs_pool ON pool_obs(pool_id,obs_id);
+CREATE INDEX IF NOT EXISTS pool_obs_pending ON pool_obs(hi_slot) WHERE verdict='pending';
+CREATE INDEX IF NOT EXISTS pool_obs_new ON pool_obs(obs_id) WHERE verdict='clean' AND role IS NULL;
+CREATE INDEX IF NOT EXISTS pool_obs_spent ON pool_obs(obs_id) WHERE verdict IN ('busy','void') OR role IS NOT NULL;
+CREATE TABLE IF NOT EXISTS pool_anchor(pool_id TEXT PRIMARY KEY,launch_id TEXT,status TEXT NOT NULL,reason TEXT,created_slot INTEGER,
+  bound_slot INTEGER,bound_position INTEGER,bound_ix INTEGER,anchor_obs INTEGER,check_obs INTEGER,from_kind TEXT,from_slot INTEGER,
+  from_position INTEGER,from_ix INTEGER,state_a TEXT,state_b TEXT,fee_bps INTEGER,derive_hi INTEGER,derive_hash TEXT,epoch INTEGER,
+  rules_version INTEGER,fails INTEGER NOT NULL DEFAULT 0,work TEXT,h_a TEXT,h_b TEXT,h_equal INTEGER);
+CREATE INDEX IF NOT EXISTS pool_anchor_work ON pool_anchor(status) WHERE status IN ('binding','walking','derived','recheck');
+CREATE INDEX IF NOT EXISTS pool_anchor_hi ON pool_anchor(derive_hi);
+CREATE INDEX IF NOT EXISTS pool_anchor_from ON pool_anchor(from_slot);
+CREATE TABLE IF NOT EXISTS pool_check(pool_id TEXT PRIMARY KEY,match_obs INTEGER,match_hi INTEGER,match_hash TEXT,disagree_obs INTEGER,
+  disagreements INTEGER NOT NULL DEFAULT 0,diverged INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS token_registry(token_id TEXT NOT NULL,generation INTEGER NOT NULL,name TEXT NOT NULL,symbol TEXT NOT NULL,
   decimals INTEGER,current_supply TEXT,max_supply TEXT,mint_authority TEXT,mint_policy TEXT,created_slot INTEGER,
   fold_symbol TEXT NOT NULL,fold_name TEXT NOT NULL,odd_id INTEGER NOT NULL,rwa_hash TEXT,read_at_slot INTEGER NOT NULL,
@@ -157,7 +209,8 @@ CREATE INDEX IF NOT EXISTS token_registry_id ON token_registry(generation,token_
 CREATE INDEX IF NOT EXISTS token_registry_maker ON token_registry(generation,mint_authority,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS token_registry_read ON token_registry(read_at_slot);
 CREATE TABLE IF NOT EXISTS pool_registry(pool_id TEXT NOT NULL,generation INTEGER NOT NULL,token_a TEXT,token_b TEXT,
-  reserve_a TEXT,reserve_b TEXT,fee_bps INTEGER,is_active INTEGER,read_at_slot INTEGER NOT NULL,PRIMARY KEY(pool_id,generation));
+  reserve_a TEXT,reserve_b TEXT,fee_bps INTEGER,is_active INTEGER,read_at_slot INTEGER NOT NULL,created_slot INTEGER,owner TEXT,
+  PRIMARY KEY(pool_id,generation));
 CREATE INDEX IF NOT EXISTS pool_registry_generation ON pool_registry(generation);
 CREATE INDEX IF NOT EXISTS pool_registry_read ON pool_registry(read_at_slot);
 CREATE TABLE IF NOT EXISTS token_pool(generation INTEGER NOT NULL,token_id TEXT NOT NULL,pool_id TEXT NOT NULL,quote_token TEXT,
@@ -166,7 +219,8 @@ CREATE INDEX IF NOT EXISTS token_pool_size ON token_pool(generation,token_id,quo
 CREATE INDEX IF NOT EXISTS token_pool_read ON token_pool(generation,token_id,read_at_slot);
 CREATE TABLE IF NOT EXISTS launch(contract_id TEXT NOT NULL,generation INTEGER NOT NULL,token_id TEXT,creator TEXT,xrs_collected TEXT,
   target TEXT,tokens_remaining TEXT,trade_count INTEGER,finalized INTEGER,dex_pool_id TEXT,description TEXT,
-  read_at_slot INTEGER NOT NULL,created_slot INTEGER,owner TEXT,PRIMARY KEY(contract_id,generation));
+  read_at_slot INTEGER NOT NULL,created_slot INTEGER,owner TEXT,contract_type TEXT,total_supply TEXT,
+  PRIMARY KEY(contract_id,generation));
 CREATE INDEX IF NOT EXISTS launch_creator ON launch(generation,creator,created_slot DESC,token_id);
 CREATE INDEX IF NOT EXISTS launch_token ON launch(generation,token_id);
 CREATE INDEX IF NOT EXISTS launch_open ON launch(generation,finalized,read_at_slot);
@@ -284,7 +338,9 @@ QUEUE_ORDER = "SELECT kind,id FROM token_queue ORDER BY kind='supply',rowid LIMI
 
 # Columns and indexes added to token tables after they were first made: SCHEMA runs only while
 # the tables are missing, so an archive that already has them gets these on its next open.
-LATER_COLUMNS = (('token_activity', 'last_confirmed_slot', 'INTEGER'), ('launch', 'owner', 'TEXT'))
+LATER_COLUMNS = (('token_activity', 'last_confirmed_slot', 'INTEGER'), ('launch', 'owner', 'TEXT'),
+                 ('launch', 'contract_type', 'TEXT'), ('launch', 'total_supply', 'TEXT'),
+                 ('pool_registry', 'created_slot', 'INTEGER'), ('pool_registry', 'owner', 'TEXT'))
 LATER_INDEXES = {
     'token_registry_name_newest': NAME_INDEX,
     'token_queue_order': QUEUE_INDEX,
@@ -613,11 +669,108 @@ def deploy_arguments(decoded):
     return values
 
 
+def launch_of(pool_id):
+    """The launch contract a launch pool's ID names, or None for any other ID."""
+    found = LAUNCH_POOL.fullmatch(pool_id) if type(pool_id) is str else None
+    return found.group(1) if found and len(found.group(1)) <= 128 else None
+
+
+def pool_of_launch(contract_id):
+    pool = 'lp_%s_xrs_pool' % contract_id
+    return pool if len(pool) <= 128 and launch_of(pool) == contract_id else None
+
+
+def touch_anchor(db, pool_id):
+    """A launch pool to be bound: a new row, or one found unbound read again (its reads changed)."""
+    if launch_of(pool_id) is None:
+        return
+    db.execute("INSERT OR IGNORE INTO pool_anchor(pool_id,status) VALUES(?,'binding')", (pool_id,))
+    db.execute("UPDATE pool_anchor SET status='binding',reason=NULL WHERE pool_id=? AND status='unprovable' AND reason='not_bound'",
+               (pool_id,))
+
+
+def bound_launch(db, contract_id):
+    """The launch pool bound to this launch contract, with the block it was created at; else None."""
+    pool = pool_of_launch(contract_id)
+    if pool is None:
+        return None
+    row = db.execute('SELECT created_slot FROM pool_anchor WHERE pool_id=? AND launch_id=?', (pool, contract_id)).fetchone()
+    return (pool, row[0]) if row and row[0] is not None else None
+
+
+def add_gate(db, pool_id, slot, position, ix, signature, kind, outcome):
+    db.execute('INSERT OR IGNORE INTO pool_gate(pool_id,slot,position,ix,signature,kind,outcome) VALUES(?,?,?,?,?,?,?)',
+               (pool_id, slot, position, ix, signature, kind, outcome))
+
+
+def known_contract(db, contract_id):
+    """A contract this archive knows the kind of: a pool (replayed, listed or a launch's) or a launch."""
+    return (launch_of(contract_id) is not None
+            or db.execute('SELECT 1 FROM pool_replay WHERE pool_id=?', (contract_id,)).fetchone() is not None
+            or db.execute('SELECT 1 FROM pool_registry WHERE pool_id=? LIMIT 1', (contract_id,)).fetchone() is not None
+            or db.execute('SELECT 1 FROM launch WHERE contract_id=? LIMIT 1', (contract_id,)).fetchone() is not None)
+
+
+def index_instruction(db, tx, slot, position, ix, decoded, outcome, state):
+    """call_index and pool_gate rows of one instruction.
+
+    call_index keeps every contract call and deploy, and every move whose sender or receiver is
+    no wallet address (a contract or a holder such as the launchpad's). pool_gate keeps, for launch
+    pools, each instruction that could change one without being a call to it: a move to or from
+    the pool or its launch, a call to its launch at or after the pool's creation (written here once
+    the pool is bound, and from call_index when it is bound), and a move of its token or of wXRS
+    to or from the launchpad's holder.
+    """
+    kind, signature = decoded.get('type'), tx['signature']
+    if kind in ('contract_call', 'contract_deploy'):
+        contract = decoded.get('contract_id')
+        if type(contract) is not str or not TOKEN_ID.fullmatch(contract):
+            return
+        db.execute('INSERT OR IGNORE INTO call_index VALUES(?,?,?,?,?,?,?)',
+                   (contract, slot, position, ix, signature, 'call' if kind == 'contract_call' else 'deploy', outcome))
+        bound = bound_launch(db, contract)
+        if bound and slot >= bound[1]:
+            add_gate(db, bound[0], slot, position, ix, signature, 'launch_call', outcome)
+        if kind == 'contract_call' and not known_contract(db, contract):
+            state['unknown_call'] = (slot, position, ix, signature, outcome)
+        return
+    if kind not in KINDS and kind != 'native_transfer':
+        return
+    token = XRS if kind == 'native_transfer' else decoded.get('token_id')
+    if type(token) is str and token.startswith('lp_') and TOKEN_ID.fullmatch(token):
+        state['lp_tokens'].add(token)
+    for end in ('from', 'to'):
+        target = decoded.get(end)
+        if type(target) is not str or ACCOUNT.fullmatch(target) or not TOKEN_ID.fullmatch(target):
+            continue
+        db.execute('INSERT OR IGNORE INTO call_index VALUES(?,?,?,?,?,?,?)', (target, slot, position, ix, signature, 'move', outcome))
+        if launch_of(target):
+            add_gate(db, target, slot, position, ix, signature, 'pool_move', outcome)
+        bound = bound_launch(db, target)
+        if bound:
+            add_gate(db, bound[0], slot, position, ix, signature, 'launch_move', outcome)
+        if target == LAUNCH_HOLDER:
+            if token == XRS:
+                add_gate(db, EVERY_LAUNCH_POOL, slot, position, ix, signature, 'holder_move', outcome)
+            elif type(token) is str and launch_of(token + '_xrs_pool'):
+                add_gate(db, token + '_xrs_pool', slot, position, ix, signature, 'holder_move', outcome)
+
+
 def ingest(db, tx, slot, position, activity, touched, state):
     """Record one transaction's token moves and pool instructions."""
     instructions = decoded_instructions(tx)
     outcomes = instruction_outcomes(tx, len(instructions))
     moves = []
+    found = {'unknown_call': None, 'lp_tokens': set()}
+    for ix, decoded in instructions:
+        index_instruction(db, tx, slot, position, ix, decoded, outcomes[ix], found)
+    if found['unknown_call']:
+        # A program the archive does not know, in a transaction that moves a launch token: it
+        # could have changed that token's pool, so the pool's history waits for a read there.
+        at = found['unknown_call']
+        for token in sorted(found['lp_tokens']):
+            if launch_of(token + '_xrs_pool'):
+                add_gate(db, token + '_xrs_pool', at[0], at[1], at[2], at[3], 'program', at[4])
 
     def add(token_id, ix, kind, sender, receiver, raw, outcome):
         move = {'token_id': token_id, 'slot': slot, 'position': position, 'ix': ix, 'signature': tx['signature'],
@@ -661,10 +814,10 @@ def ingest(db, tx, slot, position, activity, touched, state):
             if type(contract) is not str or not TOKEN_ID.fullmatch(contract) or type(method) is not str:
                 continue
             # A pool's calls are kept from its first one: a deployed pool's, and also those of a
-            # pool a launch made when it finished (no deploy), known by a pool method or as the
-            # pool a mirrored launch names.
+            # pool a launch made when it finished (no deploy), known by a pool method, by a launch
+            # pool's ID, or as the pool a mirrored launch names.
             if (db.execute('SELECT 1 FROM pool_replay WHERE pool_id=?', (contract,)).fetchone()
-                    or method in POOL_METHODS
+                    or method in POOL_METHODS or launch_of(contract)
                     or (type(state.get('serving')) is int and db.execute(
                         'SELECT 1 FROM launch INDEXED BY launch_pool WHERE generation=? AND dex_pool_id=? LIMIT 1',
                         (state['serving'], contract)).fetchone())):
@@ -693,6 +846,9 @@ def record_call(db, pool, slot, position, ix, signature, method, args, outcome, 
     replay again, by reset_replay)."""
     db.execute('INSERT INTO pool_call VALUES(?,?,?,?,?,?,?,?)', (
         pool, slot, position, ix, signature, method, None if args is None else canonical(args), outcome))
+    if launch_of(pool):
+        # A launch pool met by a call: bound once the node's reads of it and its launch agree.
+        db.execute("INSERT OR IGNORE INTO pool_anchor(pool_id,status) VALUES(?,'binding')", (pool,))
     row = db.execute('SELECT status,stopped_reason FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
     tokens = (args or {}) if method == '__deploy__' else {}
     deployed = method == '__deploy__' and outcome != 'failed'
@@ -713,8 +869,84 @@ def record_call(db, pool, slot, position, ix, signature, method, args, outcome, 
     touched.add(pool)
 
 
+def key_of(row, prefix=''):
+    return (row[prefix + 'slot'], row[prefix + 'position'], row[prefix + 'ix'])
+
+
+UNSERVED = ("status='stopped',stopped_reason='not_proven',through_slot=NULL,through_position=NULL,through_ix=NULL,"
+            'waiting_signature=NULL,waiting_for=NULL,proof=NULL,served_from_slot=NULL,served_from_position=NULL,'
+            'served_from_ix=NULL,served_through_slot=NULL,served_through_position=NULL,served_through_ix=NULL,start_from=NULL,'
+            'start_slot=NULL,checked_slot=NULL,launch_id=NULL,fee_bps=NULL,reserve_a=NULL,reserve_b=NULL,pending=0')
+
+
+def unserve(db, pool):
+    """A launch pool's history is no longer proven: nothing of it is served, and its events go."""
+    db.execute('DELETE FROM pool_event WHERE pool_id=?', (pool,))
+    db.execute('UPDATE pool_replay SET ' + UNSERVED + ' WHERE pool_id=?', (pool,))
+
+
+def recheck(db, pool):
+    """Work a pool's proof out again from its reads, serving nothing of it until then."""
+    db.execute("UPDATE pool_anchor SET status='recheck',reason=NULL WHERE pool_id=? AND status IN ('walking','derived','confirmed')",
+               (pool,))
+    unserve(db, pool)
+
+
+def anchored(db, pool):
+    """True for a launch pool whose replay starts at a proven point, or whose proof is under way."""
+    row = db.execute('SELECT proof FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+    if row and row[0] is not None:
+        return True
+    return db.execute("SELECT 1 FROM pool_anchor WHERE pool_id=? AND status IN ('derived','confirmed')", (pool,)).fetchone() is not None
+
+
+def gate_cleared(db, pool, gate):
+    if gate['pool_id'] == pool:
+        return bool(gate['cleared'])
+    found = db.execute('SELECT cleared FROM pool_gate WHERE pool_id=? AND slot=? AND position=? AND ix=?',
+                       (pool, gate['slot'], gate['position'], gate['ix'])).fetchone()
+    return bool(found and found[0])
+
+
+def gates_between(db, pool, after, before, limit=None):
+    """The gates of a launch pool with after < key < before that did not fail and are not cleared,
+    in key order: its own, and those of every launch pool."""
+    found = []
+    for ident in (pool, EVERY_LAUNCH_POOL):
+        for gate in db.execute("SELECT * FROM pool_gate WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND (slot,position,ix)<(?,?,?) "
+                               "AND outcome!='failed' ORDER BY slot,position,ix", (ident, *after, *before)):
+            if not gate_cleared(db, pool, gate):
+                found.append(gate)
+                if limit is not None and len([g for g in found if g['pool_id'] == ident]) >= limit:
+                    break
+    found.sort(key=key_of)
+    return found if limit is None else found[:limit]
+
+
+NEVER = (2**53, 0, 0)
+
+
+def next_gate(db, pool, after):
+    found = gates_between(db, pool, after, NEVER, limit=1)
+    return found[0] if found else None
+
+
 def reset_replay(db, pool):
     """Set a pool's replay back to its last kept event; the calls after it are replayed again."""
+    replay = db.execute('SELECT proof FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+    if replay and replay[0] is not None:
+        # A launch pool's proven stretch: back to its last event, never before its first row.
+        start = db.execute('SELECT from_slot,from_position,from_ix FROM pool_anchor WHERE pool_id=?', (pool,)).fetchone()
+        last = None if start is None or start[0] is None else db.execute(
+            'SELECT * FROM pool_event WHERE pool_id=? AND (slot,position,ix)>=(?,?,?) ORDER BY slot DESC,position DESC,ix DESC LIMIT 1',
+            (pool, *start)).fetchone()
+        if last is None:
+            recheck(db, pool)
+            return
+        db.execute("UPDATE pool_replay SET status='running',through_slot=?,through_position=?,through_ix=?,waiting_signature=NULL,"
+                   'waiting_for=NULL,stopped_reason=NULL,reserve_a=?,reserve_b=?,pending=1 WHERE pool_id=?',
+                   (*key_of(last), last['reserve_a'], last['reserve_b'], pool))
+        return
     if not db.execute('SELECT 1 FROM pool_call WHERE pool_id=? LIMIT 1', (pool,)).fetchone():
         db.execute('DELETE FROM pool_replay WHERE pool_id=?', (pool,))
         db.execute('DELETE FROM pool_event WHERE pool_id=?', (pool,))
@@ -771,15 +1003,20 @@ def replay_pool(db, pool, budget):
         db.execute('UPDATE pool_replay SET pending=0 WHERE pool_id=?', (pool,))
         return 0
     after = (r['through_slot'], r['through_position'], r['through_ix']) if r['through_slot'] is not None else (-1, -1, -1)
+    # A launch pool's replay never passes a gate: what it could have changed is known only from a read.
+    gate = next_gate(db, pool, after) if r['proof'] is not None else None
     rows = db.execute('SELECT * FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) ORDER BY slot,position,ix LIMIT ?',
                       (pool, *after, budget + 1)).fetchall()
     reserves = None if r['reserve_a'] is None else [int(r['reserve_a']), int(r['reserve_b'])]
-    fee, status, waiting, reason, used = r['fee_bps'], 'running', None, None, 0
+    fee, status, waiting, reason, used, waiting_for = r['fee_bps'], 'running', None, None, 0, None
     for row in rows[:budget]:
+        if gate is not None and key_of(row) > key_of(gate):
+            status, waiting, waiting_for = 'waiting', gate['signature'], 'check'
+            break
         used += 1
         if row['outcome'] == 'unknown':
             # Nothing past an instruction whose outcome is not known yet is written.
-            status, waiting = 'waiting', row['signature']
+            status, waiting, waiting_for = 'waiting', row['signature'], 'outcome'
             break
         position = (row['slot'], row['position'], row['ix'])
         if row['outcome'] == 'failed':
@@ -835,14 +1072,58 @@ def replay_pool(db, pool, budget):
         db.execute('INSERT INTO pool_event VALUES(?,?,?,?,?,?,?,?,?,?,?)', (
             pool, row['slot'], row['position'], row['ix'], row['signature'], event[0], event[1], event[2],
             str(reserves[0]), str(reserves[1]), None))
+    if status == 'running' and gate is not None and len(rows) <= budget:
+        # Every call before the gate is replayed: the history waits there for a read.
+        status, waiting, waiting_for = 'waiting', gate['signature'], 'check'
     done = status != 'running' or len(rows) <= budget
     db.execute('UPDATE pool_replay SET status=?,through_slot=?,through_position=?,through_ix=?,waiting_signature=?,'
-               'stopped_reason=?,fee_bps=?,reserve_a=?,reserve_b=?,pending=? WHERE pool_id=?', (
+               'stopped_reason=?,fee_bps=?,reserve_a=?,reserve_b=?,pending=?,waiting_for=? WHERE pool_id=?', (
                    status, None if after[0] < 0 else after[0], None if after[0] < 0 else after[1],
                    None if after[0] < 0 else after[2], waiting, reason, fee,
                    None if reserves is None else str(reserves[0]), None if reserves is None else str(reserves[1]),
-                   0 if done else 1, pool))
+                   0 if done else 1, waiting_for, pool))
     return max(used, 1)
+
+
+def reorganised(db, slot):
+    """Blocks above slot were replaced: proofs that read or started above it are worked out again,
+    reads whose window reaches above it are judged again on the new blocks (never deleted), and
+    matches above it are forgotten."""
+    pools = {row[0] for row in db.execute(
+        'SELECT pool_id FROM pool_anchor WHERE derive_hi>? UNION SELECT pool_id FROM pool_anchor WHERE from_slot>? '
+        'UNION SELECT pool_id FROM pool_replay WHERE served_through_slot>?', (slot, slot, slot))}
+    for pool in sorted(pools):
+        recheck(db, pool)
+    db.execute("UPDATE pool_obs SET verdict='pending',hi_hash=NULL,role=NULL WHERE hi_slot>?", (slot,))
+    db.execute('UPDATE pool_check SET match_obs=NULL,match_hi=NULL,match_hash=NULL WHERE match_hi>?', (slot,))
+
+
+def gate_outcome_changed(db, pool, slot):
+    """A gate's outcome became known: proofs that read past it are worked out again, and replays
+    waiting at it look again."""
+    if pool == EVERY_LAUNCH_POOL:
+        for (found,) in db.execute('SELECT pool_id FROM pool_anchor WHERE derive_hi>=?', (slot,)).fetchall():
+            recheck(db, found)
+        db.execute("UPDATE pool_replay SET pending=1 WHERE proof IS NOT NULL AND status='waiting'")
+        return
+    proven = db.execute('SELECT derive_hi FROM pool_anchor WHERE pool_id=?', (pool,)).fetchone()
+    if proven and proven[0] is not None and proven[0] >= slot:
+        recheck(db, pool)
+    db.execute('UPDATE pool_replay SET pending=1 WHERE pool_id=? AND proof IS NOT NULL', (pool,))
+
+
+def proofs_hold(db):
+    """Before a launch pool's replay goes on, the block its proof read at is still the one kept."""
+    for row in db.execute('SELECT a.pool_id,a.derive_hi,a.derive_hash FROM pool_replay r JOIN pool_anchor a ON a.pool_id=r.pool_id '
+                          'WHERE r.pending=1 AND r.proof IS NOT NULL').fetchall():
+        if row[1] is not None and block_hash_at(db, row[1]) != row[2]:
+            recheck(db, row[0])
+
+
+def block_hash_at(db, slot):
+    """The hash of the last block at or below slot (a read's window can end between blocks)."""
+    found = db.execute('SELECT hash FROM blocks WHERE slot<=? ORDER BY slot DESC LIMIT 1', (slot,)).fetchone()
+    return found[0] if found else None
 
 
 def transaction_count_through(db, through):
@@ -882,12 +1163,16 @@ def update_token_wire(index, reorg_slot=None, budget=None):
         usable = False
     mirror = state_of(index, 'tokens_mirror_state') or {}
     # The mirror's served generation, for the pools its launches name (ingest).
-    state = {'move_rows': 0, 'odd_ids': 0, 'serving': mirror.get('serving_generation')}
+    state = {'move_rows': 0, 'odd_ids': 0, 'serving': mirror.get('serving_generation'),
+             'epoch': (old or {}).get('epoch') if type((old or {}).get('epoch')) is int else 0}
 
     def reset():
         for table in WIRE_TABLES:
             db.execute('DELETE FROM ' + table)
-        state.update(move_rows=0, odd_ids=0)
+        # A new epoch: every launch pool's proof is worked out again over the rebuilt rows. It is
+        # above every epoch an anchor was proven in, even when this state was lost.
+        seen = (state_of(index, 'tokens_anchor_state') or {}).get('epoch')
+        state.update(move_rows=0, odd_ids=0, epoch=max(state['epoch'], seen if type(seen) is int else 0) + 1)
         return 0
     through = old['through_slot'] if usable else reset()
     if usable:
@@ -898,8 +1183,12 @@ def update_token_wire(index, reorg_slot=None, budget=None):
         take_back(db, db.execute('SELECT * FROM token_move WHERE slot>?', (reorg_slot,)).fetchall(), activity, state)
         pools = {row[0] for row in db.execute('SELECT DISTINCT pool_id FROM pool_call WHERE slot>?', (reorg_slot,))}
         pools |= {row[0] for row in db.execute('SELECT DISTINCT pool_id FROM pool_event WHERE slot>?', (reorg_slot,))}
+        # Proofs that rest on a replaced block are worked out again, before any event is drawn from them.
+        reorganised(db, reorg_slot)
         db.execute('DELETE FROM pool_call WHERE slot>?', (reorg_slot,))
         db.execute('DELETE FROM pool_event WHERE slot>?', (reorg_slot,))
+        db.execute('DELETE FROM call_index WHERE slot>?', (reorg_slot,))
+        db.execute('DELETE FROM pool_gate WHERE slot>?', (reorg_slot,))
         for pool in sorted(pools):
             reset_replay(db, pool)
         activity.write()
@@ -932,6 +1221,16 @@ def update_token_wire(index, reorg_slot=None, budget=None):
                 activity.apply(1, move, new)
                 if new == 'confirmed':
                     queue_token(db, move['token_id'], slot, supply=move['kind'] != 'send')
+            for table, column in (('call_index', 'target'), ('pool_gate', 'pool_id')):
+                for row in db.execute('SELECT %s,ix,outcome FROM %s INDEXED BY %s_slot WHERE slot=? AND position=?'
+                                      % (column, table, table), (slot, tx_row['position'])).fetchall():
+                    new = outcomes[row[1]] if row[1] < len(outcomes) else 'unknown'
+                    if new == row[2]:
+                        continue
+                    db.execute('UPDATE %s SET outcome=? WHERE %s=? AND slot=? AND position=? AND ix=?' % (table, column),
+                               (new, row[0], slot, tx_row['position'], row[1]))
+                    if table == 'pool_gate':
+                        gate_outcome_changed(db, row[0], slot)
             for call in db.execute('SELECT * FROM pool_call INDEXED BY pool_call_slot WHERE slot=? AND position=?',
                                    (slot, tx_row['position'])).fetchall():
                 new = outcomes[call['ix']] if call['ix'] < len(outcomes) else 'unknown'
@@ -941,8 +1240,15 @@ def update_token_wire(index, reorg_slot=None, budget=None):
                            (new, call['pool_id'], slot, call['position'], call['ix']))
                 replay = db.execute('SELECT through_slot,through_position,through_ix FROM pool_replay WHERE pool_id=?',
                                     (call['pool_id'],)).fetchone()
-                if replay and (call['method'] == '__deploy__' or replay[0] is not None
-                               and (slot, call['position'], call['ix']) <= tuple(replay)):
+                if anchored(db, call['pool_id']):
+                    # A launch pool: a proof that read past this call, or a replay that passed it, is
+                    # worked out again; a call still ahead of the replay only lets it go on.
+                    proven = db.execute('SELECT derive_hi FROM pool_anchor WHERE pool_id=?', (call['pool_id'],)).fetchone()
+                    if (proven and proven[0] is not None and proven[0] >= slot) or (
+                            replay and replay[0] is not None and (slot, call['position'], call['ix']) <= tuple(replay)):
+                        recheck(db, call['pool_id'])
+                elif replay and (call['method'] == '__deploy__' or replay[0] is not None
+                                 and (slot, call['position'], call['ix']) <= tuple(replay)):
                     # An outcome before the replay's position changed, or a deploy's outcome
                     # (it decides whether the pool is replayed at all): replay this pool again.
                     db.execute('DELETE FROM pool_event WHERE pool_id=?', (call['pool_id'],))
@@ -980,13 +1286,14 @@ def update_token_wire(index, reorg_slot=None, budget=None):
         blocks_taken += sum(1 for slot in slots if slot <= end)
         transactions_taken += len(rows)
         through = end
+    proofs_hold(db)
     replay_pools(db, REPLAY_STEP, deadline)
     tip = tip_of(db)
     block = index.block(through) if through else None
     result = {'version': TOKENS_WIRE_VERSION, 'status': 'ready' if tip is not None and through == tip else 'building',
               'through_slot': through, 'through_hash': block['hash'] if block else None, 'tip_slot': tip,
               'revision': revision, 'move_rows': state['move_rows'], 'odd_ids': state['odd_ids'],
-              'transactions': transaction_count_through(db, through)}
+              'transactions': transaction_count_through(db, through), 'epoch': state['epoch']}
     index.setmeta('tokens_wire_state', canonical(result))
     return result
 
@@ -1129,6 +1436,19 @@ def read_node(index, fetch, clock=time.monotonic):
         share -= 1
         return get(path)
 
+    # The node's slot comes first, from the exact reads' share: every pool state read after it is
+    # known to describe the ledger at or after that slot (update_token_mirror keeps them as
+    # observations of launch pools). Without it no observation is kept this refresh.
+    share -= 1
+    tip = tip_of(db) or 0
+    try:
+        stats = get('/v2/stats')
+        slot = stats.get('current_slot') if type(stats) is dict else None
+        staged.append({'read': 'stats', 'slot': small(slot), 'tip': tip})
+    except TimeoutError:
+        return staged
+    except Exception:
+        staged.append({'read': 'stats', 'slot': None, 'tip': tip})
     # Re-reads after an issue or a burn take only what the other exact reads leave.
     for kind, ident in db.execute(QUEUE_ORDER, (EXACT_READS,)).fetchall():
         if not room() or share <= 0:
@@ -1305,7 +1625,9 @@ class Mirror:
             return None
         return str(min(value, 10**20 - 1)).zfill(20)
 
-    def pool(self, row, everywhere=True):
+    def pool(self, row, everywhere=True, contract=None):
+        """One pool's state. contract: the contract read's own fields (owner, created_slot), which a
+        list row does not carry; a list row keeps those of the pool's last contract read."""
         pool_id = row.get('pool_id')
         if type(pool_id) is not str or not LISTED_ID.fullmatch(pool_id):
             return
@@ -1316,16 +1638,23 @@ class Mirror:
         values = (a, b, amount(row.get('reserve_a')), amount(row.get('reserve_b')), small(row.get('fee_bps'), 0, 10_000),
                   None if type(active) is not bool else int(active))
         for generation in (self.generations() if everywhere else [self.state['generation']]):
-            self.db.execute('INSERT OR REPLACE INTO pool_registry VALUES(?,?,?,?,?,?,?,?,?)',
-                            (pool_id, generation, *values, self.tip))
+            if contract is not None:
+                kept = (small(contract.get('created_slot')), text(contract.get('owner'), 64) or None)
+            else:
+                found = self.db.execute('SELECT created_slot,owner FROM pool_registry WHERE pool_id=? AND generation=?',
+                                        (pool_id, generation)).fetchone()
+                kept = tuple(found) if found else (None, None)
+            self.db.execute('INSERT OR REPLACE INTO pool_registry(pool_id,generation,token_a,token_b,reserve_a,reserve_b,fee_bps,'
+                            'is_active,read_at_slot,created_slot,owner) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                            (pool_id, generation, *values, self.tip, *kept))
             for token_id, quote_token, side in ((a, b, values[3]), (b, a, values[2])):
                 if token_id is None:
                     continue
                 self.db.execute('INSERT OR REPLACE INTO token_pool VALUES(?,?,?,?,?,?)', (
                     generation, token_id, pool_id, quote_token, self.xrs_value(quote_token, side), self.tip))
 
-    def launch(self, contract_id, value, owner=None):
-        """One launch contract's state; owner is the contract's owner as the chain records it."""
+    def launch(self, contract_id, value, owner=None, contract_type=None):
+        """One launch contract's state; owner and contract_type are the contract's own, as the chain records them."""
         token_id = value.get('token_id')
         pool = value.get('dex_pool_id')
         finalized = value.get('finalized')
@@ -1334,7 +1663,8 @@ class Mirror:
                   amount(value.get('target_liquidity_xrs')), amount(value.get('tokens_remaining')),
                   small(value.get('trade_count')), None if type(finalized) is not bool else int(finalized),
                   pool if type(pool) is str and TOKEN_ID.fullmatch(pool) else None,
-                  text(value.get('description'), DESCRIPTION_MAX), text(owner, 64) or None)
+                  text(value.get('description'), DESCRIPTION_MAX), text(owner, 64) or None,
+                  text(contract_type, 32) or None, amount(value.get('total_supply')))
         for generation in self.generations():
             created = None
             if values[0] is not None:
@@ -1342,28 +1672,39 @@ class Mirror:
                                         (values[0], generation)).fetchone()
                 created = found[0] if found else None
             self.db.execute('INSERT OR REPLACE INTO launch(contract_id,generation,token_id,creator,xrs_collected,target,'
-                            'tokens_remaining,trade_count,finalized,dex_pool_id,description,owner,read_at_slot,created_slot) '
-                            'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', (contract_id, generation, *values, self.tip, created))
+                            'tokens_remaining,trade_count,finalized,dex_pool_id,description,owner,contract_type,total_supply,'
+                            'read_at_slot,created_slot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                            (contract_id, generation, *values, self.tip, created))
         if values[0] and TOKEN_ID.fullmatch(values[0]):
             queue(self.db, 'token', values[0], self.tip)
         if values[7]:
             queue(self.db, 'contract', values[7], self.tip)
+        # A finished launch's pool is bound again from this read (its launch facts may have changed).
+        if values[6] and values[7] and values[7] == pool_of_launch(contract_id):
+            touch_anchor(self.db, values[7])
 
     def contract(self, contract_id, answer):
+        """One contract read; returns the pool state it holds (for observations), else None."""
         contract = answer.get('contract') if type(answer) is dict else None
         state = contract.get('state') if type(contract) is dict else None
         if type(state) is not dict:
-            return
+            return None
         if type(state.get('Launchpad')) is dict:
-            self.launch(contract_id, state['Launchpad'], contract.get('owner'))
+            kind = contract.get('contract_type', contract.get('type'))
+            self.launch(contract_id, state['Launchpad'], contract.get('owner'), kind if type(kind) is str else None)
         elif type(state.get('Swap')) is dict:
             swap = state['Swap']
             if 'token_a' in swap and 'token_b' in swap:
-                self.pool({'pool_id': contract_id, 'is_active': contract.get('is_active', swap.get('is_active')), **swap})
+                row = {'pool_id': contract_id, 'is_active': contract.get('is_active', swap.get('is_active')), **swap}
+                self.pool(row, contract=contract)
+                if launch_of(contract_id):
+                    touch_anchor(self.db, contract_id)
+                return row
+        return None
 
 
 LAUNCH_KEPT = ('token_id,creator,xrs_collected,target,tokens_remaining,trade_count,finalized,dex_pool_id,description,'
-               'read_at_slot,created_slot,owner')
+               'read_at_slot,created_slot,owner,contract_type,total_supply')
 
 
 def fresh_lists(started):
@@ -1390,6 +1731,12 @@ def update_token_mirror(index, staged, reorg_slot=None):
     state['lists'] = {name: dict(state['lists'].get(name) or fresh_lists(tip)[name]) for name in SWEEP_READS}
     state['search_mode'] = 'trigram' if has_search(db) else 'prefix'
     mirror = Mirror(index, state, tip)
+    # The refresh this is, for the observations of pools read in it (two reads of a pool in one
+    # refresh that differ prove nothing); the reads of the refresh before end their window now.
+    state['refresh'] = (state.get('refresh') if type(state.get('refresh')) is int else 0) + 1
+    db.execute("UPDATE pool_obs SET hi_slot=max(?,node_slot)+2 WHERE hi_slot IS NULL AND verdict='pending' AND refresh<?",
+               (tip, state['refresh']))
+    observed, stats = [], None
     if reorg_slot is not None:
         # Rows read above the common ancestor may describe the replaced blocks: read them again.
         for (token_id,) in db.execute('SELECT DISTINCT token_id FROM token_registry WHERE read_at_slot>?', (reorg_slot,)).fetchall():
@@ -1411,10 +1758,14 @@ def update_token_mirror(index, staged, reorg_slot=None):
                     mirror.token(fields)
             else:
                 db.execute('INSERT OR REPLACE INTO token_absent VALUES(?,?,?)', (item['id'], tip, tip))
+        elif read == 'stats':
+            stats = item
         elif read == 'contract':
             db.execute("DELETE FROM token_queue WHERE kind='contract' AND id=?", (item['id'],))
             if item.get('value') is not None:
-                mirror.contract(item['id'], item['value'])
+                found = mirror.contract(item['id'], item['value'])
+                if found is not None:
+                    observed.append(('contract', found))
         elif read == 'failed':
             # Tried again later, behind the others.
             db.execute('DELETE FROM token_queue WHERE kind=? AND id=?', (item['kind'], item['id']))
@@ -1434,6 +1785,8 @@ def update_token_mirror(index, staged, reorg_slot=None):
                         state['swept_tokens'] += 1
                 elif item['list'] == 'pools':
                     mirror.pool(row, everywhere=False)
+                    if type(row) is dict:
+                        observed.append(('list', row))
                 else:
                     ident, kind = row.get('contract_id'), row.get('type')
                     if (type(ident) is str and TOKEN_ID.fullmatch(ident) and kind == 'Launchpad'
@@ -1454,6 +1807,7 @@ def update_token_mirror(index, staged, reorg_slot=None):
                     state['swept_tokens'] = 0
             else:
                 status['after'] = item['next']
+    keep_observations(db, stats, observed, state['refresh'], tip)
     lists = state['lists']
     complete = all(type(lists[n]['completed_start']) is int and lists[n]['completed_start'] >= state['generation_started_slot']
                    for n in SWEEP_READS)
@@ -1484,6 +1838,770 @@ def update_token_mirror(index, staged, reorg_slot=None):
     return state
 
 
+def wants_read(db, pool_id, tip):
+    """True for a pool whose history needs a node read: a launch pool being bound or proven, or one
+    waiting at a gate, and any replayed pool with no match in the last MATCH_SLOTS blocks and a
+    call since, or one stopped by a confirmed divergence."""
+    anchor = db.execute('SELECT status FROM pool_anchor WHERE pool_id=?', (pool_id,)).fetchone()
+    if anchor and anchor[0] in ('binding', 'walking', 'derived', 'recheck'):
+        return True
+    replay = db.execute('SELECT status,stopped_reason,waiting_for,proof,last_event_slot FROM pool_replay WHERE pool_id=?',
+                        (pool_id,)).fetchone()
+    if replay is None:
+        return False
+    check = db.execute('SELECT match_hi,diverged FROM pool_check WHERE pool_id=?', (pool_id,)).fetchone()
+    if replay['waiting_for'] == 'check' or (check and check[1]):
+        return True
+    replayed = replay['proof'] is not None or replay['status'] != 'stopped'
+    if not replayed:
+        return False
+    last = check[0] if check and check[0] is not None else None
+    return last is None or (tip - last > MATCH_SLOTS and replay['last_event_slot'] > last)
+
+
+def keep_observations(db, stats, observed, refresh, tip):
+    """Pool states read this refresh, kept for the pools that want one (wants_read): at most
+    OBS_PER_REFRESH a refresh and OBS_PENDING_PER_POOL waiting a pool. Each holds the window it
+    was read in: from the node's slot read first (or the ledger end before the reads, if lower),
+    less two blocks, to the next refresh's ledger end (or the node's slot, if higher), plus two.
+    Nothing is kept when the node's slot was not read or is behind the ledger."""
+    if not stats or stats.get('slot') is None or stats['slot'] < stats['tip'] - 2:
+        return 0
+    lo, kept = min(stats['tip'], stats['slot']) - 2, 0
+    for source, row in observed:
+        if kept >= OBS_PER_REFRESH:
+            break
+        pool_id = row.get('pool_id')
+        if type(pool_id) is not str or not TOKEN_ID.fullmatch(pool_id) or not wants_read(db, pool_id, tip):
+            continue
+        a, b = row.get('token_a'), row.get('token_b')
+        ra, rb, fee = amount(row.get('reserve_a')), amount(row.get('reserve_b')), small(row.get('fee_bps'), 0, 10_000)
+        if not (type(a) is str and type(b) is str and ra and rb and fee is not None):
+            continue
+        waiting = db.execute("SELECT count(*) FROM pool_obs WHERE pool_id=? AND verdict='pending'", (pool_id,)).fetchone()[0]
+        if waiting >= OBS_PENDING_PER_POOL:
+            continue
+        db.execute('INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,node_slot,token_a,token_b,fee_bps,reserve_a,reserve_b,verdict) '
+                   "VALUES(?,?,?,?,?,?,?,?,?,?,'pending')", (pool_id, refresh, source, lo, stats['slot'], a[:128], b[:128], fee, ra, rb))
+        kept += 1
+    return kept
+
+
+# ---- The anchor keeper: proven histories for launch pools ----------------------------
+#
+# A pool a launch makes when it finishes has no deploy, so its starting reserves are not in any
+# instruction. They are worked out backwards from the node's own reads of the pool instead:
+# a read taken while no instruction that can touch the pool lies in its window ('clean') is the
+# pool's exact state there, and stepping back over the pool's calls from it gives every state
+# that could have led to it. Only a state that is the one possibility is ever served, and only
+# once a second read, or the launch's own figures, have checked the pool's arithmetic.
+
+BOUND = ('walking', 'derived', 'confirmed', 'recheck')
+STOPS = ('unknown_method', 'liquidity_rule', 'unreadable_arguments', 'below_minimum', 'out_of_range', 'created_twice',
+         'not_created', 'unreadable_deploy')
+
+
+def preimage(after_out, reserve_in, amount_in, fee_bps):
+    """Every reserve_out with reserve_out - swap_output(reserve_in, reserve_out, amount_in, fee_bps) == after_out."""
+    net = amount_in - amount_in * fee_bps // 10_000
+    d = reserve_in + net
+    low = (after_out - 1) * d // reserve_in + 1
+    high = after_out * d // reserve_in
+    return range(max(low, 1), min(high, U64_MAX) + 1)
+
+
+def followable(call):
+    """The call's arguments, when the replay knows exactly what it does to the reserves; else None."""
+    try:
+        args = json.loads(call['args']) if call['args'] else None
+    except ValueError:
+        return None
+    if type(args) is not dict:
+        return None
+    if call['method'] in ('swap_a_to_b', 'swap_b_to_a') and 'amount' in args and 'min_output' in args:
+        return args
+    if call['method'] == 'add_liquidity' and all(k in args for k in ('amount_a', 'amount_b', 'min_amount_a', 'min_amount_b')) \
+            and args['min_amount_a'] == args['amount_a'] and args['min_amount_b'] == args['amount_b']:
+        return args
+    return None
+
+
+def forward_step(state, call, fee):
+    """The state after one call, by the replay's own rule; None where the replay would stop."""
+    args = followable(call)
+    if args is None:
+        return None
+    a, b = state
+    if call['method'] == 'add_liquidity':
+        a, b = a + int(args['amount_a']), b + int(args['amount_b'])
+    elif call['method'] == 'swap_a_to_b':
+        x = int(args['amount'])
+        out = swap_output(a, b, x, fee)
+        if out < int(args['min_output']):
+            return None
+        a, b = a + x, b - out
+    else:
+        x = int(args['amount'])
+        out = swap_output(b, a, x, fee)
+        if out < int(args['min_output']):
+            return None
+        a, b = a - out, b + x
+    return (a, b) if 0 < a <= U64_MAX and 0 < b <= U64_MAX else None
+
+
+def forward(state, calls, fee):
+    for call in calls:
+        state = forward_step(state, call, fee)
+        if state is None:
+            return None
+    return state
+
+
+def back_step(states, call, fee):
+    """Every state before one call that gives a state of states after it; None when more than STATE_CAP."""
+    args = followable(call)
+    found = set()
+    for a2, b2 in states:
+        if call['method'] == 'add_liquidity':
+            options = [(a2 - int(args['amount_a']), b2 - int(args['amount_b']))]
+        else:
+            x, least = int(args['amount']), int(args['min_output'])
+            given = a2 - x if call['method'] == 'swap_a_to_b' else b2 - x
+            if given <= 0:
+                continue
+            taken_after = b2 if call['method'] == 'swap_a_to_b' else a2
+            span = preimage(taken_after, given, x, fee)
+            if len(span) > STATE_CAP:
+                return None
+            options = [(given, r) if call['method'] == 'swap_a_to_b' else (r, given) for r in span if r - taken_after >= least]
+        for option in options:
+            if 0 < option[0] <= U64_MAX and 0 < option[1] <= U64_MAX:
+                found.add(option)
+                if len(found) > STATE_CAP:
+                    return None
+    return found
+
+
+def evidence(calls, fee):
+    """True when one of the calls is a swap whose fee is at least FEE_EVIDENCE raw units."""
+    for call in calls:
+        if call['method'] in ('swap_a_to_b', 'swap_b_to_a') and call['outcome'] == 'confirmed':
+            args = followable(call)
+            if args and int(args['amount']) * fee // 10_000 >= FEE_EVIDENCE:
+                return True
+    return False
+
+
+def swaps_between(db, pool, low_slot, high_slot):
+    """The pool's confirmed swaps with low_slot < slot < high_slot, by their own index."""
+    return db.execute("SELECT * FROM pool_call INDEXED BY pool_call_swap WHERE pool_id=? AND outcome='confirmed' "
+                      "AND method IN ('swap_a_to_b','swap_b_to_a') AND slot>? AND slot<?", (pool, low_slot, high_slot))
+
+
+def read_state(obs):
+    return (int(obs['reserve_a']), int(obs['reserve_b']))
+
+
+def same_pool_state(obs, token_a, token_b, fee, reserves):
+    return (obs['token_a'], obs['token_b'], obs['fee_bps']) == (token_a, token_b, fee) and read_state(obs) == tuple(reserves)
+
+
+def calls_in(db, pool, after, before):
+    """The pool's calls that did not fail with after < key < before, newest first (a cursor)."""
+    return db.execute("SELECT * FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND (slot,position,ix)<(?,?,?) "
+                      "AND outcome!='failed' ORDER BY slot DESC,position DESC,ix DESC", (pool, *after, *before))
+
+
+def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier):
+    """Steps back from a clean read over the pool's calls, to its lower bound or the first barrier.
+
+    Returns None when the step budget ran out and is not to be taken as a barrier (the walk is
+    taken again next refresh), else {'m', 'state', 'calls', 'reached', 'members', 'steps'}:
+    calls are the calls walked over, oldest first; m is how many of them come before the proven
+    point (the state after calls[m - 1], or at the lower bound for 0); reached is True when the
+    walk got to the lower bound itself; members are C (every state there that lands exactly on
+    the read), or None when it did not get there; 'contradiction' when no state leads to the read.
+    """
+    before = (read['lo_slot'], -1, -1)
+    gates = gates_between(db, pool, lower, before)
+    stop = key_of(gates[-1]) if gates else lower
+    reached = not gates
+    target = read_state(read)
+    states, walked, single, steps = {target}, [], (0, target), 0
+    for call in calls_in(db, pool, stop, before):
+        if call['outcome'] == 'unknown' or followable(call) is None:
+            reached = False
+            break
+        steps += len(states)
+        if steps > limit:
+            if not budget_is_barrier:
+                return None
+            reached = False
+            break
+        earlier = back_step(states, call, fee)
+        if earlier is None:
+            reached = False
+            break
+        if not earlier:
+            return {'contradiction': True, 'steps': steps}
+        walked.append(call)
+        states = earlier
+        if len(states) == 1:
+            single = (len(walked), next(iter(states)))
+    calls = walked[::-1]
+    n = len(calls)
+    if reached:
+        members = sorted(s for s in states if forward(s, calls, fee) == target)
+        if not members:
+            return {'contradiction': True, 'steps': steps}
+        paths = [[s] for s in members]
+        for path in paths:
+            for call in calls:
+                path.append(forward_step(path[-1], call, fee))
+        m = next(j for j in range(n + 1) if len({path[j] for path in paths}) == 1)
+        state = paths[0][m]
+    else:
+        members = None
+        m, state = n - single[0], single[1]
+    # The proven state, replayed forward with the archive's own arithmetic, must land on the read.
+    if forward(state, calls[m:], fee) != target:
+        return {'contradiction': True, 'steps': steps}
+    return {'m': m, 'state': state, 'calls': calls, 'reached': reached, 'members': members, 'steps': steps}
+
+
+def anchor_state(index):
+    value = state_of(index, 'tokens_anchor_state') or {}
+    return {'version': ANCHOR_RULES, 'status': value.get('status', 'ready'),
+            'epoch': value.get('epoch') if type(value.get('epoch')) is int else 0,
+            'lost': value.get('lost') if type(value.get('lost')) is int else 0,
+            'counts': value.get('counts') if type(value.get('counts')) is dict else {}}
+
+
+def bind(db, anchor, serving, through, epoch):
+    """The binding rule: the pool and its launch read from the node agree that the launch made this
+    pool when it finished, at block G, and nothing below G called the pool. Otherwise the pool
+    stays unbound (no_deploy), and is bound again when a new read of it or its launch arrives."""
+    pool = anchor['pool_id']
+    launch_id = launch_of(pool)
+    token = 'lp_' + launch_id
+    launch = db.execute('SELECT * FROM launch WHERE contract_id=? AND generation=?', (launch_id, serving)).fetchone()
+    found = db.execute('SELECT * FROM pool_registry WHERE pool_id=? AND generation=?', (pool, serving)).fetchone()
+
+    def unbound(reason):
+        db.execute("UPDATE pool_anchor SET status='unprovable',reason=?,launch_id=?,epoch=?,rules_version=? WHERE pool_id=?",
+                   (reason, launch_id, epoch, ANCHOR_RULES, pool))
+    if launch is None or found is None or found['owner'] is None:
+        # Read the pool and its launch; the read of either sets this pool to be bound again.
+        queue(db, 'contract', pool, through)
+        queue(db, 'contract', launch_id, through)
+        return unbound('not_bound')
+    if not (launch['contract_type'] == 'Launchpad' and launch['finalized'] == 1 and launch['dex_pool_id'] == pool
+            and launch['token_id'] == token and found['owner'] == LAUNCH_HOLDER
+            and {found['token_a'], found['token_b']} == {token, XRS} and found['token_a'] != found['token_b']
+            and type(found['created_slot']) is int and found['created_slot'] >= 1):
+        return unbound('not_bound')
+    if db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND method='__deploy__' LIMIT 1", (pool,)).fetchone() \
+            or db.execute("SELECT 1 FROM call_index WHERE target IN (?,?) AND kind='deploy' LIMIT 1", (pool, launch_id)).fetchone():
+        return unbound('not_bound')
+    created = found['created_slot']
+    if through < created:
+        return None
+    if db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND slot<? AND outcome='confirmed' LIMIT 1", (pool, created)).fetchone():
+        return unbound('call_before_creation')
+    if db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND slot<? AND outcome='unknown' LIMIT 1", (pool, created)).fetchone():
+        return None
+    # The pool starts at the last call to its launch in block G that did not fail and comes before
+    # the pool's first call there: the graduation. Without one, at the start of block G.
+    first = db.execute('SELECT position,ix FROM pool_call WHERE pool_id=? AND slot=? ORDER BY position,ix LIMIT 1',
+                       (pool, created)).fetchone()
+    first = tuple(first) if first else (2**31, 0)
+    graduation = db.execute("SELECT position,ix FROM call_index WHERE target=? AND slot=? AND kind='call' AND outcome!='failed' "
+                            'AND (position,ix)<(?,?) ORDER BY position DESC,ix DESC LIMIT 1', (launch_id, created, *first)).fetchone()
+    lower = (created, *graduation) if graduation else (created, -1, -1)
+    lp_first = found['token_a'] == token
+    supply, collected = launch['total_supply'], launch['xrs_collected']
+    h = (supply, collected) if lp_first else (collected, supply)
+    # Every instruction since G that could change the pool without calling it.
+    for row in db.execute("SELECT * FROM call_index WHERE target=? OR (target=? AND slot>=?)", (pool, launch_id, created)).fetchall():
+        kind = 'launch_call' if row['target'] == launch_id and row['kind'] == 'call' else \
+            'pool_move' if row['target'] == pool else 'launch_move'
+        if row['kind'] != 'deploy' and not (row['target'] == pool and row['kind'] == 'call'):
+            add_gate(db, pool, row['slot'], row['position'], row['ix'], row['signature'], kind, row['outcome'])
+    db.execute("UPDATE pool_anchor SET status='walking',reason=NULL,launch_id=?,created_slot=?,bound_slot=?,bound_position=?,"
+               'bound_ix=?,anchor_obs=NULL,check_obs=NULL,from_kind=NULL,from_slot=NULL,from_position=NULL,from_ix=NULL,'
+               'state_a=NULL,state_b=NULL,fee_bps=NULL,derive_hi=NULL,derive_hash=NULL,epoch=?,rules_version=?,fails=0,work=?,'
+               'h_a=?,h_b=?,h_equal=NULL WHERE pool_id=?',
+               (launch_id, created, *lower, epoch, ANCHOR_RULES, canonical({'lower': 'creation'}), h[0], h[1], pool))
+    return True
+
+
+def clean_read(db, obs):
+    """A read still judged clean on the blocks kept now."""
+    if obs is None or obs['verdict'] != 'clean':
+        return False
+    if block_hash_at(db, obs['hi_slot']) != obs['hi_hash']:
+        db.execute("UPDATE pool_obs SET verdict='pending',hi_hash=NULL,role=NULL WHERE obs_id=?", (obs['obs_id'],))
+        return False
+    return True
+
+
+def ensure_replay(db, pool, slot):
+    db.execute("INSERT OR IGNORE INTO pool_replay(pool_id,status,stopped_reason,last_event_slot,pending) "
+               "VALUES(?,'stopped','not_proven',?,0)", (pool, slot))
+
+
+def derive(db, anchor, read, result, epoch):
+    """Write a new proven point: its first row, the replay's position there, and the anchor."""
+    pool, calls, m, state = anchor['pool_id'], result['calls'], result['m'], result['state']
+    lower = key_of(anchor, 'bound_')
+    work = json.loads(anchor['work'] or '{}')
+    creation = work.get('lower') == 'creation'
+    h = (int(anchor['h_a']), int(anchor['h_b'])) if anchor['h_a'] is not None and anchor['h_b'] is not None else None
+    unique = result['reached'] and result['members'] is not None and len(result['members']) == 1 and m == 0
+    h_equal = int(state == h) if creation and unique and h is not None else None
+    kind = None
+    if creation and unique and state == h and lower[1] >= 0:
+        kind, first = 'pool_created', lower
+    else:
+        kind = 'first_known'
+        if m == 0 and lower[1] < 0:
+            if not calls:
+                return False
+            m, state = 1, forward_step(state, calls[0], read['fee_bps'])
+        first = lower if m == 0 else key_of(calls[m - 1])
+    ensure_replay(db, pool, first[0])
+    db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix)>=(?,?,?)', (pool, *first))
+    db.execute('INSERT INTO pool_event VALUES(?,?,?,?,NULL,?,NULL,NULL,?,?,NULL)', (pool, *first, kind, str(state[0]), str(state[1])))
+    replay = db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+    old_stretch = replay['proof'] is not None and replay['served_from_slot'] is not None and replay['served_through_slot'] is not None \
+        and kind == 'first_known' and not creation
+    identity = kind == 'pool_created' and m == 0 and not calls
+    db.execute("UPDATE pool_replay SET status='running',stopped_reason=NULL,waiting_signature=NULL,waiting_for=NULL,through_slot=?,"
+               "through_position=?,through_ix=?,token_a=?,token_b=?,fee_bps=?,reserve_a=?,reserve_b=?,proof='derived',pending=1,"
+               'launch_id=? WHERE pool_id=?', (*first, read['token_a'], read['token_b'], read['fee_bps'], str(state[0]), str(state[1]),
+                                              anchor['launch_id'], pool))
+    if identity:
+        # The read is the creation itself (no call between them): that one row is served at once.
+        db.execute("UPDATE pool_replay SET served_from_slot=?,served_from_position=?,served_from_ix=?,served_through_slot=?,"
+                   "served_through_position=?,served_through_ix=?,start_from='creation',start_slot=?,checked_slot=? WHERE pool_id=?",
+                   (*first, *first, first[0], read['lo_slot'], pool))
+    elif not old_stretch:
+        db.execute('UPDATE pool_replay SET served_from_slot=NULL,served_from_position=NULL,served_from_ix=NULL,served_through_slot=NULL,'
+                   'served_through_position=NULL,served_through_ix=NULL,start_from=NULL,start_slot=NULL,checked_slot=NULL WHERE pool_id=?',
+                   (pool,))
+    db.execute("UPDATE pool_anchor SET status='derived',anchor_obs=?,from_kind=?,from_slot=?,from_position=?,from_ix=?,state_a=?,"
+               'state_b=?,fee_bps=?,derive_hi=?,derive_hash=?,epoch=?,rules_version=?,h_equal=? WHERE pool_id=?',
+               (read['obs_id'], 'creation' if kind == 'pool_created' else 'later', *first, str(state[0]), str(state[1]),
+                read['fee_bps'], read['hi_slot'], read['hi_hash'], epoch, ANCHOR_RULES, h_equal, pool))
+    db.execute("UPDATE pool_obs SET role='anchor' WHERE obs_id=?", (read['obs_id'],))
+    # (a) The walk reached the creation, the launch's own figures are one of the states that land
+    # on the read, and a swap in between paid a fee large enough to check the arithmetic.
+    if creation and result['reached'] and h is not None and h in result['members'] and evidence(calls, read['fee_bps']):
+        confirm(db, pool, read)
+    replay_pool(db, pool, REPLAY_MINIMUM)
+    return True
+
+
+def confirm(db, pool, read):
+    """The anchor is checked: its replay is served from its first row on."""
+    anchor = db.execute('SELECT * FROM pool_anchor WHERE pool_id=?', (pool,)).fetchone()
+    first = key_of(anchor, 'from_')
+    db.execute("UPDATE pool_anchor SET status='confirmed',check_obs=? WHERE pool_id=?", (read['obs_id'], pool))
+    db.execute("UPDATE pool_replay SET proof='confirmed',served_from_slot=?,served_from_position=?,served_from_ix=?,"
+               'served_through_slot=NULL,served_through_position=NULL,served_through_ix=NULL,start_from=?,start_slot=?,checked_slot=?,'
+               'launch_id=? WHERE pool_id=?', (*first, anchor['from_kind'], first[0], read['lo_slot'], anchor['launch_id'], pool))
+    # A stretch served before this one goes, a bounded number of events a refresh (it is no
+    # longer served either way: only events from the first row on are read).
+    db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix) IN (SELECT slot,position,ix FROM pool_event '
+               'WHERE pool_id=? AND (slot,position,ix)<(?,?,?) LIMIT ?)', (pool, pool, *first, OLD_EVENTS))
+    record_match(db, pool, read)
+
+
+def record_match(db, pool, read):
+    db.execute('INSERT OR IGNORE INTO pool_check(pool_id) VALUES(?)', (pool,))
+    db.execute('UPDATE pool_check SET match_obs=?,match_hi=?,match_hash=? WHERE pool_id=?',
+               (read['obs_id'], read['hi_slot'], read['hi_hash'], pool))
+    db.execute("UPDATE pool_replay SET checked_slot=? WHERE pool_id=? AND proof='confirmed'", (read['lo_slot'], pool))
+    db.execute("UPDATE pool_obs SET role=coalesce(role,'match') WHERE obs_id=?", (read['obs_id'],))
+
+
+def reanchor(db, pool, lower, kind):
+    """The pool's history broke at lower (a gate, a stop, or the last match before a divergence):
+    a new proof is worked out from there. What was served stays served (and says it waits) until
+    the new stretch is confirmed."""
+    replay = db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+    if replay is not None and replay['proof'] == 'confirmed' and replay['served_from_slot'] is not None:
+        if replay['served_through_slot'] is None:
+            last = db.execute('SELECT slot,position,ix FROM pool_event WHERE pool_id=? AND (slot,position,ix)<=(?,?,?) '
+                              'ORDER BY slot DESC,position DESC,ix DESC LIMIT 1',
+                              (pool, *(key_of(replay, 'through_') if replay['through_slot'] is not None else lower))).fetchone()
+            if last is None:
+                unserve(db, pool)
+            else:
+                db.execute('UPDATE pool_replay SET served_through_slot=?,served_through_position=?,served_through_ix=? WHERE pool_id=?',
+                           (*last, pool))
+    elif replay is not None and replay['served_through_slot'] is None:
+        unserve(db, pool)
+    db.execute("UPDATE pool_replay SET status='stopped',stopped_reason='not_proven',pending=0 WHERE pool_id=? AND proof IS NOT NULL",
+               (pool,))
+    db.execute("UPDATE pool_anchor SET status='walking',bound_slot=?,bound_position=?,bound_ix=?,anchor_obs=NULL,check_obs=NULL,"
+               'derive_hi=NULL,derive_hash=NULL,work=? WHERE pool_id=?', (*lower, canonical({'lower': kind}), pool))
+
+
+def failed_pair(db, anchor, read):
+    """A read that refutes the derived state: it becomes the next anchor read; after three, the pool
+    is not proven at all (until the rules or the wire's epoch change)."""
+    pool, fails = anchor['pool_id'], anchor['fails'] + 1
+    replay = db.execute('SELECT served_through_slot,proof FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+    first = key_of(anchor, 'from_') if anchor['from_slot'] is not None else None
+    if replay is not None and replay['served_through_slot'] is not None and anchor['from_kind'] != 'creation' and first:
+        # A stretch proven before stays served; only the refuted one goes.
+        db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix)>=(?,?,?)', (pool, *first))
+        db.execute("UPDATE pool_replay SET status='stopped',stopped_reason='not_proven',pending=0 WHERE pool_id=?", (pool,))
+    else:
+        unserve(db, pool)
+    if fails >= 3:
+        db.execute("UPDATE pool_anchor SET status='unprovable',reason='node_disagrees',fails=? WHERE pool_id=?", (fails, pool))
+        unserve(db, pool)
+    else:
+        db.execute("UPDATE pool_anchor SET status='walking',fails=?,anchor_obs=?,derive_hi=NULL,derive_hash=NULL WHERE pool_id=?",
+                   (fails, None if read is None else read['obs_id'], pool))
+    if read is not None:
+        db.execute("UPDATE pool_obs SET role='held' WHERE obs_id=?", (read['obs_id'],))
+
+
+def replay_passed(db, replay, pool, slot):
+    """True when the replay has taken every call of the pool at or below slot (and, for a launch
+    pool, is held at no gate at or below it)."""
+    if replay['through_slot'] is None or replay['status'] == 'stopped':
+        return False
+    after = key_of(replay, 'through_')
+    if db.execute('SELECT 1 FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND slot<=? LIMIT 1',
+                  (pool, *after, slot)).fetchone():
+        return False
+    return replay['proof'] is None or not gates_between(db, pool, after, (slot + 1, -1, -1), limit=1)
+
+
+def state_before(db, pool, slot, start=None):
+    """The pool's replayed state just before block slot: its newest event below it (from start on)."""
+    clause, params = '', []
+    if start is not None:
+        clause, params = 'AND (slot,position,ix)>=(?,?,?) ', list(start)
+    return db.execute('SELECT * FROM pool_event WHERE pool_id=? AND slot<? ' + clause + 'ORDER BY slot DESC,position DESC,ix DESC LIMIT 1',
+                      (pool, slot, *params)).fetchone()
+
+
+def shadow(db, pool, start_key, state, until_slot, fee):
+    """The state a replay from state after start_key reaches just before until_slot, by at most
+    CHECK_CALLS calls; None when a call cannot be followed or there are more."""
+    calls = db.execute("SELECT * FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND slot<? AND outcome!='failed' "
+                       'ORDER BY slot,position,ix LIMIT ?', (pool, *start_key, until_slot, CHECK_CALLS + 1)).fetchall()
+    if len(calls) > CHECK_CALLS or any(c['outcome'] == 'unknown' for c in calls):
+        return None, []
+    return forward(state, calls, fee), calls
+
+
+def self_test(db, pool, replay, anchor, read):
+    """A clean read the replay has passed is compared with the replay's state there. A match is
+    recorded; a disagreement is only counted, unless an earlier disagreeing read from another
+    refresh, replayed forward, lands on this one with a swap large enough to check the arithmetic
+    between them: a confirmed divergence."""
+    start = key_of(anchor, 'from_') if anchor is not None and anchor['from_slot'] is not None else None
+    event = state_before(db, pool, read['lo_slot'], start)
+    if event is None:
+        return 'seen'
+    if same_pool_state(read, replay['token_a'], replay['token_b'], replay['fee_bps'], (int(event['reserve_a']), int(event['reserve_b']))):
+        record_match(db, pool, read)
+        return 'match'
+    db.execute('INSERT OR IGNORE INTO pool_check(pool_id) VALUES(?)', (pool,))
+    check = db.execute('SELECT * FROM pool_check WHERE pool_id=?', (pool,)).fetchone()
+    db.execute('UPDATE pool_check SET disagreements=disagreements+1 WHERE pool_id=?', (pool,))
+    earlier = None if check['disagree_obs'] is None else \
+        db.execute('SELECT * FROM pool_obs WHERE obs_id=?', (check['disagree_obs'],)).fetchone()
+    db.execute('UPDATE pool_check SET disagree_obs=? WHERE pool_id=?', (read['obs_id'], pool))
+    if earlier is not None and earlier['refresh'] != read['refresh'] and earlier['lo_slot'] < read['lo_slot'] and clean_read(db, earlier) \
+            and (earlier['token_a'], earlier['token_b'], earlier['fee_bps']) == (read['token_a'], read['token_b'], read['fee_bps']):
+        landed, calls = shadow(db, pool, (earlier['hi_slot'] + 1, -1, -1), read_state(earlier), read['lo_slot'], read['fee_bps'])
+        if landed == read_state(read) and evidence(calls, read['fee_bps']):
+            diverge(db, pool, replay, anchor, check)
+    return 'disagree'
+
+
+def diverge(db, pool, replay, anchor, check):
+    """Two reads agree with each other and not with the replay: the replay stops at its last match."""
+    db.execute('UPDATE pool_check SET diverged=1 WHERE pool_id=?', (pool,))
+    limit = check['match_hi']
+    if replay['proof'] is not None:
+        if limit is None:
+            limit = anchor['derive_hi'] if anchor and anchor['derive_hi'] is not None else None
+        if limit is None:
+            return recheck(db, pool)
+        db.execute('DELETE FROM pool_event WHERE pool_id=? AND slot>?', (pool, limit))
+        db.execute('UPDATE pool_replay SET served_through_slot=NULL WHERE pool_id=?', (pool,))
+        replay = db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+        last = db.execute('SELECT slot,position,ix FROM pool_event WHERE pool_id=? ORDER BY slot DESC,position DESC,ix DESC LIMIT 1',
+                          (pool,)).fetchone()
+        db.execute('UPDATE pool_replay SET through_slot=?,through_position=?,through_ix=? WHERE pool_id=?',
+                   (*(last if last else (None, None, None)), pool))
+        return reanchor(db, pool, (limit + 1, -1, -1), 'match')
+    # A deployed pool: its events above the last match go, and its replay stops there.
+    if limit is None:
+        first = db.execute('SELECT slot,position,ix FROM pool_event WHERE pool_id=? ORDER BY slot,position,ix LIMIT 1', (pool,)).fetchone()
+        if first is None:
+            return None
+        db.execute('DELETE FROM pool_event WHERE pool_id=? AND (slot,position,ix)>(?,?,?)', (pool, *first))
+    else:
+        db.execute('DELETE FROM pool_event WHERE pool_id=? AND slot>?', (pool, limit))
+    last = db.execute('SELECT * FROM pool_event WHERE pool_id=? ORDER BY slot DESC,position DESC,ix DESC LIMIT 1', (pool,)).fetchone()
+    db.execute("UPDATE pool_replay SET status='stopped',stopped_reason='node_disagrees',waiting_signature=NULL,waiting_for=NULL,"
+               'through_slot=?,through_position=?,through_ix=?,reserve_a=?,reserve_b=?,pending=0 WHERE pool_id=?',
+               (*key_of(last), last['reserve_a'], last['reserve_b'], pool))
+
+
+def resume(db, pool, replay, read):
+    """A pool stopped by a divergence starts again by itself when a later read equals a replay from
+    its last match."""
+    check = db.execute('SELECT * FROM pool_check WHERE pool_id=?', (pool,)).fetchone()
+    if check['disagree_obs'] is not None:
+        last = db.execute('SELECT refresh,lo_slot FROM pool_obs WHERE obs_id=?', (check['disagree_obs'],)).fetchone()
+        if last is not None and (last[0] == read['refresh'] or last[1] >= read['lo_slot']):
+            return 'seen'
+    if replay['through_slot'] is None:
+        return 'seen'
+    landed, _calls = shadow(db, pool, key_of(replay, 'through_'), (int(replay['reserve_a']), int(replay['reserve_b'])),
+                            read['lo_slot'], replay['fee_bps'])
+    if landed is None or not same_pool_state(read, replay['token_a'], replay['token_b'], replay['fee_bps'], landed):
+        return 'seen'
+    db.execute('UPDATE pool_check SET diverged=0 WHERE pool_id=?', (pool,))
+    db.execute("UPDATE pool_replay SET status='running',stopped_reason=NULL,pending=1 WHERE pool_id=?", (pool,))
+    replay_pool(db, pool, REPLAY_MINIMUM)
+    record_match(db, pool, read)
+    return 'match'
+
+
+def clear_gates(db, pool, until_slot):
+    """Mark every gate of the pool before until_slot cleared (a read there equals the held state)."""
+    for gate in gates_between(db, pool, (-1, -1, -1), (until_slot, -1, -1)):
+        if gate['pool_id'] == pool:
+            db.execute('UPDATE pool_gate SET cleared=1 WHERE pool_id=? AND slot=? AND position=? AND ix=?', (pool, *key_of(gate)))
+        else:
+            db.execute('INSERT OR REPLACE INTO pool_gate(pool_id,slot,position,ix,signature,kind,outcome,cleared) VALUES(?,?,?,?,?,?,?,1)',
+                       (pool, *key_of(gate), gate['signature'], gate['kind'], gate['outcome']))
+
+
+def judge(db, read, replay, anchor):
+    """What one new clean read does for its pool (step d). Returns its role."""
+    pool = read['pool_id']
+    if anchor is not None and anchor['status'] in ('binding', 'walking', 'recheck'):
+        return 'held'
+    if replay is None:
+        return 'seen'
+    if anchor is not None and anchor['status'] == 'unprovable':
+        return 'seen'
+    gate = next_gate(db, pool, key_of(replay, 'through_')) \
+        if replay['proof'] is not None and replay['waiting_for'] == 'check' and replay['through_slot'] is not None else None
+    if gate is not None and read['lo_slot'] > gate['slot']:
+        # The replay waits at a gate. With no call of the pool since it, a read equal to the held
+        # state shows the gate changed nothing; anything else starts a new proof from the gate.
+        calls = db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND slot<=? AND outcome!='failed' "
+                           'LIMIT 1', (pool, *key_of(gate), read['hi_slot'])).fetchone()
+        if calls is None and same_pool_state(read, replay['token_a'], replay['token_b'], replay['fee_bps'],
+                                             (int(replay['reserve_a']), int(replay['reserve_b']))):
+            clear_gates(db, pool, read['lo_slot'])
+            db.execute("UPDATE pool_replay SET status='running',waiting_signature=NULL,waiting_for=NULL,pending=1 WHERE pool_id=?",
+                       (pool,))
+            if anchor is not None and anchor['status'] == 'derived':
+                proven = db.execute('SELECT * FROM pool_obs WHERE obs_id=?', (anchor['anchor_obs'],)).fetchone()
+                if proven is not None and proven['refresh'] != read['refresh'] and \
+                        any(evidence([c], read['fee_bps']) for c in swaps_between(db, pool, proven['hi_slot'], read['lo_slot'])):
+                    confirm(db, pool, read)
+            record_match(db, pool, read)
+            replay_pool(db, pool, REPLAY_MINIMUM)
+            return 'match'
+        reanchor(db, pool, key_of(gate), 'gate')
+        return 'held'
+    if anchor is not None and anchor['status'] == 'derived':
+        proven = db.execute('SELECT * FROM pool_obs WHERE obs_id=?', (anchor['anchor_obs'],)).fetchone()
+        if proven is None:
+            return 'seen'
+        if proven['refresh'] == read['refresh'] or read['lo_slot'] <= proven['hi_slot']:
+            return 'seen'
+        if not replay_passed(db, replay, pool, read['hi_slot']):
+            return None
+        event = state_before(db, pool, read['lo_slot'], key_of(anchor, 'from_'))
+        if event is not None and same_pool_state(read, replay['token_a'], replay['token_b'], replay['fee_bps'],
+                                                 (int(event['reserve_a']), int(event['reserve_b']))):
+            # (b) A later read from another refresh lands where the replay is, with a swap in
+            # between whose fee checks the arithmetic.
+            if any(evidence([c], read['fee_bps']) for c in swaps_between(db, pool, proven['hi_slot'], read['lo_slot'])):
+                confirm(db, pool, read)
+                return 'check'
+            record_match(db, pool, read)
+            return 'match'
+        failed_pair(db, anchor, read)
+        return 'held'
+    check = db.execute('SELECT diverged FROM pool_check WHERE pool_id=?', (pool,)).fetchone()
+    if replay['proof'] is None and replay['status'] == 'stopped' and replay['stopped_reason'] == 'node_disagrees' and check and check[0]:
+        return resume(db, pool, replay, read)
+    if replay['proof'] is None and replay['status'] == 'stopped' and replay['stopped_reason'] in ('no_deploy', 'not_proven'):
+        return 'seen'
+    if not replay_passed(db, replay, pool, read['hi_slot']):
+        return None if replay['status'] != 'stopped' else 'seen'
+    return self_test(db, pool, replay, anchor, read)
+
+
+def verdicts(db, through, limit):
+    """Step a: reads whose window has ended and that the wire has passed are judged clean (no call
+    of the pool and no gate of it in the window went through), busy, or left pending (an outcome
+    there is not known yet). Two reads of a pool from one refresh that differ are both void."""
+    done = 0
+    for obs in db.execute("SELECT * FROM pool_obs INDEXED BY pool_obs_pending WHERE verdict='pending' AND hi_slot IS NOT NULL "
+                          'AND hi_slot<=? ORDER BY hi_slot LIMIT ?', (through, limit)).fetchall():
+        done += 1
+        pool = obs['pool_id']
+        twins = db.execute("SELECT * FROM pool_obs WHERE pool_id=? AND refresh=? AND obs_id!=? AND verdict!='void'",
+                           (pool, obs['refresh'], obs['obs_id'])).fetchall()
+        if any(not same_pool_state(t, obs['token_a'], obs['token_b'], obs['fee_bps'], read_state(obs)) for t in twins):
+            db.execute("UPDATE pool_obs SET verdict='void',role=NULL WHERE pool_id=? AND refresh=?", (pool, obs['refresh']))
+            continue
+        outcomes = {row[0] for row in db.execute('SELECT outcome FROM pool_call WHERE pool_id=? AND slot BETWEEN ? AND ?',
+                                                 (pool, obs['lo_slot'], obs['hi_slot']))}
+        outcomes |= {gate['outcome'] for gate in gates_between(db, pool, (obs['lo_slot'], -1, -1), (obs['hi_slot'] + 1, -1, -1))}
+        outcomes.discard('failed')
+        if 'confirmed' in outcomes:
+            db.execute("UPDATE pool_obs SET verdict='busy' WHERE obs_id=?", (obs['obs_id'],))
+        elif not outcomes:
+            db.execute("UPDATE pool_obs SET verdict='clean',hi_hash=? WHERE obs_id=?", (block_hash_at(db, obs['hi_slot']), obs['obs_id']))
+    return done
+
+
+def prune(db, limit):
+    """Step f: reads no longer needed go: busy and void ones, and used ones nothing refers to."""
+    referred = 'SELECT anchor_obs FROM pool_anchor WHERE anchor_obs IS NOT NULL UNION SELECT check_obs FROM pool_anchor ' \
+               'WHERE check_obs IS NOT NULL UNION SELECT match_obs FROM pool_check WHERE match_obs IS NOT NULL ' \
+               'UNION SELECT disagree_obs FROM pool_check WHERE disagree_obs IS NOT NULL'
+    return db.execute('DELETE FROM pool_obs WHERE obs_id IN (SELECT obs_id FROM pool_obs INDEXED BY pool_obs_spent '
+                      "WHERE (verdict IN ('busy','void') OR role IS NOT NULL) AND (verdict IN ('busy','void') OR role!='held') "
+                      'AND obs_id NOT IN (' + referred + ') ORDER BY obs_id LIMIT ?)', (limit,)).rowcount
+
+
+def update_pool_anchors(index, budget=None):
+    """Prove launch pools' histories from the node's reads (the steps a to g of this keeper).
+
+    The caller holds the writer transaction and a savepoint for this keeper, after the mirror
+    keeper. Its rows are never reset: a fault rolls back this refresh's step only.
+    """
+    db = index.db
+    deadline = time.monotonic() + (ANCHOR_SECONDS if budget is None else budget)
+    state = anchor_state(index)
+    wire_state = state_of(index, 'tokens_wire_state') or {}
+    mirror = state_of(index, 'tokens_mirror_state') or {}
+    serving = mirror.get('serving_generation')
+    if wire_state.get('version') == TOKENS_WIRE_VERSION and type(wire_state.get('through_slot')) is int \
+            and type(wire_state.get('epoch')) is int:
+        through, epoch = wire_state['through_slot'], wire_state['epoch']
+        state['epoch'] = max(state['epoch'], epoch)
+        # (g) Proofs made by other rules or over other wire rows are worked out again.
+        for (pool,) in db.execute("SELECT pool_id FROM pool_anchor WHERE status IN ('walking','derived','confirmed') "
+                                  'AND (epoch IS NOT ? OR rules_version IS NOT ?)', (epoch, ANCHOR_RULES)).fetchall():
+            recheck(db, pool)
+        db.execute("UPDATE pool_anchor SET status='binding',reason=NULL WHERE status='unprovable' AND reason!='not_bound' "
+                   'AND (epoch IS NOT ? OR rules_version IS NOT ?)', (epoch, ANCHOR_RULES))
+        # (a) Verdicts.
+        verdicts(db, through, OBS_EVAL)
+        # A replay that stopped at a call it cannot follow starts a new proof after that call.
+        for row in db.execute("SELECT r.pool_id,r.through_slot,r.through_position,r.through_ix FROM pool_replay r JOIN pool_anchor a "
+                              "ON a.pool_id=r.pool_id WHERE r.status='stopped' AND r.proof IS NOT NULL AND a.status IN "
+                              "('derived','confirmed') AND r.stopped_reason IN (%s) LIMIT ?" % ','.join('?' * len(STOPS)),
+                              (*STOPS, ANCHOR_POOLS)).fetchall():
+            after = (row[1], row[2], row[3]) if row[1] is not None else (-1, -1, -1)
+            stop = db.execute("SELECT slot,position,ix FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND outcome!='failed' "
+                              'ORDER BY slot,position,ix LIMIT 1', (row[0], *after)).fetchone()
+            if stop is not None:
+                reanchor(db, row[0], tuple(stop), 'stop')
+        # (b) Binding.
+        if type(serving) is int:
+            for anchor in db.execute("SELECT * FROM pool_anchor WHERE status IN ('binding','recheck') "
+                                     'ORDER BY rowid LIMIT ?', (ANCHOR_POOLS,)).fetchall():
+                if time.monotonic() >= deadline:
+                    break
+                if anchor['status'] == 'recheck':
+                    unserve(db, anchor['pool_id'])
+                bind(db, anchor, serving, through, epoch)
+        # (c) Walks back from the earliest clean read after each pool's lower bound.
+        left, first = ANCHOR_STEPS, True
+        for anchor in db.execute("SELECT * FROM pool_anchor WHERE status='walking' "
+                                 'ORDER BY fails,rowid LIMIT ?', (ANCHOR_POOLS,)).fetchall():
+            if time.monotonic() >= deadline or left <= 0:
+                break
+            pool = anchor['pool_id']
+            read = None
+            if anchor['anchor_obs'] is not None:
+                read = db.execute('SELECT * FROM pool_obs WHERE obs_id=?', (anchor['anchor_obs'],)).fetchone()
+                if not clean_read(db, read):
+                    if read is None:
+                        state['lost'] += 1
+                    read = None
+                    db.execute('UPDATE pool_anchor SET anchor_obs=NULL WHERE pool_id=?', (pool,))
+            if read is None:
+                for found in db.execute("SELECT * FROM pool_obs WHERE pool_id=? AND verdict='clean' AND (role IS NULL OR role='held') "
+                                        'AND lo_slot>? ORDER BY lo_slot,obs_id', (pool, anchor['bound_slot'])).fetchall():
+                    if clean_read(db, found):
+                        read = found
+                        break
+            if read is None:
+                continue
+            result = walk_back(db, pool, key_of(anchor, 'bound_'), read, read['fee_bps'], left, first)
+            first = False
+            if result is None:
+                break
+            left -= result['steps']
+            if result.get('contradiction'):
+                failed_pair(db, anchor, None)
+                db.execute("UPDATE pool_obs SET role='seen' WHERE obs_id=?", (read['obs_id'],))
+                continue
+            derive(db, anchor, read, result, epoch)
+        # (d) Confirmations, self-tests and gate checks, one new clean read each.
+        for read in db.execute("SELECT * FROM pool_obs INDEXED BY pool_obs_new WHERE verdict='clean' AND role IS NULL "
+                               'ORDER BY obs_id LIMIT ?', (CHECKS,)).fetchall():
+            if time.monotonic() >= deadline:
+                break
+            if not clean_read(db, read):
+                continue
+            pool = read['pool_id']
+            replay = db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
+            anchor = db.execute('SELECT * FROM pool_anchor WHERE pool_id=?', (pool,)).fetchone()
+            role = judge(db, read, replay, anchor)
+            if role is not None:
+                db.execute('UPDATE pool_obs SET role=coalesce(role,?) WHERE obs_id=?', (role, read['obs_id']))
+        # (f) Prune.
+        prune(db, OBS_PRUNE)
+    counts = {status: 0 for status in ('bound', 'derived', 'confirmed', 'unprovable')}
+    for status, number in db.execute('SELECT status,count(*) FROM pool_anchor GROUP BY status'):
+        if status in BOUND:
+            counts['bound'] += number
+        if status in counts:
+            counts[status] += number
+    counts['h1_differs'] = db.execute('SELECT count(*) FROM pool_anchor WHERE h_equal=0').fetchone()[0]
+    counts['disagreements'], counts['diverged'] = db.execute(
+        'SELECT coalesce(sum(disagreements),0),coalesce(sum(diverged),0) FROM pool_check').fetchone()
+    state.update(status='ready', counts=counts)
+    index.setmeta('tokens_anchor_state', canonical(state))
+    return state
+
+
+def anchors_part(index):
+    """coverage.tokens.anchors: how many launch pools are bound, derived, confirmed and unprovable,
+    and the counters an operator watches."""
+    value = state_of(index, 'tokens_anchor_state') or {}
+    counts = value.get('counts') if type(value.get('counts')) is dict else {}
+    out = {'status': value.get('status', 'building') if value.get('status') in ('ready', 'unavailable') else 'building'}
+    for key in ('bound', 'derived', 'confirmed', 'unprovable', 'h1_differs', 'disagreements', 'diverged'):
+        out[key] = counts.get(key) if type(counts.get(key)) is int else 0
+    out['lost'] = value.get('lost') if type(value.get('lost')) is int else 0
+    return out
+
+
 # ---- What coverage says ------------------------------------------------------------
 
 def slot_or_none(value):
@@ -1498,7 +2616,7 @@ def coverage_part(index):
             'mirror': {'status': 'ready' if type(mirror.get('serving_generation')) is int else 'building',
                        'swept_through_slot': slot_or_none(mirror.get('swept_through_slot')),
                        'cycle_started_slot': slot_or_none(mirror.get('cycle_started_slot'))},
-            'search_mode': 'trigram' if has_search(index.db) else 'prefix'}
+            'search_mode': 'trigram' if has_search(index.db) else 'prefix', 'anchors': anchors_part(index)}
 
 
 # ---- Routes ------------------------------------------------------------------------
@@ -2065,10 +3183,26 @@ def read_moves(db, _serving, _wired, token_id, _query, tip, before, page):
             lambda row: [row['slot'], row['position'], row['ix']])
 
 
+def served(db, pool_id):
+    """The stretch of a pool's events that is served, as an SQL clause and its parameters: every
+    event of a deployed pool; for a launch pool, only its proven stretch (none while it is being
+    proven)."""
+    replay = db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (pool_id,)).fetchone()
+    if replay is None or replay['proof'] is None:
+        return '', []
+    if replay['served_from_slot'] is None:
+        return 'AND 0 ', []
+    clause, params = 'AND (slot,position,ix)>=(?,?,?) ', list(key_of(replay, 'served_from_'))
+    if replay['served_through_slot'] is not None:
+        clause += 'AND (slot,position,ix)<=(?,?,?) '
+        params += list(key_of(replay, 'served_through_'))
+    return clause, params
+
+
 def read_prices(db, _serving, _wired, pool_id, _query, tip, before, page):
-    clause, params = '', []
+    clause, params = served(db, pool_id)
     if before is not None:
-        clause, params = 'AND (slot,position,ix)<(?,?,?) ', before
+        clause, params = clause + 'AND (slot,position,ix)<(?,?,?) ', params + list(before)
     found = db.execute('SELECT * FROM pool_event WHERE pool_id=? AND slot<=? ' + clause
                        + 'ORDER BY slot DESC,position DESC,ix DESC LIMIT ?', (pool_id, tip['slot'], *params, page + 1)).fetchall()
     times = stamps(db, [row['slot'] for row in found])
@@ -2083,12 +3217,17 @@ def read_trades(db, _serving, _wired, pool_id, _query, tip, before, page):
     pool, worked out from the event before it. The page's one extra row both shows that a next
     page exists and is the last row's event before it. Only a pool's creation has no event
     before it; anything else without one, a swap whose amount in is not what the replay
-    recorded, or liquidity that took something out, fails the answer."""
-    clause, params = '', []
+    recorded, or liquidity that took something out, fails the answer.
+
+    A launch pool's proven stretch starts with a row that is no trade: 'first_known' (the state
+    from which its history is proven; not listed, only the row before the first trade) or its
+    creation, which carries the launch contract and no signature or signer."""
+    clause, params = served(db, pool_id)
     if before is not None:
-        clause, params = 'AND (slot,position,ix)<(?,?,?) ', before
+        clause, params = clause + 'AND (slot,position,ix)<(?,?,?) ', params + list(before)
     found = db.execute('SELECT * FROM pool_event WHERE pool_id=? AND slot<=? ' + clause
                        + 'ORDER BY slot DESC,position DESC,ix DESC LIMIT ?', (pool_id, tip['slot'], *params, page + 1)).fetchall()
+    launch = db.execute('SELECT launch_id FROM pool_replay WHERE pool_id=? AND proof IS NOT NULL', (pool_id,)).fetchone()
     shown = found[:page]
     times = stamps(db, [row['slot'] for row in shown])
     signers = {}
@@ -2098,9 +3237,14 @@ def read_trades(db, _serving, _wired, pool_id, _query, tip, before, page):
                                   [row['signature'] for row in shown]).fetchall())
     rows = []
     for n, event in enumerate(shown):
+        if event['kind'] == 'first_known':
+            continue
         previous = found[n + 1] if n + 1 < len(found) else None
-        rows.append(trade_row(event, previous, times.get(event['slot']), signers.get(event['signature'])))
-    if len(found) > page:
+        row = trade_row(event, previous, times.get(event['slot']), signers.get(event['signature']))
+        if event['kind'] == 'pool_created' and launch is not None:
+            row['launch_contract'] = launch[0]
+        rows.append(row)
+    if len(found) > page and found[page]['kind'] != 'first_known':
         # Only its position is used (answer() cuts the page to its size and continues after it).
         rows.append({'slot': found[page]['slot'], 'position': found[page]['position'], 'ix': found[page]['ix']})
     return rows, lambda row: [row['slot'], row['position'], row['ix']]
@@ -2111,6 +3255,8 @@ def trade_row(event, previous, time_ms, signer):
     and a creation put both sides in. Exact whole numbers, from the reserves the replay kept."""
     reserves = (int(event['reserve_a']), int(event['reserve_b']))
     ins, outs = [str(reserves[0]), str(reserves[1])], [None, None]
+    if previous is not None and previous['kind'] == 'first_known' and event['kind'] == 'pool_created':
+        raise ValueError('a pool created after its first known state')
     if event['kind'] == 'pool_created':
         if previous is not None:
             raise ValueError('a pool created twice')
@@ -2178,8 +3324,9 @@ def recent_window(db, pool_id, tip):
                        (pool_id, since[0], through, RECENT_CAP)).fetchone()[0]
     unknown = db.execute("SELECT 1 FROM pool_call INDEXED BY pool_call_unknown WHERE outcome='unknown' AND slot BETWEEN ? AND ? "
                          'AND pool_id=? LIMIT 1', (since[0], through, pool_id)).fetchone()
-    opened = db.execute('SELECT slot,reserve_a,reserve_b FROM pool_event WHERE pool_id=? AND slot<? '
-                        'ORDER BY slot DESC,position DESC,ix DESC LIMIT 1', (pool_id, since[0])).fetchone()
+    clause, params = served(db, pool_id)
+    opened = db.execute('SELECT slot,reserve_a,reserve_b FROM pool_event WHERE pool_id=? AND slot<? ' + clause
+                        + 'ORDER BY slot DESC,position DESC,ix DESC LIMIT 1', (pool_id, since[0], *params)).fetchone()
     return {'since_slot': since[0], 'through_slot': through, 'through_ms': through_ms, 'swaps': swaps,
             'unknown': 1 if unknown else 0, 'open': None if opened is None else dict(opened)}
 
@@ -2187,14 +3334,62 @@ def recent_window(db, pool_id, tip):
 def complete_through(db, replay, pool_id, tip):
     """The block up to which every call of the pool is in its history: the block before the first
     call the replay has not passed, or the tip when there is none. None without a replay, or when
-    it stopped (nothing past its position will be added)."""
-    if replay is None or replay['status'] == 'stopped':
+    it stopped (nothing past its position will be added). A launch pool's history also ends before
+    its first gate, and at its served stretch: before the first call or gate after it."""
+    if replay is None:
         return None
-    after = (replay['through_slot'], replay['through_position'], replay['through_ix']) \
-        if replay['through_slot'] is not None else (-1, -1, -1)
+    explicit = replay['proof'] is not None and replay['served_through_slot'] is not None
+    if replay['proof'] is not None and replay['served_from_slot'] is None:
+        return None
+    if replay['status'] == 'stopped' and not explicit:
+        return None
+    if explicit:
+        after = key_of(replay, 'served_through_')
+    else:
+        after = (replay['through_slot'], replay['through_position'], replay['through_ix']) \
+            if replay['through_slot'] is not None else (-1, -1, -1)
     found = db.execute('SELECT slot FROM pool_call WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND slot<=? '
                        'ORDER BY slot,position,ix LIMIT 1', (pool_id, *after, tip['slot'])).fetchone()
-    return tip['slot'] if found is None else found[0] - 1
+    end = tip['slot'] if found is None else found[0] - 1
+    if replay['proof'] is not None:
+        gate = next_gate(db, pool_id, after)
+        if gate is not None and gate['slot'] <= tip['slot']:
+            end = min(end, gate['slot'] - 1)
+    return end
+
+
+NOT_PROVEN = {'status': 'stopped', 'through_slot': None, 'waiting_signature': None, 'stopped_reason': 'not_proven',
+              'start': None, 'waiting_for': None}
+
+
+def replay_out(db, replay, pool_id):
+    """The replay as an answer says it: its status, how far it went, why it waits or stopped, and
+    for a launch pool where its proven history starts and the block a node read last checked it.
+
+    A launch pool still being proven answers stopped (not_proven), one found not provable stopped
+    (no_deploy, or node_disagrees when the node's reads disagree with every history), and one
+    whose proven stretch is served while the next is checked, waiting for a check."""
+    if replay is None:
+        return None
+    anchor = db.execute('SELECT status,reason FROM pool_anchor WHERE pool_id=?', (pool_id,)).fetchone()
+    base = {'status': replay['status'], 'through_slot': replay['through_slot'], 'waiting_signature': replay['waiting_signature'],
+            'stopped_reason': replay['stopped_reason'], 'start': None, 'waiting_for': replay['waiting_for']}
+    if replay['proof'] is None:
+        if anchor is not None and anchor['status'] in BOUND:
+            return dict(NOT_PROVEN)
+        if anchor is not None and anchor['status'] == 'unprovable' and replay['stopped_reason'] in ('no_deploy', 'not_proven'):
+            return {**NOT_PROVEN, 'stopped_reason': 'node_disagrees' if anchor['reason'] == 'node_disagrees' else 'no_deploy'}
+        if replay['stopped_reason'] == 'not_proven':
+            return {**NOT_PROVEN, 'stopped_reason': 'no_deploy'}
+        return base
+    if replay['served_from_slot'] is None:
+        return dict(NOT_PROVEN)
+    base['start'] = {'from': replay['start_from'], 'from_slot': replay['start_slot'], 'checked_through_slot': replay['checked_slot'],
+                     'launch_id': replay['launch_id']}
+    if replay['served_through_slot'] is not None:
+        base.update(status='waiting', through_slot=replay['served_through_slot'], waiting_signature=None, stopped_reason=None,
+                    waiting_for='check')
+    return base
 
 
 def read_address(db, _serving, _wired, address, _query, tip, before, page):
@@ -2227,10 +3422,8 @@ def route_answer(index, coverage, kind, ident, query, cursor):
     serving = (state_of(index, 'tokens_mirror_state') or {}).get('serving_generation')
     with Guard(db):
         if kind in ('pool_prices', 'pool_trades'):
-            replay = db.execute('SELECT status,through_slot,through_position,through_ix,waiting_signature,stopped_reason '
-                                'FROM pool_replay WHERE pool_id=?', (ident,)).fetchone()
-            result['replay'] = None if replay is None else {k: replay[k] for k in (
-                'status', 'through_slot', 'waiting_signature', 'stopped_reason')}
+            replay = db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (ident,)).fetchone()
+            result['replay'] = replay_out(db, replay, ident)
             result['complete_through_slot'] = complete_through(db, replay, ident, result['snapshot_tip'])
             if kind == 'pool_prices' and not cursor:
                 result['recent'] = recent_window(db, ident, result['snapshot_tip'])

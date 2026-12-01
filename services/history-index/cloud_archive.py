@@ -736,14 +736,19 @@ class CloudArchive:
         index.db.set_progress_handler(progress, 1000)
         try:
             # Token and pool instructions still waiting on an outcome come first. The
-            # partial indexes hold only unknown rows, so this reads no known history.
+            # partial indexes hold only unknown rows, so this reads no known history. A pool's
+            # calls come first only for a pool that is replayed or bound to its launch: anyone
+            # can call any ID, and calls to a pool nothing is drawn from must not crowd out the rest.
             conditions, params = '', []
             if first:
                 conditions, params = ' AND (t.slot,t.position,t.signature)<(?,?,?)', list(first)
             try:
                 priority = index.db.execute(
                     'SELECT DISTINCT t.signature,t.slot,t.position FROM (SELECT signature FROM token_move INDEXED BY token_move_unknown '
-                    "WHERE outcome='unknown' UNION SELECT signature FROM pool_call INDEXED BY pool_call_unknown WHERE outcome='unknown') u "
+                    "WHERE outcome='unknown' UNION SELECT c.signature FROM pool_call c INDEXED BY pool_call_unknown "
+                    "WHERE c.outcome='unknown' AND (EXISTS (SELECT 1 FROM pool_replay r WHERE r.pool_id=c.pool_id "
+                    "AND NOT (r.status='stopped' AND r.stopped_reason IN ('no_deploy','not_proven'))) OR EXISTS (SELECT 1 FROM pool_anchor a "
+                    "WHERE a.pool_id=c.pool_id AND a.status IN ('walking','derived','confirmed','recheck')))) u "
                     "JOIN transactions t ON t.signature=u.signature WHERE json_extract(t.data,'$.status')='unknown'" + conditions
                     + ' ORDER BY t.slot DESC,t.position DESC,t.signature DESC LIMIT ?',
                     (*params, RECEIPT_BATCH - RECEIPT_ROTATION)).fetchall()
@@ -922,6 +927,7 @@ class CloudArchive:
                         self.keep_accounts(index, reorg_slot)
                         self.keep_token_wire(index, reorg_slot)
                         self.keep_token_mirror(index, staged, reorg_slot)
+                        self.keep_pool_anchors(index)
                         verified = self.now()
                         next_anchor = boundaries[0] if len(boundaries) > STABLE_RECORDS else anchor
                         generation = {'tip': {'slot': last_slot, 'hash': last_hash},
@@ -969,6 +975,25 @@ class CloudArchive:
         except Exception:
             if not index.db.in_transaction:
                 raise
+            return None
+
+    @staticmethod
+    def keep_pool_anchors(index):
+        """After the mirror: launch pools' proofs, in their own savepoint. A fault rolls back this
+        refresh's step and marks the keeper unavailable in coverage; its rows, worked out from node
+        reads that cannot all be read again, are never reset."""
+        try:
+            with h.atomic(index.db):
+                return token_tables.update_pool_anchors(index)
+        except Exception:
+            if not index.db.in_transaction:
+                raise
+            try:
+                with h.atomic(index.db):
+                    state = token_tables.state_of(index, 'tokens_anchor_state') or {}
+                    index.setmeta('tokens_anchor_state', h.canonical({**state, 'status': 'unavailable'}))
+            except Exception:
+                pass
             return None
 
     @staticmethod

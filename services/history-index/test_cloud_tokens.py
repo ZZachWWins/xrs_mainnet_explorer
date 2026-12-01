@@ -111,6 +111,8 @@ class FakeNode:
         self.huge = set()
         self.calls = []
         self.missing_contracts = set()
+        # The node's slot (/v2/stats); the archive keeps no pool reads while it is behind the ledger.
+        self.current = lambda: 0
         for token_id, symbol, name in (('tok_a', 'TKA', 'Token A'), ('tok_b', 'TKB', 'Token B'),
                                        ('xeris_usdc', 'xUSDC', 'Xeris USD Coin'), ('xrs_native', 'wXRS', 'Wrapped XRS')):
             self.token(token_id, symbol, name)
@@ -131,13 +133,16 @@ class FakeNode:
         from urllib.parse import parse_qs, urlsplit
         url = urlsplit(path)
         query = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
+        if url.path == '/v2/stats':
+            return {'current_slot': self.current(), 'total_transactions': 0, 'total_accounts': 0, 'validator_count': 1}
         if url.path.startswith('/v2/contract/'):
             ident = url.path[len('/v2/contract/'):]
             if ident in self.missing_contracts:
                 raise tokens.NodeMissing(ident)
             if ident in self.pools:
-                pool = self.pools[ident]
+                pool, listed = self.pools[ident], self.contracts.get(ident, {})
                 return {'success': True, 'contract': {'contract_id': ident, 'contract_type': 'Swap', 'is_active': True,
+                                                      'owner': listed.get('owner'), 'created_slot': listed.get('created_slot'),
                                                       'state': {'Swap': dict(pool)}}}
             value = self.contracts.get(ident)
             if value is None or 'state' not in value:
@@ -233,6 +238,7 @@ class TokenService(unittest.TestCase):
         self.outcomes = {}
         self.service.fetch_receipt = self.observed
         self.node = FakeNode()
+        self.node.current = lambda: self.fixture.records[-1]['slot']
         self.service.fetch_node = self.node
         if not getattr(getattr(self, self._testMethodName), 'unstarted', False):
             self.fixture.start()
@@ -573,7 +579,7 @@ class PoolReplayTests(TokenService):
         body = self.get('/history/pool/pool_ab/prices')
         self.assertEqual([row['slot'] for row in body['data']], [5, 4])
         self.assertEqual(body['replay'], {'status': 'running', 'through_slot': 5, 'waiting_signature': None,
-                                          'stopped_reason': None})
+                                          'stopped_reason': None, 'start': None, 'waiting_for': None})
 
     def test_a_failed_call_is_skipped(self):
         failed = tx(60, 13, call('pool_ab', 'swap_a_to_b', {'amount': 5, 'min_output': 0}))
@@ -590,7 +596,7 @@ class PoolReplayTests(TokenService):
         self.settle()
         self.assertEqual([e[0] for e in self.events()], [4, 5])
         self.assertEqual(self.replay(), {'status': 'waiting', 'through_slot': 5, 'waiting_signature': signature_of(waiting),
-                                         'stopped_reason': None})
+                                         'stopped_reason': None, 'start': None, 'waiting_for': 'outcome'})
         del self.outcomes[signature_of(waiting)]
         self.settle()
         self.assertEqual([e[0] for e in self.events()], [4, 5, 9, 10])
@@ -604,7 +610,7 @@ class PoolReplayTests(TokenService):
                                  12: [tx(67, 13, call('pool_cd', 'swap_a_to_b', {'amount': 5, 'min_output': 0}))]})
         self.settle()
         self.assertEqual(self.replay(), {'status': 'stopped', 'through_slot': 5, 'waiting_signature': None,
-                                         'stopped_reason': 'unknown_method'})
+                                         'stopped_reason': 'unknown_method', 'start': None, 'waiting_for': None})
         self.assertEqual([e[0] for e in self.events()], [4, 5])
         self.assertEqual([e[0] for e in self.events('pool_cd')], [9, 12])
         self.assertEqual(self.replay('pool_cd')['status'], 'running')
@@ -630,7 +636,7 @@ class PoolReplayTests(TokenService):
         self.settle()
         self.assertEqual([e[0] for e in self.events()], [4, 5])
         self.assertEqual(self.replay(), {'status': 'running', 'through_slot': 12, 'waiting_signature': None,
-                                         'stopped_reason': None})
+                                         'stopped_reason': None, 'start': None, 'waiting_for': None})
 
     def test_a_reorganisation_sets_the_replay_back_to_its_last_kept_event(self):
         self.grow(range(9, 11), {10: [tx(69, 13, call('pool_ab', 'swap_b_to_a', {'amount': 9, 'min_output': 0}))]})
@@ -989,7 +995,7 @@ class MirrorTests(unittest.TestCase):
         for node in (self.node, unread, garbage):
             with history.atomic(self.index.db):
                 tokens.queue(self.index.db, 'token', 'xeris_usdc', 1)
-            staged = [s for s in tokens.read_node(self.index, node) if s['read'] != 'page']
+            staged = [s for s in tokens.read_node(self.index, node) if s['read'] not in ('page', 'stats')]
             self.assertEqual(staged[0], {'read': 'failed', 'kind': 'token', 'id': 'xeris_usdc'})
             # Only the exact read's own answer is written: the token is neither absent nor gone from the queue.
             with history.atomic(self.index.db):
@@ -1025,17 +1031,19 @@ class MirrorTests(unittest.TestCase):
                 tokens.queue(self.index.db, 'token', ident, 1)
         staged = tokens.read_node(self.index, self.node)
         exact = [c for c in self.node.calls if '%F4%8F%BF%BF' in c]
-        self.assertEqual(len(exact), tokens.EXACT_READS)
-        self.assertEqual([s['id'] for s in staged if s['read'] == 'token'], ids[:6])
+        # The node's slot is the share's first read.
+        self.assertEqual(self.node.calls[0], '/v2/stats')
+        self.assertEqual(len(exact), tokens.EXACT_READS - 1)
+        self.assertEqual([s['id'] for s in staged if s['read'] == 'token'], ids[:5])
         self.assertFalse([s for s in staged if s['read'] == 'failed'])
-        lists = [c.split('?')[0] for c in self.node.calls if '%F4%8F%BF%BF' not in c]
+        lists = [c.split('?')[0] for c in self.node.calls if '%F4%8F%BF%BF' not in c and c != '/v2/stats']
         self.assertEqual(lists.count('/v2/tokens'), tokens.SWEEP_READS['tokens'])
         self.assertIn('/v2/pools', lists)
         self.assertIn('/v2/contracts', lists)
         # The tokens left are still queued for the next refresh.
         with history.atomic(self.index.db):
             tokens.update_token_mirror(self.index, staged)
-        self.assertEqual(self.rows("SELECT id FROM token_queue WHERE kind='token' ORDER BY id"), [(i,) for i in ids[6:]])
+        self.assertEqual(self.rows("SELECT id FROM token_queue WHERE kind='token' ORDER BY id"), [(i,) for i in ids[5:]])
 
     def test_a_supply_read_is_queued_only_for_a_copy_older_than_the_block(self):
         self.refresh()
@@ -1084,7 +1092,7 @@ class MirrorTests(unittest.TestCase):
         staged = tokens.read_node(self.index, self.node)
         read = [(s.get('kind', 'contract'), s['id']) for s in staged if s['read'] in ('token', 'contract')]
         self.assertEqual(read[:2], [('token', 'tok_a'), ('contract', 'pool_ab')])
-        self.assertEqual(len(read), tokens.EXACT_READS)
+        self.assertEqual(len(read), tokens.EXACT_READS - 1)
         self.assertEqual({kind for kind, _ in read[2:]}, {'supply'})
         # The sweep keeps its own reads.
         lists = [c.split('?')[0] for c in self.node.calls if '%F4%8F%BF%BF' not in c and '/v2/contract/' not in c]
@@ -1094,7 +1102,7 @@ class MirrorTests(unittest.TestCase):
             tokens.queue(self.index.db, 'supply', 'tok_a', 6)
             tokens.update_token_mirror(self.index, staged)
         # Only the entries read leave the queue; one queued after the read stays.
-        self.assertEqual(self.rows("SELECT count(*) FROM token_queue WHERE kind='supply'"), [(30 - 10 + 1,)])
+        self.assertEqual(self.rows("SELECT count(*) FROM token_queue WHERE kind='supply'"), [(30 - 9 + 1,)])
         self.assertEqual(self.rows("SELECT kind FROM token_queue WHERE id='tok_a'"), [('supply',)])
 
     def test_the_sweep_goes_on_past_ids_written_with_any_characters(self):
@@ -1854,7 +1862,9 @@ class CoverageTests(TokenService):
     def test_coverage_carries_token_status_words_and_slots_only(self):
         body = self.get('/history/coverage')
         part = body['coverage']['tokens']
-        self.assertEqual(set(part), {'wire', 'mirror', 'search_mode'})
+        self.assertEqual(set(part), {'wire', 'mirror', 'search_mode', 'anchors'})
+        self.assertEqual(part['anchors'], {'status': 'ready', 'bound': 0, 'derived': 0, 'confirmed': 0, 'unprovable': 0,
+                                           'h1_differs': 0, 'disagreements': 0, 'diverged': 0, 'lost': 0})
         self.assertEqual(part['wire'], {'status': 'ready', 'through_slot': 8, 'tip_slot': 8, 'routes': 2})
         self.assertEqual(part['mirror']['status'], 'ready')
         self.assertEqual(part['search_mode'], 'trigram')
@@ -1910,7 +1920,8 @@ BUY = tx(200, 16, call('lp1', 'buy', {'amount': 5}))
 SWAP_B = tx(201, 16, call(LAUNCH_POOL, 'swap_b_to_a', {'amount': 50, 'min_output': 0}))
 SWAP_A = tx(202, 17, call(LAUNCH_POOL, 'swap_a_to_b', {'amount': 9, 'min_output': 0}))
 ADDED = tx(203, 17, call(LAUNCH_POOL, 'add_liquidity', {'amount_a': 1, 'amount_b': 1, 'min_amount_a': 1, 'min_amount_b': 1}))
-NO_DEPLOY = {'status': 'stopped', 'through_slot': None, 'waiting_signature': None, 'stopped_reason': 'no_deploy'}
+NO_DEPLOY = {'status': 'stopped', 'through_slot': None, 'waiting_signature': None, 'stopped_reason': 'no_deploy', 'start': None,
+             'waiting_for': None}
 
 
 class GraduationPoolTests(TokenService):
@@ -2441,6 +2452,161 @@ class LaunchDayRouteTests(unittest.TestCase):
             self.index.db.execute("UPDATE pool_event SET amount_in='1' WHERE position=59")
         with self.assertRaises(ValueError):
             tokens.route_answer(self.index, coverage(self.index), 'pool_trades', 'p1', {}, None)
+
+
+# ---- Launch pools proven from the node's reads --------------------------------------
+
+SUPPLY, COLLECTED = 10**18, 321_212_100_000_000
+BIG_SELL = 10**17          # its fee (30 bps) is far above FEE_EVIDENCE
+SMALL_BUY = 10_000         # its fee rounds to nothing
+
+
+class LaunchPoolTests(TokenService):
+    """A launch that finishes at block 9 and makes the pool lp_zl1_xrs_pool, whose trades follow.
+
+    The stand-in node answers the pool's true reserves, kept here by the archive's own rule (or
+    another rule, where a test says so), and its slot; the archive sees only the chain and reads.
+    """
+    launch_id = 'zl1'
+
+    def setUp(self):
+        super().setUp()
+        self.pool_id = 'lp_%s_xrs_pool' % self.launch_id
+        self.true = None
+        self.rule = tokens.swap_output
+        self.seed = 400
+
+    def tip(self):
+        return self.fixture.records[-1]['slot']
+
+    def finish_launch(self, start=(SUPPLY, COLLECTED), supply=SUPPLY, collected=COLLECTED, launch=None, kind='Launchpad',
+                      outcome=True, created=None):
+        """The launch's last call (at the next block) makes the pool with start as its reserves."""
+        launch = launch or self.launch_id
+        slot = self.tip() + 1
+        self.node.contracts[launch] = {
+            'contract_id': launch, 'type': kind, 'contract_type': kind, 'created_slot': 1, 'is_active': True, 'owner': wallet(40),
+            'state': {'Launchpad': {'creator': wallet(40), 'token_id': 'lp_' + launch, 'finalized': True, 'total_supply': supply,
+                                    'xrs_collected': collected, 'dex_pool_id': 'lp_%s_xrs_pool' % launch}}}
+        self.node.token('lp_' + launch, 'ZL', 'Launch', created=1, authority=launch)
+        pool = 'lp_%s_xrs_pool' % launch
+        self.node.pool(pool, 'lp_' + launch, 'xrs_native', *start)
+        self.node.contracts[pool].update(owner=tokens.LAUNCH_HOLDER, created_slot=slot if created is None else created)
+        if launch == self.launch_id:
+            self.true = list(start)
+        graduation = tx(self.next_seed(), 40, call(launch, 'buy', {'amount': 1}))
+        if outcome is not True:
+            self.outcomes[signature_of(graduation)] = outcome
+        self.grow([slot], {slot: [graduation]})
+        return graduation
+
+    def next_seed(self):
+        self.seed += 1
+        return self.seed
+
+    def node_state(self):
+        self.node.pools[self.pool_id].update(reserve_a=self.true[0], reserve_b=self.true[1])
+
+    def swap(self, side, amount, outcome=True, rule=None):
+        """One swap call; the node's reserves follow it by rule (the archive's own unless given)."""
+        method = 'swap_a_to_b' if side == 'a' else 'swap_b_to_a'
+        value = tx(self.next_seed(), 41, call(self.pool_id, method, {'amount': amount, 'min_output': 0}))
+        if outcome is True:
+            given, taken = (0, 1) if side == 'a' else (1, 0)
+            out = (rule or self.rule)(self.true[given], self.true[taken], amount, 30)
+            self.true[given] += amount
+            self.true[taken] -= out
+        elif outcome is not None:
+            self.outcomes[signature_of(value)] = outcome
+        return value
+
+    def block(self, *txs):
+        """One block holding txs, the node's state following them, and one refresh."""
+        slot = self.tip() + 1
+        if self.true is not None:
+            self.node_state()
+        self.grow([slot], {slot: list(txs)} if txs else None)
+        return slot
+
+    def quiet(self, blocks=8):
+        for _ in range(blocks):
+            self.block()
+
+    def answer(self, route='prices'):
+        return self.get('/history/pool/%s/%s' % (self.pool_id, route))
+
+    def anchor(self):
+        rows = self.query('SELECT status,reason,from_kind,from_slot,h_equal,fails FROM pool_anchor WHERE pool_id=?', (self.pool_id,))
+        return rows[0] if rows else None
+
+    def until(self, check, blocks=40):
+        for _ in range(blocks):
+            if check():
+                return True
+            self.block()
+        return check()
+
+    def served(self):
+        return [(r['slot'], r['kind'], r['reserve_a'], r['reserve_b']) for r in self.answer()['data']]
+
+
+class LaunchPoolProofTests(LaunchPoolTests):
+    def test_a_first_read_equal_to_the_launch_figures_serves_the_creation_alone_until_a_large_swap_checks_it(self):
+        graduation = self.finish_launch()
+        created = self.tip()
+        # Before the pool is proven nothing of it is drawn.
+        before = self.answer()
+        self.assertEqual(before['data'], [])
+        self.assertTrue(before['replay'] is None or before['replay']['stopped_reason'] in ('no_deploy', 'not_proven'))
+        self.assertTrue(self.until(lambda: self.anchor() and self.anchor()[0] == 'derived'))
+        body, trades = self.answer(), self.answer('trades')
+        self.assertEqual(body['data'][0]['kind'], 'pool_created')
+        self.assertEqual(len(body['data']), 1)
+        self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), (str(SUPPLY), str(COLLECTED)))
+        self.assertEqual(body['replay']['status'], 'waiting')
+        self.assertEqual(body['replay']['waiting_for'], 'check')
+        self.assertEqual(body['replay']['start']['from'], 'creation')
+        self.assertEqual(body['replay']['start']['from_slot'], created)
+        self.assertEqual(body['replay']['start']['launch_id'], self.launch_id)
+        row = trades['data'][0]
+        self.assertEqual((row['kind'], row['signature'], row['signer'], row['launch_contract'], row['slot']),
+                         ('pool_created', None, None, self.launch_id, created))
+        self.assertNotEqual(row['signature'], signature_of(graduation))
+        # A small swap checks nothing: its trade waits.
+        small = self.block(self.swap('b', SMALL_BUY))
+        self.quiet(8)
+        self.assertEqual(self.anchor()[0], 'derived')
+        self.assertEqual([r[1] for r in self.served()], ['pool_created'])
+        self.assertLess(self.answer()['complete_through_slot'], small)
+        # A swap whose fee is large enough, then a read that lands on the replay: confirmed.
+        big = self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.anchor()[0] == 'confirmed'))
+        body = self.answer()
+        self.assertEqual([r[:2] for r in self.served()], [(big, 'swap'), (small, 'swap'), (created, 'pool_created')])
+        self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), tuple(map(str, self.true)))
+        self.assertEqual(body['replay']['status'], 'running')
+        self.assertIsNone(body['replay']['waiting_for'])
+        self.assertEqual(body['replay']['start']['from'], 'creation')
+        self.assertGreater(body['replay']['start']['checked_through_slot'], big)
+        self.assertEqual(body['complete_through_slot'], self.tip())
+        self.assertEqual(self.anchor()[4], 1)
+        coverage = self.get('/history/coverage')['coverage']['tokens']['anchors']
+        self.assertEqual((coverage['bound'], coverage['confirmed'], coverage['h1_differs']), (1, 1, 0))
+
+    def test_launch_figures_one_unit_off_never_give_a_creation_row_and_the_history_starts_at_the_chosen_sell(self):
+        # The node's pool starts one raw unit of XRS away from the launch's own figures, and the
+        # first trade is a sell chosen so that both starts reach the same state after it.
+        self.finish_launch(start=(SUPPLY, COLLECTED), collected=COLLECTED + 1)
+        sell = self.block(self.swap('a', BIG_SELL))
+        self.assertEqual(tuple(self.true), (1_100_000_000_000_000_000, 292_090_661_089_389))
+        self.assertTrue(self.until(lambda: self.anchor() and self.anchor()[0] == 'confirmed'))
+        body = self.answer()
+        self.assertEqual([r[:2] for r in self.served()], [(sell, 'first_known')])
+        self.assertEqual(body['replay']['start']['from'], 'later')
+        self.assertEqual(body['replay']['start']['from_slot'], sell)
+        self.assertIsNone(body['data'][0]['signature'])
+        self.assertEqual(self.answer('trades')['data'], [])
+        self.assertFalse(self.query("SELECT 1 FROM pool_event WHERE pool_id=? AND kind='pool_created'", (self.pool_id,)))
 
 
 if __name__ == '__main__':
