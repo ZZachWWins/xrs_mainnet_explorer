@@ -111,7 +111,7 @@ export function validateDaily(body) {
 // browser. Every row has known keys only, each of a fixed type and bound; a wrong shape is
 // refused whole (the section is then left out), never trimmed into something that looks right.
 /** The level of `coverage.tokens.wire.routes` that serves the launch-day routes and fields. */
-export const STAGE4_ROUTES=2;
+export const LAUNCH_DAY_ROUTES_LEVEL=2;
 const U64=18446744073709551615n,U128=(1n<<128n)-1n,TOKEN_ID=/^[A-Za-z0-9_-]{1,128}$/,WIRE_CURSOR=/^[A-Za-z0-9_-]{1,1024}$/;
 const digitsWithin=max=>value=>typeof value==='string'&&/^(?:0|[1-9][0-9]{0,38})$/.test(value)&&BigInt(value)<=max;
 const u64=digitsWithin(U64),u128=digitsWithin(U128);
@@ -601,13 +601,13 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
    * served (tokenRoutesAvailable) and coverage saying `tokens.wire.routes` is 2. Every part of a page that
    * needs them asks this first; while it is false the page is drawn as before and nothing new is asked.
    */
-  async function stage4(){
-    return await tokenRoutesAvailable()===true&&!notDeployed&&tokenGate?.routes===STAGE4_ROUTES;
+  async function servesLaunchDayRoutes(){
+    return await tokenRoutesAvailable()===true&&!notDeployed&&tokenGate?.routes===LAUNCH_DAY_ROUTES_LEVEL;
   }
   // The same answer without a read, as tokenRoutesKnown() gives it.
-  function stage4Known(){
+  function launchDayRoutesKnown(){
     const known=tokenRoutesKnown();
-    return known===true?tokenGate.routes===STAGE4_ROUTES:known;
+    return known===true?tokenGate.routes===LAUNCH_DAY_ROUTES_LEVEL:known;
   }
   const cursorArgument=value=>value===null||value===undefined?'':typeof value==='string'&&value.length<=1024&&/^[A-Za-z0-9_-]+$/.test(value)?'?cursor='+value:null;
   const tokenAddress=value=>typeof value==='string'&&holdable.address(value);
@@ -632,10 +632,10 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   const listed=(kind,base,cursor,request={})=>{const query=cursorArgument(cursor);
     return tokenRead(kind,query===null?null:base+query,{...request,cursor:Boolean(query)},{persist:query===''});};
   // A route only an archive at launch-day level serves: null at once, without a read of its own, otherwise.
-  const stage4Read=(kind,path,request,options)=>stage4().then(ready=>ready?tokenRead(kind,path,request,options):null);
+  const launchDayRead=(kind,path,request,options)=>servesLaunchDayRoutes().then(ready=>ready?tokenRead(kind,path,request,options):null);
   return Object.freeze({network,
     readiness:async()=>{if(network!=='mainnet')return{ready:false,reason:'disabled'};try{const value=await readCoverage();return{ready:true,...value};}catch(error){return{ready:false,reason:error.code,error};}},
-    tokenRoutesAvailable,tokenRoutesKnown,stage4,stage4Known,archiveTip,learnArchiveTip,
+    tokenRoutesAvailable,tokenRoutesKnown,servesLaunchDayRoutes,launchDayRoutesKnown,archiveTip,learnArchiveTip,
     tokensByReceivers:(cursor=null)=>listed('tokens/receivers','/tokens/receivers',cursor),
     tokensNewest:(cursor=null)=>listed('tokens/newest','/tokens/newest',cursor),
     tokensByMaker:(address,cursor=null)=>tokenAddress(address)?listed('tokens/maker','/tokens/maker/'+address,cursor):Promise.resolve(null),
@@ -664,11 +664,11 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     poolPrices:(poolId,cursor=null)=>tokenIdArgument(poolId)?listed('pool/prices','/pool/'+poolId+'/prices',cursor,{id:poolId}):Promise.resolve(null),
     // A pool's trades, 25 a page, newest first: {data, next, coverage, replay, complete_through_slot, …} | {notReady} | null.
     poolTrades:(poolId,cursor=null)=>{const query=tokenIdArgument(poolId)?cursorArgument(cursor):null;
-      return query===null?Promise.resolve(null):stage4Read('pool/trades','/pool/'+poolId+'/trades'+query,{id:poolId,cursor:Boolean(query)},{persist:query===''});},
+      return query===null?Promise.resolve(null):launchDayRead('pool/trades','/pool/'+poolId+'/trades'+query,{id:poolId,cursor:Boolean(query)},{persist:query===''});},
     // Every token whose symbol is the text, oldest first, 25 a page: {data, next, coverage, total} | {notReady} | null.
     tokensBySymbol:(text,cursor=null)=>{const q=tokenSearchText(text,{loose:true}),query=cursorArgument(cursor);
       if(q===null||query===null)return Promise.resolve(null);
-      return stage4Read('tokens/symbol','/tokens/symbol?'+new URLSearchParams({q})+(query?'&'+query.slice(1):''),{cursor:Boolean(query)},{persist:query===''});},
+      return launchDayRead('tokens/symbol','/tokens/symbol?'+new URLSearchParams({q})+(query?'&'+query.slice(1):''),{cursor:Boolean(query)},{persist:query===''});},
     addressTokens:(address,cursor=null)=>tokenAddress(address)?listed('address/tokens','/address/'+address+'/tokens',cursor,{id:address}):Promise.resolve(null),
     page:async(kind,cursor=null,address=null)=>{
       if(!['blocks','transactions','address'].includes(kind)||cursor!==null&&(typeof cursor!=='string'||cursor.length>1024||!/^[A-Za-z0-9_-]+$/.test(cursor)))throw new HistoryError('INVALID_REQUEST','Invalid history page.');

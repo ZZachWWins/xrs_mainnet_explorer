@@ -851,7 +851,7 @@ const WORLD = {
   fake_xrs: {meta: {symbol: 'XRS', name: 'Not the coin', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []},
 };
 function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many', 800), touched('tok_none', 700), touched('tok_guard', 600), touched('xeris_usdc', 500, 950), touched('fake_xrs', 400)]],
-  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true, deps = {}, four = false, money = null, poolsPage = null} = {}) {
+  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true, deps = {}, launchDayOn = false, money = null, poolsPage = null} = {}) {
   const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], exact: [], pools: [], poolPages: [], inFlight: 0, most: 0};
   // Every node read counts toward the reads in flight at once.
   const nodeRead = async work => {
@@ -867,7 +867,7 @@ function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many
       return {data: pages[index], next: index + 1 < pages.length ? 'c' + (index + 1) : null, coverage, total: total ?? pages.flat().length, counted_through_slot: TIP};
     },
     tokenRoutesAvailable: async () => true,
-    stage4: async () => four,
+    servesLaunchDayRoutes: async () => launchDayOn,
     tokenMeta: async ids => {
       asked.archiveMeta.push(ids);
       if (archiveMeta === 'never') return new Promise(() => {});
@@ -1508,7 +1508,7 @@ const VALUE_PAGE = ['tok_snack', 'tok_dolr', 'tok_twin', 'tok_odd', 'tok_copy', 
 function valuesWorld(options = {}, ids = VALUE_PAGE) {
   const {world = {}, ...rest} = options;
   Object.assign(WORLD, VALUE_WORLD, world);
-  const ui = tokensWorld({pages: [ids.map((id, index) => touched(id, 1000 - index))], four: true, money: priced(), ...rest});
+  const ui = tokensWorld({pages: [ids.map((id, index) => touched(id, 1000 - index))], launchDayOn: true, money: priced(), ...rest});
   return {...ui, dispose: () => { ui.dispose(); for (const id of [...Object.keys(VALUE_WORLD), ...Object.keys(world)]) delete WORLD[id]; }};
 }
 // Until every value is in: the line under the table says so meanwhile.
@@ -1694,10 +1694,10 @@ test('no pool is read for a value on Testnet, without the archive, while countin
     assert.deepEqual(quiet(ui), [0, 0]);
   } finally { ui.dispose(); }
   // Before the archive serves its launch-day routes the section is as it was: wXRS and xUSDC only, no reads, no total.
-  ui = valuesWorld({four: false}, ['tok_snack', 'tok_dolr', 'xeris_usdc']);
+  ui = valuesWorld({launchDayOn: false}, ['tok_snack', 'tok_dolr', 'xeris_usdc']);
   try {
     const tree = await ui.ready(30);
-    // Stage 3's headings exactly: no bubble on Last moved until the archive serves the launch-day routes.
+    // The plain headings: no bubble on Last moved until the archive serves the launch-day routes.
     assert.deepEqual(find(tree, node => node.props?.['data-term']).map(node => node.props['data-term']), ['fiat-value']);
     assert.equal(fiatOf(valueCell(tree, 'xUSDC')).props['data-usd'], '2500000');
     assert.equal(clean(fiatOf(valueCell(tree, 'xUSDC'))), 'value', 'no "About" before the launch-day routes');

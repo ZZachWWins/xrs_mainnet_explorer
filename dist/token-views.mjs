@@ -522,15 +522,15 @@ export function createTokenViews(React, tools = {}) {
     return history ? open : false;
   }
   /**
-   * Whether the archive serves its launch-day routes and fields (the history client's stage4(): token routes, and
+   * Whether the archive serves its launch-day routes and fields (the history client's servesLaunchDayRoutes(): token routes, and
    * coverage saying so). It reads nothing the token routes' own gate has not read; false without the archive, for a
    * client that cannot say, and for an answer slower than ROUTES_MEMORY_WAIT_MS. Never rejects.
    */
-  const launchDay = () => !history || typeof history.stage4 !== 'function' ? Promise.resolve(false)
-    : within(Promise.resolve().then(() => history.stage4()).then(value => value === true, () => false), ROUTES_MEMORY_WAIT_MS, false).catch(() => false);
+  const launchDay = () => !history || typeof history.servesLaunchDayRoutes !== 'function' ? Promise.resolve(false)
+    : within(Promise.resolve().then(() => history.servesLaunchDayRoutes()).then(value => value === true, () => false), ROUTES_MEMORY_WAIT_MS, false).catch(() => false);
   /** The same for a page already drawn: what the client knows at once (null when it does not know yet), then its answer. */
   function useLaunchDay() {
-    const known = () => attempt(() => typeof history?.stage4Known === 'function' ? history.stage4Known() : null);
+    const known = () => attempt(() => typeof history?.launchDayRoutesKnown === 'function' ? history.launchDayRoutesKnown() : null);
     const [value, setValue] = React.useState(() => history ? (known() === true || known() === false ? known() : null) : false);
     React.useEffect(() => {
       if (!history) return undefined;
@@ -1070,8 +1070,8 @@ export function createTokenViews(React, tools = {}) {
     // The same one read; an archive at launch-day level (launchDay(), which reads nothing more) also gives each row's
     // launch, and the table then shows its outcome in place of the supply.
     const read = useArchive(async () => {
-      const [answer, fourth] = await Promise.all([history.tokensByMaker(maker, cursor), launchDay()]);
-      return plain(answer) && !answer.notReady ? {...answer, launchDay: fourth} : answer;
+      const [answer, launchDayOn] = await Promise.all([history.tokensByMaker(maker, cursor), launchDay()]);
+      return plain(answer) && !answer.notReady ? {...answer, launchDay: launchDayOn} : answer;
     }, 'maker:' + maker + ':' + (cursor ?? ''));
     useFocusAfter('market-maker-title', read.status !== 'loading', cursor ?? '');
     const answer = read.status === 'ready' ? rowsOf(read.value) : null;
@@ -1165,13 +1165,13 @@ export function createTokenViews(React, tools = {}) {
       if (found?.timeout) return {timeout: true};
       // An archive at launch-day level (launchDay() reads nothing more once the search has answered) orders exact
       // matches oldest first, counts every token sharing the symbol and names each launch's starter.
-      const fourth = archived ? await launchDay() : false;
+      const launchDayOn = archived ? await launchDay() : false;
       const first = Array.isArray(found?.rows) ? found.rows[0] : null;
       if (!mainnet && isTokenId(typed) && plain(first) && first.token_id === typed && !oddRow(first)) return {open: typed};
       const seen = new Set(listed.rows.map(item => item.entry.token_id));
       // A Xeris list entry is the node's exact read; the archive's row of the same token adds when it was made, its
       // receiving wallets and its starter, and is not listed again.
-      const facts = new Map(fourth ? found.rows.filter(row => plain(row) && seen.has(row.token_id)).map(row => [row.token_id, row]) : []);
+      const facts = new Map(launchDayOn ? found.rows.filter(row => plain(row) && seen.has(row.token_id)).map(row => [row.token_id, row]) : []);
       const rows = listed.rows.map(item => !item.row || !facts.has(item.row.token_id) ? item : {...item, row: {...item.row,
         ...Object.fromEntries(['created_time_ms', 'receivers_confirmed', 'launch_creator'].filter(key => Object.hasOwn(facts.get(item.row.token_id), key))
           .map(key => [key, facts.get(item.row.token_id)[key]]))}});
@@ -1201,8 +1201,8 @@ export function createTokenViews(React, tools = {}) {
       const ordered = [...rows.filter(onList), ...rows.filter(item => !onList(item))].slice(0, PAGE_SIZE);
       rows.length = 0; rows.push(...ordered);
       return {rows, searched: Boolean(found), more: found?.more === true, counted: archived ? countedThrough(archived, 'newest') : null,
-        fourth, sameSymbol: fourth && upTo1001(archived.same_symbol_count) ? archived.same_symbol_count : null,
-        oldest: mainnet ? fourth && archived.equal_order === 'oldest' : true, receivers: fourth && slotOf(archived.counted_through_slot) !== null};
+        launchDayOn, sameSymbol: launchDayOn && upTo1001(archived.same_symbol_count) ? archived.same_symbol_count : null,
+        oldest: mainnet ? launchDayOn && archived.equal_order === 'oldest' : true, receivers: launchDayOn && slotOf(archived.counted_through_slot) !== null};
     }, 'search:' + network + ':' + q);
     React.useEffect(() => {
       if (state.status === 'ready' && state.value?.open && typeof navigate === 'function') attempt(() => navigate(tokenPath(state.value.open), {replace: true}));
@@ -1226,23 +1226,23 @@ export function createTokenViews(React, tools = {}) {
       : mainnet && text !== null ? none('Name search is not available right now', h('p', null, 'You can still open a token by its full ID.'))
         : none('No token found with this name', h('p', null, 'You can still open a token by its full ID.'));
     else {
-      const {rows, fourth, sameSymbol, more} = state.value, folded = fold(text ?? '');
+      const {rows, launchDayOn, sameSymbol, more} = state.value, folded = fold(text ?? '');
       const sharing = rows.filter(item => fold(item.row?.symbol ?? item.entry?.symbol ?? '') === folded);
       const onList = sharing.find(item => isListed(item.row?.token_id ?? item.entry?.token_id));
       // The archive's own count of every token sharing the symbol (with a listed token it has not mirrored yet); without
       // it, the rows shown, and only when the answer was not cut.
-      const shared = !fourth ? sharing.length : sameSymbol !== null ? Math.max(sameSymbol, sharing.length) : more ? 0 : sharing.length;
+      const shared = !launchDayOn ? sharing.length : sameSymbol !== null ? Math.max(sameSymbol, sharing.length) : more ? 0 : sharing.length;
       body = h(React.Fragment ?? 'div', null,
         shared > 1 ? h('div', {className: 'market-notes'},
-          note(fourth ? symbolCount(shared) : term('token-id', `Tokens with this symbol: ${count(sharing.length)}`), 'count'),
+          note(launchDayOn ? symbolCount(shared) : term('token-id', `Tokens with this symbol: ${count(sharing.length)}`), 'count'),
           note('Only the ID tells them apart: get it from the project itself, then compare.', 'apart'),
           onList ? note(translated('The one on the Xeris list is {id}.', {id: listedLink(onList.entry?.token_id ?? onList.row.token_id)}), 'listed') : null) : null,
         // How equal matches are ordered, said only where they are ordered oldest first (Testnet's filter always is).
         state.value.oldest && rows.length > 1 ? quiet(term('search-order', 'Xeris list first, then exact matches, oldest first.'), {className: 'market-order-line'}) : null,
-        h(TokenTable, {rows, caption: 'Tokens found', ...(fourth ? {variant: 'search', receivers: state.value.receivers} : {})}),
+        h(TokenTable, {rows, caption: 'Tokens found', ...(launchDayOn ? {variant: 'search', receivers: state.value.receivers} : {})}),
         more ? quiet('More than 25 match. Add more letters.') : null,
         // Every token sharing the symbol, oldest first, past the 25 a search shows.
-        fourth && sameSymbol !== null && sameSymbol > 1 ? h('p', {className: 'market-more'}, link('/tokens?symbol=' + enc(text), 'All tokens with this symbol')) : null);
+        launchDayOn && sameSymbol !== null && sameSymbol > 1 ? h('p', {className: 'market-more'}, link('/tokens?symbol=' + enc(text), 'All tokens with this symbol')) : null);
     }
     return h('section', {className: 'market-section market-search', 'aria-labelledby': 'market-search-title'}, heading, body);
   }
@@ -1334,7 +1334,7 @@ export function createTokenViews(React, tools = {}) {
     const ready = state.status === 'ready' ? state.value : null;
     const WatchButton = useWatchButton(Boolean(ready?.token));
     // Whether the archive serves its launch-day lists: the shared-symbol line then leads to every token with the symbol.
-    const fourth = useLaunchDay();
+    const launchDayOn = useLaunchDay();
     const archived = record.status === 'ready' && plain(record.value?.data) && plain(record.value.data.token) ? record.value : null;
     const data = archived && ready?.token ? archived.data : null;
     // Pools of the token the archive lists whose live reserves the node's reads did not give: at most LIVE_POOL_READS
@@ -1417,7 +1417,7 @@ export function createTokenViews(React, tools = {}) {
       // Only when the name or the symbol uses the words; words in the maker's description are said beside it.
       who.markWords ? note('This token\'s name uses the words of a Xeris mark. It is not on the Xeris list.', 'marks') : null,
       !who.hidden && (WEB_ADDRESS.test(clean(token.name, 200)) || WEB_ADDRESS.test(clean(token.symbol, 200))) ? note('This token\'s name contains a web address.', 'web') : null,
-      ...sharedSymbolNotes({data: counts, who, id, token, countedTo, symbolList: fourth === true}),
+      ...sharedSymbolNotes({data: counts, who, id, token, countedTo, symbolList: launchDayOn === true}),
     ].filter(Boolean);
     const chartPool = priced.pool ? live.get(priced.pool.id) ?? priced.pool : null;
     // Watch / Watching beside the token's ID, as on a wallet's page. It is handed what this page read, with the real
@@ -1431,8 +1431,8 @@ export function createTokenViews(React, tools = {}) {
     const charted = Boolean(PoolChart && data && current && chartPool);
     // With the archive's launch-day fields: the Activity card, and the pool's last 24 hours beside the price, under the
     // chart's own conditions (the same pool, the same read).
-    const activity = fourth === true && data ? activityCard({archived, token, decimals, units, launch: ready.launch, current}) : null;
-    const day = fourth === true && charted && PoolDay && [chartDecimals.a, chartDecimals.b].every(goodDecimals)
+    const activity = launchDayOn === true && data ? activityCard({archived, token, decimals, units, launch: ready.launch, current}) : null;
+    const day = launchDayOn === true && charted && PoolDay && [chartDecimals.a, chartDecimals.b].every(goodDecimals)
       ? {poolId: chartPool.id, live: chartPool, base: chartPool.token_a === id ? 'a' : 'b'} : null;
     const launchCard = ready.launch ? launchSection({launch: ready.launch, who, decimals, units}) : null;
     // The summary, the Launch card and the Activity card stand on the left, the Details card beside them: the class says
@@ -1471,7 +1471,7 @@ export function createTokenViews(React, tools = {}) {
         h(PoolTable, {pools: shownPools, meta: new Map([...meta, [id, token]]), caption: complete ? 'Pools' : 'Pools found for this token', from: 'tokens', supplyOf: {id, raw: token.current_supply}}),
         inPools !== null ? quiet(term('in-pools', `In pools: ${percentText(inPools)} of the total supply.`)) : null) : null,
       h(Holders, {id, after: holdersAfter, read: holdersRead, token, decimals, units, supply, launch: ready.launch, reserves, pooledAll: inPools !== null ? pooled : null}),
-      history ? h(Movements, {id, cursor: query.moves, read: moves, token, decimals, units, fourth: fourth === true, pool: priced.pool?.id ?? null}) : null);
+      history ? h(Movements, {id, cursor: query.moves, read: moves, token, decimals, units, launchDayOn: launchDayOn === true, pool: priced.pool?.id ?? null}) : null);
   }
   /** The token page's Watch button component once its module has landed (`wanted`: the token was read); null until then and if it fails. */
   function useWatchButton(wanted) {
@@ -1567,7 +1567,7 @@ export function createTokenViews(React, tools = {}) {
    * `read` is the page's useArchive() of tokenMoves(id, cursor). A later page the archive refuses (a cut cursor, or one
    * from before a reorganisation) keeps the heading, says so, and links the first page.
    */
-  function Movements({id, cursor, read, token, decimals, units, fourth = false, pool = null}) {
+  function Movements({id, cursor, read, token, decimals, units, launchDayOn = false, pool = null}) {
     useFocusAfter('market-moves-title', read.status === 'ready', cursor ?? '');
     if (read.status === 'waiting') {
       const progress = countedLine(read.value.notReady);
@@ -1587,7 +1587,7 @@ export function createTokenViews(React, tools = {}) {
     return h('section', {className: 'market-section market-moves', 'aria-labelledby': 'market-moves-title'},
       heading,
       // Trades are not moves: with the archive's launch-day routes the pool that prices the token lists its own.
-      h('p', {className: 'market-section-lede'}, !fourth
+      h('p', {className: 'market-section-lede'}, !launchDayOn
         ? translated('Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.', {token: chain(units)})
         : pool ? translated('Issues, sends and burns of {token}. Its trades are listed on the page of the pool {pool}.', {token: chain(units), pool: contractLink(pool)})
           : translated('Issues, sends and burns of {token}. Trades in pools and launches are not listed here.', {token: chain(units)})),

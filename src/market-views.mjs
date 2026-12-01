@@ -472,7 +472,7 @@ export function createMarketViews(React, tools = {}) {
     const swap = ready?.swap ?? null;
     const history = usePriceHistory(Boolean(swap) && id === PRICE_POOL && network === 'mainnet');
     // Whether the archive serves its launch-day routes: a pool's page then lists its trades.
-    const fourth = useStage4(Boolean(swap));
+    const launchDayOn = useLaunchDayRoutes(Boolean(swap));
     const tradesCursor = attempt(() => new URLSearchParams(useLocation()?.search ?? '').get('trades'));
     const cursor = typeof tradesCursor === 'string' && TRADES_CURSOR.test(tradesCursor) ? tradesCursor : null;
     // A pool came from the Pools list unless the reader came from Contracts.
@@ -519,32 +519,32 @@ export function createMarketViews(React, tools = {}) {
       // The XRS / xUSDC pool keeps its recorded history. With the archive's launch-day routes its trades take the place of
       // the table of changes, which comes back only when the trades cannot be read. While the archive is still asked
       // whether it lists them (`pending`), a loading line holds their place, so the table is never drawn and then taken away.
-      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money, trades: fourth !== false && network === 'mainnet' && tools.history
-        ? {poolId: id, cursor, live, decimals, sides, pending: fourth !== true} : null}) : null,
+      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money, trades: launchDayOn !== false && network === 'mainnet' && tools.history
+        ? {poolId: id, cursor, live, decimals, sides, pending: launchDayOn !== true} : null}) : null,
       // Any other pool's prices are rebuilt by the archive, where it answers. Its events (up to 500 a read) are in the
       // chart's own table view; with the launch-day routes the chart, one line on how far they reach, the last 24 hours
       // and the trades form one block. While the archive is still being asked, nothing is drawn.
-      swap && id !== PRICE_POOL && fourth === false ? h(PoolChart, {key: 'chart:' + id, poolId: id, base: 'a', createdSlot: created, live, decimals,
+      swap && id !== PRICE_POOL && launchDayOn === false ? h(PoolChart, {key: 'chart:' + id, poolId: id, base: 'a', createdSlot: created, live, decimals,
         names: {base: sides.a, quote: sides.b}}) : null,
-      swap && id !== PRICE_POOL && fourth === true ? h(PoolBlock, {key: 'block:' + id, poolId: id, createdSlot: created, live, decimals, sides, swap, tokens, cursor}) : null,
+      swap && id !== PRICE_POOL && launchDayOn === true ? h(PoolBlock, {key: 'block:' + id, poolId: id, createdSlot: created, live, decimals, sides, swap, tokens, cursor}) : null,
       rawState(contract));
   }
 
   /**
-   * Whether the archive serves its launch-day routes and fields (the history client's stage4()): null while it is
+   * Whether the archive serves its launch-day routes and fields (the history client's servesLaunchDayRoutes()): null while it is
    * asked, then true or false. False on Testnet, without the archive, and for a client that cannot say.
    */
-  function useStage4(enabled = true) {
-    const client = network === 'mainnet' && tools.history && typeof tools.history.stage4 === 'function' ? tools.history : null;
+  function useLaunchDayRoutes(enabled = true) {
+    const client = network === 'mainnet' && tools.history && typeof tools.history.servesLaunchDayRoutes === 'function' ? tools.history : null;
     const [value, setValue] = React.useState(() => {
       if (!client) return false;
-      const known = attempt(() => typeof client.stage4Known === 'function' ? client.stage4Known() : null);
+      const known = attempt(() => typeof client.launchDayRoutesKnown === 'function' ? client.launchDayRoutesKnown() : null);
       return known === true || known === false ? known : null;
     });
     React.useEffect(() => {
       if (!client || !enabled) return undefined;
       let alive = true;
-      Promise.resolve().then(() => client.stage4()).then(open => open === true, () => false).then(open => { if (alive) setValue(open); });
+      Promise.resolve().then(() => client.servesLaunchDayRoutes()).then(open => open === true, () => false).then(open => { if (alive) setValue(open); });
       return () => { alive = false; };
     }, [enabled]);
     return client ? value : false;
@@ -780,18 +780,18 @@ export function createMarketViews(React, tools = {}) {
    * at all until the archive says it serves its launch-day routes.
    */
   function useDay(poolId, {live, base}, enabled) {
-    const fourth = useStage4(enabled);
+    const launchDayOn = useLaunchDayRoutes(enabled);
     const key = [poolId, base, live?.reserve_a, live?.reserve_b, live?.stale === true].join('|');
     const [state, setState] = React.useState({key: null, value: null});
     React.useEffect(() => {
-      if (!enabled || fourth !== true) return undefined;
+      if (!enabled || launchDayOn !== true) return undefined;
       let alive = true;
       Promise.resolve().then(() => loadHistoryTools()).then(made => typeof made.store.day === 'function'
         ? made.store.day(poolId, {live: live ? {reserve_a: live.reserve_a, reserve_b: live.reserve_b, ...(live.stale === true ? {stale: true} : {})} : null, base}) : null)
         .then(value => { if (alive) setState({key, value: value ?? null}); }, () => { if (alive) setState({key, value: null}); });
       return () => { alive = false; };
-    }, [key, enabled, fourth]);
-    return enabled && fourth === true && state.key === key ? state.value : null;
+    }, [key, enabled, launchDayOn]);
+    return enabled && launchDayOn === true && state.key === key ? state.value : null;
   }
   /**
    * The count of the last 24 hours in words: {text, title}, or null when it cannot be said. The archive counts at most

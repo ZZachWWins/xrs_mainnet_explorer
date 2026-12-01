@@ -1160,21 +1160,21 @@ test('First from page 2 of All tokens moves focus to All tokens only, never to t
 // answer given (or null). tokenRoutesAvailable() says whether the archive serves token routes.
 
 const TIP = 213000;
-function fakeHistory({open = true, answers = {}, coverage = 'fresh', fourth} = {}) {
+function fakeHistory({open = true, answers = {}, coverage = 'fresh', launchDayOn} = {}) {
   const calls = [];
-  // `fourth` (true or false) gives the client's stage4(): whether the archive serves its launch-day routes and fields.
+  // `launchDayOn` (true or false) gives the client's servesLaunchDayRoutes(): whether the archive serves its launch-day routes and fields.
   // Left out, the client is one from before them, with no such method.
   // readiness(): the archive's coverage read, as the client's: 'fresh' (the archive answered), 'kept' (a stored copy) or
   // 'failed' (it could not be read).
-  const made = {calls, asked: () => calls.filter(call => !['routes', 'readiness', 'stage4'].includes(call[0])),
+  const made = {calls, asked: () => calls.filter(call => !['routes', 'readiness', 'servesLaunchDayRoutes'].includes(call[0])),
     async tokenRoutesAvailable() { calls.push(['routes']); return open; },
     async readiness() {
       calls.push(['readiness']);
       return coverage === 'failed' ? {ready: false, reason: 'UNAVAILABLE'} : {ready: true, coverage: {tip: {slot: TIP}, ...(coverage === 'kept' ? {stale: true} : {})}};
     }};
-  if (fourth === true || fourth === false) {
-    made.stage4 = async () => { calls.push(['stage4']); return open && fourth; };
-    made.stage4Known = () => null;
+  if (launchDayOn === true || launchDayOn === false) {
+    made.servesLaunchDayRoutes = async () => { calls.push(['servesLaunchDayRoutes']); return open && launchDayOn; };
+    made.launchDayRoutesKnown = () => null;
   }
   for (const name of ['tokensByReceivers', 'tokensNewest', 'tokensByMaker', 'tokenSearch', 'tokenMeta', 'tokenRecord', 'tokenMoves', 'poolPrices', 'addressTokens', 'tokensBySymbol'])
     made[name] = async (...args) => { calls.push([name, ...args]); const answer = answers[name]; return typeof answer === 'function' ? answer(...args) : answer ?? null; };
@@ -2566,7 +2566,7 @@ test('on a tablet the table with receiving wallets gives its supply column the r
 });
 
 // ---- Launch outcomes, tokens sharing a symbol, the Xeris list's lede, the watchlist's price ----------
-// Each archive-backed part asks the history client's stage4() (`fourth` here) and, while it says no, is drawn as
+// Each archive-backed part asks the history client's servesLaunchDayRoutes() (`launchDayOn` here) and, while it says no, is drawn as
 // before and asks nothing new.
 
 const LAUNCHED = (index, launch, extra = {}) => archiveRow({...bulkRow(index), mint_authority: 'launch_' + index}, {launch, ...extra});
@@ -2582,7 +2582,7 @@ const section = (tree, name) => all(tree, cls(name))[0];
 
 test('a maker\'s tokens at launch day: six columns, each launch\'s outcome word for word, and still one archive read', async () => {
   forgetTrails();
-  const history = fakeHistory({fourth: true, answers: {tokensByMaker: makerAnswer()}});
+  const history = fakeHistory({launchDayOn: true, answers: {tokensByMaker: makerAnswer()}});
   const {tree, api, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
   assert.deepEqual(history.asked(), [['tokensByMaker', CREATOR, null]], 'the outcomes come in the same one read');
   assert.equal(api.calls.length, 0, 'no node read');
@@ -2605,14 +2605,14 @@ test('a maker\'s tokens at launch day: six columns, each launch\'s outcome word 
 
 test('a maker\'s tokens are today\'s table, with Total supply, before launch day or when an answer\'s rows carry no outcome', async () => {
   const today = ['Token', 'Xeris list', 'ID', 'Total supply', 'Created', 'Lifetime receiving wallets'];
-  for (const [fourth, answer] of [[false, makerAnswer()], [undefined, makerAnswer()],
+  for (const [launchDayOn, answer] of [[false, makerAnswer()], [undefined, makerAnswer()],
     [true, makerAnswer({data: MADE_ROWS.map(({launch, ...row}) => row)})]]) {
     forgetTrails();
-    const history = fakeHistory({fourth, answers: {tokensByMaker: answer}});
+    const history = fakeHistory({launchDayOn, answers: {tokensByMaker: answer}});
     const {tree, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
     assert.deepEqual(history.asked(), [['tokensByMaker', CREATOR, null]]);
     const table = tokenTables(tree)[0];
-    assert.deepEqual(all(table, node => node.type === 'th').map(words), today, String(fourth));
+    assert.deepEqual(all(table, node => node.type === 'th').map(words), today, String(launchDayOn));
     assert.ok(!cls('is-maker')(table));
     assert.doesNotMatch(words(table), /Finished|Still open/);
     unmount();
@@ -2622,7 +2622,7 @@ test('a maker\'s tokens are today\'s table, with Total supply, before launch day
 test('a maker\'s tokens leave the receiving wallets out while the archive has not counted moves', async () => {
   forgetTrails();
   const {counted_through_slot, ...answer} = makerAnswer();
-  const history = fakeHistory({fourth: true, answers: {tokensByMaker: answer}});
+  const history = fakeHistory({launchDayOn: true, answers: {tokensByMaker: answer}});
   const {tree, unmount} = await settle('tokens', {history, search: '?maker=' + CREATOR});
   const table = tokenTables(tree)[0];
   assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Created', 'Launch']);
@@ -2634,11 +2634,11 @@ test('"Tokens made by this wallet: N" leads to that wallet\'s list, which holds 
   forgetTrails();
   const rows = MADE_ROWS.slice(0, 3);
   const record = envelope({data: {token: archiveRow(GOOD), maker_count: rows.length}});
-  const page = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD]}), history: fakeHistory({fourth: true, answers: {tokenRecord: record}})});
+  const page = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD]}), history: fakeHistory({launchDayOn: true, answers: {tokenRecord: record}})});
   const line = links(page.tree).find(item => item.text.startsWith('Tokens made by this wallet'));
   page.unmount();
   assert.deepEqual(line, {to: '/tokens?maker=' + OTHER, text: 'Tokens made by this wallet: 3'});
-  const history = fakeHistory({fourth: true, answers: {tokensByMaker: makerAnswer({data: rows, next: null})}});
+  const history = fakeHistory({launchDayOn: true, answers: {tokensByMaker: makerAnswer({data: rows, next: null})}});
   const list = await settle('tokens', {history, search: line.to.slice('/tokens'.length)});
   assert.deepEqual(history.asked(), [['tokensByMaker', OTHER, null]]);
   assert.equal(all(tokenTables(list.tree)[0], node => node.type === 'tr').length - 1, 3);
@@ -2662,7 +2662,7 @@ const lines = node => kids(node).map(child => cls('market-notes')(child) ? 'note
 
 test('a search at launch day: at most three lines above, the order right above the table, "All tokens with this symbol" below it', async () => {
   forgetTrails();
-  const history = fakeHistory({fourth: true, answers: {tokenSearch: pepeSearch()}});
+  const history = fakeHistory({launchDayOn: true, answers: {tokenSearch: pepeSearch()}});
   const {tree, api, unmount} = await settle('tokens', {history, search: '?q=PEPE'});
   assert.deepEqual(history.asked(), [['tokenSearch', 'PEPE']], 'the same one archive read');
   assert.deepEqual(api.calls, [['token', 'PEPE']], 'only the exact read an ID-shaped text gets, as before');
@@ -2695,7 +2695,7 @@ test('a search at launch day: at most three lines above, the order right above t
 test('a search counts the tokens sharing the symbol by the archive\'s count, else by its rows only when the answer was not cut', async () => {
   const shown = async (answer, q = 'PEPE') => {
     forgetTrails();
-    const made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokenSearch: answer}}), search: '?q=' + q});
+    const made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokenSearch: answer}}), search: '?q=' + q});
     const results = section(made.tree, 'market-search');
     const out = {notes: all(results, cls('market-note')).map(words), all: links(results).filter(item => item.text === 'All tokens with this symbol').map(item => item.to),
       order: all(results, cls('market-order-line')).length};
@@ -2723,7 +2723,7 @@ test('a listed token found by a search takes its date, starter and receiving wal
   const usdc = archiveRow(NETWORK[0], {receivers_confirmed: 90, launch_creator: null, created_time_ms: null});
   const copy = archiveRow({token_id: 'copy_1', name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 9},
     {receivers_confirmed: 2, launch_creator: null});
-  const history = fakeHistory({fourth: true, answers: {tokenSearch: envelope({data: [copy, usdc], more: false, same_symbol_count: 2, equal_order: 'oldest',
+  const history = fakeHistory({launchDayOn: true, answers: {tokenSearch: envelope({data: [copy, usdc], more: false, same_symbol_count: 2, equal_order: 'oldest',
     counted_through_slot: 212990})}});
   const {tree, unmount} = await settle('tokens', {history, search: '?q=xUSDC'});
   const rows = all(tokenTables(tree)[0], node => node.type === 'tr').slice(1);
@@ -2735,9 +2735,9 @@ test('a listed token found by a search takes its date, starter and receiving wal
 });
 
 test('before launch day a search is today\'s, word for word: Total supply, no order line, no link to every token with the symbol', async () => {
-  for (const fourth of [false, undefined]) {
+  for (const launchDayOn of [false, undefined]) {
     forgetTrails();
-    const history = fakeHistory({fourth, answers: {tokenSearch: pepeSearch()}});
+    const history = fakeHistory({launchDayOn, answers: {tokenSearch: pepeSearch()}});
     const {tree, unmount} = await settle('tokens', {history, search: '?q=PEPE'});
     assert.deepEqual(history.asked(), [['tokenSearch', 'PEPE']]);
     const results = section(tree, 'market-search');
@@ -2764,7 +2764,7 @@ const SYMBOL_PAGE = (extra = {}) => envelope({data: PEPE_ROWS, next: 'S2', total
 
 test('every token with a symbol, oldest first: its heading, lede, count, table and pager, from one archive read and no node read', async () => {
   forgetTrails();
-  const history = fakeHistory({fourth: true, answers: {tokensBySymbol: (text, cursor) => cursor === null ? SYMBOL_PAGE()
+  const history = fakeHistory({launchDayOn: true, answers: {tokensBySymbol: (text, cursor) => cursor === null ? SYMBOL_PAGE()
     : SYMBOL_PAGE({data: [PEPE(4)], next: null, snapshot_tip: {slot: TIP - 1, hash: 'b'.repeat(64)}})}});
   let made = await settle('tokens', {history, search: '?symbol=PEPE'});
   assert.deepEqual(history.asked(), [['tokensBySymbol', 'PEPE', null]]);
@@ -2793,29 +2793,29 @@ test('every token with a symbol, oldest first: its heading, lede, count, table a
 
 test('every token with a symbol says "more than 1,000" past the archive\'s cap', async () => {
   forgetTrails();
-  const {tree, unmount} = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensBySymbol: SYMBOL_PAGE({total: 1001})}}), search: '?symbol=PEPE'});
+  const {tree, unmount} = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: SYMBOL_PAGE({total: 1001})}}), search: '?symbol=PEPE'});
   assert.equal(words(all(tree, cls('market-hints'))[0]), 'Tokens with this symbol: more than 1,000');
   unmount();
 });
 
 test('every token with a symbol: before launch day, or with no answer, name search is not available; a refused later page keeps the way back', async () => {
-  for (const options of [{fourth: false}, {}, {fourth: true, answers: {tokensBySymbol: null}}, {fourth: true, answers: {tokensBySymbol: {notReady: {through: 1, tip: 2}}}},
-    {open: false, fourth: true}]) {
+  for (const options of [{launchDayOn: false}, {}, {launchDayOn: true, answers: {tokensBySymbol: null}}, {launchDayOn: true, answers: {tokensBySymbol: {notReady: {through: 1, tip: 2}}}},
+    {open: false, launchDayOn: true}]) {
     forgetTrails();
     const history = fakeHistory({answers: {tokensBySymbol: SYMBOL_PAGE()}, ...options});
     const {tree, unmount} = await settle('tokens', {history, search: '?symbol=PEPE'});
     const list = section(tree, 'market-symbol');
     assert.equal(words(all(list, node => node.type === 'h2')[0]), 'Name search is not available right now', JSON.stringify(options));
     assert.match(words(list), /You can still open a token by its full ID\.$/);
-    if (options.fourth !== true) assert.deepEqual(history.asked(), [], 'nothing new is asked');
+    if (options.launchDayOn !== true) assert.deepEqual(history.asked(), [], 'nothing new is asked');
     unmount();
   }
   forgetTrails();
-  let made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensBySymbol: null}}), search: '?symbol=PEPE&cursor=GONE'});
+  let made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: null}}), search: '?symbol=PEPE&cursor=GONE'});
   assert.match(words(section(made.tree, 'market-symbol')), /Tokens with the symbol PEPE.*This page of the list could not be read\./);
   assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]), [{to: '/tokens?symbol=PEPE', text: 'First'}]);
   made.unmount();
-  made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensBySymbol: SYMBOL_PAGE({data: [], next: null, total: 0})}}), search: '?symbol=PEPE'});
+  made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: SYMBOL_PAGE({data: [], next: null, total: 0})}}), search: '?symbol=PEPE'});
   assert.match(words(section(made.tree, 'market-symbol')),
     /No token found with this nameTokens counted up to block 212,950\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
   made.unmount();
@@ -2826,7 +2826,7 @@ test('a symbol the search cannot take opens All tokens; Testnet shows the search
   assert.equal(tokensQuery('?symbol=%20%20').symbol, null);
   assert.equal(tokensQuery('?symbol=a%3Cb').symbol, null);
   forgetTrails();
-  let made = await settle('tokens', {history: fakeHistory({fourth: true, answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}}), search: '?symbol=a%3Cb'});
+  let made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}}), search: '?symbol=a%3Cb'});
   assert.ok(all(made.tree, node => node.type === 'h2').map(words).includes('All tokens'));
   made.unmount();
   const api = fakeApi({network: 'testnet'});
@@ -2837,10 +2837,10 @@ test('a symbol the search cannot take opens All tokens; Testnet shows the search
 });
 
 test('the shared-symbol line on a token\'s page leads to every token with the symbol at launch day, else to the search', async () => {
-  for (const [fourth, to] of [[true, '/tokens?symbol=MVMNT'], [false, '/tokens?q=MVMNT'], [undefined, '/tokens?q=MVMNT']]) {
-    const history = fakeHistory({fourth, answers: {tokenRecord: mvmntRecord()}});
+  for (const [launchDayOn, to] of [[true, '/tokens?symbol=MVMNT'], [false, '/tokens?q=MVMNT'], [undefined, '/tokens?q=MVMNT']]) {
+    const history = fakeHistory({launchDayOn, answers: {tokenRecord: mvmntRecord()}});
     const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: () => null});
-    assert.deepEqual(links(tree).filter(item => item.text === 'Other tokens with this symbol: 2').map(item => item.to), [to], String(fourth));
+    assert.deepEqual(links(tree).filter(item => item.text === 'Other tokens with this symbol: 2').map(item => item.to), [to], String(launchDayOn));
     assert.deepEqual([...new Set(history.asked().map(call => call[0]))].sort(), ['tokenMoves', 'tokenRecord'], 'nothing new is asked');
     unmount();
   }
@@ -2848,13 +2848,13 @@ test('the shared-symbol line on a token\'s page leads to every token with the sy
 
 test('the shared-symbol line leads to every token with a symbol the search cannot take, by its folded form', async () => {
   // A dot, a space or an emoji in a symbol is refused by the search text; the archive matches on the folded symbol.
-  for (const [symbol, fourth, to] of [['PEPE.AI', true, '/tokens?symbol=pepeai'], ['X.COM', true, '/tokens?symbol=xcom'], ['PEPE 2.0', true, '/tokens?symbol=pepe2o'],
+  for (const [symbol, launchDayOn, to] of [['PEPE.AI', true, '/tokens?symbol=pepeai'], ['X.COM', true, '/tokens?symbol=xcom'], ['PEPE 2.0', true, '/tokens?symbol=pepe2o'],
     ['DOGE🚀', true, '/tokens?symbol=doge'], ['MVMNT', true, '/tokens?symbol=MVMNT'], ['PEPE.AI', false, '/tokens?q=PEPE.AI']]) {
     const token = {...MVMNT, symbol};
-    const history = fakeHistory({fourth, answers: {tokenRecord: mvmntRecord({token: archiveRow(token), same_symbol_count: 40})}});
+    const history = fakeHistory({launchDayOn, answers: {tokenRecord: mvmntRecord({token: archiveRow(token), same_symbol_count: 40})}});
     const api = fakeApi({extra: [token], launches: {mvmnt_764612: MVMNT_LAUNCH}, states: {lp_mvmnt_764612_xrs_pool: MVMNT_POOL}});
     const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api, history, PoolChart: () => null});
-    assert.deepEqual(links(tree).filter(item => item.text === 'Other tokens with this symbol: 40').map(item => item.to), [to], symbol + ' ' + fourth);
+    assert.deepEqual(links(tree).filter(item => item.text === 'Other tokens with this symbol: 40').map(item => item.to), [to], symbol + ' ' + launchDayOn);
     unmount();
   }
 });
@@ -2921,7 +2921,7 @@ const cardOrder = tree => all(all(tree, cls('market-cards'))[0], node => node.ty
   .map(node => node.props.className.split(' ').find(name => ['market-summary', 'market-details', 'market-launch', 'market-activity'].includes(name)));
 
 test('with the archive\'s launch-day fields a token gets an Activity card: the caveat first, then its lifetime counts and when it last moved', async () => {
-  const history = fakeHistory({fourth: true, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}});
+  const history = fakeHistory({launchDayOn: true, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}});
   const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history});
   const card = all(tree, cls('market-activity'))[0];
   assert.ok(card, 'the Activity card is drawn');
@@ -2953,7 +2953,7 @@ test('"Lifetime burned" is shown only when issues less burns are the supply exac
     [{mint_sum_raw: '1201', burn_sum_raw: '200'}, null],
     [{mint_sum_raw: '1000', burn_sum_raw: '0'}, 'Lifetime burned0 GOOD']]) {
     const record = envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(GOOD), activity: {sends_confirmed: 1, receivers_confirmed: 1, ...activity}}});
-    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}), history: fakeHistory({fourth: true, answers: {tokenRecord: record}})});
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}), history: fakeHistory({launchDayOn: true, answers: {tokenRecord: record}})});
     const fact = all(all(tree, cls('market-activity'))[0], cls('market-fact')).map(words).find(item => item.startsWith('Lifetime burned'));
     assert.equal(fact, shown ?? undefined, JSON.stringify(activity));
     // One card on the left besides the summary.
@@ -2964,11 +2964,11 @@ test('"Lifetime burned" is shown only when issues less burns are the supply exac
 
 test('a record with no moves counted gives zeros; a kept copy keeps its counts and block but says nothing set against the supply now', async () => {
   let made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}),
-    history: fakeHistory({fourth: true, answers: {tokenRecord: envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(GOOD), activity: null}})}})});
+    history: fakeHistory({launchDayOn: true, answers: {tokenRecord: envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(GOOD), activity: null}})}})});
   assert.deepEqual(all(all(made.tree, cls('market-activity'))[0], cls('market-fact')).map(words), ['Lifetime receiving wallets0', 'Lifetime sends0']);
   made.unmount();
   const kept = activityRecord({});
-  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({fourth: true, answers: {tokenRecord: {...kept, coverage: {...kept.coverage, stale: true}}}})});
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({launchDayOn: true, answers: {tokenRecord: {...kept, coverage: {...kept.coverage, stale: true}}}})});
   const card = all(made.tree, cls('market-activity'))[0];
   assert.match(words(card), /Counted up to block 212,990\./);
   assert.deepEqual(all(card, cls('market-fact')).map(words), ['Lifetime receiving wallets3', 'Lifetime sends7']);
@@ -2977,31 +2977,31 @@ test('a record with no moves counted gives zeros; a kept copy keeps its counts a
 
 test('wXRS gets its Activity card too; without the launch-day fields, or on Testnet, the page is as before', async () => {
   const wxrs = envelope({counted_through_slot: TIP - 5, data: {token: archiveRow(NETWORK[1]), activity: {sends_confirmed: 40, receivers_confirmed: 9, mint_sum_raw: '2466055199338', burn_sum_raw: '0'}}});
-  let made = await settle('token', {params: {id: 'xrs_native'}, history: fakeHistory({fourth: true, answers: {tokenRecord: wxrs}})});
+  let made = await settle('token', {params: {id: 'xrs_native'}, history: fakeHistory({launchDayOn: true, answers: {tokenRecord: wxrs}})});
   assert.match(words(all(made.tree, cls('market-activity'))[0]), /Lifetime sends40/);
   made.unmount();
-  for (const fourth of [false, undefined]) {
-    made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({fourth, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}})});
+  for (const launchDayOn of [false, undefined]) {
+    made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({launchDayOn, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}})});
     assert.equal(all(made.tree, cls('market-activity')).length, 0);
     assert.ok(all(made.tree, node => node.type === 'dt').map(words).includes('Lifetime issued'), 'Lifetime issued stays in the facts');
     assert.match(words(made.tree), /Issues, sends and burns of MVMNT\. Trades inside pools and buys during a launch are not listed here\./);
     assert.ok(all(made.tree, cls('market-cards'))[0].props.className.includes('is-rows-2'));
     made.unmount();
   }
-  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({network: 'testnet'}), network: 'testnet', history: fakeHistory({fourth: true, answers: {tokenRecord: activityRecord({})}})});
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi({network: 'testnet'}), network: 'testnet', history: fakeHistory({launchDayOn: true, answers: {tokenRecord: activityRecord({})}})});
   assert.equal(all(made.tree, cls('market-activity')).length, 0);
   made.unmount();
 });
 
 test('the Movements lede names the pool that lists the token\'s trades, or says trades in pools and launches are not listed', async () => {
-  const history = fakeHistory({fourth: true, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}});
+  const history = fakeHistory({launchDayOn: true, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}});
   let made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history});
   const lede = all(all(made.tree, cls('market-moves'))[0], cls('market-section-lede'))[0];
   assert.equal(words(lede), 'Issues, sends and burns of MVMNT. Its trades are listed on the page of the pool lp_mvmnt_764612_xrs_pool.');
   assert.ok(links(lede).some(item => item.to === '/contract/lp_mvmnt_764612_xrs_pool'));
   made.unmount();
   made = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD], holders: goodHolders}),
-    history: fakeHistory({fourth: true, answers: {tokenRecord: goodRecord([]), tokenMoves: envelope({data: MOVES})}})});
+    history: fakeHistory({launchDayOn: true, answers: {tokenRecord: goodRecord([]), tokenMoves: envelope({data: MOVES})}})});
   assert.match(words(made.tree), /Issues, sends and burns of GOOD\. Trades in pools and launches are not listed here\./);
   made.unmount();
 });
@@ -3010,10 +3010,10 @@ test('the last 24 hours come right under the price from the pool that prices it,
   const given = [];
   let h0 = null;
   const PoolDay = props => { given.push(props); return [h0('span', {key: 'c', className: 'day-line'}, 'Up 18% in the pool in the last 24 hours'), ...[].concat(props.children ?? []), props.named ? null : props.from]; };
-  const run = async (price, fourth = true, PoolChart = () => null) => {
+  const run = async (price, launchDayOn = true, PoolChart = () => null) => {
     given.length = 0;
     const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), price, PoolChart, tools: {PoolDay},
-      history: fakeHistory({fourth, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}})});
+      history: fakeHistory({launchDayOn, answers: {tokenRecord: activityRecord({}), tokenMoves: envelope({data: MOVES})}})});
     h0 = made.React.createElement;
     made.render(); await flush(); made.render(); await flush(); made.render(); await flush();
     return {...made, tree: made.render()};
@@ -3032,8 +3032,8 @@ test('the last 24 hours come right under the price from the pool that prices it,
   assert.match(price, /In the pool: 321,212\.1 wXRSFrom the pool lp_mvmnt_764612_xrs_pool\.$/);
   made.unmount();
   // Without the launch-day fields, or without the chart, no lines are asked for.
-  for (const [fourth, chart] of [[false, () => null], [true, null]]) {
-    made = await run(true, fourth, chart);
+  for (const [launchDayOn, chart] of [[false, () => null], [true, null]]) {
+    made = await run(true, launchDayOn, chart);
     assert.equal(given.length, 0);
     assert.doesNotMatch(words(made.tree), /in the last 24 hours/);
     made.unmount();

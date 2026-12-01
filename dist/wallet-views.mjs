@@ -954,7 +954,7 @@ export function walletTotalParts(values) {
  * own figures do not settle it, one exact read of the token and the live state of up to
  * WALLET_POOL_READS of its pools). The names are read first, then the
  * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
- * Once the archive serves its launch-day routes (history.stage4()) and the money layer (kit.useMoney) has an XRS
+ * Once the archive serves its launch-day routes (history.servesLaunchDayRoutes()) and the money layer (kit.useMoney) has an XRS
  * price, every row has a Value cell: what its pool would pay now for the balance shown (walletTokenValue), and a
  * total under the table. Those values cost, after every balance is in and only with a fresh XRS price, at most one
  * first page of pools and WALLET_PRICE_READS pool reads (readPricePools), still HOLDER_READS_AT_ONCE at a time.
@@ -1092,13 +1092,13 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
         if (answer.notReady) { later(); return set({status: 'counting'}); }
         settled();
         // Values come with the archive's launch-day routes; before them the section is drawn as it always was.
-        let four = false;
-        try { four = mainnet && typeof history.stage4 === 'function' && await history.stage4() === true; } catch { four = false; }
+        let launchDayOn = false;
+        try { launchDayOn = mainnet && typeof history.servesLaunchDayRoutes === 'function' && await history.servesLaunchDayRoutes() === true; } catch { launchDayOn = false; }
         if (!alive) return undefined;
         const rows = (Array.isArray(answer.data) ? answer.data : []).filter(row => isTokenId(row?.token_id) && Number.isSafeInteger(row.last_slot));
         set({status: 'ready', rows, next: answer.next ?? null, total: Number.isSafeInteger(answer.total) ? answer.total : null,
           through: Number.isSafeInteger(answer.counted_through_slot) ? answer.counted_through_slot : null, meta: new Map(), balances: new Map(),
-          four, settled: false, plan: null, pools: null});
+          launchDayOn, settled: false, plan: null, pools: null});
         const ids = rows.map(row => row.token_id);
         if (!ids.length) return set({settled: true});
         // The names first: their fallback is the node's exact reads, three at a time, and the balances' reads wait for it.
@@ -1117,7 +1117,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     }, [key]);
     // The values' pool reads: once every balance of the page is in, and only with a fresh XRS price (one plan and
     // one set of reads per page; a price that turns fresh later starts them then).
-    const ready = state.key === key && state.status === 'ready' && state.four === true && state.settled === true;
+    const ready = state.key === key && state.status === 'ready' && state.launchDayOn === true && state.settled === true;
     React.useEffect(() => {
       if (!ready || !fresh || state.plan) return;
       const view = state, lookalike = id => isLookalike(id, view.balances.get(id), view.meta.get(id));
@@ -1165,8 +1165,8 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     // With the archive's launch-day routes and an XRS price, every row has a Value cell, drawn from the first paint so the
     // column never comes or goes under the reader. Before those routes, a Value column only where a row of this page can
     // have a value (wXRS or xUSDC); otherwise it would be a column of dashes.
-    const valuing = mainnet && view.four === true && snapshot.available === true;
-    const valued = valuing || mainnet && view.four !== true && view.rows.some(row => VALUED_TOKENS.includes(row.token_id));
+    const valuing = mainnet && view.launchDayOn === true && snapshot.available === true;
+    const valued = valuing || mainnet && view.launchDayOn !== true && view.rows.some(row => VALUED_TOKENS.includes(row.token_id));
     const values = valuing ? new Map(view.rows.map(row => {
       const balance = view.balances.get(row.token_id) ?? null;
       return [row.token_id, walletTokenValue({tokenId: row.token_id, balance, plan: view.plan?.get(row.token_id) ?? null, pools: view.pools,
@@ -1188,9 +1188,9 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
             h('th', {scope: 'col'}, 'Token'),
             h('th', {scope: 'col', className: 'history-number'}, 'Balance now'),
             valued ? h('th', {scope: 'col', className: 'history-number'}, valuing ? term('token-value', 'Value') : term('fiat-value', 'Value')) : null,
-            // The bubble on "Last moved" (the last issue, send or burn that went through) is stage 4's: before the
-            // archive serves the launch-day routes the heading is as it was.
-            h('th', {scope: 'col'}, view.four === true ? term('last-moved', 'Last moved') : 'Last moved'))),
+            // The bubble on "Last moved" (the last issue, send or burn that went through) comes only once the
+            // archive serves the launch-day routes; before that the heading stays plain.
+            h('th', {scope: 'col'}, view.launchDayOn === true ? term('last-moved', 'Last moved') : 'Last moved'))),
           h('tbody', null, ...view.rows.map(row => {
             const meta = view.meta.get(row.token_id) ?? null, balance = view.balances.get(row.token_id) ?? null;
             return h('tr', {key: row.token_id},

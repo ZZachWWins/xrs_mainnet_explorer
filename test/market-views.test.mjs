@@ -770,10 +770,10 @@ test('a chart\'s range buttons keep to their box in every language: the controls
 // ---- A pool's trades, its last 24 hours and a launch contract's own page ------------------------------
 const settleMore = async (view, options) => { const made = page(view, options); for (let round = 0; round < 5; round++) { made.render(); await flush(); } return {...made, tree: made.render()}; };
 
-// The archive with its launch-day routes: stage4() says so, and every trades read is counted.
-const launchDay = ({prices = READY, day = null, trades = null, fourth = true, open = true} = {}) => {
+// The archive with its launch-day routes: servesLaunchDayRoutes() says so, and every trades read is counted.
+const launchDay = ({prices = READY, day = null, trades = null, launchDayOn = true, open = true} = {}) => {
   const asked = [], imported = [], dayAsked = [];
-  const history = {tokenRoutesAvailable: async () => open, stage4: async () => open && fourth, stage4Known: () => null,
+  const history = {tokenRoutesAvailable: async () => open, servesLaunchDayRoutes: async () => open && launchDayOn, launchDayRoutesKnown: () => null,
     poolTrades: async (poolId, cursor) => { asked.push([poolId, cursor]); return typeof trades === 'function' ? trades(poolId, cursor) : trades; }};
   const importModule = async path => {
     imported.push(path);
@@ -968,7 +968,7 @@ test('trades still being counted say how far; a later page is a link of its own 
 });
 
 test('without the launch-day routes, and on Testnet, a pool\'s page is as before and asks for no trades', async () => {
-  let made = launchDay({prices: READY, trades: tradesPage(), fourth: false});
+  let made = launchDay({prices: READY, trades: tradesPage(), launchDayOn: false});
   let shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
   assert.ok(quietLines(shown.tree).includes('Prices up to block 500.'));
   assert.doesNotMatch(words(shown.tree), /Prices and trades|Trades/);
@@ -1002,7 +1002,7 @@ test('the XRS / xUSDC pool never draws its table of changes while it is still as
   for (const open of [true, false]) {
     let answer;
     const made = launchDay({trades: tradesPage({data: [trade(500, 'swap', [String(SWAP_STATE.reserve_a), String(SWAP_STATE.reserve_b)], {side: 'b', in_b: '1000000', out_a: '70000000000'})], complete_through_slot: 600})});
-    made.history.stage4 = () => new Promise(resolve => { answer = resolve; });
+    made.history.servesLaunchDayRoutes = () => new Promise(resolve => { answer = resolve; });
     const shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule});
     // The recorded history is ready; the archive has not answered yet.
     assert.ok(all(shown.tree, cls('market-frame')).length > 0 || /Price over time/.test(words(shown.tree)));

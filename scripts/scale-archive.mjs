@@ -152,7 +152,7 @@ const SPECIAL_SLOT = id => SPECIALS.find(f => f.id === id).slot;
 // tip exactly its newest DEEP_EVENTS (1,200, 48 pages of trades): at block DEEP_TIP (the tip the
 // tests use, and the tip the stand-in node assumes until it is told the archive's) it was made at
 // DEEP_FROM; at a later tip it was made later, on the same grid, so its newest event stays live
-// and the count stays the plan's 1,200 however long a preview runs.
+// and the count stays at 1,200 however long a preview runs.
 export const DEEP_POOL = 'zdeep_pool', DEEP_EVERY = 62, DEEP_EVENTS = 1200, DEEP_TIP = 212901,
   DEEP_FROM = DEEP_TIP - (DEEP_EVENTS - 1) * DEEP_EVERY;
 // Pool slots come after their tokens' moves (a token's moves run for up to about 1,500 blocks).

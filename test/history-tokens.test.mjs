@@ -358,7 +358,7 @@ test('coverage with the pool anchor counts keeps its token part, and the new rou
   assert.deepEqual((await call(handle, '/api/history/coverage')).body.coverage.tokens, withAnchors(ANCHORS));
   const {client} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(withAnchors(ANCHORS)), data: null}) : archive4()(path));
   assert.equal(await client.tokenRoutesAvailable(), true);
-  assert.equal(await client.stage4(), true);
+  assert.equal(await client.servesLaunchDayRoutes(), true);
 });
 
 test('anchor counts of the wrong shape are dropped on their own; the rest of the token part is kept', async () => {
@@ -369,7 +369,7 @@ test('anchor counts of the wrong shape are dropped on their own; the rest of the
     const {anchors: dropped, ...rest} = withAnchors(anchors);
     assert.deepEqual((await call(handle, '/api/history/coverage')).body.coverage.tokens, rest, JSON.stringify(anchors));
     const {client} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(withAnchors(anchors)), data: null}) : archive4()(path));
-    assert.equal(await client.stage4(), true, JSON.stringify(anchors));
+    assert.equal(await client.servesLaunchDayRoutes(), true, JSON.stringify(anchors));
   }
   // A token part that is wrong apart from its anchors is still dropped whole.
   const bad = {...withAnchors(ANCHORS), wire: 'Ready!'};
@@ -1198,31 +1198,31 @@ test('first pages of trades, a symbol\'s tokens and a maker\'s tokens are shared
   assert.equal(wrapped.headers.get('netlify-cdn-cache-control'), null);
 });
 
-test('stage4() is true only with token routes served at level 2; below it the new methods ask nothing at all', async () => {
+test('launch-day routes are on only with token routes served at level 2; below it the new methods ask nothing at all', async () => {
   for (const wire of [{status: 'ready', through_slot: 5000}, {status: 'ready', through_slot: 5000, routes: 1}, {status: 'ready', through_slot: 5000, routes: 3}]) {
     const tokens = {wire, mirror: {status: 'ready', swept_through_slot: 4990}};
     const {client, asked} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(tokens), data: null}) : archive4()(path));
-    assert.equal(client.stage4Known(), null);
-    assert.equal(await client.stage4(), false, JSON.stringify(wire));
-    assert.equal(client.stage4Known(), false);
+    assert.equal(client.launchDayRoutesKnown(), null);
+    assert.equal(await client.servesLaunchDayRoutes(), false, JSON.stringify(wire));
+    assert.equal(client.launchDayRoutesKnown(), false);
     assert.equal(await client.poolTrades('xrs-xusdc-mainnet-v1'), null);
     assert.equal(await client.tokensBySymbol('MVMNT'), null);
     assert.deepEqual(asked, ['/coverage'], JSON.stringify(wire));
   }
   for (const serve of [withoutTokens, path => path === '/coverage' ? reply({error: 'down'}, 503) : archive4()(path)]) {
     const {client, asked} = browser(serve);
-    assert.equal(await client.stage4(), false);
+    assert.equal(await client.servesLaunchDayRoutes(), false);
     assert.equal(await client.poolTrades('xrs-xusdc-mainnet-v1'), null);
     assert.equal(await client.tokensBySymbol('MVMNT'), null);
     assert.deepEqual(asked, ['/coverage']);
   }
   const testnet = browser(archive4(), {network: 'testnet'});
-  assert.equal(await testnet.client.stage4(), false);
+  assert.equal(await testnet.client.servesLaunchDayRoutes(), false);
   assert.equal(await testnet.client.poolTrades('xrs-xusdc-mainnet-v1'), null);
   assert.deepEqual(testnet.asked, []);
   const {client} = browser(archive4());
-  assert.equal(await client.stage4(), true);
-  assert.equal(client.stage4Known(), true);
+  assert.equal(await client.servesLaunchDayRoutes(), true);
+  assert.equal(client.launchDayRoutesKnown(), true);
 });
 
 test('with routes at level 2 the client reads trades and a symbol\'s tokens, and passes the new fields on', async () => {

@@ -3538,7 +3538,7 @@ def recent_window(db, pool_id, tip):
             high, since = middle, found
         else:
             low = middle + 1
-    # The bracket check of spec trades 6.1. On one read of the blocks it holds by the halving
+    # The bracket check: on one read of the blocks it holds by the halving
     # itself, even with times that go backwards (the block before the find was probed and found
     # older); it stays so that a halving that ever lands wrong gives no window, not a short one.
     before, any_before = dated_block(db, since[0], False)
