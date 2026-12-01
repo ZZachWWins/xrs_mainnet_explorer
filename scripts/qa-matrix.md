@@ -60,14 +60,26 @@ there never fails a run against the live network.
 
 The stand-in node is `scripts/scale-preview.mjs`: the explorer's own preview server in front
 of a made-up registry. It answers the Mainnet node's token, pool, contract and holder lists
-with as many tokens as you ask for and passes everything else to the real network. Start it
-on a port of its own and point `--base` at it:
+with as many tokens as you ask for, answers the archive's token routes for the same tokens
+(`scripts/scale-archive.mjs` builds both), and passes everything else to the real network.
+Start it on a port of its own and point `--base` at it:
 
     SCALE_TOKENS=1000000 SCALE_POOLS=300 PORT=8780 node scripts/scale-preview.mjs
     node scripts/qa-matrix.mjs --stand-in --base http://127.0.0.1:8780
 
+The archive behind it is in one of three states, chosen by `SCALE_ARCHIVE` when it starts.
+Look at the pages that use the archive in all three:
+
+| `SCALE_ARCHIVE` | Coverage (`/history/coverage`) | Token routes | What the pages should do |
+| --- | --- | --- | --- |
+| `ready` (default) | carries `tokens`, every part ready | answered for the made-up registry | show every archive part |
+| `counting` | carries `tokens`, the tables still being counted | 503 `not_ready` with the archive's progress | show the quiet waiting words, and every node part as usual |
+| `old` | no `tokens` part (the real archive today) | passed to the real archive, which has none | look and read exactly as before stage 3; no token route is asked |
+
 `node scripts/scale-check.mjs` opens the token pages against it and prints what each page
-asked the network for; it fails when a page walks a whole list. Run against the plain
+asked the network for, with the archive routes it asked; it fails when a page walks a whole
+list. Its default list includes a wallet with a long Tokens list (`WHALE` in
+`scripts/scale-archive.mjs`). Run against the plain
 `node preview.mjs` or the real site, `--stand-in` only reports the five extra pages as
 "not found". The pages rely on these records of the stand-in:
 
@@ -77,6 +89,18 @@ asked the network for; it fails when a page walks a whole list. Run against the 
 - a finished launch token `lp_zmvmnt_764612` (MVMNT), with its launch contract
   `zmvmnt_764612` and its pool `lp_zmvmnt_764612_xrs_pool` (MVMNT and XRS);
 - more than 25 pools, so `/pools` has a pager.
+
+In the archive (`ready`), the same tokens have creation slots, moves that add up to their
+supply and leave the node's holders, pool histories that end on the node's reserves, 101 maker
+wallets (the one behind `lp_zbig_aaaaaa`, `lp_zmvmnt_764612` and `lp_zopen_bbbbbb` has made
+many more), and
+tokens kept the way the real archive keeps them: an ID with a space or another unusual
+printable character (`odd id 7`, `xeris_usdb~squat`) is marked `odd_id` and never has moves,
+one with a letter outside ASCII is not kept, and each copy of xUSDC keeps its own symbol.
+The history Function refuses any answer that holds an `odd_id` row today, so a search that
+reaches one (`/tokens?q=BIG` finds ``lp_zbig_aaaaa`x``) or the last pages of "Newest first"
+are unavailable on the stand-in, as they would be on the real archive. Start the stand-in with
+`SCALE_ODD_IDS=off` to leave those tokens out of the archive while looking at the pages.
 
 Once the real Mainnet lists more than 25 pools, add a later page of Pools with
 `--pages` (`/pools?after=<the 25th pool's ID>`), or move it into the Mainnet list.
