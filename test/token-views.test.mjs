@@ -1189,7 +1189,7 @@ test('with the archive the Tokens list opens in the order of most receiving wall
   forgetTrails();
   const rows = [archiveRow(NETWORK[0], {receivers_confirmed: 90}), archiveRow(bulkRow(3), {receivers_confirmed: 40}),
     archiveRow({...NETWORK[1]}, {receivers_confirmed: 30, read_at_slot: TIP - 5000})];
-  const history = fakeHistory({answers: {tokensByReceivers: envelope({data: rows, next: 'CUR1', counted_through_slot: 212999})}});
+  const history = fakeHistory({answers: {tokensByReceivers: envelope({data: rows, next: 'CUR1', counted_through_slot: 212999, cycle_started_slot: TIP})}});
   const {tree, api, unmount} = await settle('tokens', {history});
   assert.deepEqual(history.asked(), [['tokensByReceivers', null]]);
   assert.equal(api.count('page'), 1, 'the node\'s first page is read beside it, for the lifetime count');
@@ -1210,7 +1210,7 @@ test('with the archive the Tokens list opens in the order of most receiving wall
 
 test('newest first reads its own list; an archive that is counting or cannot answer leaves the node\'s order, said under the form', async () => {
   forgetTrails();
-  let history = fakeHistory({answers: {tokensNewest: envelope({data: [archiveRow(bulkRow(9))], swept_through_slot: 212950})}});
+  let history = fakeHistory({answers: {tokensNewest: envelope({data: [archiveRow(bulkRow(9))], swept_through_slot: 212990, cycle_started_slot: 212950})}});
   let made = await settle('tokens', {history, search: '?order=newest'});
   assert.deepEqual(history.asked(), [['tokensNewest', null]]);
   assert.match(words(made.tree), /Tokens counted up to block 212,950\./);
@@ -1251,7 +1251,7 @@ test('Mainnet name search: the Xeris list entry first, then the archive\'s match
 });
 
 test('Mainnet name search with no match says how far the archive counted; without the archive, that search is not available', async () => {
-  let made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: envelope({data: [], swept_through_slot: 206548})}}), search: '?q=Pepe'});
+  let made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: envelope({data: [], swept_through_slot: 206600, cycle_started_slot: 206548})}}), search: '?q=Pepe'});
   assert.match(words(made.tree), /No token found with this nameTokens counted up to block 206,548\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
   made.unmount();
   for (const answer of [null, {notReady: {through: 1, tip: 2}}]) {
@@ -1950,4 +1950,34 @@ test('a copy of the token\'s archive record kept from an earlier visit is never 
   assert.ok(all(tree, cls('market-section-title')).map(words).includes('Pools found'));
   assert.doesNotMatch(words(tree), /In pools:/);
   unmount();
+});
+
+test('"Tokens counted up to block N" names the block the archive\'s registry is known to hold every token up to', async () => {
+  // The last complete sweep started at 212,000 and ended at 212,950; the archive's moves are counted to 212,990.
+  const bounds = {swept_through_slot: 212950, cycle_started_slot: 212000, counted_through_slot: 212990};
+  for (const [method, search] of [['tokensNewest', '?order=newest'], ['tokensByReceivers', ''], ['tokensByMaker', '?maker=' + CREATOR]]) {
+    forgetTrails();
+    const history = fakeHistory({answers: {[method]: envelope({data: [archiveRow(bulkRow(3))], ...bounds})}});
+    const {tree, unmount} = await settle('tokens', {history, search});
+    assert.match(words(tree), /Tokens counted up to block 212,000\./, method);
+    unmount();
+  }
+  // The moves bound the order of most receiving wallets when they are counted less far than the registry.
+  forgetTrails();
+  let made = await settle('tokens', {history: fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))], ...bounds, counted_through_slot: 211500})}})});
+  assert.match(words(made.tree), /Tokens counted up to block 211,500\./);
+  made.unmount();
+  made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: envelope({data: [], ...bounds})}}), search: '?q=Pepe'});
+  assert.match(words(made.tree), /No token found with this nameTokens counted up to block 212,000\. A token made since then may not be counted yet\./);
+  made.unmount();
+  // A page reached by a cursor lists no token made after the cursor's tip.
+  forgetTrails();
+  made = await settle('tokens', {history: fakeHistory({answers: {tokensNewest: {...envelope({data: [archiveRow(bulkRow(3))], ...bounds}), snapshot_tip: {slot: 211900, hash: 'c'.repeat(64)}}}}),
+    search: '?order=newest&cursor=PAGE2'});
+  assert.match(words(made.tree), /Tokens counted up to block 211,900\./);
+  made.unmount();
+  // An answer that does not say where its sweep started gives no such line.
+  made = await settle('tokens', {history: fakeHistory({answers: {tokensNewest: envelope({data: [archiveRow(bulkRow(3))], swept_through_slot: 212950})}}), search: '?order=newest'});
+  assert.doesNotMatch(words(made.tree), /Tokens counted up to/);
+  made.unmount();
 });

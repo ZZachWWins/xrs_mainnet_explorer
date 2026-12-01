@@ -828,8 +828,19 @@ export function createTokenViews(React, tools = {}) {
       lifetime !== null && !later ? quiet(lifetime) : null,
       body);
   }
-  /** The block an archive list was counted up to: receiving wallets by the archive's moves, the rest by its copy of the registry. */
-  const countedThrough = (answer, sort) => slotOf(sort === 'receivers' ? answer.counted_through_slot : answer.swept_through_slot) ?? tipOf(answer);
+  /**
+   * The block every list of the archive holds each token made up to: where its last whole sweep of the node's token
+   * list started (cycle_started_slot). A sweep walks the list in ID order, so a token made while it ran may sit behind
+   * it until the next one; swept_through_slot, where it ended, is not such a bound. The order of most receiving
+   * wallets is also bounded by the archive's moves (counted_through_slot), and a page reached by a cursor by that
+   * cursor's tip. Null when the answer does not say where its sweep started: no line is then written.
+   */
+  function countedThrough(answer, sort) {
+    const registry = slotOf(answer?.cycle_started_slot);
+    if (registry === null) return null;
+    const bounds = [registry, slotOf(answer?.snapshot_tip?.slot), sort === 'receivers' ? slotOf(answer?.counted_through_slot) : null];
+    return Math.min(...bounds.filter(value => value !== null));
+  }
   /** One page of an archive list of tokens: the line above it, the table with receiving wallets, and the pager by the archive's cursor. */
   function archiveTable({answer, list, after, path, extra = '', lifetime = null, counted = null, caption = 'Tokens, 25 per page'}) {
     const tipSlot = markTipOf(answer);
