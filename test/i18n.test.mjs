@@ -797,7 +797,12 @@ test('the token pages\' label-and-number patterns hold only numbers, amounts of 
   const cases = [
     ['^Pools: ', 'Pools: 66', ['Pools: wXRS / xUSDC']],
     ['^Lifetime tokens created: ', 'Lifetime tokens created: 1.000.000', ['Lifetime tokens created: many']],
-    ['^Tokens with this symbol: ', 'Tokens with this symbol: 3', ['Tokens with this symbol: PEPE', 'Tokens with this symbol: 3 PEPE']],
+    ['^Tokens with this symbol: (', 'Tokens with this symbol: 3', ['Tokens with this symbol: PEPE', 'Tokens with this symbol: 3 PEPE']],
+    ['^Tokens with this symbol: more than ', 'Tokens with this symbol: more than 1 000', ['Tokens with this symbol: more than PEPE']],
+    ['^Still open at block ', 'Still open at block 207.100', ['Still open at block lp_pepe']],
+    ['^Trades in the last 24 hours: (', 'Trades in the last 24 hours: 412', ['Trades in the last 24 hours: PEPE']],
+    ['^Trades in the last 24 hours: more than ', "Trades in the last 24 hours: more than 10'000", ['Trades in the last 24 hours: more than PEPE']],
+    ['^Tokens on this page with no value shown: ', 'Tokens on this page with no value shown: 3', ['Tokens on this page with no value shown: PEPE']],
     ['^Figures read at block ', 'Figures read at block 207,128', ['Figures read at block xeris_usdc']],
     ['^Wallets holding it: ', 'Wallets holding it: 1 204', ['Wallets holding it: MVMNT holders']],
     ['^Trades during the launch: ', 'Trades during the launch: 12', ['Trades during the launch: lp_mvmnt']],
@@ -820,6 +825,7 @@ test('the token pages\' label-and-number patterns hold only numbers, amounts of 
   }
   // "About $3.20" is a money figure written by money.mjs after a fixed prefix.
   assert.match('About $3.20', new RegExp(configPattern('^About ').match, 'u'));
+  assert.match('Value of the tokens listed on this page: about $1,234.56', new RegExp(configPattern('^Value of the tokens listed on this page: ').match, 'u'));
 });
 
 test('no pattern captures a pair of token symbols, and the token page\'s tab and pool titles are not patterns', () => {
