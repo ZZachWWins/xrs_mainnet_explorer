@@ -117,6 +117,7 @@ export const WALLETS_TEXT = Object.freeze([
 export const TOKEN_CHANGE_TEMPLATE = 'Total supply changed since your last visit: {amount}';
 export const TOKEN_WATCH_TEXT = Object.freeze([
   'Tokens you follow', 'What each token\'s own page showed when you last opened it, kept in this browser only.', 'Tokens you follow, newest first',
+  'The wallets and tokens you watch, kept in this browser only and never sent anywhere.',
   'Token', 'Total supply', 'Holders', 'Name hidden by Xeris', 'Stop watching', 'Watch', 'Watching', 'Watch this token',
   'Your list of tokens is full. Stop watching a token to add this one.', 'This browser could not save your watchlist.', 'Not available right now',
   TOKEN_CHANGE_TEMPLATE,
@@ -481,13 +482,23 @@ export function createWalletsViews(React, tools = {}) {
       h(TokensFollowed, {onEmpty: () => holder.current?.focus?.()}));
   }
 
+  // The page header. On the watchlist it names the tokens too, once the reader follows any.
+  function Header({watch}) {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => watch ? attempt(() => tokenStore.subscribe(() => seen(value => value + 1))) : undefined, [watch]);
+    const following = watch && attempt(() => tokenStore.list().length > 0, false);
+    return h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
+      lede: !watch ? 'Every wallet on Xeris and the XRS it holds, largest first.'
+        : following ? 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.'
+          : 'The wallets you watch, kept in this browser only and never sent anywhere.'});
+  }
+
   return function WalletsRoute({view = 'wallets', Fallback = null} = {}) {
     if (view !== 'wallets' && view !== 'watchlist') return Fallback ? h(Fallback) : null;
     if (!api || typeof api.balances !== 'function') return Fallback ? h(Fallback) : null;
     const watch = view === 'watchlist';
     return h('main', {className: 'history-view wallets-view'},
-      h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
-        lede: watch ? 'The wallets you watch, kept in this browser only and never sent anywhere.' : 'Every wallet on Xeris and the XRS it holds, largest first.'}),
+      h(Header, {watch}),
       h(Switch, {view}),
       watch ? h(Watchlist, null) : h(Body, {key: view, view}));
   };

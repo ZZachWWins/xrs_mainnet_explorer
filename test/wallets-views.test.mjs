@@ -431,6 +431,27 @@ test('Tokens you follow: under the wallets, each with its symbol, supply as last
   again.unmount();
 });
 
+test('the watchlist\'s lede names the tokens once the reader follows one, and goes back when none is left', async () => {
+  const storage = memory(), tokens = followed(storage);
+  let ui = page({view: 'watchlist', storage});
+  assert.equal(words(all(await ui.settled(), cls('page-lede'))[0]), 'The wallets you watch, kept in this browser only and never sent anywhere.');
+  ui.unmount();
+  tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3});
+  ui = page({view: 'watchlist', storage});
+  let tree = await ui.settled();
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.');
+  all(tokenRows(tree)[0], cls('wallets-stop'))[0].props.onClick();
+  tree = ui.draw();
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'The wallets you watch, kept in this browser only and never sent anywhere.');
+  ui.unmount();
+  // The Wallets list keeps its own lede whatever is followed.
+  ui = page({view: 'wallets', storage});
+  tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3});
+  assert.equal(words(all(await ui.settled(), cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
+  ui.unmount();
+  assert.ok(TOKEN_WATCH_TEXT.includes('The wallets and tokens you watch, kept in this browser only and never sent anywhere.'));
+});
+
 test('the change of a supply is written in whole tokens with a true minus, rounded down like every amount', () => {
   setNumberLocale('en-US');
   assert.equal(signedTokens('-500000000000', 9), '−500');
