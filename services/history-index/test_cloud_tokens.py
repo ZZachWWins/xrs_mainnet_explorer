@@ -2693,6 +2693,22 @@ class LaunchPoolProofTests(LaunchPoolTests):
             self.assertEqual((body['data'], body['replay']['stopped_reason']), ([], 'no_deploy'))
             self.assertFalse(self.query('SELECT 1 FROM pool_event WHERE pool_id=?', (pool,)))
 
+    def test_calls_that_fail_to_launch_pool_ids_queue_no_binding_and_one_that_goes_through_does(self):
+        spam = [tx(self.next_seed(), 41, call('lp_fake%d_xrs_pool' % n, 'swap_a_to_b', {'amount': 1, 'min_output': 0}))
+                for n in range(5)]
+        for value in spam:
+            self.outcomes[signature_of(value)] = [False]
+        later = tx(self.next_seed(), 41, call('lp_late_xrs_pool', 'swap_a_to_b', {'amount': 1, 'min_output': 0}))
+        self.outcomes[signature_of(later)] = None
+        self.block(*spam, later)
+        self.settle()
+        self.assertEqual(self.query("SELECT count(*) FROM pool_anchor WHERE pool_id LIKE 'lp_fake%'"), [(0,)])
+        self.assertEqual(self.query("SELECT count(*) FROM pool_anchor WHERE pool_id='lp_late_xrs_pool'"), [(0,)])
+        # The one whose outcome arrives later as confirmed is to be bound then.
+        self.outcomes[signature_of(later)] = [True]
+        self.quiet(3)
+        self.assertEqual(self.query("SELECT count(*) FROM pool_anchor WHERE pool_id='lp_late_xrs_pool'"), [(1,)])
+
     def test_the_graduation_receipt_never_arriving_still_proves_the_pool(self):
         self.finish_launch(outcome=None)
         self.quiet(10)

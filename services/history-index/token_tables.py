@@ -852,8 +852,10 @@ def record_call(db, pool, slot, position, ix, signature, method, args, outcome, 
     replay again, by reset_replay)."""
     db.execute('INSERT INTO pool_call VALUES(?,?,?,?,?,?,?,?)', (
         pool, slot, position, ix, signature, method, None if args is None else canonical(args), outcome))
-    if launch_of(pool):
-        # A launch pool met by a call: bound once the node's reads of it and its launch agree.
+    if launch_of(pool) and outcome == 'confirmed':
+        # A launch pool met by a call that went through: bound once the node's reads of it and its
+        # launch agree. Anyone can send calls that fail to any ID, and those must not queue bindings
+        # and reads ahead of a real launch's pool (which a read of its launch or of itself also finds).
         db.execute("INSERT OR IGNORE INTO pool_anchor(pool_id,status) VALUES(?,'binding')", (pool,))
     row = db.execute('SELECT status,stopped_reason FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
     tokens = (args or {}) if method == '__deploy__' else {}
@@ -1270,6 +1272,8 @@ def update_token_wire(index, reorg_slot=None, budget=None):
                 db.execute('UPDATE pool_replay SET pending=1 WHERE pool_id=?', (call['pool_id'],))
                 if new == 'confirmed':
                     queue(db, 'contract', call['pool_id'], slot)
+                    if launch_of(call['pool_id']):
+                        db.execute("INSERT OR IGNORE INTO pool_anchor(pool_id,status) VALUES(?,'binding')", (call['pool_id'],))
     activity.write()
     blocks_taken = transactions_taken = 0
     while (blocks_taken < WIRE_STEP_BLOCKS and transactions_taken < WIRE_STEP_TRANSACTIONS
