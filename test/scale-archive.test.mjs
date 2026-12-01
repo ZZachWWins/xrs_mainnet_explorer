@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer} from '../src/history-client.mjs';
-import {CHAIN, SPECIALS, WHALE, archiveResponse, createScaleArchive, createScaleWorld, makerAddress, objects} from '../scripts/scale-archive.mjs';
+import {CHAIN, SPECIALS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, tokenRoute} from '../scripts/scale-archive.mjs';
 
 // The stand-in archive of scripts/scale-preview.mjs, checked through the real history Function and
 // the browser's history client. Synthetic data only: the "real" rows below are made up in the
@@ -333,4 +333,36 @@ test("cursors are the archive's own: bound to their route, refused when changed,
   assert.equal(archive.answer('/history/tokens/newest?cursor=x&cursor=y', envelope()).status, 503);
   assert.equal(archive.answer('/history/tokens/search?q=%3Cb%3E', envelope()).status, 503);
   assert.equal(archive.answer('/history/blocks', envelope()), null, 'other routes go to the real archive');
+});
+
+test('the preview sends every archive path that is not a token route straight to the real archive, without reading the coverage or the registry', async () => {
+  const world = createScaleWorld({tokens: 1000, realTokens: REAL_TOKENS});
+  let coverageAnswer = {status: 200, text: '', body: envelope(), headers: {'x-xeris-network': 'mainnet'}};
+  const reads = {world: 0, coverage: 0, real: []};
+  const host = state => createArchiveHost({state, world: async () => { reads.world++; return world; },
+    coverage: async () => { reads.coverage++; if (coverageAnswer instanceof Error) throw coverageAnswer; return coverageAnswer; },
+    real: async input => { reads.real.push(new URL(input).pathname + new URL(input).search); return new Response('{"real":true}', {status: 200}); }});
+  const ask = (state, path) => host(state)(ORIGIN + path);
+  const others = ['/history/address/' + WHALE, '/history/transaction/' + '5'.repeat(88), '/history/blocks', '/history/address/' + WHALE + '/transactions',
+    '/history/coverage?full=1', '/history/daily'];
+  for (const path of others) assert.equal(tokenRoute(new URL(ORIGIN + path).pathname), false, path);
+  for (const path of ['/history/tokens/newest', '/history/tokens/search', '/history/token/lp_zbig_aaaaaa/moves', '/history/pool/x/prices',
+    `/history/address/${WHALE}/tokens`, '/history/tokens/whatever', '/history/token/a%20b']) assert.equal(tokenRoute(path), true, path);
+  for (const failing of [{status: 503, text: '{"error":"busy"}', body: {error: 'busy'}, headers: {}}, new Error('offline')]) {
+    coverageAnswer = failing; reads.real.length = 0; reads.world = reads.coverage = 0;
+    for (const path of others) assert.deepEqual(await (await ask('ready', path)).json(), {real: true}, path);
+    assert.deepEqual(reads.real, others); assert.equal(reads.coverage, 0); assert.equal(reads.world, 0);
+    // A token route, which only the stand-in answers, says the archive is unavailable.
+    const token = await ask('ready', `/history/address/${WHALE}/tokens`);
+    assert.equal(token.status, 503); assert.equal(reads.real.length, others.length);
+  }
+  coverageAnswer = {status: 200, text: '', body: envelope(), headers: {'x-xeris-network': 'mainnet'}};
+  const wallet = await (await ask('ready', `/history/address/${WHALE}/tokens`)).json();
+  assert.equal(wallet.data.length, 10);
+  const coverage = await (await ask('counting', '/history/coverage')).json();
+  assert.equal(coverage.coverage.tokens.wire.status, 'building');
+  reads.real.length = 0;
+  assert.deepEqual(await (await ask('old', '/history/tokens/newest')).json(), {real: true});
+  assert.deepEqual(await (await ask('old', '/history/coverage')).json(), {real: true});
+  assert.deepEqual(reads.real, ['/history/tokens/newest', '/history/coverage']);
 });

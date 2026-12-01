@@ -31,7 +31,7 @@
 import {appendFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {ARCHIVE_STATES, CHAIN, OWNER, SPECIALS, SPECIAL_POOLS, address, archiveResponse, createScaleArchive, createScaleWorld, objects, tokenRow} from './scale-archive.mjs';
+import {ARCHIVE_STATES, OWNER, SPECIALS, SPECIAL_POOLS, address, createArchiveHost, createScaleWorld, objects, tokenRow} from './scale-archive.mjs';
 
 const REPO = process.env.REPO || fileURLToPath(new URL('..', import.meta.url));
 const N = Math.max(0, Number(process.env.SCALE_TOKENS || 5000));
@@ -74,6 +74,11 @@ async function realCoverage() {
   if (answer.ok && body?.coverage?.tip) coverageKept = kept;
   return kept;
 }
+// Only /history/coverage and the token routes are the stand-in's; every other archive path goes
+// straight to the real archive, without reading the coverage or the registry.
+let reads = 0;
+const archiveHost = createArchiveHost({state: STATE, world: registry, coverage: realCoverage, real,
+  onRead: (status, target) => { reads++; if (LOG) appendFileSync(LOG, `${Date.now()} archive ${status} ${target}\n`); }});
 
 // ---- Testnet. Its node answers over plain HTTP, which many networks and build machines cannot
 // reach, so here its whole token registry (the node sends it unpaged) is a stand-in built around
@@ -110,7 +115,6 @@ async function testnetForward(url) {
   if (answer.ok) forwarded.set(key, {at: Date.now(), text, status: answer.status});
   return new Response(text, {status: answer.status, headers: {'Content-Type': 'application/json'}});
 }
-let reads = 0;
 globalThis.fetch = async function standIn(input, init) {
   const href = typeof input === 'string' ? input : input?.url || String(input);
   if (href.startsWith(TESTNET + '/')) {
@@ -120,22 +124,7 @@ globalThis.fetch = async function standIn(input, init) {
     if (url.pathname === '/v2/tokens') return json(await testnetRegistry());
     return testnetForward(url);
   }
-  if (href.startsWith(ORIGIN + '/history/') && STATE !== 'old') {
-    const url = new URL(href), target = url.pathname + url.search;
-    const archive = createScaleArchive(await registry(), {state: STATE});
-    const envelope = await realCoverage();
-    // Without the real archive's coverage there is no envelope: its own answer is passed on.
-    if (!envelope.body?.coverage?.tip) return new Response(envelope.text, {status: envelope.status, headers: envelope.headers});
-    if (url.pathname === '/history/coverage' && !url.search) {
-      reads++; if (LOG) appendFileSync(LOG, `${Date.now()} archive ${envelope.status} ${target}\n`);
-      return archiveResponse({status: envelope.status, body: archive.coverage(envelope.body), headers: {'content-type': 'application/json', 'cache-control': 'no-store',
-        'x-xeris-network': envelope.headers['x-xeris-network'] || 'mainnet', 'x-xeris-chain-id': envelope.headers['x-xeris-chain-id'] || CHAIN}});
-    }
-    const answer = archive.answer(target, envelope.body);
-    if (!answer) return real(input, init);
-    reads++; if (LOG) appendFileSync(LOG, `${Date.now()} archive ${answer.status} ${target}\n`);
-    return archiveResponse(answer);
-  }
+  if (href.startsWith(ORIGIN + '/history/')) return archiveHost(href, input, init);
   if (!href.startsWith(ORIGIN + '/v2/')) return real(input, init);
   const url = new URL(href), route = decodeURIComponent(url.pathname);
   const current = await registry(), text = current.node(route, url.searchParams);

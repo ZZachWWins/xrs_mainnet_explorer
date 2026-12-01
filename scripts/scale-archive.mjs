@@ -822,3 +822,46 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
 
 /** A fetch Response for an answer() result. */
 export const archiveResponse = ({status, body, headers}) => new Response(JSON.stringify(body), {status, headers});
+
+/**
+ * True when an archive path is one of the token routes the stand-in answers (or refuses, as the
+ * real archive's token_tables.match() refuses a malformed one); false for every other /history/ path.
+ */
+export function tokenRoute(pathname) {
+  try { return match(pathname, new URLSearchParams()) !== null; } catch { return true; }
+}
+
+/**
+ * The archive host as scripts/scale-preview.mjs serves it: /history/coverage (exactly, without a
+ * query) and the token routes are answered by the stand-in over the real archive's coverage; every
+ * other /history/ path goes to the real archive untouched, before the registry or the coverage is
+ * read. world() resolves to the current world; coverage() to the real /history/coverage answer as
+ * {status, text, body, headers}; real is the real fetch; onRead(status, target) is told of each
+ * answer given here. In the 'old' state every path goes to the real archive.
+ */
+export function createArchiveHost({state = 'ready', world, coverage, real, onRead = () => {}}) {
+  if (!ARCHIVE_STATES.includes(state)) throw new Error(`SCALE_ARCHIVE must be one of ${ARCHIVE_STATES.join(', ')}`);
+  return async function archiveHost(href, input = href, init = undefined) {
+    const url = new URL(href), target = url.pathname + url.search;
+    const isCoverage = url.pathname === '/history/coverage' && !url.search;
+    if (state === 'old' || (!isCoverage && !tokenRoute(url.pathname))) return real(input, init);
+    let envelope = null;
+    try { envelope = await coverage(); } catch { /* no coverage: the archive is unavailable */ }
+    if (!envelope) return archiveResponse({status: 503, body: {error: 'Archive request unavailable'}, headers: {...JSON_HEADERS, 'retry-after': '2'}});
+    // Without the real archive's coverage there is no envelope: its own answer is passed on.
+    if (!envelope.body?.coverage?.tip) {
+      const headers = {...envelope.headers}; delete headers['content-encoding']; delete headers['content-length'];
+      return new Response(envelope.text, {status: envelope.status, headers});
+    }
+    const archive = createScaleArchive(await world(), {state});
+    if (isCoverage) {
+      onRead(envelope.status, target);
+      return archiveResponse({status: envelope.status, body: archive.coverage(envelope.body), headers: {...JSON_HEADERS,
+        'x-xeris-network': envelope.headers?.['x-xeris-network'] || 'mainnet', 'x-xeris-chain-id': envelope.headers?.['x-xeris-chain-id'] || CHAIN}});
+    }
+    const answer = archive.answer(target, envelope.body);
+    if (!answer) return real(input, init);
+    onRead(answer.status, target);
+    return archiveResponse(answer);
+  };
+}
