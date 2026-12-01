@@ -951,15 +951,16 @@ export function createScaleArchive(world, {state = 'ready', stage = 4, anchors: 
   const launchOfPool = p => /^lp_([A-Za-z0-9_-]+)_xrs_pool$/.exec(p.id)?.[1] ?? null;
   /**
    * The events a pool's answers are drawn from: a deployed pool's every event; release 4's proven
-   * launch pools theirs (a pool proven from a later trade starts at its earliest exact figures, and
-   * a launch pool's creation has no signature); every other launch pool none.
+   * launch pools theirs (a launch pool's creation has no signature, and a pool proven from a later
+   * trade starts at its earliest exact figures: those after its first trade past its creation, or
+   * in its creation block when it had none yet); every other launch pool none.
    */
   function servedEvents(p, tipSlot) {
     if (!p || (p.launchPool && !(four && servedProof(p)))) return [];
     const list = world.events(p, tipSlot);
     if (!p.launchPool) return list;
-    return list.map((e, n) => n > 0 ? e : p.proof === 'later'
-      ? {...e, kind: 'first_known', amount_in: null, side: null, signature: null} : {...e, signature: null});
+    if (p.proof !== 'later') return list.map((e, n) => n > 0 ? e : {...e, signature: null});
+    return (list.length > 1 ? list.slice(1) : list).map((e, n) => n > 0 ? e : {...e, kind: 'first_known', amount_in: null, side: null, signature: null});
   }
   const below = (row, before) => !before || row.slot < before[0] || (row.slot === before[0] && (row.position < before[1] || (row.position === before[1] && row.ix < before[2])));
   // A pool's replay as the archive keeps it: none for an unknown pool; for a launch's pool none

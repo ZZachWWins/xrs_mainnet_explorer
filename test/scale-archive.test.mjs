@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer} from '../src/history-client.mjs';
-import {CHAIN, DEEP_FROM, DEEP_POOL, SPECIALS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, timeOf, tokenRoute} from '../scripts/scale-archive.mjs';
+import {CHAIN, DEEP_FROM, DEEP_POOL, SPECIALS, SPECIAL_POOLS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, timeOf, tokenRoute} from '../scripts/scale-archive.mjs';
 
 // The stand-in archive of scripts/scale-preview.mjs, checked through the real history Function and
 // the browser's history client. Synthetic data only: the "real" rows below are made up in the
@@ -608,6 +608,8 @@ test('launch pools in each state of their proof: from the creation, from a later
   const earliest = laterPrices.data.at(-1);
   assert.deepEqual([earliest.kind, earliest.signature, earliest.amount_in], ['first_known', null, null]);
   assert.deepEqual(laterPrices.replay.start, {from: 'later', from_slot: earliest.slot, checked_through_slot: TIP.slot - 6, launch_id: 'zmvmnt_764612'});
+  // Its earliest exact figures follow a trade after the block it was created in, so earlier trades are missing.
+  assert.ok(earliest.slot > SPECIAL_POOLS.find(pool => pool.id === later).slot);
   const laterTrades = ok(archive, `/history/pool/${later}/trades`).data;
   assert.equal(laterTrades.length, laterPrices.data.length - 1);
   assert.ok(laterTrades.every(row => row.kind !== 'first_known' && row.kind !== 'pool_created'));
