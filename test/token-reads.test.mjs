@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NETWORKS} from '../src/network.mjs';
-import {createExplorerAPI, NETWORK_META, ARCHIVE_META_WAIT_MS} from '../src/explorer-api.mjs';
+import {createExplorerAPI, NETWORK_META, ARCHIVE_META_WAIT_MS, launchState as launchStateOf} from '../src/explorer-api.mjs';
 import {NETWORK_TOKENS} from '../src/verified-tokens.mjs';
 import {proxyResponse, routeRequest} from '../src/proxy.mjs';
 import {ID_ORDER, TOP, TOP_RUN, cursorPast, isCursorText, isTokenId, justBelow, searchText, sortsBefore} from '../src/token-ids.mjs';
@@ -788,4 +788,103 @@ test('one stranger token with an over-long spaced ID never stops a Testnet name 
   // 'pe' is also inside 'Wrapped XRS'.
   for (const [q, ids] of [['pepe', ['pepe_real']], ['pe', ['pepe_real', 'xrs_native']]])
     assert.deepEqual((await api.searchTokens(q)).rows.map(row => row.token_id), ids, q);
+});
+
+// ---- Reads that must never take a copy for the node's answer now ----
+const keptStorage = () => { const values = new Map();
+  return {getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key)}; };
+
+test('an exact token read can say in one answer whether it is the node\'s answer now: {row, stale}', async () => {
+  for (const network of ['mainnet', 'testnet']) {
+    const row = {token_id: 'big', symbol: 'BIG', name: 'Big', decimals: 6, current_supply: '300', max_supply: '300'};
+    let mode = 'live';
+    const {api} = nodeAPI(network, pathname => {
+      if (mode === 'down') return new Response('{}', {status: 503, headers: {'x-xeris-network': network}});
+      if (pathname === '/v2/tokens') return answer({success: true, data: [row], truncated: false, next_after: null}, network,
+        mode === 'proxy-stale' ? {'x-xeris-data-state': 'stale'} : {});
+      return null;
+    }, {cacheStorage: keptStorage()});
+    assert.deepEqual(await api.token('big', {withState: true}), {row, stale: false}, network);
+    mode = 'down';
+    assert.deepEqual(await api.token('big', {optional: true, withState: true}), {row, stale: true}, network);
+    // A copy the proxy itself marks stale is a copy too.
+    mode = 'proxy-stale';
+    assert.deepEqual(await api.token('big', {withState: true}), {row, stale: true}, network);
+    mode = 'live';
+    assert.deepEqual(await api.token('missing', {withState: true}), {row: null, stale: false}, network);
+    assert.deepEqual(await api.token('with space', {withState: true}), {row: null, stale: false}, network);
+    // Without it, the answer is as before.
+    assert.deepEqual(await api.token('big'), row, network);
+  }
+});
+
+test('a holders page the proxy marks stale is a kept copy: marked, and never complete', async () => {
+  const holders = [{address: 'wallet_a', balance: '200'}, {address: 'wallet_b', balance: '100'}];
+  let stale = false;
+  const {api} = nodeAPI('mainnet', () => answer({success: true, token_id: 'big', holder_count: 2, holders, next_after: null}, 'mainnet',
+    stale ? {'x-xeris-data-state': 'stale'} : {}));
+  assert.deepEqual([(await api.holdersPage('big')).stale, (await api.holdersPage('big')).complete], [undefined, true]);
+  stale = true;
+  const kept = await api.holdersPage('big');
+  assert.deepEqual([kept.stale, kept.complete, kept.rows], [true, false, holders]);
+});
+
+test('whole rows of up to 25 Testnet tokens are one read of the registry, in its one spelling; Mainnet has no such read', async () => {
+  const reads = [];
+  let stale = false;
+  const {api} = nodeAPI('testnet', (pathname, query, path) => {
+    reads.push(path);
+    const ids = query.get('ids')?.split(',') ?? [];
+    return answer({success: true, data: ids.filter(id => id !== 'tok_gone').map(id => ({token_id: id, symbol: 'T', decimals: 9, current_supply: '5'})),
+      coverage: 'exact_tokens'}, 'testnet', stale ? {'x-xeris-data-state': 'stale'} : {});
+  });
+  const read = await api.tokenRows(['tok_b', 'tok_a', 'tok_gone', 'tok_a']);
+  assert.deepEqual(reads, ['/v2/tokens?ids=tok_a,tok_b,tok_gone']);
+  assert.deepEqual([...read.rows.keys()], ['tok_a', 'tok_b']);
+  assert.equal(read.rows.get('tok_a').current_supply, '5');
+  assert.equal(read.stale, false);
+  assert.equal(routeRequest('/networks/testnet' + reads[0]).legacyTokens.ids.length, 3);
+  stale = true;
+  assert.equal((await api.tokenRows(['tok_a'])).stale, true);
+  // Nothing is asked for a list the read cannot carry, nor on Mainnet.
+  const before = reads.length;
+  for (const ids of [[], ['with space'], Array.from({length: 26}, (_, i) => 'tok_' + i), 'tok_a', null]) assert.equal(await api.tokenRows(ids), null);
+  assert.equal(reads.length, before);
+  const mainnet = nodeAPI('mainnet', () => ({}));
+  assert.equal(await mainnet.api.tokenRows(['tok_a']), null);
+  assert.deepEqual(mainnet.calls, []);
+  // A wrong-shaped answer is refused, never read as "not found".
+  const odd = nodeAPI('testnet', () => ({success: true, data: 'rows'}));
+  await assert.rejects(odd.api.tokenRows(['tok_a'], {optional: true}), {code: 'INVALID_RESPONSE'});
+});
+
+test('a launch\'s facts are worked out the same from a contract record the page already holds as from api.launch()', async () => {
+  const contract = {contract_id: 'mvmnt_764612', contract_type: 'Launchpad', is_active: true, owner: launchState.creator, state: {Launchpad: launchState}};
+  const {api} = nodeAPI('testnet', path => path === '/v2/contract/mvmnt_764612' ? {success: true, contract} : null);
+  const viaApi = await api.launch('mvmnt_764612');
+  assert.deepEqual(launchStateOf('mvmnt_764612', contract), viaApi);
+  // The contract page holds the normalized record (an unknown kind keeps its raw name aside).
+  const normalized = await api.contract('mvmnt_764612');
+  assert.equal(normalized.contract_type, 'Recorded contract');
+  assert.deepEqual(launchStateOf('mvmnt_764612', normalized), viaApi);
+  // Not a launch, a record of another contract, or nothing at all.
+  assert.equal(launchStateOf('mvmnt_764612', {...contract, contract_type: 'Swap'}), null);
+  assert.equal(launchStateOf('other_launch', contract), null);
+  assert.equal(launchStateOf('with space', contract), null);
+  for (const value of [null, 'x', [], {contract_type: 'Launchpad'}, {contract_type: 'Launchpad', state: {Launchpad: 'x'}}])
+    assert.equal(launchStateOf('mvmnt_764612', value), null, JSON.stringify(value));
+});
+
+test('a contract record the site kept says so, and when the node was read for it', async () => {
+  let down = false, clock = 1_800_000_000_000;
+  const contract = {contract_id: 'mvmnt_764612', contract_type: 'Launchpad', owner: launchState.creator, state: {Launchpad: launchState}};
+  const {api} = nodeAPI('mainnet', () => down ? new Response('{}', {status: 503, headers: {'x-xeris-network': 'mainnet'}}) : {success: true, contract},
+    {cacheStorage: keptStorage(), now: () => clock});
+  const fresh = await api.contract('mvmnt_764612');
+  assert.deepEqual([fresh.stale, fresh.observedAtMs], [undefined, undefined]);
+  const readAt = clock;
+  clock += 3_600_000; down = true;
+  const kept = await api.contract('mvmnt_764612');
+  assert.deepEqual([kept.stale, kept.observedAtMs], [true, readAt]);
+  assert.deepEqual(launchStateOf('mvmnt_764612', kept), launchStateOf('mvmnt_764612', fresh));
 });
