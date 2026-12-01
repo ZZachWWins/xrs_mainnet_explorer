@@ -1068,10 +1068,16 @@ export function createTokenViews(React, tools = {}) {
     // The pools whose reserves were read now: a copy kept from an earlier visit (`stale`) still fills the table, but
     // never counts as read live for "In pools", the top-10 line or the final "No price.".
     const fresh = new Map(livePools.filter(pool => pool.stale !== true).map(pool => [pool.id, pool]));
-    // The archive's list of pools is the whole list only when it says so (pools_complete), and then it is the table.
-    const complete = data?.pools_complete === true;
+    // A copy of the record kept from an earlier visit (the client marks its coverage stale) is not read now: its list of
+    // pools is never taken as whole, and its counts (Lifetime issued, the maker's and the shared symbol's) are left out.
+    const current = archived?.coverage?.stale !== true;
+    const counts = current ? data : null;
+    // The archive's list of pools is the whole list only when it says so (pools_complete), it was read now, and every pool
+    // the node's own reads found is on it. The pools the node found are always shown beside it.
+    const listed = pool => mirrored.some(other => other.id === pool.id);
+    const complete = data?.pools_complete === true && current && livePools.every(listed);
     const shownPools = data ? [...mirrored.map(pool => live.get(pool.id) ?? {...pool, stale: true, mirrored: true}),
-      ...(complete ? [] : livePools.filter(pool => !mirrored.some(other => other.id === pool.id)))] : livePools;
+      ...livePools.filter(pool => !listed(pool))] : livePools;
     // Every pool of the token, each with its live reserves: only then can the page say how much of it is in pools.
     const allLive = complete && Number.isSafeInteger(data.pool_count) && data.pool_count === mirrored.length && mirrored.every(pool => fresh.has(pool.id));
     const who = ready?.token ? identity(ready.token, {description: ready.launch?.description ?? null}) : null;
@@ -1114,7 +1120,7 @@ export function createTokenViews(React, tools = {}) {
       // Only when the name or the symbol uses the words; words in the maker's description are said beside it.
       who.markWords ? note('This token\'s name uses the words of a Xeris mark. It is not on the Xeris list.', 'marks') : null,
       !who.hidden && (WEB_ADDRESS.test(clean(token.name, 200)) || WEB_ADDRESS.test(clean(token.symbol, 200))) ? note('This token\'s name contains a web address.', 'web') : null,
-      ...sharedSymbolNotes({data, who, id, token}),
+      ...sharedSymbolNotes({data: counts, who, id, token}),
     ].filter(Boolean);
     const chartPool = priced.pool ? live.get(priced.pool.id) ?? priced.pool : null;
     // Watch / Watching beside the token's ID, as on a wallet's page. It is handed what this page read, with the real
@@ -1131,10 +1137,10 @@ export function createTokenViews(React, tools = {}) {
         h('div', {className: 'market-column'},
           h('section', {className: 'market-card market-lead market-summary', 'aria-label': 'Token'},
             h('p', {className: 'market-summary-text'}, ...summary({token, who, id, symbol: units, decimals, supply, limit, launch: ready.launch, contract: ready.contract})),
-            makerLine({data, token, launch: ready.launch})),
+            makerLine({data: counts, token, launch: ready.launch})),
           ready.launch ? launchSection({launch: ready.launch, who, decimals, units}) : null),
         h('section', {className: 'market-card', 'aria-label': 'Details'},
-          h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null})),
+          h('dl', {className: 'market-facts'}, ...facts({token, who, id, units, decimals, ready, money, priced, archived: data ? archived : null, current})),
           ready.slot !== null ? quiet(`Figures read at block ${count(ready.slot)}`, {className: 'market-read-at'}) : null)),
       // The price over time in the pool that prices the token, rebuilt by the archive; drawn only where the archive answers.
       PoolChart && data && chartPool ? h(PoolChart, {key: 'chart:' + chartPool.id, poolId: chartPool.id, live: chartPool, tokenId: id,
@@ -1279,14 +1285,15 @@ export function createTokenViews(React, tools = {}) {
   }
 
   /** The facts list. Its first row is the Xeris list, the only place on the page the mark can appear. */
-  function facts({token, who, id, units, decimals, ready, money, priced, archived = null}) {
+  function facts({token, who, id, units, decimals, ready, money, priced, archived = null, current = true}) {
     const authority = token.mint_authority;
     const slot = slotOf(token.created_slot);
     // From the archive: everything ever issued (its sum of confirmed issues) and when the token was made.
     const data = archived?.data ?? null;
     // The archive adds up issues it saw (never the chain's first block, nor any made inside a contract's call): a sum that
     // with what it saw burned cannot reach the supply now has missed some, so it is not what was ever issued and is not shown.
-    const summed = amountOf(data?.activity?.mint_sum_raw), burned = amountOf(data?.activity?.burn_sum_raw) ?? 0n, now = amountOf(token.current_supply);
+    // A copy kept from an earlier visit (not `current`) gives no sum: issues since then would be missing from it.
+    const summed = current ? amountOf(data?.activity?.mint_sum_raw) : null, burned = amountOf(data?.activity?.burn_sum_raw) ?? 0n, now = amountOf(token.current_supply);
     const issued = summed !== null && now !== null && summed - burned >= now ? summed : null;
     const countedTo = slotOf(archived?.counted_through_slot) ?? tipOf(archived);
     const made = slot !== null && slot > 0 && slotOf(data?.token?.created_slot) === slot ? timeMs(data?.created_time_ms) : null;

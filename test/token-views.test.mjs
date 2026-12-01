@@ -1922,3 +1922,32 @@ test('on a page reached by an archive cursor the mark is measured against the ar
   assert.equal(listColumn(made.tree, 'xeris_usdc'), '');
   made.unmount();
 });
+
+test('a copy of the token\'s archive record kept from an earlier visit is never the whole list of pools, and gives no counts', async () => {
+  const old = goodPool('good_pool', 'xrs_native', '300', '5000000000000'), added = goodPool('good_new_pool', 'xrs_native', '100', '1000000000000');
+  const record = stale => {
+    const answer = goodRecord([old], {activity: {mint_sum_raw: '1000'}, maker_count: 4, same_symbol_count: 2});
+    return stale ? {...answer, coverage: {...answer.coverage, stale: true, snapshot_age_ms: 259_200_000}} : answer;
+  };
+  for (const stale of [false, true]) {
+    // The node's first page of pools holds a pool made since the record was read.
+    const api = fakeApi({extra: [GOOD], holders: goodHolders, pools: [old, added]});
+    const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: record(stale)}})});
+    const titles = all(tree, cls('market-section-title')).map(words);
+    const table = words(all(tree, node => node.type === 'table' && cls('market-pool-table')(node))[0]);
+    assert.match(table, /good_pool/, String(stale));
+    assert.match(table, /good_new_pool/, stale + ': the pool the node found is shown');
+    assert.ok(titles.includes('Pools found'), stale + ': not the whole list');
+    assert.ok(!titles.includes('Pools'));
+    assert.doesNotMatch(words(tree), /In pools:|Largest 10 wallets/);
+    if (stale) assert.doesNotMatch(words(tree), /Lifetime issued|Tokens made by this wallet|Other tokens with this symbol/);
+    else assert.match(words(tree), /Other tokens with this symbol: 2.*Tokens made by this wallet: 4.*Lifetime issued1,000 GOOD/);
+    unmount();
+  }
+  // The same kept copy with no pool it lacks is still not taken as whole.
+  const api = fakeApi({extra: [GOOD], holders: goodHolders, pools: [old]});
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history: fakeHistory({answers: {tokenRecord: record(true)}})});
+  assert.ok(all(tree, cls('market-section-title')).map(words).includes('Pools found'));
+  assert.doesNotMatch(words(tree), /In pools:/);
+  unmount();
+});
