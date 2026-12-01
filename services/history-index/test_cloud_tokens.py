@@ -785,11 +785,19 @@ class BurstTests(unittest.TestCase):
             def slow(path, timeout=None):
                 time.sleep(0.15)
                 return node(path, timeout)
+            with history.atomic(db):
+                # Launch pools waiting to be bound and walked, each with a read to walk back from.
+                db.executemany("INSERT INTO pool_anchor(pool_id,status,bound_slot,bound_position,bound_ix) VALUES(?,?,0,-1,-1)",
+                               [('lp_b%04d_xrs_pool' % n, 'binding' if n % 2 else 'walking') for n in range(5000)])
+                db.executemany("INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,hi_slot,node_slot,token_a,token_b,fee_bps,"
+                               "reserve_a,reserve_b,verdict) VALUES(?,1,'list',1,40,3,'a','b',30,'5','5','pending')",
+                               [('lp_b%04d_xrs_pool' % n,) for n in range(0, 5000, 2)])
             started = time.monotonic()
             staged = tokens.read_node(index, slow)
             with history.atomic(db):
                 state = tokens.update_token_wire(index)
                 tokens.update_token_mirror(index, staged)
+                tokens.update_pool_anchors(index)
             elapsed = time.monotonic() - started
             self.assertLessEqual(elapsed, 4.0)
             self.assertGreater(state['through_slot'], 0)
@@ -2539,6 +2547,10 @@ class LaunchPoolTests(TokenService):
         rows = self.query('SELECT status,reason,from_kind,from_slot,h_equal,fails FROM pool_anchor WHERE pool_id=?', (self.pool_id,))
         return rows[0] if rows else None
 
+    def status(self):
+        found = self.anchor()
+        return found[0] if found else None
+
     def until(self, check, blocks=40):
         for _ in range(blocks):
             if check():
@@ -2558,7 +2570,7 @@ class LaunchPoolProofTests(LaunchPoolTests):
         before = self.answer()
         self.assertEqual(before['data'], [])
         self.assertTrue(before['replay'] is None or before['replay']['stopped_reason'] in ('no_deploy', 'not_proven'))
-        self.assertTrue(self.until(lambda: self.anchor() and self.anchor()[0] == 'derived'))
+        self.assertTrue(self.until(lambda: self.status() == 'derived'))
         body, trades = self.answer(), self.answer('trades')
         self.assertEqual(body['data'][0]['kind'], 'pool_created')
         self.assertEqual(len(body['data']), 1)
@@ -2580,7 +2592,7 @@ class LaunchPoolProofTests(LaunchPoolTests):
         self.assertLess(self.answer()['complete_through_slot'], small)
         # A swap whose fee is large enough, then a read that lands on the replay: confirmed.
         big = self.block(self.swap('a', BIG_SELL))
-        self.assertTrue(self.until(lambda: self.anchor()[0] == 'confirmed'))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
         body = self.answer()
         self.assertEqual([r[:2] for r in self.served()], [(big, 'swap'), (small, 'swap'), (created, 'pool_created')])
         self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), tuple(map(str, self.true)))
@@ -2599,7 +2611,7 @@ class LaunchPoolProofTests(LaunchPoolTests):
         self.finish_launch(start=(SUPPLY, COLLECTED), collected=COLLECTED + 1)
         sell = self.block(self.swap('a', BIG_SELL))
         self.assertEqual(tuple(self.true), (1_100_000_000_000_000_000, 292_090_661_089_389))
-        self.assertTrue(self.until(lambda: self.anchor() and self.anchor()[0] == 'confirmed'))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
         body = self.answer()
         self.assertEqual([r[:2] for r in self.served()], [(sell, 'first_known')])
         self.assertEqual(body['replay']['start']['from'], 'later')
@@ -2608,6 +2620,479 @@ class LaunchPoolProofTests(LaunchPoolTests):
         self.assertEqual(self.answer('trades')['data'], [])
         self.assertFalse(self.query("SELECT 1 FROM pool_event WHERE pool_id=? AND kind='pool_created'", (self.pool_id,)))
 
+
+    def test_three_hundred_trades_before_the_first_read_serve_only_states_equal_to_the_true_replay(self):
+        import random
+        rng = random.Random(5)
+        self.finish_launch()
+        keys = []
+        for _ in range(30):
+            txs = []
+            for _ in range(10):
+                side = 'a' if rng.random() < 0.5 else 'b'
+                txs.append(self.swap(side, rng.randint(1, self.true[0 if side == 'a' else 1] // 20)))
+            slot = self.block(*txs)
+            keys.extend((slot, n, 0) for n in range(len(txs)))
+        truth, state = {}, (SUPPLY, COLLECTED)
+        for value in self.replayed_calls():
+            state = tokens.forward_step(state, value, 30)
+            truth[(value['slot'], value['position'])] = tuple(map(str, state))
+        self.assertEqual(len(truth), len(keys))
+        self.assertTrue(self.until(lambda: self.status() == 'derived', 30))
+        # Nothing is served until a read after a swap large enough checks the replay.
+        self.assertEqual(self.answer()['data'], [])
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed', 30))
+        events = self.query('SELECT slot,position,kind,reserve_a,reserve_b FROM pool_event WHERE pool_id=? ORDER BY slot,position',
+                            (self.pool_id,))
+        served = self.answer()['data']
+        self.assertGreater(len(served), 1)
+        first = served[-1]
+        self.assertIn(first['kind'], ('first_known', 'pool_created'))
+        for row in served:
+            if (row['slot'], row['position']) in truth:
+                self.assertEqual((row['reserve_a'], row['reserve_b']), truth[(row['slot'], row['position'])])
+        # Every call after the first row is in the history, and nothing before it is served.
+        later = [k for k in truth if k > (first['slot'], first['position'])]
+        self.assertEqual(sorted(later), sorted((r['slot'], r['position']) for r in served[:-1] if (r['slot'], r['position']) in truth))
+        self.assertTrue(all((e[0], e[1]) >= (first['slot'], first['position']) for e in events))
+
+    def replayed_calls(self):
+        return [dict(r) for r in self.rows_of('SELECT * FROM pool_call WHERE pool_id=? ORDER BY slot,position,ix', (self.pool_id,))]
+
+    def rows_of(self, sql, params=()):
+        db = history.readonly(self.fixture.index_path)
+        try:
+            return [dict(r) for r in db.execute(sql, params)]
+        finally:
+            db.close()
+
+    def test_a_confirmed_swap_below_the_creation_block_makes_the_pool_unprovable(self):
+        early = tx(self.next_seed(), 41, call(self.pool_id, 'swap_b_to_a', {'amount': 5, 'min_output': 0}))
+        self.grow([self.tip() + 1], {self.tip() + 1: [early]})
+        self.finish_launch()
+        self.quiet(10)
+        self.assertEqual(self.anchor()[:2], ('unprovable', 'call_before_creation'))
+        body = self.answer()
+        self.assertEqual((body['data'], body['replay']['stopped_reason'], body['replay']['start']), ([], 'no_deploy', None))
+
+    def test_a_launch_contract_that_is_no_launchpad_or_names_another_pool_never_binds_its_pool(self):
+        self.finish_launch(launch='zl2', kind='Token')
+        self.node.contracts['zl3'] = {'contract_id': 'zl3', 'type': 'Launchpad', 'contract_type': 'Launchpad', 'created_slot': 1,
+                                      'is_active': True, 'owner': wallet(40), 'state': {'Launchpad': {
+                                          'creator': wallet(40), 'token_id': 'lp_zl3', 'finalized': True, 'total_supply': SUPPLY,
+                                          'xrs_collected': COLLECTED, 'dex_pool_id': 'lp_zl2_xrs_pool'}}}
+        self.node.pool('lp_zl3_xrs_pool', 'lp_zl3', 'xrs_native', SUPPLY, COLLECTED)
+        self.node.contracts['lp_zl3_xrs_pool'].update(owner=tokens.LAUNCH_HOLDER, created_slot=self.tip())
+        self.block(tx(self.next_seed(), 41, call('lp_zl2_xrs_pool', 'swap_b_to_a', {'amount': 5, 'min_output': 0})),
+                   tx(self.next_seed(), 41, call('lp_zl3_xrs_pool', 'swap_b_to_a', {'amount': 5, 'min_output': 0})))
+        self.quiet(12)
+        for pool in ('lp_zl2_xrs_pool', 'lp_zl3_xrs_pool'):
+            self.assertEqual(self.query('SELECT status,reason FROM pool_anchor WHERE pool_id=?', (pool,)), [('unprovable', 'not_bound')])
+            body = self.get('/history/pool/%s/prices' % pool)
+            self.assertEqual((body['data'], body['replay']['stopped_reason']), ([], 'no_deploy'))
+            self.assertFalse(self.query('SELECT 1 FROM pool_event WHERE pool_id=?', (pool,)))
+
+    def test_the_graduation_receipt_never_arriving_still_proves_the_pool(self):
+        self.finish_launch(outcome=None)
+        self.quiet(10)
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
+        self.assertEqual(self.answer()['replay']['start']['from'], 'creation')
+
+
+class LaunchPoolGateTests(LaunchPoolTests):
+    def proven(self):
+        self.finish_launch()
+        self.quiet(8)
+        self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
+        return self.answer()
+
+    def gates(self):
+        return self.query('SELECT slot,kind,outcome,cleared FROM pool_gate WHERE pool_id IN (?,?) ORDER BY slot',
+                          (self.pool_id, tokens.EVERY_LAUNCH_POOL))
+
+    def test_a_confirmed_call_to_the_launch_holds_the_history_until_a_read_equal_to_the_held_state_clears_it(self):
+        self.proven()
+        gate = self.block(tx(self.next_seed(), 40, call(self.launch_id, 'claim', {})))
+        body = self.answer()
+        self.assertEqual((body['replay']['status'], body['replay']['waiting_for']), ('waiting', 'check'))
+        self.assertEqual(body['complete_through_slot'], gate - 1)
+        self.assertIn((gate, 'launch_call', 'confirmed', 0), self.gates())
+        swap = self.block(self.swap('b', SMALL_BUY))
+        self.assertNotIn(swap, [r[0] for r in self.served()])
+        # The swap after the gate is a call since it: a new proof starts at the gate.
+        self.assertTrue(self.until(lambda: self.status() == 'walking' or self.answer()['replay']['status'] == 'running'))
+
+    def test_a_gate_with_no_call_after_it_is_cleared_by_an_equal_read(self):
+        self.proven()
+        gate = self.block(tx(self.next_seed(), 40, call(self.launch_id, 'claim', {})))
+        self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
+        self.assertTrue(self.until(lambda: self.answer()['replay']['status'] == 'running'))
+        self.assertEqual(self.anchor()[0], 'confirmed')
+        self.assertIn((gate, 'launch_call', 'confirmed', 1), self.gates())
+        swap = self.block(self.swap('b', SMALL_BUY))
+        self.assertEqual(self.served()[0][0], swap)
+
+    def test_a_failed_call_to_the_launch_is_no_gate(self):
+        self.proven()
+        failed = tx(self.next_seed(), 40, call(self.launch_id, 'claim', {}))
+        self.outcomes[signature_of(failed)] = [False]
+        self.block(failed)
+        self.settle()
+        swap = self.block(self.swap('b', SMALL_BUY))
+        body = self.answer()
+        self.assertEqual((body['replay']['status'], body['complete_through_slot'], self.served()[0][0]), ('running', swap, swap))
+
+    def test_a_call_to_the_launch_whose_outcome_is_not_known_holds_the_history(self):
+        self.proven()
+        waiting = tx(self.next_seed(), 40, call(self.launch_id, 'claim', {}))
+        self.outcomes[signature_of(waiting)] = None
+        gate = self.block(waiting)
+        self.assertIn((gate, 'launch_call', 'unknown', 0), self.gates())
+        swap = self.block(self.swap('b', SMALL_BUY))
+        body = self.answer()
+        self.assertEqual((body['replay']['status'], body['replay']['waiting_for']), ('waiting', 'check'))
+        self.assertNotIn(swap, [r[0] for r in self.served()])
+        # Its outcome arrives (it failed): the history goes on without a read.
+        self.outcomes[signature_of(waiting)] = [False]
+        self.assertTrue(self.until(lambda: self.answer()['replay']['status'] == 'running', 6))
+        self.assertEqual(self.served()[0][0], swap)
+
+    def test_a_read_that_differs_after_a_gate_starts_a_new_proof_and_the_old_stretch_stays_served_until_it_is_confirmed(self):
+        before = self.proven()
+        old = [r['slot'] for r in before['data']]
+        gate = self.block(tx(self.next_seed(), 40, call(self.launch_id, 'claim', {})))
+        # The launch's call changed the pool without a pool call: the node shows it.
+        self.true[1] += 777
+        self.quiet(10)
+        self.assertEqual(self.anchor()[0], 'derived')
+        body = self.answer()
+        self.assertEqual([r['slot'] for r in body['data']], old)
+        self.assertEqual((body['replay']['status'], body['replay']['waiting_for'], body['replay']['start']['from']),
+                         ('waiting', 'check', 'creation'))
+        big = self.block(self.swap('a', BIG_SELL))
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed'))
+        body = self.answer()
+        self.assertEqual([(r['slot'], r['kind']) for r in body['data']], [(big, 'swap'), (gate, 'first_known')])
+        self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), tuple(map(str, self.true)))
+        self.assertEqual(body['replay']['start']['from'], 'later')
+        self.assertFalse(self.query('SELECT 1 FROM pool_event WHERE pool_id=? AND slot<?', (self.pool_id, gate)))
+
+    def test_a_send_of_tokens_to_the_pools_id_is_a_gate(self):
+        self.proven()
+        gate = self.block(tx(self.next_seed(), 41, send('lp_' + self.launch_id, wallet(41), self.pool_id, 5)))
+        self.assertIn((gate, 'pool_move', 'confirmed', 0), self.gates())
+        self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
+
+    def test_a_program_the_archive_does_not_know_in_a_transaction_moving_the_launch_token_is_a_gate(self):
+        self.proven()
+        gate = self.block(tx(self.next_seed(), 41, call('mystery_program', 'run', {}),
+                             send('lp_' + self.launch_id, wallet(41), wallet(42), 5)))
+        self.assertIn((gate, 'program', 'confirmed', 0), self.gates())
+        self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
+        # The same call in a transaction that moves no launch token is none.
+        self.until(lambda: self.answer()['replay']['status'] == 'running')
+        self.block(tx(self.next_seed(), 41, call('mystery_program', 'run', {})))
+        self.assertEqual(self.answer()['replay']['status'], 'running')
+
+    def test_wxrs_moved_to_the_launchpads_holder_holds_every_launch_pool(self):
+        self.proven()
+        gate = self.block(tx(self.next_seed(), 41, send('xrs_native', wallet(41), tokens.LAUNCH_HOLDER, 5)))
+        self.assertIn((gate, 'holder_move', 'confirmed', 0), self.gates())
+        self.assertEqual(self.answer()['replay']['waiting_for'], 'check')
+
+
+class LaunchPoolInvalidationTests(LaunchPoolTests):
+    def proven(self):
+        return LaunchPoolGateTests.proven(self)
+
+    def test_a_reorganisation_below_the_proving_read_unserves_the_pool_in_the_same_refresh(self):
+        self.finish_launch()
+        self.assertTrue(self.until(lambda: self.status() == 'derived'))
+        self.assertEqual(len(self.answer()['data']), 1)
+        derive_hi = self.query('SELECT derive_hi FROM pool_anchor WHERE pool_id=?', (self.pool_id,))[0][0]
+        # The new blocks hold a swap inside the proving read's window: on them, that read proves nothing.
+        swap = self.swap('b', SMALL_BUY)
+        self.node_state()
+        self.grow(range(derive_hi, self.tip() + 2), {derive_hi: [swap]}, keep=derive_hi - 1, branch=21)
+        body = self.answer()
+        self.assertEqual((body['data'], body['replay']['stopped_reason'], body['replay']['start']), ([], 'not_proven', None))
+        self.assertEqual(self.query('SELECT status FROM pool_anchor WHERE pool_id=?', (self.pool_id,)), [('walking',)])
+
+    def test_a_reorganisation_that_replaces_a_reads_last_block_judges_it_again_and_keeps_it(self):
+        self.finish_launch()
+        self.assertTrue(self.until(lambda: self.status() == 'derived'))
+        read = self.query("SELECT obs_id,hi_slot,hi_hash FROM pool_obs WHERE pool_id=? AND verdict='clean' ORDER BY hi_slot DESC LIMIT 1",
+                          (self.pool_id,))[0]
+        self.node_state()
+        self.grow(range(read[1] - 1, self.tip() + 1), keep=read[1] - 2, branch=22)
+        found = self.query('SELECT verdict,hi_hash FROM pool_obs WHERE obs_id=?', (read[0],))
+        self.assertEqual(len(found), 1)
+        self.assertNotEqual(found[0], ('clean', read[2]))
+
+    def test_a_wire_rebuilt_with_the_same_version_works_every_proof_out_again(self):
+        self.proven()
+        epoch = self.state()['epoch']
+        db = sqlite3.connect(self.fixture.index_path)
+        with db:
+            state = json.loads(db.execute("SELECT value FROM metadata WHERE key='tokens_wire_state'").fetchone()[0])
+            db.execute("UPDATE metadata SET value=? WHERE key='tokens_wire_state'",
+                       (history.canonical({**state, 'through_hash': 'replaced'}),))
+        db.close()
+        self.block()
+        self.assertEqual(self.state()['epoch'], epoch + 1)
+        self.assertTrue(self.until(lambda: self.status() == 'confirmed' and len(self.answer()['data']) == 2))
+        self.assertEqual(self.query('SELECT epoch FROM pool_anchor WHERE pool_id=?', (self.pool_id,)), [(epoch + 1,)])
+
+    def test_a_fault_in_the_anchor_keeper_keeps_the_reads_and_marks_it_unavailable(self):
+        self.finish_launch()
+        with patch.object(tokens, 'verdicts', side_effect=RuntimeError('fault')):
+            self.quiet(3)
+            self.assertEqual(self.get('/history/coverage')['coverage']['tokens']['anchors']['status'], 'unavailable')
+        kept_reads = self.query('SELECT count(*) FROM pool_obs WHERE pool_id=?', (self.pool_id,))[0][0]
+        self.assertGreater(kept_reads, 0)
+        self.quiet(1)
+        self.assertEqual(self.get('/history/coverage')['coverage']['tokens']['anchors']['status'], 'ready')
+        self.assertTrue(self.until(lambda: self.status() == 'derived'))
+
+
+class NodeSlotTests(unittest.TestCase):
+    def test_the_nodes_slot_is_read_first_even_from_a_slow_node(self):
+        with Synthetic() as index:
+            index.block([])
+            node = FakeNode()
+            node.current = lambda: 1
+
+            def slow(path, timeout=None):
+                time.sleep(0.6)
+                return node(path, timeout)
+            staged = tokens.read_node(index, slow)
+            self.assertEqual(staged[0], {'read': 'stats', 'slot': 1, 'tip': 1})
+            self.assertEqual(node.calls[0], '/v2/stats')
+
+    def test_no_pool_read_is_kept_without_the_nodes_slot_or_with_one_behind_the_ledger(self):
+        with Synthetic() as index:
+            for _ in range(10):
+                index.block([])
+            node = FakeNode()
+            node.pool('lp_x_xrs_pool', 'lp_x', 'xrs_native', 5, 5)
+            with history.atomic(index.db):
+                index.db.execute("INSERT INTO pool_anchor(pool_id,status) VALUES('lp_x_xrs_pool','walking')")
+            for current, kept in ((None, 0), (7, 0), (8, 1)):
+                node.current = lambda: current
+                staged = tokens.read_node(index, node)
+                with history.atomic(index.db):
+                    index.db.execute('DELETE FROM pool_obs')
+                    tokens.update_token_mirror(index, staged)
+                self.assertEqual(index.db.execute('SELECT count(*) FROM pool_obs').fetchone()[0], kept, current)
+            self.assertEqual(tuple(index.db.execute('SELECT lo_slot,node_slot FROM pool_obs').fetchone()), (6, 8))
+
+
+class DivergenceTests(LaunchPoolTests):
+    """pool_ab, a deployed pool, read by the node while a change no call shows is made to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.pool_id = 'pool_ab'
+        self.true = [1_001_000, 500]
+        self.view = list(self.true)
+        self.patcher = patch.object(tokens, 'MATCH_SLOTS', 0)
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+
+    def trade(self, side, amount):
+        given, taken = (0, 1) if side == 'a' else (1, 0)
+        out = tokens.swap_output(self.view[given], self.view[taken], amount, 30)
+        self.view[given] += amount
+        self.view[taken] -= out
+        return self.swap(side, amount)
+
+    def check(self):
+        return self.query('SELECT disagreements,diverged FROM pool_check WHERE pool_id=?', (self.pool_id,))[0]
+
+    def matched(self):
+        found = self.query('SELECT match_hi FROM pool_check WHERE pool_id=?', (self.pool_id,))
+        return found[0][0] if found else None
+
+    def test_one_disagreeing_read_is_only_counted(self):
+        self.block(self.trade('a', 5000))
+        self.assertTrue(self.until(lambda: self.matched() is not None))
+        self.true[0] += 999
+        self.block(self.trade('a', 5000))
+        self.assertTrue(self.until(lambda: self.check()[0] >= 1))
+        self.assertEqual((self.check()[1], self.answer()['replay']['status']), (0, 'running'))
+        first = self.matched()
+        self.true = list(self.view)
+        self.block(self.trade('a', 5000))
+        self.assertTrue(self.until(lambda: self.matched() > first))
+        self.assertEqual(self.check()[1], 0)
+        body = self.answer()
+        self.assertEqual(body['replay']['status'], 'running')
+        self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), tuple(map(str, self.view)))
+
+    def test_two_reads_that_agree_with_each_other_and_not_the_replay_stop_it_and_a_later_match_resumes_it(self):
+        self.block(self.trade('a', 5000))
+        self.assertTrue(self.until(lambda: self.matched() is not None))
+        matched = self.matched()
+        self.true[0] += 999
+        self.block(self.trade('a', 5000))
+        self.assertTrue(self.until(lambda: self.check()[0] >= 1))
+        self.assertEqual(self.check()[1], 0)
+        self.assertEqual(self.answer()['replay']['status'], 'running')
+        self.block(self.trade('a', 400_000_000))
+        self.assertTrue(self.until(lambda: self.check()[1] == 1))
+        body = self.answer()
+        self.assertEqual((body['replay']['status'], body['replay']['stopped_reason']), ('stopped', 'node_disagrees'))
+        self.assertTrue(all(r['slot'] <= matched for r in body['data']))
+        # The node comes back to what the calls give: the replay goes on by itself.
+        self.true = list(self.view)
+        self.block(self.trade('b', 3))
+        self.assertTrue(self.until(lambda: self.answer()['replay']['status'] == 'running'))
+        self.assertEqual(self.check()[1], 0)
+        body = self.answer()
+        self.assertEqual((body['data'][0]['reserve_a'], body['data'][0]['reserve_b']), tuple(map(str, self.view)))
+
+
+class ChangedArithmeticTests(LaunchPoolTests):
+    def test_swaps_that_take_more_than_the_pools_fee_are_never_served_and_end_unprovable(self):
+        # A creator reward taken from every swap: the node's reserves follow another rule.
+        self.rule = lambda rin, rout, x, fee: tokens.swap_output(rin, rout, x, fee + 100)
+        self.finish_launch()
+        self.block(self.swap('a', BIG_SELL))
+        for _ in range(12):
+            self.block(self.swap('b', 10**13))
+            for _ in range(7):
+                body = self.answer()
+                self.assertEqual(body['data'], [])
+                self.assertTrue(body['replay'] is None or body['replay']['start'] is None)
+                self.block()
+            if self.anchor()[0] == 'unprovable':
+                break
+        self.assertEqual(self.anchor()[:2], ('unprovable', 'node_disagrees'))
+        body = self.answer()
+        self.assertEqual((body['data'], body['replay']['stopped_reason']), ([], 'node_disagrees'))
+        self.assertEqual(self.get('/history/coverage')['coverage']['tokens']['anchors']['unprovable'], 1)
+
+
+SPAM = [tx(500 + n, 16, call('lp_spam_xrs_pool', 'swap_a_to_b', {'amount': 1, 'min_output': 0})) for n in range(12)]
+
+
+class PriorityReceiptTests(TokenService):
+    first = {**FIRST, 7: SPAM}
+
+    @unstarted
+    def test_calls_to_a_launch_pools_id_that_is_not_bound_never_come_first(self):
+        calls = []
+
+        def fetch(signature, slot, **kwargs):
+            calls.append(slot)
+            return {'receipt': None, 'block': None}
+        self.service.fetch_receipt = fetch
+        self.fixture.start()
+        self.service.refresh()
+        calls.clear()
+        self.service.refresh()
+        # The token and pool instructions waiting on an outcome come first; the spam only in the
+        # ordinary rotation of four.
+        self.assertEqual(sorted(calls[:6]), [3, 3, 4, 5, 6, 8])
+        self.assertLessEqual(calls.count(7), cloud.RECEIPT_ROTATION)
+
+
+class AnchorBudgetTests(unittest.TestCase):
+    def test_five_thousand_pools_to_bind_and_walk_take_a_bounded_step_a_refresh(self):
+        with Synthetic() as index:
+            for _ in range(3):
+                index.block([])
+            db = index.db
+            with history.atomic(db):
+                tokens.update_token_wire(index)
+                db.executemany("INSERT INTO pool_anchor(pool_id,status,bound_slot,bound_position,bound_ix,epoch,rules_version) "
+                               'VALUES(?,?,1,-1,-1,1,?)', [('lp_p%04d_xrs_pool' % n, 'binding' if n % 2 else 'walking',
+                                                            tokens.ANCHOR_RULES) for n in range(5000)])
+                db.executemany("INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,hi_slot,node_slot,token_a,token_b,fee_bps,"
+                               "reserve_a,reserve_b,verdict,hi_hash) VALUES(?,1,'list',2,3,3,'a','b',30,'5','5','clean',?)",
+                               [('lp_p%04d_xrs_pool' % n, tokens.block_hash_at(db, 3)) for n in range(0, 5000, 2)])
+                db.execute("UPDATE metadata SET value=json_set(value,'$.epoch',1) WHERE key='tokens_wire_state'")
+                db.execute("INSERT OR REPLACE INTO metadata VALUES('tokens_mirror_state',?)", (history.canonical(
+                    {'serving_generation': 1, 'generation': 1}),))
+            started = time.monotonic()
+            with history.atomic(db):
+                tokens.update_pool_anchors(index)
+            self.assertLess(time.monotonic() - started, 2 * tokens.ANCHOR_SECONDS + 0.5)
+            statuses = dict(db.execute('SELECT status,count(*) FROM pool_anchor GROUP BY status').fetchall())
+            self.assertLessEqual(5000 - statuses.get('binding', 0) - statuses.get('walking', 0), 2 * tokens.ANCHOR_POOLS)
+
+    def test_a_walk_takes_at_most_the_step_budget(self):
+        with Synthetic() as index:
+            index.block([])
+            db = index.db
+            calls = [{'method': 'swap_a_to_b', 'args': json.dumps({'amount': 0, 'min_output': 0}), 'outcome': 'confirmed',
+                      'slot': 1, 'position': n, 'ix': 0} for n in range(30_000)]
+            with history.atomic(db):
+                db.executemany("INSERT INTO pool_call VALUES('p',?,?,0,?,?,?,?)", [
+                    (c['slot'], c['position'], 's%d' % c['position'], c['method'], c['args'], c['outcome']) for c in calls])
+            read = {'lo_slot': 2, 'reserve_a': str(10**15), 'reserve_b': str(10**15), 'fee_bps': 30}
+            result = tokens.walk_back(db, 'p', (0, -1, -1), read, 30, tokens.ANCHOR_STEPS, True)
+            self.assertLessEqual(result['steps'], tokens.ANCHOR_STEPS)
+            self.assertFalse(result['reached'])
+            self.assertIsNone(tokens.walk_back(db, 'p', (0, -1, -1), read, 30, 1000, False))
+
+    def test_at_most_64_pool_reads_are_kept_a_refresh_and_three_waiting_a_pool(self):
+        with Synthetic() as index:
+            for _ in range(5):
+                index.block([])
+            db = index.db
+            with history.atomic(db):
+                db.executemany("INSERT INTO pool_anchor(pool_id,status) VALUES(?,'walking')", [('lp_q%03d_xrs_pool' % n,) for n in range(200)])
+                rows = [('list', {'pool_id': 'lp_q%03d_xrs_pool' % (n % 200), 'token_a': 'lp_q', 'token_b': 'xrs_native',
+                                  'reserve_a': 5, 'reserve_b': 5, 'fee_bps': 30}) for n in range(1000)]
+                kept = tokens.keep_observations(db, {'slot': 5, 'tip': 5}, rows, 1, 5)
+                self.assertEqual(kept, tokens.OBS_PER_REFRESH)
+                for refresh in range(2, 8):
+                    tokens.keep_observations(db, {'slot': 5, 'tip': 5}, rows[:1], refresh, 5)
+            self.assertEqual(db.execute("SELECT count(*) FROM pool_obs WHERE pool_id='lp_q000_xrs_pool'").fetchone()[0],
+                             tokens.OBS_PENDING_PER_POOL)
+
+class AnchorReadTests(unittest.TestCase):
+    """How a node read of a pool is judged, over blocks and calls put directly."""
+
+    def setUp(self):
+        self.context = Synthetic()
+        self.index = self.context.__enter__()
+        self.addCleanup(self.context.__exit__, None, None, None)
+        for _ in range(12):
+            self.index.block([])
+
+    def read(self, refresh, lo, hi, a='5', b='7'):
+        with history.atomic(self.index.db):
+            return self.index.db.execute("INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,hi_slot,node_slot,token_a,token_b,"
+                                         "fee_bps,reserve_a,reserve_b,verdict) VALUES('lp_r_xrs_pool',?,'list',?,?,?,'lp_r',"
+                                         "'xrs_native',30,?,?,'pending')", (refresh, lo, hi, lo + 2, a, b)).lastrowid
+
+    def verdicts(self):
+        with history.atomic(self.index.db):
+            tokens.verdicts(self.index.db, 12, 128)
+        return [r[0] for r in self.index.db.execute('SELECT verdict FROM pool_obs ORDER BY obs_id')]
+
+    def test_two_reads_of_a_pool_in_one_refresh_that_differ_are_both_void(self):
+        self.read(1, 2, 6)
+        self.read(1, 2, 6, b='8')
+        self.read(2, 3, 7)
+        self.read(2, 3, 7)
+        self.assertEqual(self.verdicts(), ['void', 'void', 'clean', 'clean'])
+
+    def test_a_read_with_a_call_of_the_pool_in_its_window_proves_nothing(self):
+        with history.atomic(self.index.db):
+            self.index.db.execute("INSERT INTO pool_call VALUES('lp_r_xrs_pool',5,0,0,'s','swap_a_to_b',NULL,'confirmed')")
+            self.index.db.execute("INSERT INTO pool_call VALUES('lp_r_xrs_pool',9,0,0,'t','swap_a_to_b',NULL,'unknown')")
+            self.index.db.execute("INSERT INTO pool_gate VALUES('*',11,0,0,'u','holder_move','confirmed',0)")
+        self.read(1, 2, 6)
+        self.read(2, 7, 10)
+        self.read(3, 6, 8)
+        self.read(4, 10, 12)
+        self.assertEqual(self.verdicts(), ['busy', 'pending', 'clean', 'busy'])
 
 if __name__ == '__main__':
     unittest.main()

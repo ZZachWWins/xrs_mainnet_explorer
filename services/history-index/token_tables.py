@@ -123,6 +123,7 @@ CHECKS = 64                   # confirmations, self-tests and gate checks a refr
 CHECK_CALLS = 2_000           # calls replayed to compare two reads that disagree
 ANCHOR_SECONDS = 0.25
 OBS_PRUNE = 256
+RECHECKS = 1_000              # proofs of another epoch or rules version set to be worked out again a refresh
 OLD_EVENTS = 10_000           # events of a replaced stretch deleted a refresh
 MATCH_SLOTS = 400             # a replayed pool wants a read when its last match is older than this
 
@@ -701,6 +702,11 @@ def bound_launch(db, contract_id):
 def add_gate(db, pool_id, slot, position, ix, signature, kind, outcome):
     db.execute('INSERT OR IGNORE INTO pool_gate(pool_id,slot,position,ix,signature,kind,outcome) VALUES(?,?,?,?,?,?,?)',
                (pool_id, slot, position, ix, signature, kind, outcome))
+    # A proven replay looks again: it stops at the gate.
+    if pool_id == EVERY_LAUNCH_POOL:
+        db.execute("UPDATE pool_replay SET pending=1 WHERE proof IS NOT NULL AND status!='stopped'")
+    else:
+        db.execute("UPDATE pool_replay SET pending=1 WHERE pool_id=? AND proof IS NOT NULL AND status!='stopped'", (pool_id,))
 
 
 def known_contract(db, contract_id):
@@ -1088,13 +1094,15 @@ def replay_pool(db, pool, budget):
 def reorganised(db, slot):
     """Blocks above slot were replaced: proofs that read or started above it are worked out again,
     reads whose window reaches above it are judged again on the new blocks (never deleted), and
-    matches above it are forgotten."""
+    matches above it are forgotten. A read whose window starts above it may show the pool after
+    calls of the replaced blocks, so it proves nothing on the new ones ('void')."""
     pools = {row[0] for row in db.execute(
         'SELECT pool_id FROM pool_anchor WHERE derive_hi>? UNION SELECT pool_id FROM pool_anchor WHERE from_slot>? '
         'UNION SELECT pool_id FROM pool_replay WHERE served_through_slot>?', (slot, slot, slot))}
     for pool in sorted(pools):
         recheck(db, pool)
-    db.execute("UPDATE pool_obs SET verdict='pending',hi_hash=NULL,role=NULL WHERE hi_slot>?", (slot,))
+    db.execute("UPDATE pool_obs SET verdict='void',hi_hash=NULL,role=NULL WHERE lo_slot>?", (slot,))
+    db.execute("UPDATE pool_obs SET verdict='pending',hi_hash=NULL,role=NULL WHERE hi_slot>? AND lo_slot<=?", (slot, slot))
     db.execute('UPDATE pool_check SET match_obs=NULL,match_hi=NULL,match_hash=NULL WHERE match_hi>?', (slot,))
 
 
@@ -1878,9 +1886,15 @@ def keep_observations(db, stats, observed, refresh, tip):
         ra, rb, fee = amount(row.get('reserve_a')), amount(row.get('reserve_b')), small(row.get('fee_bps'), 0, 10_000)
         if not (type(a) is str and type(b) is str and ra and rb and fee is not None):
             continue
-        waiting = db.execute("SELECT count(*) FROM pool_obs WHERE pool_id=? AND verdict='pending'", (pool_id,)).fetchone()[0]
-        if waiting >= OBS_PENDING_PER_POOL:
-            continue
+        waiting = db.execute("SELECT obs_id,role FROM pool_obs WHERE pool_id=? AND verdict='pending' ORDER BY obs_id",
+                             (pool_id,)).fetchall()
+        if len(waiting) >= OBS_PENDING_PER_POOL:
+            # A read judged already and left waiting is held by an outcome not known yet; the oldest
+            # such read makes room, so an outcome that never arrives cannot stop the pool's reads.
+            held = [row[0] for row in waiting if row[1] == 'unknown']
+            if not held:
+                continue
+            db.execute('DELETE FROM pool_obs WHERE obs_id=?', (held[0],))
         db.execute('INSERT INTO pool_obs(pool_id,refresh,source,lo_slot,node_slot,token_a,token_b,fee_bps,reserve_a,reserve_b,verdict) '
                    "VALUES(?,?,?,?,?,?,?,?,?,?,'pending')", (pool_id, refresh, source, lo, stats['slot'], a[:128], b[:128], fee, ra, rb))
         kept += 1
@@ -2032,12 +2046,12 @@ def walk_back(db, pool, lower, read, fee, limit, budget_is_barrier):
         if call['outcome'] == 'unknown' or followable(call) is None:
             reached = False
             break
-        steps += len(states)
-        if steps > limit:
+        if steps + len(states) > limit:
             if not budget_is_barrier:
                 return None
             reached = False
             break
+        steps += len(states)
         earlier = back_step(states, call, fee)
         if earlier is None:
             reached = False
@@ -2456,8 +2470,10 @@ def verdicts(db, through, limit):
     there is not known yet). Two reads of a pool from one refresh that differ are both void."""
     done = 0
     for obs in db.execute("SELECT * FROM pool_obs INDEXED BY pool_obs_pending WHERE verdict='pending' AND hi_slot IS NOT NULL "
-                          'AND hi_slot<=? ORDER BY hi_slot LIMIT ?', (through, limit)).fetchall():
+                          'AND hi_slot<=? ORDER BY hi_slot DESC LIMIT ?', (through, limit)).fetchall():
         done += 1
+        if db.execute('SELECT verdict FROM pool_obs WHERE obs_id=?', (obs['obs_id'],)).fetchone()[0] != 'pending':
+            continue
         pool = obs['pool_id']
         twins = db.execute("SELECT * FROM pool_obs WHERE pool_id=? AND refresh=? AND obs_id!=? AND verdict!='void'",
                            (pool, obs['refresh'], obs['obs_id'])).fetchall()
@@ -2469,9 +2485,12 @@ def verdicts(db, through, limit):
         outcomes |= {gate['outcome'] for gate in gates_between(db, pool, (obs['lo_slot'], -1, -1), (obs['hi_slot'] + 1, -1, -1))}
         outcomes.discard('failed')
         if 'confirmed' in outcomes:
-            db.execute("UPDATE pool_obs SET verdict='busy' WHERE obs_id=?", (obs['obs_id'],))
+            db.execute("UPDATE pool_obs SET verdict='busy',role=NULL WHERE obs_id=?", (obs['obs_id'],))
         elif not outcomes:
-            db.execute("UPDATE pool_obs SET verdict='clean',hi_hash=? WHERE obs_id=?", (block_hash_at(db, obs['hi_slot']), obs['obs_id']))
+            db.execute("UPDATE pool_obs SET verdict='clean',hi_hash=?,role=NULL WHERE obs_id=?",
+                       (block_hash_at(db, obs['hi_slot']), obs['obs_id']))
+        else:
+            db.execute("UPDATE pool_obs SET role='unknown' WHERE obs_id=?", (obs['obs_id'],))
     return done
 
 
@@ -2503,7 +2522,7 @@ def update_pool_anchors(index, budget=None):
         state['epoch'] = max(state['epoch'], epoch)
         # (g) Proofs made by other rules or over other wire rows are worked out again.
         for (pool,) in db.execute("SELECT pool_id FROM pool_anchor WHERE status IN ('walking','derived','confirmed') "
-                                  'AND (epoch IS NOT ? OR rules_version IS NOT ?)', (epoch, ANCHOR_RULES)).fetchall():
+                                  'AND (epoch IS NOT ? OR rules_version IS NOT ?) LIMIT ?', (epoch, ANCHOR_RULES, RECHECKS)).fetchall():
             recheck(db, pool)
         db.execute("UPDATE pool_anchor SET status='binding',reason=NULL WHERE status='unprovable' AND reason!='not_bound' "
                    'AND (epoch IS NOT ? OR rules_version IS NOT ?)', (epoch, ANCHOR_RULES))
@@ -2544,7 +2563,9 @@ def update_pool_anchors(index, budget=None):
                     read = None
                     db.execute('UPDATE pool_anchor SET anchor_obs=NULL WHERE pool_id=?', (pool,))
             if read is None:
-                for found in db.execute("SELECT * FROM pool_obs WHERE pool_id=? AND verdict='clean' AND (role IS NULL OR role='held') "
+                # Any clean read (one already used to prove or check the pool included), but none
+                # found useless.
+                for found in db.execute("SELECT * FROM pool_obs WHERE pool_id=? AND verdict='clean' AND (role IS NULL OR role!='seen') "
                                         'AND lo_slot>? ORDER BY lo_slot,obs_id', (pool, anchor['bound_slot'])).fetchall():
                     if clean_read(db, found):
                         read = found
