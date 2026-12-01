@@ -2798,20 +2798,29 @@ test('every token with a symbol says "more than 1,000" past the archive\'s cap',
   unmount();
 });
 
-test('every token with a symbol: before launch day, or with no answer, name search is not available; a refused later page keeps the way back', async () => {
-  for (const options of [{launchDayOn: false}, {}, {launchDayOn: true, answers: {tokensBySymbol: null}}, {launchDayOn: true, answers: {tokensBySymbol: {notReady: {through: 1, tip: 2}}}},
-    {open: false, launchDayOn: true}]) {
+test('every token with a symbol keeps its heading: before launch day name search is not available, while counting it says how far, with no answer the list is not available; a refused later page keeps the way back', async () => {
+  for (const options of [{launchDayOn: false}, {}, {open: false, launchDayOn: true}]) {
     forgetTrails();
     const history = fakeHistory({answers: {tokensBySymbol: SYMBOL_PAGE()}, ...options});
     const {tree, unmount} = await settle('tokens', {history, search: '?symbol=PEPE'});
     const list = section(tree, 'market-symbol');
-    assert.equal(words(all(list, node => node.type === 'h2')[0]), 'Name search is not available right now', JSON.stringify(options));
+    assert.equal(words(all(list, node => node.type === 'h2')[0]), 'Tokens with the symbol PEPE', JSON.stringify(options));
+    assert.equal(words(all(list, node => node.type === 'h3')[0]), 'Name search is not available right now', JSON.stringify(options));
     assert.match(words(list), /You can still open a token by its full ID\.$/);
-    if (options.launchDayOn !== true) assert.deepEqual(history.asked(), [], 'nothing new is asked');
+    assert.deepEqual(history.asked(), [], 'nothing new is asked');
     unmount();
   }
   forgetTrails();
-  let made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: null}}), search: '?symbol=PEPE&cursor=GONE'});
+  let made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: {notReady: {through: 1, tip: 2}}}}), search: '?symbol=PEPE'});
+  assert.equal(words(section(made.tree, 'market-symbol')),
+    'Tokens with the symbol PEPEOldest first. Only the ID tells them apart: get it from the project itself, then compare.Tokens are still being countedCounted up to block 1 of 2.');
+  made.unmount();
+  forgetTrails();
+  made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: null}}), search: '?symbol=PEPE'});
+  assert.equal(words(section(made.tree, 'market-symbol')), 'Tokens with the symbol PEPEThis list is not available right now.');
+  made.unmount();
+  forgetTrails();
+  made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: null}}), search: '?symbol=PEPE&cursor=GONE'});
   assert.match(words(section(made.tree, 'market-symbol')), /Tokens with the symbol PEPE.*This page of the list could not be read\./);
   assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]), [{to: '/tokens?symbol=PEPE', text: 'First'}]);
   made.unmount();

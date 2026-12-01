@@ -1093,13 +1093,15 @@ export function createTokenViews(React, tools = {}) {
   /**
    * "Tokens with the symbol PEPE": every token whose symbol folds to the same text, oldest first, 25 per page, from the
    * archive at launch-day level. No token is moved up, the listed one included: the page is one stated order, which no
-   * number of copies can push a token out of. Without that archive it says name search is not available, and asks
-   * nothing more than whether the archive serves it; a later page the archive refuses keeps the way to the first.
+   * number of copies can push a token out of. The heading names the symbol in every state. Without that archive it
+   * says name search is not available, and asks nothing more than whether the archive serves it; while the archive
+   * counts, how far it has come; a first page it cannot give says the list is not available, and a later page it
+   * refuses keeps the way to the first.
    */
   function SymbolTokens({symbol, cursor}) {
-    // Not at launch-day level: no answer, and nothing is asked. At it, an answer the archive refuses or cannot give is
-    // {refused: true}, so a later page can say it could not be read.
-    const read = useArchive(async () => await launchDay() ? await history.tokensBySymbol(symbol, cursor) ?? {refused: true} : null,
+    // Not at launch-day level: {old: true}, and nothing is asked. At it, an answer the archive refuses or cannot give is
+    // {refused: true}, so the page can say the list or this page of it could not be read.
+    const read = useArchive(async () => await launchDay() ? await history.tokensBySymbol(symbol, cursor) ?? {refused: true} : {old: true},
       'symbol:' + symbol + ':' + (cursor ?? ''));
     useFocusAfter('market-symbol-title', read.status !== 'loading', cursor ?? '');
     const answer = read.status === 'ready' ? rowsOf(read.value) : null;
@@ -1107,12 +1109,19 @@ export function createTokenViews(React, tools = {}) {
     const heading = words => h('h2', {className: 'market-section-title', id: 'market-symbol-title', tabIndex: -1}, words);
     const section = (...children) => h('section', {className: 'market-section market-symbol', 'aria-labelledby': 'market-symbol-title'}, ...children);
     const lede = h('p', {className: 'market-section-lede'}, 'Oldest first. Only the ID tells them apart: get it from the project itself, then compare.');
+    const none = (words, ...lines) => h('section', {className: 'history-state', role: 'status'}, h('h3', null, words), ...lines);
     if (read.status === 'loading') return section(heading(title), lede, loading());
+    if (read.status === 'waiting') {
+      const progress = countedLine(read.value.notReady);
+      return section(heading(title), lede, none('Tokens are still being counted', progress ? h('p', null, progress) : null));
+    }
     if (!answer) {
       if (cursor !== null && read.value?.refused === true) return section(heading(title), lede,
-        h('section', {className: 'history-state', role: 'status'}, h('h3', null, 'This page of the list could not be read.')),
-        h(Pager, {label: 'Token pages', first: '/tokens?symbol=' + enc(symbol)}));
-      return section(heading('Name search is not available right now'), h('p', {className: 'market-section-lede'}, 'You can still open a token by its full ID.'));
+        none('This page of the list could not be read.'), h(Pager, {label: 'Token pages', first: '/tokens?symbol=' + enc(symbol)}));
+      // The archive answers token routes but not this list: it is not available. No archive, or one from before launch
+      // day: name search is not available at all.
+      if (read.value?.refused === true || (read.open && read.value?.old !== true)) return section(heading(title), none('This list is not available right now.'));
+      return section(heading(title), none('Name search is not available right now', h('p', null, 'You can still open a token by its full ID.')));
     }
     const shown = answer.data.filter(row => plain(row) && isShownId(row.token_id));
     if (!shown.length && cursor === null) {
