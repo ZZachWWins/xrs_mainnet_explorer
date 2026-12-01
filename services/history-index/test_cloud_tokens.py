@@ -2,11 +2,13 @@
 import base64
 import copy
 import hashlib
+import http.client
 import json
 from pathlib import Path
 import sqlite3
 import struct
 import tempfile
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -2000,6 +2002,50 @@ class GraduationPoolTests(TokenService):
         self.assertEqual(self.calls()[-1], (13, '__deploy__', 'failed'))
         self.assertEqual(self.get('/history/pool/%s/prices' % LAUNCH_POOL)['replay'], NO_DEPLOY)
         self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
+    def test_the_launch_day_routes_answer_through_the_real_server_as_dispatch_does(self):
+        # The archive's own HTTP server on a socket, as the Function reaches it: the graduation
+        # pool's prices and trades, the symbol list and its cursor, and coverage routes 2.
+        self.grow(range(9, 11), {10: [tx(215, 16, call(LAUNCH_POOL, 'swap_b_to_a', {'amount': 4, 'min_output': 0}))]})
+        self.settle()
+        server = cloud.make_server(self.service, ('127.0.0.1', 0))
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread.start()
+
+        def stop():
+            server.shutdown()
+            server.server_close()
+            thread.join(5)
+        self.addCleanup(stop)
+
+        def fetch(path):
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=10)
+            try:
+                connection.request('GET', path)
+                response = connection.getresponse()
+                return response.status, response.getheader('Content-Type'), json.loads(response.read())
+            finally:
+                connection.close()
+        coverage_status, kind, body = fetch('/history/coverage')
+        self.assertEqual((coverage_status, kind), (200, 'application/json'))
+        self.assertEqual(body['coverage']['tokens']['wire']['routes'], 2)
+        prices = fetch('/history/pool/%s/prices' % LAUNCH_POOL)
+        self.assertEqual(prices[0], 200)
+        self.assertEqual((prices[2]['replay'], prices[2]['data'], prices[2]['complete_through_slot'], prices[2]['recent']['swaps']),
+                         (NO_DEPLOY, [], None, 3))
+        trades = fetch('/history/pool/%s/trades' % LAUNCH_POOL)
+        self.assertEqual((trades[0], trades[2]['replay'], trades[2]['data']), (200, NO_DEPLOY, []))
+        self.assertNotIn('recent', trades[2])
+        deployed = fetch('/history/pool/pool_ab/trades')
+        self.assertEqual(deployed[2], self.get('/history/pool/pool_ab/trades'))
+        self.assertTrue(deployed[2]['data'])
+        symbol = fetch('/history/tokens/symbol?q=%24%20tka')
+        self.assertEqual((symbol[0], [r['token_id'] for r in symbol[2]['data']], symbol[2]['total']), (200, ['tok_a'], 1))
+        self.assertEqual(fetch('/history/tokens/symbol?q=%E3%85%A4')[2]['data'], [])
+        for path in ('/history/tokens/symbol', '/history/tokens/symbol?q=%3Cb%3E', '/history/pool/%s/trades?q=1' % LAUNCH_POOL):
+            # A bad query is answered as dispatch answers it (503, as every token route's).
+            self.assertEqual(fetch(path)[0], self.service.dispatch(path)[0], path)
+            self.assertEqual(fetch(path)[0], 503, path)
 
     @unstarted
     def test_calls_to_the_pool_a_mirrored_launch_names_are_kept_whatever_their_method(self):
