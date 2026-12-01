@@ -5,6 +5,42 @@
 // steps: the price of a sample holds until the next one, unless nobody was watching
 // in between. Every field the server sends is checked here again; anything wrong
 // means no history, never a guess.
+//
+// Any other pool's past prices come from the archive (design 5.3): it replays each pool
+// from its confirmed instructions and serves the reserves after every event, newest
+// first, 500 to a page, with the state of that replay. The one function pages call is
+//
+//   loadPoolPriceHistory(historyClient, poolId, {live, decimals: {a, b}, base, range, now, maxPages})
+//
+// (or createPriceHistory({historyClient}).pool(poolId, options), which keeps one read per
+// pool for a minute, so changing the range asks nothing again). It resolves to
+//   null                          no chart and no sentence: the archive has no token routes
+//                                 (tokenRoutesAvailable() false: nothing is asked), is not
+//                                 ready, not deployed, answers null or a wrong shape;
+//   {status: 'not-replayable'}    the archive is ready and knows no replay of this pool (a
+//                                 pool made without a contract deploy on the wire, as Testnet's
+//                                 graduations are, or one stopped before its first event):
+//                                 "Past prices for this pool are not available.";
+//   {status: 'ready', value, points, ending, priceOf, base, decimals, olderLeftOut, pagesRead}
+// where `value` has exactly the keys readPriceHistory() gives (range, fromMs, toMs, …, samples)
+// and each sample the keys of readPriceSample() (source 'archive', kind 'change', numerator /
+// denominator = the quote side's raw reserve over the base side's), so the existing step chart
+// draws it as it draws the XRS price; `points` are that chart's {x, y, sample} points, y being the
+// price of one whole base token in whole quote tokens in the pair's own decimals (for drawing
+// only: priceOf(sample) gives the exact {n, d} that ratioText() writes). `base` is the pool side
+// priced, 'a' (default) or 'b'. `ending` = {complete, throughSlot, reason}: complete only when the
+// replay is running and its last reserves equal `live` (the node's reserves now, as poolState()
+// gives them, not stale); then the chart runs to now. Otherwise the chart ends at its last event
+// and the page says "Prices up to block N." with N = throughSlot; reason is 'waiting' (an
+// instruction's outcome is not known yet), 'stopped' (a method the replay cannot follow, such as
+// remove_liquidity) or 'behind' (running, but not on the live reserves, or no live reserves given).
+// An event without a block time cannot be placed in time: it is left out and the next drawn
+// sample carries gapBefore, so the step across that stretch is drawn as unknown.
+//
+// Bounded: at most maxPages pages (default and most POOL_PAGES, 4 × 500 = 2,000 events, as many
+// samples as the XRS chart draws) are read, one after the other, whatever the pool's age. Events
+// older than those are left out (olderLeftOut: true) and the chart starts at the oldest one read.
+// The XRS / xUSDC pool keeps the seed and the recorder (load(range) below) in every stage.
 import {usdMicrosFromRaw} from './money.mjs';
 
 // The function is asked at its own address, like the rates and history functions.
@@ -112,13 +148,166 @@ export function usdMicrosAt(samples, rawXrs, timeMs) {
   return price ? usdMicrosFromRaw(rawXrs, price) : null;
 }
 
+// ---- Any pool, from the archive's replay ----------------------------------------------
+
+export const POOL_PAGES = 4;
+const DAY_MS = 86_400_000, RANGE_MS = Object.freeze({'7d': 7 * DAY_MS, '30d': 30 * DAY_MS, '90d': 90 * DAY_MS, all: null});
+const POOL_ID_TEXT = /^[A-Za-z0-9_-]{1,128}$/;
+const REPLAY_STATUSES = ['running', 'waiting', 'stopped'];
+const SIDE = new Map([['a', 'a'], ['b', 'b'], [0, 'a'], [1, 'b']]);
+const count = value => Number.isSafeInteger(value) && value >= 0;
+const pow10 = n => 10n ** BigInt(n);
+
+/** A raw amount as BigInt from BigInt, a safe integer or a digit string within u64; else null. */
+function rawOf(value) {
+  if (typeof value === 'bigint') return value >= 0n && value <= U64_MAX ? value : null;
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : null;
+  return amount(value) ? BigInt(value) : null;
+}
+
+/** One archive pool event, checked, against the event just before it (older), or an error. */
+function poolEvent(row, older) {
+  const reserveA = row?.reserve_a, reserveB = row?.reserve_b;
+  if (row === null || typeof row !== 'object' || Array.isArray(row) || !count(row.slot) || !count(row.position) || !count(row.ix) ||
+      !EVENTS.includes(row.kind) || !positive(reserveA) || !positive(reserveB) ||
+      !nullOr(row.signature ?? null, text => typeof text === 'string' && SIGNATURE.test(text)) ||
+      !nullOr(row.block_time_ms ?? null, time) || !nullOr(row.total_lp_shares ?? null, text => typeof text === 'string' && BIG_DIGITS.test(text)))
+    throw new Error('Invalid pool event');
+  const a = BigInt(reserveA), b = BigInt(reserveB);
+  // A pool is created once, before anything else happens to it.
+  if (row.kind === 'pool_created' && older !== null) throw new Error('Pool events out of order');
+  if (older && row.kind === 'swap') {
+    const given = SIDE.get(row.side), paid = rawOf(row.amount_in);
+    if (!given || paid === null || paid === 0n) throw new Error('Invalid pool swap');
+    // The side paid in grows by exactly what was paid; the other side only gives out.
+    const [mine, theirs, mineBefore, theirsBefore] = given === 'a' ? [a, b, older.a, older.b] : [b, a, older.b, older.a];
+    if (mine !== mineBefore + paid || theirs > theirsBefore) throw new Error('Pool swap does not follow');
+  }
+  if (older && row.kind === 'liquidity_added' && (a < older.a || b < older.b)) throw new Error('Pool liquidity does not follow');
+  return {slot: row.slot, position: row.position, ix: row.ix, kind: row.kind, a, b, reserveA, reserveB,
+    signature: row.signature ?? null, timeMs: row.block_time_ms ?? null, totalLpShares: row.total_lp_shares ?? null};
+}
+const before = (x, y) => x.slot < y.slot || x.slot === y.slot && (x.position < y.position || x.position === y.position && x.ix < y.ix);
+
+/**
+ * Up to maxPages pages of one pool's archive events: {replay, events (oldest first, checked),
+ * olderLeftOut, pagesRead}, or null when the archive does not answer the first page with
+ * rows that pass every check. A later page that does not answer, or does not continue the
+ * one before it, ends the read: what was read stands, and older events are left out.
+ */
+export async function readPoolEvents(historyClient, poolId, {maxPages = POOL_PAGES} = {}) {
+  try {
+    if (typeof poolId !== 'string' || !POOL_ID_TEXT.test(poolId) || typeof historyClient?.poolPrices !== 'function') return null;
+    if (typeof historyClient.tokenRoutesAvailable === 'function' && await historyClient.tokenRoutesAvailable() !== true) return null;
+    const pages = Number.isSafeInteger(maxPages) ? Math.min(POOL_PAGES, Math.max(1, maxPages)) : POOL_PAGES;
+    const rows = [];
+    let replay = null, cursor = null, pagesRead = 0, olderLeftOut = false;
+    while (true) {
+      const answer = await historyClient.poolPrices(poolId, cursor);
+      const good = answer && !answer.notReady && Array.isArray(answer.data) && (answer.next === null || typeof answer.next === 'string' && answer.next.length > 0);
+      if (!good) { if (pagesRead === 0) return null; olderLeftOut = true; break; }
+      const page = answer.data;
+      // Newest first, and every page older than the one before it.
+      const ordered = page.every((row, index) => {
+        const newer = index ? page[index - 1] : rows.at(-1);
+        return !newer || count(row?.slot) && count(row?.position) && count(row?.ix) && before(row, newer);
+      });
+      if (!ordered) { if (pagesRead === 0) return null; olderLeftOut = true; break; }
+      if (pagesRead === 0) {
+        const value = answer.replay ?? null;
+        if (value !== null && (typeof value !== 'object' || !REPLAY_STATUSES.includes(value.status) || !nullOr(value.through_slot ?? null, count)))
+          return null;
+        replay = value === null ? null : {status: value.status, throughSlot: value.through_slot ?? null};
+      }
+      rows.push(...page); pagesRead++; cursor = answer.next;
+      if (cursor === null) break;
+      if (pagesRead >= pages) { olderLeftOut = true; break; }
+    }
+    rows.reverse();
+    const events = [];
+    for (const row of rows) events.push(poolEvent(row, events.at(-1) ?? null));
+    // The pool's creation is the oldest event of its whole life: nothing can be older.
+    if (cursor !== null && events[0]?.kind === 'pool_created') return null;
+    return {replay, events, olderLeftOut, pagesRead};
+  } catch { return null; }
+}
+
+/** n / d as a Number with about 17 significant digits, for drawing; never through Infinity. */
+function ratioNumber(n, d) {
+  if (n === 0n) return 0;
+  const shift = d.toString().length - n.toString().length + 20;
+  const scaled = shift >= 0 ? n * pow10(shift) / d : n / (d * pow10(-shift));
+  return Number(`${scaled}e${-shift}`);
+}
+
+/**
+ * The chart and its ending from a readPoolEvents() result; see the header. Pure: the same read
+ * gives every range. Null when there is nothing to draw and nothing to say.
+ */
+export function poolPriceHistory(read, {live = null, decimals = null, base = 'a', range = 'all', now = Date.now()} = {}) {
+  try {
+    if (!read || !Array.isArray(read.events) || !Object.hasOwn(RANGE_MS, range) || !['a', 'b'].includes(base) || !Number.isSafeInteger(now)) return null;
+    const decimalsA = decimals?.a, decimalsB = decimals?.b;
+    if (![decimalsA, decimalsB].every(value => Number.isInteger(value) && value >= 0 && value <= 255)) return null;
+    const {replay, events} = read;
+    // No replay of the pool at all, or one stopped before its first event: nothing can be drawn, ever.
+    // A replay still running or waiting may write its first event later: nothing is said yet.
+    if (!events.length) return replay === null || replay.status === 'stopped' ? Object.freeze({status: 'not-replayable'}) : null;
+    if (!replay) return null;
+    const [decimalsBase, decimalsQuote] = base === 'a' ? [decimalsA, decimalsB] : [decimalsB, decimalsA];
+    // Price of one whole base token in whole quote tokens: quote_raw × 10^dec_base / (base_raw × 10^dec_quote).
+    const priceOf = sample => Object.freeze({n: BigInt(sample.numerator) * pow10(decimalsBase), d: BigInt(sample.denominator) * pow10(decimalsQuote)});
+    const samples = [];
+    let gap = false;
+    for (const event of events) {
+      if (event.timeMs === null) { gap = true; continue; }
+      const [numerator, denominator] = base === 'a' ? [event.reserveB, event.reserveA] : [event.reserveA, event.reserveB];
+      if (samples.length && event.timeMs < samples.at(-1).timeMs) return null;
+      samples.push(Object.freeze({timeMs: event.timeMs, kind: 'change', source: 'archive', slot: event.slot, blockHash: null, signature: event.signature,
+        event: event.kind, numerator, denominator, reserveA: event.reserveA, reserveB: event.reserveB, totalLpShares: event.totalLpShares, feeBps: null,
+        circulatingRaw: null, marketCapQuoteRaw: null, gapBefore: gap && samples.length > 0}));
+      gap = false;
+    }
+    if (!samples.length) return null;
+    const last = samples.at(-1), newest = events.at(-1);
+    const liveA = rawOf(live?.reserve_a ?? live?.reserveA), liveB = rawOf(live?.reserve_b ?? live?.reserveB);
+    const onLive = replay.status === 'running' && live?.stale !== true && liveA !== null && liveB !== null &&
+      last.slot === newest.slot && newest.timeMs !== null && newest.a === liveA && newest.b === liveB;
+    const ending = Object.freeze({complete: onLive, throughSlot: last.slot,
+      reason: onLive ? 'live' : replay.status === 'running' ? 'behind' : replay.status});
+    // The chart runs to now when it ends on the live reserves, else it ends at its last event.
+    const toMs = onLive ? Math.max(now, last.timeMs) : last.timeMs;
+    const span = RANGE_MS[range];
+    let fromMs = samples[0].timeMs, shown = samples;
+    if (span !== null) {
+      fromMs = now - span;
+      const index = lastAtOrBefore(samples, fromMs);
+      shown = fromMs > toMs ? [] : samples.slice(Math.max(0, index));
+      if (fromMs > toMs) fromMs = toMs;
+    }
+    const value = Object.freeze({range, fromMs, toMs, recordingSinceMs: null, seededThroughMs: null, recordedIncluded: false, thinned: false,
+      samples: Object.freeze(shown)});
+    const points = Object.freeze(shown.map(sample => { const {n, d} = priceOf(sample);
+      return Object.freeze({x: Math.max(sample.timeMs, fromMs), y: ratioNumber(n, d), sample}); }));
+    return Object.freeze({status: 'ready', value, points, ending, priceOf, base, decimals: Object.freeze({a: decimalsA, b: decimalsB}),
+      olderLeftOut: read.olderLeftOut === true, pagesRead: read.pagesRead});
+  } catch { return null; }
+}
+
+/** One pool's price chart and its ending from the archive: readPoolEvents() then poolPriceHistory(). Never rejects. */
+export async function loadPoolPriceHistory(historyClient, poolId, {maxPages = POOL_PAGES, ...options} = {}) {
+  return poolPriceHistory(await readPoolEvents(historyClient, poolId, {maxPages}), options);
+}
+
 /**
  * load(range) resolves to the checked history for that range, or to null when it
  * cannot be read or does not pass every check. It never rejects. A good answer is
  * reused for a minute, in memory and, when it is short, across page loads through storage.
+ * With a historyClient, pool(poolId, options) gives loadPoolPriceHistory()'s answer, keeping
+ * each pool's archive read for a minute (the last 8 pools) so another range asks nothing again.
  */
 export function createPriceHistory({fetchImpl = globalThis.fetch, now = Date.now, storage = null, timeoutMs = 8000,
-  storageKey = 'xeris:explorer:price-history:v1'} = {}) {
+  storageKey = 'xeris:explorer:price-history:v1', historyClient = null} = {}) {
   if (typeof storageKey !== 'string' || !storageKey || storageKey.length > 128) throw new TypeError('Invalid price history storage key');
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new TypeError('Invalid price history timing');
   const kept = new Map(), inflight = new Map();
@@ -206,5 +395,24 @@ export function createPriceHistory({fetchImpl = globalThis.fetch, now = Date.now
       return await inflight.get(range);
     } catch { return null; }
   }
-  return Object.freeze({load});
+  const poolReads = new Map(), POOL_KEPT = 8;
+  async function pool(poolId, {maxPages = POOL_PAGES, ...options} = {}) {
+    try {
+      if (!historyClient || typeof poolId !== 'string' || !POOL_ID_TEXT.test(poolId)) return null;
+      let entry = poolReads.get(poolId);
+      if (!entry || !(entry.pending || fresh(entry))) {
+        entry = {at: now(), pending: true};
+        entry.read = readPoolEvents(historyClient, poolId, {maxPages}).then(read => {
+          entry.pending = false; entry.at = now();
+          // Only an answer is kept; a pool the archive could not answer is asked again next time.
+          if (read === null && poolReads.get(poolId) === entry) poolReads.delete(poolId);
+          return read;
+        });
+        poolReads.delete(poolId); poolReads.set(poolId, entry);
+        while (poolReads.size > POOL_KEPT) poolReads.delete(poolReads.keys().next().value);
+      }
+      return poolPriceHistory(await entry.read, {now: now(), ...options});
+    } catch { return null; }
+  }
+  return Object.freeze({load, pool});
 }
