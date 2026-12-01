@@ -486,26 +486,42 @@ Deploy it before the Mainnet Launchpad opens: the same release proves launch
 pools' histories from the node's own reads (below), and a pool is proven from
 its creation only when its first quiet read comes before many trades.
 
-1. Back up as in step 1 above, then copy token_tables.py, cloud_archive.py and
-   history_index.py (it must accept an archive holding the earlier token
-   tables, token_tables.EARLIER_TOKEN_TABLES) into /opt/xeris/history-index (no
-   other file changes) and restart the unit.
-2. The open adds token_activity.last_confirmed_slot, launch.owner and the
-   indexes pool_call_swap, launch_pool, pool_replay_proven and
-   pool_replay_sweep. pool_event and pool_replay are made again, empty, in
-   their new shape (a launch pool's first row has no signature), and the
-   wire's state is removed with them. TOKENS_WIRE_VERSION 3 rebuilds the
-   wire tables from block 1 (about ten refreshes on today's archive); the token
-   routes that need them answer 503 not_ready meanwhile. TOKENS_MIRROR_VERSION
-   2 builds a new mirror generation beside the served one, so lists keep
-   answering; every launch is read again for its owner, its contract type and
-   its total supply, and every pool read by contract for its owner and created
-   slot. The open creates five new tables: call_index and pool_gate (wire
-   tables, rebuilt with them) and pool_obs, pool_anchor and pool_check (kept
-   through wire rebuilds: the node's reads of launch pools and what was proven
-   from them). There is nothing to export or import: a read that is lost only
-   makes a later, shorter proof. Each refresh reads the node's /v2/stats first
-   (one of the twelve single reads).
+1. Look at coverage first:
+     curl -s http://127.0.0.1:56003/history/coverage | python3 -c 'import json,sys; print("tokens" in json.load(sys.stdin)["data"])'
+   - "False" (Mainnet today: it has no token routes yet): this release is the
+     first token deploy. Follow DEPLOYING THE TOKEN TABLES steps 1-6 above
+     with today's six files (token_fold.json included), keeping a copy of the
+     files they replace, then go on at step 3 below. Step 2 below does not
+     apply: every table is made new in its current shape.
+   - "True" (a host that holds the earlier token tables): back up as in step 1
+     above, then copy token_tables.py, token_fold.json, cloud_archive.py and
+     history_index.py (it must accept an archive holding the earlier token
+     tables, token_tables.EARLIER_TOKEN_TABLES) into /opt/xeris/history-index,
+     keeping a copy of the files they replace, and restart the unit. Then
+     step 2.
+2. Only on a host that held the earlier token tables. The open adds the
+   columns token_activity.last_confirmed_slot, launch.owner,
+   launch.contract_type, launch.total_supply, pool_registry.created_slot,
+   pool_registry.owner, pool_replay.cleared_from_slot,
+   pool_replay.cleared_from_position, pool_replay.cleared_from_ix,
+   pool_replay.cleared_until_slot and pool_replay.sweep (all of
+   token_tables.LATER_COLUMNS), and the indexes of token_tables.LATER_INDEXES
+   (token_registry_name_newest, token_queue_order, pool_call_swap,
+   launch_pool, pool_replay_proven and pool_replay_sweep). pool_event and
+   pool_replay are made again, empty, in their new shape (a launch pool's
+   first row has no signature), and the wire's state is removed with them.
+   TOKENS_WIRE_VERSION 4 rebuilds the wire tables from block 1 (about ten
+   refreshes on today's archive); the token routes that need them answer 503
+   not_ready meanwhile. TOKENS_MIRROR_VERSION 2 builds a new mirror
+   generation beside the served one, with the new token_fold.json, so lists
+   keep answering; every launch is read again for its owner, its contract
+   type and its total supply, and every pool read by contract for its owner
+   and created slot. The open creates five new tables: call_index and
+   pool_gate (wire tables, rebuilt with them) and pool_obs, pool_anchor and
+   pool_check (kept through wire rebuilds: the node's reads of launch pools
+   and what was proven from them). There is nothing to export or import: a
+   read that is lost only makes a later, shorter proof. Each refresh reads the
+   node's /v2/stats first (one of the twelve single reads).
 3. Check, once wire says ready:
      curl -s http://127.0.0.1:56003/history/coverage | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["tokens"]["wire"])'
      curl -s http://127.0.0.1:56003/history/pool/xrs-xusdc-mainnet-v1/trades | head -c 400
@@ -527,10 +543,16 @@ its creation only when its first quiet read comes before many trades.
    /history/pool/{id}/trades as the other token routes, query string passed on.
 5. From now on publish only a site deploy that knows these fields: an older
    site refuses the archive's new fields and loses its token lists and token
-   records. Going back to the archive before this release is the token tables'
-   GOING BACK below (it drops every token table, the five new tables, the new
-   columns and indexes with them, and the tokens_anchor_state key), followed by
-   its steps 3 and 4.
+   records. To go back to the archive before this release:
+     sudo systemctl stop xeris-cloud-archive
+   run the script of GOING BACK FROM THE TOKEN TABLES below (it drops every
+   token table, the five new tables, the new columns and indexes with them,
+   and the tokens_anchor_state key), put back the files kept when this
+   release was copied in (on a first token deploy, the files from before
+   tokens), and start it again:
+     sudo systemctl start xeris-cloud-archive
+   Going forward again is copying today's files back in and restarting: every
+   token table is built again.
 
 GOING BACK FROM THE TOKEN TABLES. Stop the service, remove the token tables on
 the SAME host (its SQLite made the search table), put back the files kept in
