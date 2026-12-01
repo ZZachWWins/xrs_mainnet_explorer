@@ -149,6 +149,30 @@ test('the example line in the README\'s "On launch day" passes the build', () =>
   assert.equal(result.ok, true, result.error);
 });
 
+test('the README\'s one-time check runs the script\'s own exact read, and the answer it promises is the one a current site gives', async () => {
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const once = readme.slice(readme.indexOf('*Once, before the first launch:*'), readme.indexOf('1. **Get the ID.**'));
+  const command = once.match(/`node scripts\/list-entry\.mjs (mainnet) (\w+) --maker (\w+)`/);
+  assert.ok(command, 'the one-time check runs the script itself, not only a read of /verified-tokens.json');
+  const [, network, id, maker] = command;
+  const row = NETWORK_TOKENS[network].find(entry => entry.token_id === id);
+  assert.ok(row, 'the token it checks is one the shipped list already holds');
+  const promised = once.match(/It must end with `([^`]*)`/)[1].split('...').map(part => part.trim());
+  const {main, buildCheck} = await import(pathToFileURL(join(ROOT, 'scripts/list-entry.mjs')).href);
+  // A current site answers the exact read with the token's row; the build's own check then names the duplicate.
+  const printed = [];
+  const fetch = async () => ({ok: true, status: 200, json: async () => ({data: [{...row}]})});
+  assert.equal(await main([network, id, '--maker', maker], {print: line => printed.push(line), env: {}, fetch, check: buildCheck}), 1);
+  assert.equal(printed.length, 1);
+  assert.ok(printed[0].startsWith(promised[0]) && printed[0].endsWith(promised.at(-1)), printed[0]);
+  // A site older than the script refuses the read: the README names that answer too.
+  const old = [];
+  const refusing = async () => ({ok: false, status: 400, json: async () => ({error: 'Unsupported read-only explorer request'})});
+  assert.equal(await main([network, id, '--maker', maker], {print: line => old.push(line), env: {}, fetch: refusing}), 1);
+  assert.ok(once.includes(old[0].slice(0, old[0].indexOf(' (answer'))), old[0]);
+  assert.ok(once.includes('it may be older than this script'));
+});
+
 test('a web address, a control character or a wrong length in a symbol, name or note is refused', () => {
   refuses([
     [file({mainnet: [checked({name: 'Dr.Pepe'})]}), /mainnet entry 3 \(vg_123\): the name 'Dr.Pepe' looks like a web address/],
