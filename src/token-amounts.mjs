@@ -2,9 +2,13 @@
 //
 // A token amount is whole tokens, at most 4 decimals and rounded down (the full figure goes in
 // its title), followed by the token's symbol, which links to the token. The symbol is chain
-// text: anyone can choose it. So whenever it could be mistaken for another token's (a symbol
-// shared with another token, a token whose name the owner hides, a copy of a network token, or
-// one that uses the words of a Xeris mark), the token's shortened ID follows it. When the
+// text: anyone can choose it. So whenever it could be mistaken for another token's, the token's
+// shortened ID follows it: the one rule is idAfterSymbol() of src/verified-tokens.mjs (a copy of a
+// network token, the words of a Xeris mark, a symbol that is not plain letters and digits, a money
+// code or sign), plus the two cases only the page knows: a symbol shared with another token in view
+// (or on the Xeris list), and a token whose name the owner hides, whose ID stands in its place. A
+// symbol with nothing visible in it is shown as the ID too. In the text form the symbol is wrapped
+// in U+2068 ... U+2069, so a right-to-left symbol cannot move the figure or the ID beside it. When the
 // symbol and decimals cannot be read, the amount stays in raw units with the token ID beside it.
 //
 // Nothing here draws or reads by itself: the views draw what these functions return, and
@@ -12,6 +16,7 @@
 // at most once per token for the whole visit.
 import {fold} from './token-fold.mjs';
 import * as siteList from './verified-tokens.mjs';
+import {shownText} from './verified-tokens.mjs';
 
 /** Decimals shown for a token amount in a list or sentence; the full figure goes in its title. */
 export const AMOUNT_PLACES = 4;
@@ -36,13 +41,19 @@ export function unitsOf(value) {
   return BigInt(text) <= U64_MAX ? text : null;
 }
 
-/** Chain text, safe to show: no control or invisible characters, one line, cut to `max` characters with "…". */
+/**
+ * Chain text, safe to show: shownText() of src/verified-tokens.mjs (no control characters and nothing that draws
+ * as nothing, such as U+3164 or U+2800; one line), cut to `max` characters with "…". '' when nothing visible is left.
+ */
 export function chainText(value, max = SYMBOL_MAX) {
-  if (typeof value !== 'string') return '';
-  const text = value.replace(/[\p{C}]/gu, '').replace(/[\p{Z}\s]+/gu, ' ').trim();
-  const chars = Array.from(text);
-  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
+  const chars = Array.from(shownText(value));
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('');
 }
+
+/** First-strong isolate and pop directional isolate: chain text between them cannot reorder the text around it. */
+export const ISOLATE_START = '\u2068', ISOLATE_END = '\u2069';
+/** Chain text wrapped so its direction stays its own ("12.5 ⁨אבג⁩ t_rtl" never reads "t_rtl אבג 12.5"). */
+export const isolated = text => ISOLATE_START + text + ISOLATE_END;
 
 /** "lp_mvmnt_764612" as it is; an ID past 28 characters as its head, "…" and its last 8 characters. */
 export function shortTokenId(id) {
@@ -108,10 +119,11 @@ export function sharedSymbols(metas) {
 
 /**
  * How a token is named beside an amount: {symbol, showId, hidden}. `symbol` is null when it is not shown
- * (a hidden token, or a token with no readable symbol): the ID stands in its place. `showId` is true when the
- * shortened ID must follow the symbol: a symbol shared with another token on the page (`shared`) or with a
- * token on the Xeris list, a copy of a network token's name or symbol (the reserved set), or the words of a
- * Xeris mark. The network's own tokens and the owner's checked ones are named by their symbol alone.
+ * (a hidden token, or a token with no visible symbol): the ID stands in its place. `showId` is true when the
+ * shortened ID must follow the symbol: idAfterSymbol() of the Xeris list says so (a copy of a network token,
+ * the words of a Xeris mark, a symbol that is not plain, a money code or sign), or the symbol is shared with
+ * another token on the page (`shared`) or with a token on the Xeris list. The network's own tokens and the
+ * owner's checked ones are named by their symbol alone.
  * `list` is the Xeris list to judge by (src/verified-tokens.mjs, or createVerifiedTokens() of another list).
  */
 export function tokenLabel(meta, network, {shared = null, list = siteList} = {}) {
@@ -123,9 +135,9 @@ export function tokenLabel(meta, network, {shared = null, list = siteList} = {})
     if (list.hidden(network, id)) return {symbol: null, showId: true, hidden: true};
     if (!symbol) return {symbol: null, showId: true, hidden: false};
     if (list.entryOf(network, id)) return {symbol, showId: false, hidden: false};
-    const row = {token_id: id, symbol: meta.symbol, name: meta.name};
+    const row = {token_id: id, symbol: meta.symbol, name: meta.name, description: meta.description};
     const folded = fold(symbol);
-    const copied = Boolean(list.networkLookalikeOf(row, network)) || list.markWords(row, network) ||
+    const copied = list.idAfterSymbol(row, network) !== false ||
       list.listed(network).some(entry => entry.token_id !== id && fold(entry.symbol) === folded) ||
       Boolean(shared && typeof shared.has === 'function' && shared.has(folded));
     return {symbol, showId: copied, hidden: false};
@@ -141,7 +153,7 @@ export function tokenLabel(meta, network, {shared = null, list = siteList} = {})
  * where `number` is the whole-token figure shown ("12.5"), `full` the exact one for its title, `idText` the
  * shortened ID, `worth` 'xrs' or 'usd' when the amount has a value in money (wXRS and xUSDC on Mainnet;
  * every other token's value needs its pool, which a list does not read) and `text` the whole amount in words
- * ("12.5 MVMNT", "100 XRS fake_xrs"). Without one: {kind: 'raw', units, token, number, idText, text}
+ * ("12.5 ⁨MVMNT⁩", "100 ⁨XRS⁩ fake_xrs": the symbol between U+2068 and U+2069, isolated()). Without one: {kind: 'raw', units, token, number, idText, text}
  * ("1,000,000 raw units"). Null when the units are not a whole u64.
  */
 export function tokenAmount(unitsRaw, tokenId, meta, {network = 'mainnet', places = AMOUNT_PLACES, shared = null, list = siteList} = {}) {
@@ -153,12 +165,12 @@ export function tokenAmount(unitsRaw, tokenId, meta, {network = 'mainnet', place
   const label = tokenLabel(known, network, {shared, list});
   const valued = network === 'mainnet' && Object.hasOwn(VALUED, token) && VALUED[token].decimals === known.decimals ? VALUED[token].worth : null;
   const name = label.symbol ?? idText;
-  const text = `${figure.shown} ${name}${label.symbol !== null && label.showId ? ' ' + idText : ''}`;
+  const text = `${figure.shown} ${label.symbol !== null ? isolated(name) : name}${label.symbol !== null && label.showId ? ' ' + idText : ''}`;
   return Object.freeze({kind: 'tokens', units, token, decimals: known.decimals, number: figure.shown, full: figure.full, cut: figure.cut,
     symbol: label.symbol, showId: label.showId, hidden: label.hidden, idText, worth: valued, text});
 }
 
-/** "12.5 MVMNT" (with the ID after a symbol that needs it), or null when the meta cannot be used. */
+/** "12.5 ⁨MVMNT⁩" (with the ID after a symbol that needs it), or null when the meta cannot be used. */
 export function tokenAmountText(unitsRaw, meta, {places = AMOUNT_PLACES, network = 'mainnet', shared = null, list = siteList} = {}) {
   const amount = tokenAmount(unitsRaw, meta?.token_id, meta, {places, network, shared, list});
   return amount?.kind === 'tokens' ? amount.text : null;
