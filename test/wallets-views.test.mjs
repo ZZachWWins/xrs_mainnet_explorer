@@ -189,12 +189,24 @@ test('First recorded is shown only when the archive answers, and can be sorted',
   const byAddress = new Map(rowsOf(tree).map(row => [all(row, node => node.type === 'Link')[0].props.to.slice(9), row]));
   assert.equal(all(cell(byAddress.get(C), 'First recorded'), node => node.type === 'time').length, 1);
   assert.equal(words(cell(byAddress.get(A), 'First recorded')), 'Block 900');
-  assert.match(words(cell(byAddress.get(V), 'First recorded')), /^—Not available right now$/);
+  // A wallet missing from a whole list has no recorded transaction: its dash says so, out loud and in its title.
+  const none = all(cell(byAddress.get(V), 'First recorded'), node => node.props?.className === 'wallets-missing')[0];
+  assert.equal(words(none), '—No transactions recorded'); assert.equal(none.props.title, 'No transactions recorded');
   all(headings[1], node => node.type === 'button')[0].props.onClick();
   const sorted = ui.draw();
   assert.equal(all(sorted, node => node.type === 'th')[1].props['aria-sort'], 'ascending', 'oldest first on the first click');
   assert.deepEqual(rowsOf(sorted).slice(0, 2).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + C, '/account/' + A]);
   assert.deepEqual(all(sorted, node => node.type === 'option').map(words), ['Highest balance first', 'Lowest balance first', 'Oldest recorded first', 'Newest recorded first']);
+  ui.unmount();
+});
+
+test('a wallet missing from a cut-short list of first dates keeps a plain dash, since it may simply be past the cut', async () => {
+  const ages = {data: [{address: C, first_seen_slot: 5, first_seen_timestamp_ms: T0 - 86_400_000}], basis: 'earliest_indexed_activity', truncated: true};
+  const ui = page({api: {accountAges: async () => ages}});
+  const tree = await ui.settled();
+  const byAddress = new Map(rowsOf(tree).map(row => [all(row, node => node.type === 'Link')[0].props.to.slice(9), row]));
+  const missing = all(cell(byAddress.get(V), 'First recorded'), node => node.props?.className === 'wallets-missing')[0];
+  assert.equal(words(missing), '—Not available right now'); assert.equal(missing.props.title, undefined);
   ui.unmount();
 });
 
