@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {fold, FOLD_MAP} from '../src/token-fold.mjs';
 
 const shared = JSON.parse(readFileSync(new URL('../services/history-index/token_fold.json', import.meta.url), 'utf8'));
@@ -37,4 +39,25 @@ test('fixed words fold like chain text', () => {
 
 test('anything that is not text folds to the empty string', () => {
   for (const value of [undefined, null, 0, 12, {}, [], true, Symbol.iterator]) assert.equal(fold(value), '');
+});
+
+// build.py folds with its own copy of the steps (the Xeris list's duplicate-name and copy checks rest on it), so it is held
+// to the same shared vectors, and to the archive's token_tables.fold on harder text, or the build and the site could part.
+test('the build\'s fold gives every out of the shared vectors, and the archive\'s answer on harder text', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const extra = ['Vi11age  Green', 'ＸＵＳＤＣ', 'хUSDC', 'Wrapped\u200bXRS', 'Ⓧeris', 'X.R.S', 'ǅemo', 'ﬁre coin', 'Æther', 'İstanbul', 'ß', '½ coin',
+    'x\u0301usdc', '𝐱𝐔𝐒𝐃𝐂', 'Xeris USD Coin', 'wXRS-2', '', ' ', 'ꞎ', 'Ⅻ', '٣', 'Ø', 'Ł', 'đ'];
+  const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nsys.path.insert(0, sys.argv[1] + "/services/history-index")\n'
+    + 'import build, token_tables\nask = json.load(sys.stdin)\n'
+    + 'print(json.dumps({"vectors": [build.token_fold(v["in"]) for v in ask["vectors"]], "extra": [[build.token_fold(t), token_tables.fold(t)] for t in ask["extra"]]}))\n';
+  const run = spawnSync('python3', ['-B', '-c', program, root], {input: JSON.stringify({vectors: shared.vectors, extra}), encoding: 'utf8'});
+  if (run.error) return; // python3 is not available here
+  assert.equal(run.status, 0, run.stderr);
+  const answer = JSON.parse(run.stdout);
+  shared.vectors.forEach(({in: input, out}, index) => assert.equal(answer.vectors[index], out, JSON.stringify(input)));
+  extra.forEach((text, index) => {
+    const [built, archive] = answer.extra[index];
+    assert.equal(built, archive, JSON.stringify(text));
+    assert.equal(built, fold(text), JSON.stringify(text));
+  });
 });
