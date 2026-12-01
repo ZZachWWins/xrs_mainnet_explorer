@@ -192,11 +192,12 @@ looks at no more than 20,000 tokens a page once the tokens with receiving wallet
 Token rows carry `receivers_confirmed` only while the wire tables are ready; while they are
 rebuilt, newest, maker and search rows leave the key out. Rows of the receivers, newest,
 maker and search answers carry `created_time_ms`, the block time of their `created_slot`,
-from one lookup of the page's slots: `null` for block 0, for a block above the answer's
-`snapshot_tip` (a later page keeps its cursor's tip) and for a block whose time is not
-known. A registry row whose ID holds other printable ASCII (a space, `~`) says
-`odd_id: true`; those four answers list it and their cursors can end on it, but no route
-path names it. Moves rows name their wallets `from_addr` and `to_addr`.
+from one lookup of the page's slots inside the answer's own query budget: `null` for
+block 0, for a block above the answer's `snapshot_tip` (a later page keeps its cursor's
+tip) and for a block whose time is not known. A registry row whose ID holds other
+printable ASCII (a space, `~`) says `odd_id: true`; those four answers list it, and the
+cursors of the receivers, newest and maker answers can end on it, but no route path
+names it. Moves rows name their wallets `from_addr` and `to_addr`.
 
 Counts that could grow without end stop at 1,001 (meaning "more than 1,000"). A route
 whose tables are not ready answers 503 `not_ready` with `progress` and reads nothing; the
