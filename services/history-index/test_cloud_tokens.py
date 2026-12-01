@@ -3176,6 +3176,82 @@ class AnchorBudgetTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM pool_obs WHERE pool_id='lp_q000_xrs_pool'").fetchone()[0],
                              tokens.OBS_PENDING_PER_POOL)
 
+class GateCostTests(unittest.TestCase):
+    """Gates of every launch pool (wXRS moved to or from the launchpad's holder) cost each pool
+    only the gates ahead of it, however many came before."""
+
+    POOL = 'lp_c_xrs_pool'
+
+    def setUp(self):
+        self.context = Synthetic()
+        self.index = self.context.__enter__()
+        self.addCleanup(self.context.__exit__, None, None, None)
+        for _ in range(12):
+            self.index.block([])
+        self.db = self.index.db
+        with history.atomic(self.db):
+            self.db.execute("INSERT INTO pool_replay(pool_id,status,through_slot,through_position,through_ix,waiting_signature,"
+                            "token_a,token_b,fee_bps,reserve_a,reserve_b,last_event_slot,pending,waiting_for,proof) VALUES(?,'waiting',"
+                            "1,0,0,'g','a','b',30,'5','7',1,0,'check','confirmed')", (self.POOL,))
+            # 5,000 moves to the holder in block 2, one in block 9, and one of the pool's own in block 3.
+            self.db.executemany("INSERT INTO pool_gate VALUES('*',2,?,0,'g','holder_move','confirmed',0)", [(n,) for n in range(5000)])
+            self.db.execute("INSERT INTO pool_gate VALUES('*',9,0,0,'h','holder_move','confirmed',0)")
+            self.db.execute("INSERT INTO pool_gate VALUES(?,3,0,0,'l','launch_call','confirmed',0)", (self.POOL,))
+
+    def steps(self, work):
+        count = [0]
+
+        def tick():
+            count[0] += 1
+        self.db.set_progress_handler(tick, 100)
+        try:
+            result = work()
+        finally:
+            self.db.set_progress_handler(None, 100)
+        return result, count[0] * 100
+
+    def replay(self):
+        return self.db.execute('SELECT * FROM pool_replay WHERE pool_id=?', (self.POOL,)).fetchone()
+
+    def test_clearing_keeps_one_range_and_never_copies_or_reads_the_cleared_gates_again(self):
+        with history.atomic(self.db):
+            tokens.clear_gates(self.db, self.POOL, self.replay(), 5)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM pool_gate WHERE pool_id=?', (self.POOL,)).fetchone()[0], 1)
+        self.assertEqual(self.db.execute('SELECT cleared FROM pool_gate WHERE pool_id=?', (self.POOL,)).fetchone()[0], 1)
+        gate, cost = self.steps(lambda: tokens.next_gate(self.db, self.POOL, (1, 0, 0)))
+        self.assertEqual(tokens.key_of(gate), (9, 0, 0))
+        self.assertLess(cost, 2000)
+        # A pool with no range kept still sees every one of them.
+        self.assertEqual(len(tokens.gates_between(self.db, 'lp_other_xrs_pool', (1, 0, 0), (5, -1, -1))), 5000)
+        # The next clearing from inside the range makes one range of both.
+        with history.atomic(self.db):
+            self.db.execute('UPDATE pool_replay SET through_slot=4 WHERE pool_id=?', (self.POOL,))
+            tokens.clear_gates(self.db, self.POOL, self.replay(), 11)
+        self.assertEqual(tokens.cleared_range(self.db, self.POOL), ((1, 0, 0), 11))
+        self.assertIsNone(tokens.next_gate(self.db, self.POOL, (1, 0, 0)))
+
+    def test_a_reorganisation_ends_the_cleared_range_at_the_kept_blocks_and_a_withdrawn_proof_drops_it(self):
+        with history.atomic(self.db):
+            tokens.clear_gates(self.db, self.POOL, self.replay(), 11)
+            tokens.reorganised(self.db, 8)
+        self.assertEqual(tokens.cleared_range(self.db, self.POOL), ((1, 0, 0), 9))
+        self.assertEqual(tokens.key_of(tokens.next_gate(self.db, self.POOL, (1, 0, 0))), (9, 0, 0))
+        with history.atomic(self.db):
+            tokens.unserve(self.db, self.POOL)
+        self.assertIsNone(tokens.cleared_range(self.db, self.POOL))
+        self.assertEqual(self.db.execute('SELECT cleared FROM pool_gate WHERE pool_id=?', (self.POOL,)).fetchone()[0], 0)
+
+    def test_a_run_of_moves_to_the_holder_marks_each_running_replay_once(self):
+        with history.atomic(self.db):
+            self.db.executemany("INSERT INTO pool_replay(pool_id,status,last_event_slot,pending,proof) VALUES(?,'running',1,0,'confirmed')",
+                                [('lp_m%04d_xrs_pool' % n,) for n in range(3000)])
+            tokens.add_gate(self.db, '*', 10, 0, 0, 'm0', 'holder_move', 'confirmed')
+            self.assertEqual(self.db.execute("SELECT count(*) FROM pool_replay WHERE pending=1 AND pool_id LIKE 'lp_m%'").fetchone()[0],
+                             3000)
+            _, cost = self.steps(lambda: tokens.add_gate(self.db, '*', 10, 1, 0, 'm1', 'holder_move', 'confirmed'))
+        self.assertLess(cost, 2000)
+
+
 class UnjudgedReadTests(unittest.TestCase):
     """Clean reads a replay has not reached yet (its calls wait on an outcome) are judged later."""
 

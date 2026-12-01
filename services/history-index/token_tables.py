@@ -170,10 +170,13 @@ CREATE TABLE IF NOT EXISTS pool_replay(pool_id TEXT PRIMARY KEY,status TEXT NOT 
   through_ix INTEGER,waiting_signature TEXT,stopped_reason TEXT,token_a TEXT,token_b TEXT,fee_bps INTEGER,reserve_a TEXT,
   reserve_b TEXT,last_event_slot INTEGER NOT NULL,pending INTEGER NOT NULL,waiting_for TEXT,proof TEXT,served_from_slot INTEGER,
   served_from_position INTEGER,served_from_ix INTEGER,served_through_slot INTEGER,served_through_position INTEGER,
-  served_through_ix INTEGER,start_from TEXT,start_slot INTEGER,checked_slot INTEGER,launch_id TEXT);
+  served_through_ix INTEGER,start_from TEXT,start_slot INTEGER,checked_slot INTEGER,launch_id TEXT,cleared_from_slot INTEGER,
+  cleared_from_position INTEGER,cleared_from_ix INTEGER,cleared_until_slot INTEGER,sweep INTEGER);
 CREATE INDEX IF NOT EXISTS pool_replay_a ON pool_replay(token_a,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_b ON pool_replay(token_b,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_pending ON pool_replay(pool_id) WHERE pending=1;
+CREATE INDEX IF NOT EXISTS pool_replay_proven ON pool_replay(status,pending) WHERE proof IS NOT NULL;
+CREATE INDEX IF NOT EXISTS pool_replay_sweep ON pool_replay(pool_id) WHERE sweep=1;
 CREATE TABLE IF NOT EXISTS tokens_dirty(slot INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS call_index(target TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,
   signature TEXT NOT NULL,kind TEXT NOT NULL,outcome TEXT NOT NULL,PRIMARY KEY(target,slot,position,ix)) WITHOUT ROWID;
@@ -341,13 +344,18 @@ QUEUE_ORDER = "SELECT kind,id FROM token_queue ORDER BY kind='supply',rowid LIMI
 # the tables are missing, so an archive that already has them gets these on its next open.
 LATER_COLUMNS = (('token_activity', 'last_confirmed_slot', 'INTEGER'), ('launch', 'owner', 'TEXT'),
                  ('launch', 'contract_type', 'TEXT'), ('launch', 'total_supply', 'TEXT'),
-                 ('pool_registry', 'created_slot', 'INTEGER'), ('pool_registry', 'owner', 'TEXT'))
+                 ('pool_registry', 'created_slot', 'INTEGER'), ('pool_registry', 'owner', 'TEXT'),
+                 ('pool_replay', 'cleared_from_slot', 'INTEGER'), ('pool_replay', 'cleared_from_position', 'INTEGER'),
+                 ('pool_replay', 'cleared_from_ix', 'INTEGER'), ('pool_replay', 'cleared_until_slot', 'INTEGER'),
+                 ('pool_replay', 'sweep', 'INTEGER'))
 LATER_INDEXES = {
     'token_registry_name_newest': NAME_INDEX,
     'token_queue_order': QUEUE_INDEX,
     'pool_call_swap': "CREATE INDEX IF NOT EXISTS pool_call_swap ON pool_call(pool_id,slot) WHERE outcome='confirmed' "
                       "AND method IN ('swap_a_to_b','swap_b_to_a')",
-    'launch_pool': 'CREATE INDEX IF NOT EXISTS launch_pool ON launch(generation,dex_pool_id)'}
+    'launch_pool': 'CREATE INDEX IF NOT EXISTS launch_pool ON launch(generation,dex_pool_id)',
+    'pool_replay_proven': 'CREATE INDEX IF NOT EXISTS pool_replay_proven ON pool_replay(status,pending) WHERE proof IS NOT NULL',
+    'pool_replay_sweep': 'CREATE INDEX IF NOT EXISTS pool_replay_sweep ON pool_replay(pool_id) WHERE sweep=1'}
 
 
 def name_index(db):
@@ -702,9 +710,11 @@ def bound_launch(db, contract_id):
 def add_gate(db, pool_id, slot, position, ix, signature, kind, outcome):
     db.execute('INSERT OR IGNORE INTO pool_gate(pool_id,slot,position,ix,signature,kind,outcome) VALUES(?,?,?,?,?,?,?)',
                (pool_id, slot, position, ix, signature, kind, outcome))
-    # A proven replay looks again: it stops at the gate.
+    # A proven replay looks again: it stops at the gate. A replay already waiting looks again when
+    # what it waits for arrives, and one already marked needs nothing more, so a run of moves to
+    # the launchpad's holder marks each running replay once (by the pool_replay_proven index).
     if pool_id == EVERY_LAUNCH_POOL:
-        db.execute("UPDATE pool_replay SET pending=1 WHERE proof IS NOT NULL AND status!='stopped'")
+        db.execute("UPDATE pool_replay SET pending=1 WHERE proof IS NOT NULL AND status='running' AND pending=0")
     else:
         db.execute("UPDATE pool_replay SET pending=1 WHERE pool_id=? AND proof IS NOT NULL AND status!='stopped'", (pool_id,))
 
@@ -888,13 +898,16 @@ def key_of(row, prefix=''):
 UNSERVED = ("status='stopped',stopped_reason='not_proven',through_slot=NULL,through_position=NULL,through_ix=NULL,"
             'waiting_signature=NULL,waiting_for=NULL,proof=NULL,served_from_slot=NULL,served_from_position=NULL,'
             'served_from_ix=NULL,served_through_slot=NULL,served_through_position=NULL,served_through_ix=NULL,start_from=NULL,'
-            'start_slot=NULL,checked_slot=NULL,launch_id=NULL,fee_bps=NULL,reserve_a=NULL,reserve_b=NULL,pending=0')
+            'start_slot=NULL,checked_slot=NULL,launch_id=NULL,fee_bps=NULL,reserve_a=NULL,reserve_b=NULL,pending=0,'
+            'cleared_from_slot=NULL,cleared_from_position=NULL,cleared_from_ix=NULL,cleared_until_slot=NULL,sweep=NULL')
 
 
 def unserve(db, pool):
     """A launch pool's history is no longer proven: nothing of it is served, and its events go."""
     db.execute('DELETE FROM pool_event WHERE pool_id=?', (pool,))
     db.execute('UPDATE pool_replay SET ' + UNSERVED + ' WHERE pool_id=?', (pool,))
+    # Gates cleared by reads compared with that history are not taken as cleared any more.
+    db.execute('UPDATE pool_gate SET cleared=0 WHERE pool_id=? AND cleared=1', (pool,))
 
 
 def recheck(db, pool):
@@ -912,33 +925,49 @@ def anchored(db, pool):
     return db.execute("SELECT 1 FROM pool_anchor WHERE pool_id=? AND status IN ('derived','confirmed')", (pool,)).fetchone() is not None
 
 
-def gate_cleared(db, pool, gate):
-    if gate['pool_id'] == pool:
-        return bool(gate['cleared'])
-    found = db.execute('SELECT cleared FROM pool_gate WHERE pool_id=? AND slot=? AND position=? AND ix=?',
-                       (pool, gate['slot'], gate['position'], gate['ix'])).fetchone()
-    return bool(found and found[0])
+def cleared_range(db, pool):
+    """The gates of every launch pool that a read cleared for this pool: those with
+    cleared_from < key and slot < cleared_until (one range, kept on its replay), or None."""
+    row = db.execute('SELECT cleared_from_slot,cleared_from_position,cleared_from_ix,cleared_until_slot FROM pool_replay '
+                     'WHERE pool_id=?', (pool,)).fetchone()
+    if row is None or row[0] is None or row[3] is None:
+        return None
+    return (row[0], row[1], row[2]), row[3]
 
 
-def gates_between(db, pool, after, before, limit=None):
+GATE_RANGE = ("SELECT * FROM pool_gate WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND (slot,position,ix)<(?,?,?) "
+              "AND outcome!='failed' AND cleared=0 ORDER BY slot %s,position %s,ix %s LIMIT ?")
+
+
+def gates_between(db, pool, after, before, limit=None, newest=False):
     """The gates of a launch pool with after < key < before that did not fail and are not cleared,
-    in key order: its own, and those of every launch pool."""
+    in key order (the newest first with newest): its own, and those of every launch pool outside
+    the range a read cleared for it. Each is one indexed range, so cleared gates are never read."""
+    order = ('DESC',) * 3 if newest else ('ASC',) * 3
+    take = -1 if limit is None else limit
+    ranges = [(pool, after, before)]
+    cleared = cleared_range(db, pool)
+    if cleared is None:
+        ranges.append((EVERY_LAUNCH_POOL, after, before))
+    else:
+        start, until = cleared
+        # Below the cleared range: after < key <= start.
+        if after < start:
+            ranges.append((EVERY_LAUNCH_POOL, after, min(before, (start[0], start[1], start[2] + 1))))
+        # Above it: slot >= until.
+        ranges.append((EVERY_LAUNCH_POOL, max(after, (until - 1, 2**62, 2**62)), before))
     found = []
-    for ident in (pool, EVERY_LAUNCH_POOL):
-        for gate in db.execute("SELECT * FROM pool_gate WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND (slot,position,ix)<(?,?,?) "
-                               "AND outcome!='failed' ORDER BY slot,position,ix", (ident, *after, *before)):
-            if not gate_cleared(db, pool, gate):
-                found.append(gate)
-                if limit is not None and len([g for g in found if g['pool_id'] == ident]) >= limit:
-                    break
-    found.sort(key=key_of)
+    for ident, low, high in ranges:
+        if low < high:
+            found.extend(db.execute(GATE_RANGE % order, (ident, *low, *high, take)).fetchall())
+    found.sort(key=key_of, reverse=newest)
     return found if limit is None else found[:limit]
 
 
 def last_gate(db, pool, after, before):
     """The last gate of a launch pool with after < key < before (as gates_between), or None."""
-    found = gates_between(db, pool, after, before)
-    return found[-1] if found else None
+    found = gates_between(db, pool, after, before, limit=1, newest=True)
+    return found[0] if found else None
 
 
 NEVER = (2**53, 0, 0)
@@ -1116,6 +1145,10 @@ def reorganised(db, slot):
     db.execute("UPDATE pool_obs SET verdict='void',hi_hash=NULL,role=NULL WHERE lo_slot>?", (slot,))
     db.execute("UPDATE pool_obs SET verdict='pending',hi_hash=NULL,role=NULL WHERE hi_slot>? AND lo_slot<=?", (slot, slot))
     db.execute('UPDATE pool_check SET match_obs=NULL,match_hi=NULL,match_hash=NULL WHERE match_hi>?', (slot,))
+    # Gates of every launch pool in the new blocks were never cleared.
+    db.execute('UPDATE pool_replay SET cleared_from_slot=NULL,cleared_from_position=NULL,cleared_from_ix=NULL,cleared_until_slot=NULL '
+               'WHERE cleared_from_slot>?', (slot,))
+    db.execute('UPDATE pool_replay SET cleared_until_slot=? WHERE cleared_until_slot>?', (slot + 1, slot + 1))
 
 
 def gate_outcome_changed(db, pool, slot):
@@ -2429,14 +2462,20 @@ def resume(db, pool, replay, read):
     return 'match'
 
 
-def clear_gates(db, pool, until_slot):
-    """Mark every gate of the pool before until_slot cleared (a read there equals the held state)."""
-    for gate in gates_between(db, pool, (-1, -1, -1), (until_slot, -1, -1)):
-        if gate['pool_id'] == pool:
-            db.execute('UPDATE pool_gate SET cleared=1 WHERE pool_id=? AND slot=? AND position=? AND ix=?', (pool, *key_of(gate)))
-        else:
-            db.execute('INSERT OR REPLACE INTO pool_gate(pool_id,slot,position,ix,signature,kind,outcome,cleared) VALUES(?,?,?,?,?,?,?,1)',
-                       (pool, *key_of(gate), gate['signature'], gate['kind'], gate['outcome']))
+def clear_gates(db, pool, replay, until_slot):
+    """Mark every gate of the pool after the replay's position and before until_slot cleared (a
+    read there equals the held state). Its own gates are marked one by one; the gates of every
+    launch pool are cleared as one range kept on its replay, never copied per pool."""
+    through = key_of(replay, 'through_')
+    db.execute('UPDATE pool_gate SET cleared=1 WHERE pool_id=? AND (slot,position,ix)>(?,?,?) AND slot<? AND cleared=0',
+               (pool, *through, until_slot))
+    cleared = cleared_range(db, pool)
+    start = through
+    if cleared is not None and cleared[0] <= through and through[0] < cleared[1]:
+        # The new range follows on from the one kept: one range covers both.
+        start, until_slot = cleared[0], max(until_slot, cleared[1])
+    db.execute('UPDATE pool_replay SET cleared_from_slot=?,cleared_from_position=?,cleared_from_ix=?,cleared_until_slot=? '
+               'WHERE pool_id=?', (*start, until_slot, pool))
 
 
 def judge(db, read, replay, anchor):
@@ -2457,7 +2496,7 @@ def judge(db, read, replay, anchor):
                            'LIMIT 1', (pool, *key_of(gate), read['hi_slot'])).fetchone()
         if calls is None and same_pool_state(read, replay['token_a'], replay['token_b'], replay['fee_bps'],
                                              (int(replay['reserve_a']), int(replay['reserve_b']))):
-            clear_gates(db, pool, read['lo_slot'])
+            clear_gates(db, pool, replay, read['lo_slot'])
             db.execute("UPDATE pool_replay SET status='running',waiting_signature=NULL,waiting_for=NULL,pending=1 WHERE pool_id=?",
                        (pool,))
             if anchor is not None and anchor['status'] == 'derived':
