@@ -45,7 +45,191 @@
   "τ": "t",
   "υ": "u",
   "χ": "x",
-  "ω": "w"
+  "ω": "w",
+  "ᅟ": "",
+  "ᅠ": "",
+  "ɑ": "a",
+  "ᴀ": "a",
+  "ᴄ": "c",
+  "ↄ": "c",
+  "ɔ": "c",
+  "ᴐ": "c",
+  "ᴅ": "d",
+  "ᴇ": "e",
+  "ɛ": "e",
+  "ɪ": "i",
+  "ı": "i",
+  "ɩ": "i",
+  "ǀ": "i",
+  "ᴏ": "o",
+  "ᴘ": "p",
+  "ʀ": "r",
+  "ꭇ": "r",
+  "ꜱ": "s",
+  "ᴜ": "u",
+  "ʋ": "u",
+  "ᴡ": "w",
+  "ɯ": "w",
+  "ꭓ": "x",
+  "ꭗ": "x",
+  "ɴ": "n",
+  "ӏ": "i",
+  "ꙇ": "i",
+  "ѡ": "w",
+  "ҽ": "e",
+  "г": "r",
+  "ա": "w",
+  "ո": "n",
+  "ս": "u",
+  "տ": "s",
+  "օ": "o",
+  "ꭰ": "d",
+  "ꭱ": "r",
+  "ꮢ": "r",
+  "ꭵ": "i",
+  "ꭺ": "a",
+  "ꭼ": "e",
+  "ꮃ": "w",
+  "ꮤ": "w",
+  "ꮪ": "s",
+  "ꮥ": "s",
+  "ꮯ": "c",
+  "ꮲ": "p",
+  "ꮮ": "i",
+  "ꓮ": "a",
+  "ꓚ": "c",
+  "ꓛ": "c",
+  "ꓓ": "d",
+  "ꓰ": "e",
+  "ꓲ": "i",
+  "ꓠ": "n",
+  "ꓳ": "o",
+  "ꓑ": "p",
+  "ꓣ": "r",
+  "ꓢ": "s",
+  "ꓴ": "u",
+  "ꓪ": "w",
+  "ꓫ": "x",
+  "ⲁ": "a",
+  "ⲉ": "e",
+  "ⲓ": "i",
+  "ⲟ": "o",
+  "ⲣ": "p",
+  "ⲥ": "c",
+  "ⲅ": "r",
+  "ⲱ": "w",
+  "ⲭ": "x",
+  "ᗩ": "a",
+  "ᗅ": "a",
+  "ᑕ": "c",
+  "ᗪ": "d",
+  "ᗞ": "d",
+  "ᑯ": "d",
+  "ᗴ": "e",
+  "ᑎ": "n",
+  "ᑭ": "p",
+  "ᖇ": "r",
+  "ᔕ": "s",
+  "ᑌ": "u",
+  "ᗯ": "w",
+  "᙭": "x",
+  "ᕁ": "x",
+  "᙮": "x",
+  "ⵏ": "i",
+  "ⵔ": "o",
+  "ⵝ": "x",
+  "ᛁ": "i",
+  "ᚱ": "r",
+  "ᚹ": "p",
+  "ᚷ": "x",
+  "𐌉": "i",
+  "𐌏": "o",
+  "𐌗": "x",
+  "ᥱ": "e",
+  "ᥙ": "u",
+  "ו": "i",
+  "ן": "i",
+  "ס": "o",
+  "׀": "i",
+  "ا": "i",
+  "ه": "o",
+  "ہ": "o",
+  "ھ": "o",
+  "ە": "o",
+  "١": "i",
+  "۱": "i",
+  "٥": "o",
+  "۵": "o",
+  "ߊ": "i",
+  "߀": "o",
+  "ዐ": "o",
+  "०": "o",
+  "০": "o",
+  "੦": "o",
+  "૦": "o",
+  "୦": "o",
+  "ଠ": "o",
+  "௦": "o",
+  "౦": "o",
+  "೦": "o",
+  "൦": "o",
+  "ഠ": "o",
+  "๐": "o",
+  "໐": "o",
+  "၀": "o",
+  "ဝ": "o",
+  "丨": "i",
+  "ᅵ": "i",
+  "〇": "o",
+  "×": "x",
+  "⨯": "x",
+  "╳": "x",
+  "∣": "i",
+  "│": "i",
+  "❘": "i",
+  "⍺": "a",
+  "⍴": "p",
+  "℮": "e",
+  "∊": "e",
+  "🅐": "a",
+  "🅒": "c",
+  "🅓": "d",
+  "🅔": "e",
+  "🅘": "i",
+  "🅝": "n",
+  "🅞": "o",
+  "🅟": "p",
+  "🅡": "r",
+  "🅢": "s",
+  "🅤": "u",
+  "🅦": "w",
+  "🅧": "x",
+  "🅰": "a",
+  "🅲": "c",
+  "🅳": "d",
+  "🅴": "e",
+  "🅸": "i",
+  "🅽": "n",
+  "🅾": "o",
+  "🅿": "p",
+  "🆁": "r",
+  "🆂": "s",
+  "🆄": "u",
+  "🆆": "w",
+  "🆇": "x",
+  "🇦": "a",
+  "🇨": "c",
+  "🇩": "d",
+  "🇪": "e",
+  "🇮": "i",
+  "🇳": "n",
+  "🇴": "o",
+  "🇵": "p",
+  "🇷": "r",
+  "🇸": "s",
+  "🇺": "u",
+  "🇼": "w",
+  "🇽": "x"
  },
  "sequences": [
   [
@@ -217,6 +401,135 @@
   {
    "in": "x­rs",
    "out": "xrs"
+  },
+  {
+   "in": "ꓫꓣꓢ",
+   "out": "xrs"
+  },
+  {
+   "in": "xꓴꓢꓓꓚ",
+   "out": "xusdc"
+  },
+  {
+   "in": "xUᏚᎠᏟ",
+   "out": "xusdc"
+  },
+  {
+   "in": "wXRՏ",
+   "out": "wxrs"
+  },
+  {
+   "in": "XRꓢ",
+   "out": "xrs"
+  },
+  {
+   "in": "XᎡS",
+   "out": "xrs"
+  },
+  {
+   "in": "ꭓRS",
+   "out": "xrs"
+  },
+  {
+   "in": "xUSDↃ",
+   "out": "xusdc"
+  },
+  {
+   "in": "ᴡxʀꜱ",
+   "out": "wxrs"
+  },
+  {
+   "in": "ХГЅ",
+   "out": "xrs"
+  },
+  {
+   "in": "XRՏ",
+   "out": "xrs"
+  },
+  {
+   "in": "Ꮃ X Ꭱ Ꮪ",
+   "out": "wxrs"
+  },
+  {
+   "in": "᙭ᖇᔕ",
+   "out": "xrs"
+  },
+  {
+   "in": "🅧🅡🅢",
+   "out": "xrs"
+  },
+  {
+   "in": "🇽🇷🇸",
+   "out": "xrs"
+  },
+  {
+   "in": "🆇🆄🆂🅳🅲",
+   "out": "xusdc"
+  },
+  {
+   "in": "Xer١s",
+   "out": "xeris"
+  },
+  {
+   "in": "ХERIՏ",
+   "out": "xeris"
+  },
+  {
+   "in": "ⲭⲣⲥ",
+   "out": "xpc"
+  },
+  {
+   "in": "XㅤRS",
+   "out": "xrs"
+  },
+  {
+   "in": "ㅤ",
+   "out": ""
+  },
+  {
+   "in": "⠀⠀",
+   "out": ""
+  },
+  {
+   "in": "XRﾠS",
+   "out": "xrs"
+  },
+  {
+   "in": "xᅟusdc",
+   "out": "xusdc"
+  },
+  {
+   "in": "Xeris USD C०in",
+   "out": "xerisusdcoin"
+  },
+  {
+   "in": "ꓪrapped XRS",
+   "out": "wrappedxrs"
+  },
+  {
+   "in": "ᴡʀᴀᴘᴘᴇᴅ xʀꜱ",
+   "out": "wrappedxrs"
+  },
+  {
+   "in": "Ꮯhecked by Xeris",
+   "out": "checkedbyxeris"
+  },
+  {
+   "in": "xꓴꓢꓓꓚ2",
+   "out": "xusdc2"
+  },
+  {
+   "in": "ꓫꓣꓢ̸",
+   "out": "xrs"
+  },
+  {
+   "in": "Հայաստան",
+   "out": "հwյwuswն"
+  },
+  {
+   "in": "ᏣᎳᎩ",
+   "out": "ꮳwꭹ"
   }
- ]
+ ],
+ "single_source": "The look-alikes in 'single' follow Unicode's confusables data (UTS #39, confusables.txt): for the letters of the reserved words and the mark words (a c d e i n o p r s u w x) and the digits 0, 1 and 5, the characters of other scripts that data gives as the same letter, written in the form steps 1 and 2 leave them in (so lower case where the script has case), and only those NFKC does not already turn into the Latin letter. Beyond that data: the reversed and open c (c), and the Hangul fillers, which draw as nothing and are removed. '$' is not mapped: '$MVMNT' is how people write a token's symbol, so the site's copy check tries '$' as 's' on its own (src/verified-tokens.mjs)."
 }

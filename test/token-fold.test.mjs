@@ -61,3 +61,33 @@ test('the build\'s fold gives every out of the shared vectors, and the archive\'
     assert.equal(built, fold(text), JSON.stringify(text));
   });
 });
+
+// ---- Look-alikes in other scripts (review finding F1) and characters that draw as nothing (F4) ----
+test('the review\'s look-alikes in Lisu, Cherokee, Armenian, small capitals and Latin chi fold to the reserved words', () => {
+  for (const text of ['ꓫꓣꓢ', 'XRꓢ', 'XᎡS', 'ꭓRS', 'ХГЅ', 'XRՏ', '᙭ᖇᔕ', '🅧🅡🅢', '🇽🇷🇸']) assert.equal(fold(text), 'xrs', text);
+  for (const text of ['xꓴꓢꓓꓚ', 'xUᏚᎠᏟ', 'xUSDↃ', '🆇🆄🆂🅳🅲']) assert.equal(fold(text), 'xusdc', text);
+  for (const text of ['wXRՏ', 'ᴡxʀꜱ', 'Ꮃ X Ꭱ Ꮪ']) assert.equal(fold(text), 'wxrs', text);
+  assert.equal(fold('Xer١s'), 'xeris');
+  assert.equal(fold('ᴡʀᴀᴘᴘᴇᴅ xʀꜱ'), 'wrappedxrs');
+  // Cherokee capitals reach the map through lower case.
+  assert.equal(fold('ᏚᎠᏟ'), fold('ꮪꭰꮯ'));
+  // '$' stays out of the map: "$MVMNT" is how people write a symbol (the copy check tries '$' as 's' itself).
+  assert.equal(fold('$MVMNT'), 'mvmnt');
+});
+
+test('Hangul fillers draw as nothing and fold to nothing; other blanks are not letters, so step 4 drops them', () => {
+  for (const blank of ['ㅤ', 'ﾠ', 'ᅟ', 'ᅠ', '⠀', '\u{1d159}', '​']) {
+    assert.equal(fold(blank), '', blank.codePointAt(0).toString(16));
+    assert.equal(fold(`X${blank}RS`), 'xrs');
+  }
+});
+
+test('every character of the map is one fold can still see at step 3', () => {
+  // A key that NFKC, lower case or the mark removal changes would never be reached, so it would do nothing.
+  for (const [key, value] of Object.entries(FOLD_MAP.single)) {
+    assert.equal(Array.from(key).length, 1, key);
+    assert.equal(key.normalize('NFKC').toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''), key, `U+${key.codePointAt(0).toString(16)}`);
+    assert.match(value, /^[a-z]?$/, key);
+  }
+  assert.equal(typeof shared.single_source, 'string');
+});
