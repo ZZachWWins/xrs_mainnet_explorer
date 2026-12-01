@@ -295,7 +295,7 @@ export function changeText(change, {lead = null, locale = 'en-US'} = {}) {
 }
 
 /**
- * The one writer of a pool price:the exact ratio n / d as decimal text with English grouping
+ * The one writer of a pool price: the exact ratio n / d as decimal text with English grouping
  * ("10,000,000,000", "1,234", "0.000321"), which the page puts into the reader's number style with
  * localText(). It keeps `significant` significant digits (never fewer than the whole part has), at
  * most `maxPlaces` decimals, and is rounded down once, so it never shows a figure the pool does not
