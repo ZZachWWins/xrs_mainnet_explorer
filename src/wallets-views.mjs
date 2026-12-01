@@ -504,7 +504,9 @@ export function createWalletsViews(React, tools = {}) {
       for (const item of entries) tried.current.add(item.token_id);
       setRound({status: 'running', failed: [], pressed});
       const mark = (id, value) => setStates(previous => new Map(previous).set(id, value));
-      Promise.resolve().then(() => checkRound(api, entries, {network, xrsQuote: attempt(() => K.money?.xrsQuote?.()), after, now: clockNow, store: tokenStore,
+      // The XRS price is read once the wallets' balance read has settled, not when the round is planned: on a cold
+      // load the money layer may not have it yet, and without it an xUSDC pool's price cannot be measured.
+      Promise.resolve(after).catch(() => {}).then(() => checkRound(api, entries, {network, xrsQuote: attempt(() => K.money?.xrsQuote?.()), now: clockNow, store: tokenStore,
         onToken: (id, state) => mark(id, state === 'checking' ? 'checking' : state?.failed ? 'failed' : 'checked')}))
         .then(result => setRound({status: result.allFailed ? 'failed' : 'done', failed: entries.filter(item => result.failed.includes(item.token_id)), pressed}),
           () => setRound({status: 'failed', failed: entries, pressed}));

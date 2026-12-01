@@ -795,3 +795,30 @@ test('every word of the tokens part is a listed string or one of its patterns, a
     assert.deepEqual(CHANGE_LEADS, {visit: 'Since your last visit', watching: 'Since you started watching it'});
   } finally { ui.unmount(); }
 });
+
+test('a token priced in an xUSDC pool keeps its price when the XRS price arrives after the page opens', async () => {
+  setNumberLocale('en-US');
+  const storage = memory();
+  const tokens = createTokenWatchlist({storage, now: () => T0 - HOUR, network: 'mainnet'});
+  tokens.add({token_id: 'tok_dollar', symbol: 'DOLR', name: 'Dollar token', decimals: 0, current_supply: '1000', holder_count: 5,
+    price: {pool: 'pool_dollar', quote: 'xeris_usdc', rt: '1000', rq: String(20_000n * 1_000_000n)}});
+  const rows = {tok_dollar: {symbol: 'DOLR', name: 'Dollar token', decimals: 0, current_supply: '1000', holders: 5}};
+  // The pool now holds more dollars for the same tokens: a higher price, measured only with the XRS price.
+  const pools = {pool_dollar: {token_a: 'tok_dollar', token_b: 'xeris_usdc', reserve_a: '1000', reserve_b: String(25_000n * 1_000_000n), fee_bps: 30, is_active: true}};
+  const node = tokenNode({rows, pools});
+  // The money layer has no XRS price yet when the list mounts; it answers before the wallets' balance read settles.
+  const kit = stubKit();
+  const ui = page({view: 'watchlist', storage, api: node.api, kit});
+  try {
+    await ui.settled();
+    kit.money.xrsQuote = () => ({numerator: '1423', denominator: '100000000'});
+    node.releaseBalances();
+    const tree = await until(ui, drawn => statusOf(drawn) === '' && node.asked.pools.length === 1 && !all(tokenSection(drawn), cls('token-follow-checking')).length);
+    assert.deepEqual(node.asked.pools, ['pool_dollar']);
+    const entry = createTokenWatchlist({storage, network: 'mainnet'}).list()[0];
+    assert.deepEqual([entry.now.rt, entry.now.rq], ['1000', String(25_000n * 1_000_000n)], 'the check keeps a price for the xUSDC pool');
+    const price = cell(rowOf(tree, 'DOLR'), 'Price in the pool');
+    assert.equal(words(all(price, cls('wallets-amount'))[0]), '25 xUSDC');
+    assert.equal(words(all(price, cls('token-follow-change'))[0]), 'Since you started watching it: up 25%');
+  } finally { ui.unmount(); }
+});
