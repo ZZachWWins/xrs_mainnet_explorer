@@ -1103,6 +1103,16 @@ test('when the archive cannot name the tokens, the node\'s name reads and the ba
   } finally { ui.dispose(); for (let index = 0; index < 10; index++) delete WORLD['tok_q' + index]; }
 });
 
+test('the Value heading explains a money value, not a pool\'s sale value, which this column never shows', async () => {
+  const ui = tokensWorld();
+  try {
+    const tree = await ui.ready(16);
+    const heading = find(tree, node => node.type === 'th')[2];
+    assert.equal(clean(heading), 'Value');
+    assert.deepEqual(find(heading, node => node.props?.['data-term']).map(node => node.props['data-term']), ['fiat-value']);
+  } finally { ui.dispose(); }
+});
+
 test('every word of the Tokens section is a listed string or a phrase a pattern answers', async () => {
   setNumberLocale('en-US');
   const known = new Set(WALLET_TOKEN_TEXT), patterns = [/^Lifetime tokens: \d[\d,]*$/, /^Lifetime tokens: more than \d[\d,]*$/, /^Counted up to block \d[\d,]*\.$/, /^Block \d[\d,]*$/, /^Page \d[\d,]*$/];

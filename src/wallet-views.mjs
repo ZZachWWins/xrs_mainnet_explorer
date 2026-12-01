@@ -741,7 +741,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
   function ValueCell({row, meta, balance}) {
     if (balance?.state !== 'held') return dash();
     const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
-    // A list reads no pools, so only the network's own tokens have a value here: wXRS at the XRS price, xUSDC as dollars.
+    // Only the network's own tokens have a value here: wXRS at the XRS price, xUSDC as dollars (the fiat-value bubble's words).
     const worth = amount?.worth === 'xrs' ? fiat({raw: amount.units, className: 'fiat-secondary wallet-token-fiat'})
       : amount?.worth === 'usd' ? fiat({usdMicros: amount.units, className: 'fiat-secondary wallet-token-fiat'}) : null;
     return worth || dash();
@@ -822,7 +822,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
           h('thead', null, h('tr', null,
             h('th', {scope: 'col'}, 'Token'),
             h('th', {scope: 'col', className: 'history-number'}, 'Balance now'),
-            h('th', {scope: 'col', className: 'history-number'}, term('token-value', 'Value')),
+            h('th', {scope: 'col', className: 'history-number'}, term('fiat-value', 'Value')),
             h('th', {scope: 'col'}, 'Last moved'))),
           h('tbody', null, ...view.rows.map(row => {
             const meta = view.meta.get(row.token_id) ?? null, balance = view.balances.get(row.token_id) ?? null;
