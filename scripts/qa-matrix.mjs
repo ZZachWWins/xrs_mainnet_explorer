@@ -34,8 +34,13 @@ const TESTNET_PAGES = ['/', '/transactions', '/balances', '/watchlist', '/tokens
 // a pager). The stand-in is scripts/scale-preview.mjs, a separate preview server; qa-matrix.md lists the records
 // these pages rely on. On the real Mainnet, or behind the plain preview.mjs, these
 // pages answer "not found", so they are never loaded by default.
+// The last five show what the archive's token tables add (the stand-in answers them in the state SCALE_ARCHIVE names): another
+// order of the Tokens list, one maker's tokens, a token with movements and a price chart, its pool, and a wallet with a long
+// list of tokens.
 const STAND_IN_PAGES = [...MAINNET_PAGES, '/token/lp_zmvmnt_764612', '/contract/lp_zmvmnt_764612_xrs_pool', '/token/copy_xusdc',
-  '/tokens?q=xUSDC', '/tokens?after=aaa_first'];
+  '/tokens?q=xUSDC', '/tokens?after=aaa_first',
+  '/tokens?order=newest', '/tokens?maker=GeTRV7R78XAptvQzN1a54Lz5ZEhbjubJVJtePjHhxpB5', '/token/lp_zbig_aaaaaa',
+  '/contract/lp_zbig_aaaaaa_xrs_pool', '/account/13XeyKzfPpQjxPnhcP3JKbTLjFE8JCuoNYdX1La5aF4z'];
 const THEMES = ['light', 'dark'], NETWORKS = ['mainnet', 'testnet'];
 const STORAGE = {theme: 'xeris:explorer:theme', currency: 'xeris:explorer:currency', lang: 'xeris:explorer:language'};
 // Checks in report order. "focus" and "targets" need a keyboard and a phone width; the rest run on every load.

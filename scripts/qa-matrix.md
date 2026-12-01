@@ -52,11 +52,15 @@ there never fails a run against the live network.
   (`/tokens?q=MVMNT`), a launch token (`/token/lp_mvmnt_764612`) and a pool that is
   not the price pool (`/contract/lp_mvmnt_764612_xrs_pool`). Testnet's node does not
   page, so there is no later page of the Tokens list there.
-- **Stand-in** (`--stand-in`, 24): the Mainnet pages plus records that exist only in
+- **Stand-in** (`--stand-in`, 29): the Mainnet pages plus records that exist only in
   the stand-in node: its MVMNT launch (`/token/lp_zmvmnt_764612`), its pool
   (`/contract/lp_zmvmnt_764612_xrs_pool`), a copy of xUSDC (`/token/copy_xusdc`), a
   search that finds it beside the real one (`/tokens?q=xUSDC`) and a later Tokens page
-  (`/tokens?after=aaa_first`). Its 300 pools also give `/pools` a pager.
+  (`/tokens?after=aaa_first`). Its 300 pools also give `/pools` a pager. Five more pages
+  show what the archive's token tables add: the newest tokens (`/tokens?order=newest`),
+  one maker's tokens (`/tokens?maker=…`), a token with movements and a price chart
+  (`/token/lp_zbig_aaaaaa`), its pool (`/contract/lp_zbig_aaaaaa_xrs_pool`) and a wallet
+  with a long list of tokens (`/account/…`). Run it once in each archive state (below).
 
 The stand-in node is `scripts/scale-preview.mjs`: the explorer's own preview server in front
 of a made-up registry. It answers the Mainnet node's token, pool, contract and holder lists
@@ -94,15 +98,20 @@ asked the network for, with the archive routes it asked; it fails when a page wa
 list. Its default list includes a wallet with a long Tokens list (`WHALE` in
 `scripts/scale-archive.mjs`). Any holder listed on a launch token's page (`/token/lp_n…`) also
 works: its wallet lists that one token, from the first visit. Run against the plain
-`node preview.mjs` or the real site, `--stand-in` only reports the five extra pages as
-"not found". The pages rely on these records of the stand-in:
+`node preview.mjs` or the real site, `--stand-in` only reports the extra pages as
+"not found" or empty. The pages rely on these records of the stand-in:
 
 - a token `aaa_first`, so `/tokens?after=aaa_first` is a later page of the Tokens list;
 - a token `copy_xusdc` with the symbol `xUSDC` and the name `Xeris USD Coin`, so its page
   and `/tokens?q=xUSDC` show a copy beside the real xUSDC;
 - a finished launch token `lp_zmvmnt_764612` (MVMNT), with its launch contract
   `zmvmnt_764612` and its pool `lp_zmvmnt_764612_xrs_pool` (MVMNT and XRS);
-- more than 25 pools, so `/pools` has a pager.
+- more than 25 pools, so `/pools` has a pager;
+- a finished launch token `lp_zbig_aaaaaa` (BIG) with its pool `lp_zbig_aaaaaa_xrs_pool`, many
+  holders, movements and trades;
+- the maker wallet `GeTRV7R78XAptvQzN1a54Lz5ZEhbjubJVJtePjHhxpB5` (it made `lp_zbig_aaaaaa`,
+  `lp_zmvmnt_764612` and many more) and the wallet
+  `13XeyKzfPpQjxPnhcP3JKbTLjFE8JCuoNYdX1La5aF4z`, which holds more than 1,000 tokens.
 
 In the archive (`ready`), the same tokens have creation slots, moves that add up to their
 supply and leave the node's holders, pool histories that end on the node's reserves, 101 maker

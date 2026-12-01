@@ -377,7 +377,8 @@ test('the QA matrix says where its --stand-in node comes from and which records 
   const records = guide.slice(guide.indexOf('The pages rely on these records of the stand-in'));
   // Every record a stand-in-only page opens is on the list, and so is the launch contract the launch token's page reads.
   for (const page of extra) {
-    const record = page.match(/^\/(?:token|contract)\/(.+)$|[?&](?:after|q)=(.+)$/);
+    if (/^\/tokens\?order=[a-z]+$/.test(page)) continue; // an order of the whole list names no record
+    const record = page.match(/^\/(?:token|contract|account)\/(.+)$|[?&](?:after|q|maker)=(.+)$/);
     assert.ok(record, page);
     const id = record[1] ?? record[2];
     assert.ok(records.includes('`' + id + '`'), `qa-matrix.md does not list the stand-in record ${id}`);
