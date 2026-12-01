@@ -288,7 +288,7 @@ export const GLOSSARY = Object.freeze({
     'The network keeps this limit with the token. New units can be issued until the total supply reaches it.'),
   'mint-authority': entry('Right to issue more',
     'The wallet or contract the network lets issue new units of this token.',
-    'Only this wallet or contract can add to the supply, up to the supply limit. "No one" means the network names nobody with this right.'),
+    'The network names this wallet or contract as the one that may issue new units. "No one" means the network names nobody with this right.'),
   launchpad: entry('Launch',
     'A sale that starts a new token, run by a launch contract.',
     'People buy the token from the launch contract until the launch reaches its goal. Then the token moves to a pool, where anyone can swap it.'),

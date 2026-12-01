@@ -239,6 +239,11 @@ test('the token pages\' words each have an entry, and every id those pages ask f
     long: 'The value is what the pool would pay for this amount right now, after its fee. A large amount moves the price, so it is worth less per token than a small one.'});
   assert.equal(GLOSSARY['holders-count'].long, 'Wallets only. Tokens sitting in a pool are not counted as held by a wallet.');
   assert.match(GLOSSARY['token-id'].long, /^Anyone can copy a name or a symbol\. No one can copy an ID/);
+  // The bubble sits on every "Right to issue more" row, whatever the token's issuing rule, so it says only what the node
+  // reports: who holds the right. It claims no rule (who alone may mint, or that the supply limit holds) the page cannot know.
+  assert.equal(GLOSSARY['mint-authority'].long,
+    'The network names this wallet or contract as the one that may issue new units. "No one" means the network names nobody with this right.');
+  assert.doesNotMatch(words(GLOSSARY['mint-authority']), /\bonly\b|up to the supply limit/i);
   // Whole-life counts say "Lifetime".
   for (const id of ['lifetime-tokens', 'lifetime-issued', 'receiving-wallets']) assert.match(GLOSSARY[id].term, /^Lifetime /, id);
 });
