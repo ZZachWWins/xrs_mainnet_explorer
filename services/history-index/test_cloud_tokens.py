@@ -2273,6 +2273,36 @@ class OlderReleaseTests(TokenService):
         self.assertEqual(self.get('/history/coverage')['coverage']['tokens']['wire']['routes'], 2)
 
 
+    def test_pool_tables_of_the_release_before_launch_pools_are_made_again_and_the_wire_rebuilt_into_them(self):
+        self.settle()
+        before = self.get('/history/pool/pool_ab/prices')['data']
+        self.assertTrue(before)
+        db = sqlite3.connect(self.fixture.index_path)
+        with db:
+            db.execute('DROP TABLE pool_event')
+            db.execute('DROP TABLE pool_replay')
+            # Their shape in that release.
+            db.execute('CREATE TABLE pool_event(pool_id TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,'
+                       'signature TEXT NOT NULL,kind TEXT NOT NULL,amount_in TEXT,side TEXT,reserve_a TEXT NOT NULL,reserve_b TEXT NOT NULL,'
+                       'total_lp_shares TEXT,PRIMARY KEY(pool_id,slot,position,ix)) WITHOUT ROWID')
+            db.execute('CREATE TABLE pool_replay(pool_id TEXT PRIMARY KEY,status TEXT NOT NULL,through_slot INTEGER,through_position INTEGER,'
+                       'through_ix INTEGER,waiting_signature TEXT,stopped_reason TEXT,token_a TEXT,token_b TEXT,fee_bps INTEGER,reserve_a TEXT,'
+                       'reserve_b TEXT,last_event_slot INTEGER NOT NULL,pending INTEGER NOT NULL)')
+            state = json.loads(db.execute("SELECT value FROM metadata WHERE key='tokens_wire_state'").fetchone()[0])
+            db.execute("UPDATE metadata SET value=? WHERE key='tokens_wire_state'", (history.canonical({**state, 'version': 2}),))
+        db.close()
+        self.settle(6)
+        self.assertIn('proof', {r[1] for r in self.query('PRAGMA table_info(pool_replay)')})
+        self.assertEqual([r[3] for r in self.query('PRAGMA table_info(pool_event)') if r[1] == 'signature'], [0])
+        self.assertTrue({'pool_replay_proven', 'pool_replay_sweep'} <=
+                        {r[0] for r in self.query("SELECT name FROM sqlite_master WHERE type='index'")})
+        self.assertEqual((self.state()['version'], self.state()['status']), (tokens.TOKENS_WIRE_VERSION, 'ready'))
+        self.assertEqual(self.get('/history/pool/pool_ab/prices')['data'], before)
+        # The earlier set is this release's less the five tables it adds.
+        self.assertEqual(set(tokens.TOKEN_TABLES) - set(tokens.EARLIER_TOKEN_TABLES),
+                         {'call_index', 'pool_gate', 'pool_obs', 'pool_anchor', 'pool_check'})
+
+
 class LaunchDayRouteTests(unittest.TestCase):
     """Search order, starters, makers' launches, trades and a pool's last 24 hours over rows put directly."""
     setUp, put, answer = RouteTests.setUp, RouteTests.put, RouteTests.answer

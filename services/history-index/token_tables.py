@@ -175,8 +175,6 @@ CREATE TABLE IF NOT EXISTS pool_replay(pool_id TEXT PRIMARY KEY,status TEXT NOT 
 CREATE INDEX IF NOT EXISTS pool_replay_a ON pool_replay(token_a,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_b ON pool_replay(token_b,last_event_slot);
 CREATE INDEX IF NOT EXISTS pool_replay_pending ON pool_replay(pool_id) WHERE pending=1;
-CREATE INDEX IF NOT EXISTS pool_replay_proven ON pool_replay(status,pending) WHERE proof IS NOT NULL;
-CREATE INDEX IF NOT EXISTS pool_replay_sweep ON pool_replay(pool_id) WHERE sweep=1;
 CREATE TABLE IF NOT EXISTS tokens_dirty(slot INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS call_index(target TEXT NOT NULL,slot INTEGER NOT NULL,position INTEGER NOT NULL,ix INTEGER NOT NULL,
   signature TEXT NOT NULL,kind TEXT NOT NULL,outcome TEXT NOT NULL,PRIMARY KEY(target,slot,position,ix)) WITHOUT ROWID;
@@ -358,21 +356,49 @@ LATER_INDEXES = {
     'pool_replay_sweep': 'CREATE INDEX IF NOT EXISTS pool_replay_sweep ON pool_replay(pool_id) WHERE sweep=1'}
 
 
+# The token tables of the release before launch pools were proven (wire 2, mirror 1): an archive
+# that holds exactly these opens, and gains the rest (history_index.KNOWN_TABLES lists both sets).
+EARLIER_TOKEN_TABLES = ('token_move', 'token_activity', 'address_token', 'pool_call', 'pool_event', 'pool_replay', 'tokens_dirty',
+                        'token_registry', 'pool_registry', 'token_pool', 'launch', 'token_absent', 'token_unreadable', 'token_queue')
+# Wire tables whose shape changed in a way ALTER TABLE cannot make (pool_event.signature may now be
+# null): made again, empty, from SCHEMA. The wire is rebuilt from block 1 anyway.
+RESHAPED = ('pool_event', 'pool_replay')
+
+
+def reshaped(db):
+    """True when pool_replay lacks the proof columns or pool_event still requires a signature."""
+    replay = {row[1] for row in db.execute('PRAGMA table_info(pool_replay)')}
+    event = {row[1]: row[3] for row in db.execute('PRAGMA table_info(pool_event)')}
+    return bool(replay) and ('proof' not in replay or bool(event.get('signature')))
+
+
 def name_index(db):
     """Bring the token tables of an archive made by an earlier build up to this one's shape.
 
     Gives it the indexes it lacks (the newest-first name index replaces the old one) and the
     columns added since, each as a nullable last column. A wire or mirror built by the earlier
-    code is rebuilt anyway, as their version numbers changed with the columns.
+    code is rebuilt anyway, as their version numbers changed with the columns. pool_event and
+    pool_replay made before launch pools were proven are made again, empty, with the wire's state
+    removed, so the wire is rebuilt into them.
     """
+    again = reshaped(db)
     have = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name IN (%s)"
                                          % ','.join('?' * len(LATER_INDEXES)), tuple(LATER_INDEXES))}
     missing = [(table, column, kind) for table, column, kind in LATER_COLUMNS
                if column not in {row[1] for row in db.execute('PRAGMA table_info(%s)' % table)}]
-    if len(have) == len(LATER_INDEXES) and not missing:
+    if len(have) == len(LATER_INDEXES) and not missing and not again:
         return
     db.execute('BEGIN IMMEDIATE')
     try:
+        if again:
+            for table in RESHAPED:
+                db.execute('DROP TABLE IF EXISTS %s' % table)
+            for statement in SCHEMA.split(';'):
+                if any(re.search(r'\b(TABLE IF NOT EXISTS|ON) %s\(' % table, statement) for table in RESHAPED):
+                    db.execute(statement)
+            db.execute("DELETE FROM metadata WHERE key='tokens_wire_state'")
+            missing = [(table, column, kind) for table, column, kind in LATER_COLUMNS
+                       if column not in {row[1] for row in db.execute('PRAGMA table_info(%s)' % table)}]
         for table, column, kind in missing:
             db.execute('ALTER TABLE %s ADD COLUMN %s %s' % (table, column, kind))
         for sql in LATER_INDEXES.values():
