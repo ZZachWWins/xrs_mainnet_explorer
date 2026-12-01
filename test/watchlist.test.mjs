@@ -424,14 +424,15 @@ test('a version 1 list is converted once, its supply line carries on, and the ve
   assert.deepEqual(items.map(item => item.token_id), ['fake_xrs_1', 'lp_mvmnt_764612']);
   const mvmnt = one(tokens, 'lp_mvmnt_764612');
   assert.deepEqual(mvmnt.now, {at: T0, supply: '1500', holders: 4, rt: null, rq: null});
-  assert.deepEqual(mvmnt.shown, {at: T0 - 1, supply: '1000', holders: null, rt: null, rq: null}, 'shown is placed just before what was seen');
+  assert.deepEqual(mvmnt.shown, {at: T0 - HOUR - 1, supply: '1000', holders: null, rt: null, rq: null}, 'shown is placed just before the token was watched');
   assert.deepEqual([mvmnt.base, mvmnt.pool, mvmnt.quote, tokens.visit()], [null, null, null, null]);
   assert.equal(one(tokens, 'fake_xrs_1').shown, null);
   assert.equal(JSON.parse(storage.data.get(MAIN)).version, 2, 'written under version 2');
-  // The first visit takes base = shown: the older page's line "+500" carries on.
+  // The first visit takes base = shown: the older page's line "+500" carries on, still as a change
+  // since the last visit (the older page took `shown` at each visit), with no moment made up for it.
   const visit = tokens.openVisit();
   assert.deepEqual(visit, {started: clock, last: clock, previous: null});
-  assert.deepEqual(changes(one(tokens, 'lp_mvmnt_764612'), visit), {lead: 'watching', supply: '+500', holders: null, price: null});
+  assert.deepEqual(changes(one(tokens, 'lp_mvmnt_764612'), visit), {lead: 'visit', supply: '+500', holders: null, price: null});
   assert.equal(changes(one(tokens, 'fake_xrs_1'), visit), null, 'nothing was shown before: no line');
   // Converted once: a later read uses the version 2 record, whatever the version 1 key holds.
   storage.data.set(OLD, v1Text([v1Entry('another')]));
@@ -441,6 +442,27 @@ test('a version 1 list is converted once, its supply line carries on, and the ve
   const bad = memory({[OLD]: v1Text([v1Entry('x', {supply: '-1'})])});
   assert.deepEqual(createTokenWatchlist({storage: bad, now: () => clock}).list(), []);
   assert.equal(bad.data.has(OLD), true); assert.equal(bad.data.has(MAIN), false);
+});
+
+test('a converted list tells a change since the last visit, never since the token was watched, and makes up no visit', () => {
+  const added = Date.UTC(2026, 9, 1), seen = Date.UTC(2026, 10, 20), opened = Date.UTC(2026, 11, 1);
+  const storage = memory({[OLD]: v1Text([v1Entry('lp_zbig_aaaaaa', {decimals: 0, supply: '2000', shown: '1000', holders: 5, seen, added})])});
+  const tokens = createTokenWatchlist({storage, now: () => opened});
+  const visit = tokens.openVisit(opened);
+  assert.deepEqual(visit, {started: opened, last: opened, previous: null}, 'no last visit is shown: the older page kept none');
+  assert.deepEqual(changes(one(tokens, 'lp_zbig_aaaaaa'), visit), {lead: 'visit', supply: '+1000', holders: null, price: null});
+  // A reload within the same visit says the same.
+  const again = tokens.openVisit(opened + 10 * MIN);
+  assert.deepEqual(changes(one(tokens, 'lp_zbig_aaaaaa'), again), {lead: 'visit', supply: '+1000', holders: null, price: null});
+  // A token watched after the conversion, and read again on its page before the first visit, is a change since it was watched.
+  let clock = opened;
+  const fresh = createTokenWatchlist({storage: memory({[OLD]: v1Text([v1Entry('old_a', {decimals: 0, supply: '2', shown: '1', seen, added})])}), now: () => clock});
+  assert.equal(fresh.add(reading('tok_new', '100', {decimals: 0})), 'added');
+  clock += MIN; fresh.seen(reading('tok_new', '150', {decimals: 0}));
+  clock += MIN; const first = fresh.openVisit();
+  assert.equal(first.previous, null);
+  assert.deepEqual(changes(one(fresh, 'tok_new'), first), {lead: 'watching', supply: '+50', holders: null, price: null});
+  assert.equal(changes(one(fresh, 'old_a'), first).lead, 'visit');
 });
 
 test('an older tab never sees the version 2 key, and its version 1 list survives every change made here', () => {

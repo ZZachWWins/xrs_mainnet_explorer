@@ -280,15 +280,20 @@ export function readTokenRecord(text, now = Date.now()) {
  * A version 1 list converted to version 2: the newest figures become `now` (no price), what the
  * reader last saw becomes `shown` (supply only), no `base`, no pool and no visit. The next open of
  * the watchlist starts a visit with base = shown, so a supply change the older page would have told
- * is still told.
+ * is still told, under the same words ("Since your last visit"): the older page took `shown` at each
+ * of the reader's visits, so that figure goes back to the last visit, not to when the token was
+ * watched. The older page kept no moment for that visit, so none is made up: there is still no
+ * visit, and `shown` is placed just before the token was watched, which is how tokenChanges tells
+ * such a figure from one taken once the token was watched.
  */
 export function convertTokenRecordV1(items) {
   return {visit: null, items: newestFirst(items.map(item => ({token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals,
     added: item.added, pool: null, quote: null,
     now: {at: item.seen, supply: item.supply, holders: item.holders, rt: null, rq: null},
     // What was shown is older than what was seen; the older page kept no moment for it, so it is
-    // placed just before, which lets the first visit tell the change between the two.
-    shown: item.shown === null ? null : {at: Math.max(EARLIEST, item.seen - 1), supply: item.shown, holders: null, rt: null, rq: null},
+    // placed just before the token was watched (and before what was seen), which lets the first
+    // visit tell the change between the two and call it a change since the last visit.
+    shown: item.shown === null ? null : {at: Math.max(EARLIEST, Math.min(item.added, item.seen) - 1), supply: item.shown, holders: null, rt: null, rq: null},
     base: null})))};
 }
 
@@ -333,7 +338,9 @@ export function supplyChange(item) {
  * What changed for one watched token, from its `base` to its `now`: {lead, supply, holders, price},
  * or null when there is nothing to say.
  *  - lead: 'watching' when the token was added after the last visit ended, or there was no earlier
- *    visit ("Since you started watching it: …"); else 'visit' ("Since your last visit: …").
+ *    visit ("Since you started watching it: …"); else 'visit' ("Since your last visit: …"). With no
+ *    earlier visit, a `base` from before the token was watched (only a list converted from version 1
+ *    has one: what the older page showed at the reader's last visit) is 'visit' as well.
  *  - supply: raw units with a sign ("+1000", "-2"), or null; left out when the decimals are unknown.
  *  - holders: the signed difference of the two holder counts (a safe integer, never 0), or null.
  *  - price: what `priceChange` (src/token-value.mjs) says of the price in the pool from base to now
@@ -355,7 +362,8 @@ export function tokenChanges(item, visit, {priceChange = tokenValue.priceChange}
   }
   if (supply === null && holders === null && price === null) return null;
   const previous = visit?.previous ?? null;
-  return {lead: previous === null || item.added > previous ? 'watching' : 'visit', supply, holders, price};
+  const watching = previous === null ? !(base.at < item.added) : item.added > previous;
+  return {lead: watching ? 'watching' : 'visit', supply, holders, price};
 }
 
 const noPrice = figures => figures ? {...figures, rt: null, rq: null} : null;
@@ -466,7 +474,8 @@ export function createTokenWatchlist({storage = null, now = () => Date.now(), ne
     const record = read();
     if (record.items.some(item => item.token_id === fresh.token_id)) return 'present';
     if (record.items.length >= TOKEN_WATCH_LIMIT) return 'full';
-    const at = clock(), added = Math.max(at, (record.items[0]?.added ?? 0) + 1);
+    // The figures carry the moment the token was watched, so no figure of the new store predates it.
+    const added = Math.max(clock(), (record.items[0]?.added ?? 0) + 1), at = added;
     const priced = !fresh.stale && fresh.price && !fresh.price.cleared ? fresh.price : null;
     const figures = {at, supply: fresh.stale ? null : fresh.supply, holders: fresh.stale ? null : fresh.holders, rt: priced?.rt ?? null, rq: priced?.rq ?? null};
     const item = {token_id: fresh.token_id, symbol: fresh.symbol, name: fresh.name, decimals: fresh.decimals, added,
