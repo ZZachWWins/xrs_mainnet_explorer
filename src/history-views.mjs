@@ -1260,7 +1260,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       const value=row.timestamp??times.get(row.slot),priced=row.native===true&&typeof row.amountRaw==='string';
       return h('li',{key:row.signature},
         h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature),{title:row.signature,className:'recent-signature',translate:'no'}),
-          h('span',{className:'recent-route',translate:'no'},row.from?shortIdentifier(row.from):'—',' → ',row.to?shortIdentifier(row.to):'—')),
+          // Each address is one unbreakable piece, so a narrow row breaks at the arrow, never inside an address.
+          h('span',{className:'recent-route',translate:'no'},h('span',{className:'recent-party'},row.from?shortIdentifier(row.from):'—'),' → ',h('span',{className:'recent-party'},row.to?shortIdentifier(row.to):'—'))),
         h('div',{className:'recent-value'},typeof row.units==='string'&&typeof row.token==='string'
             ?h(TokenAmount,{units:row.units,token:row.token,value:amountFor?.(row.units,row.token)??null,compact:true,strong:true})
             :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),

@@ -1,0 +1,36 @@
+// The history client remembers how far the archive said it reaches, so a block newer than that is
+// left to the live node instead of being asked for and answered "not found". Synthetic data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHistoryClient} from '../src/history-client.mjs';
+
+const chain = 'xeris-mainnet-v4', generation = 'a'.repeat(64);
+const coverage = (slot, stale = false) => ({chain_id: chain, indexed_from: 1, tip: {slot, hash: 'b'.repeat(64)}, counts: {blocks: slot, transactions: 40},
+  gaps: [], list_page_size: 100, block_shard_size: 1000, stale, revision: 3});
+const reply = (body, status = 200) => new Response(JSON.stringify(body), {status,
+  headers: {'content-type': 'application/json', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': chain}});
+
+test('the archive tip is known from a fresh answer, for a minute, and from a "not found" answer too', async () => {
+  let clock = 1_800_000_000_000, tip = 5000, stale = false;
+  const asked = [];
+  const client = createHistoryClient('mainnet', {cacheStorage: null, now: () => clock, fetchImpl: async path => {
+    asked.push(path.replace('/.netlify/functions/history', ''));
+    if (path.endsWith('/coverage')) return reply({generation, coverage: coverage(tip, stale), data: null});
+    return reply({generation, coverage: coverage(tip, stale), error: {code: 'not_found', message: 'No matching record.'}}, 404);
+  }});
+  assert.equal(client.archiveTip(), null, 'nothing is known before the first answer');
+  assert.equal((await client.readiness()).ready, true);
+  assert.equal(client.archiveTip(), 5000);
+  clock += 59_000; assert.equal(client.archiveTip(), 5000);
+  clock += 2_000; assert.equal(client.archiveTip(), null, 'an old tip is not trusted: the archive has moved on');
+  // A record the archive does not hold still says how far it reaches.
+  tip = 5060;
+  await assert.rejects(client.record('block', 6000), {code: 'NOT_INDEXED'});
+  assert.equal(client.archiveTip(), 5060);
+  // An answer that says it is out of date teaches nothing.
+  clock += 61_000; tip = 5100; stale = true;
+  await client.readiness();
+  assert.equal(client.archiveTip(), null);
+  // Testnet has no archive.
+  assert.equal(createHistoryClient('testnet', {cacheStorage: null, fetchImpl: async () => { throw new Error('never asked'); }}).archiveTip(), null);
+});
