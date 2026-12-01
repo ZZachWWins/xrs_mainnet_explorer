@@ -754,3 +754,12 @@ test('a chart\'s range buttons keep to their box on a 320-wide phone: the group 
   assert.match(rule('.chart-frame .chart-range'), /min-width:44px/);
   assert.match(css, /@media\(max-width:359px\)\{\s*\.chart-frame \.chart-range\{padding-inline:8px\}/);
 });
+
+test('a chart\'s range buttons keep to their box in every language: the controls may shrink below their buttons, so the group\'s 100% is the box, not the buttons', () => {
+  // A flex item keeps min-width:auto by default and grows to fit its buttons; the group's max-width:100% would then follow
+  // the buttons, and on a 360-wide phone the Italian "Tutte" and French "Toutes" would push the page sideways.
+  const css = readFileSync(new URL('../src/styles/80-charts.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = selector => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selectors]) => selectors.split(',').map(item => item.trim()).includes(selector)).map(([, , body]) => body).join(';');
+  assert.match(rule('.chart-controls'), /(^|;)min-width:0(;|$)/);
+  assert.match(rule('.chart-controls'), /(^|;)max-width:100%(;|$)/);
+});
