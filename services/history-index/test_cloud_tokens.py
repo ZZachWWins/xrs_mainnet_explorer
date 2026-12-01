@@ -3346,6 +3346,35 @@ class AnchorBudgetTests(unittest.TestCase):
             # A deadline already gone ends a walk that is to be taken again.
             self.assertIsNone(tokens.walk_back(db, 'p', (0, -1, -1), read, 30, tokens.ANCHOR_STEPS, False, time.monotonic() - 1))
 
+    def test_binding_a_pool_sent_300000_moves_gates_only_its_launchs_instructions_and_stays_in_the_refresh_deadline(self):
+        with Synthetic() as index:
+            for _ in range(3):
+                index.block([])
+            db = index.db
+            pool, launch = 'lp_big_xrs_pool', 'big'
+            with history.atomic(db):
+                db.execute("INSERT INTO pool_anchor(pool_id,status) VALUES(?,'binding')", (pool,))
+                db.execute("INSERT INTO launch(contract_id,generation,token_id,finalized,dex_pool_id,read_at_slot,contract_type,total_supply,"
+                           "xrs_collected) VALUES(?,1,'lp_big',1,?,1,'Launchpad','100','100')", (launch, pool))
+                db.execute("INSERT INTO pool_registry(pool_id,generation,token_a,token_b,read_at_slot,created_slot,owner) "
+                           "VALUES(?,1,'lp_big','xrs_native',1,2,?)", (pool, tokens.LAUNCH_HOLDER))
+                # Sends to the pool's ID, each gated at ingest as it came in.
+                moves = [(pool, 1 + n // 1000, n % 1000, 's%d' % n) for n in range(300_000)]
+                db.executemany("INSERT INTO call_index VALUES(?,?,?,0,?,'move','confirmed')", moves)
+                db.executemany("INSERT INTO pool_gate VALUES(?,?,?,0,?,'pool_move','confirmed',0)", moves)
+                # The launch's own instructions: before G, and at or after it.
+                db.executemany("INSERT INTO call_index VALUES(?,?,?,0,?,?,?)", [
+                    (launch, 1, 2000, 'early', 'call', 'confirmed'), (launch, 2, 2000, 'graduate', 'call', 'confirmed'),
+                    (launch, 3, 2000, 'claim', 'call', 'confirmed'), (launch, 4, 2000, 'sent', 'move', 'confirmed'),
+                    (launch, 5, 2000, 'deploy', 'deploy', 'failed')])
+            anchor = db.execute('SELECT * FROM pool_anchor').fetchone()
+            started = time.monotonic()
+            with history.atomic(db):
+                self.assertTrue(tokens.bind(db, anchor, 1, 10**6, 1))
+            self.assertLess(time.monotonic() - started, tokens.ANCHOR_SECONDS)
+            self.assertEqual([tuple(row) for row in db.execute("SELECT signature,kind FROM pool_gate WHERE kind!='pool_move' ORDER BY slot")],
+                             [('graduate', 'launch_call'), ('claim', 'launch_call'), ('sent', 'launch_move')])
+
     def test_at_most_64_pool_reads_are_kept_a_refresh_and_three_waiting_a_pool(self):
         with Synthetic() as index:
             for _ in range(5):

@@ -2285,12 +2285,12 @@ def bind(db, anchor, serving, through, epoch):
     lp_first = found['token_a'] == token
     supply, collected = launch['total_supply'], launch['xrs_collected']
     h = (supply, collected) if lp_first else (collected, supply)
-    # Every instruction since G that could change the pool without calling it.
-    for row in db.execute("SELECT * FROM call_index WHERE target=? OR (target=? AND slot>=?)", (pool, launch_id, created)).fetchall():
-        kind = 'launch_call' if row['target'] == launch_id and row['kind'] == 'call' else \
-            'pool_move' if row['target'] == pool else 'launch_move'
-        if row['kind'] != 'deploy' and not (row['target'] == pool and row['kind'] == 'call'):
-            add_gate(db, pool, row['slot'], row['position'], row['ix'], row['signature'], kind, row['outcome'])
+    # The launch's calls and moves since G, which could change the pool without calling it: ingest
+    # gates them only once the pool is bound. Moves to or from the pool's own ID are gated at ingest
+    # whatever the binding, and call_index and pool_gate are built and cut back together.
+    for row in db.execute("SELECT * FROM call_index WHERE target=? AND slot>=? AND kind!='deploy'", (launch_id, created)).fetchall():
+        add_gate(db, pool, row['slot'], row['position'], row['ix'], row['signature'],
+                 'launch_call' if row['kind'] == 'call' else 'launch_move', row['outcome'])
     db.execute("UPDATE pool_anchor SET status='walking',reason=NULL,launch_id=?,created_slot=?,bound_slot=?,bound_position=?,"
                'bound_ix=?,anchor_obs=NULL,check_obs=NULL,from_kind=NULL,from_slot=NULL,from_position=NULL,from_ix=NULL,'
                'state_a=NULL,state_b=NULL,fee_bps=NULL,derive_hi=NULL,derive_hash=NULL,epoch=?,rules_version=?,fails=0,work=?,'
