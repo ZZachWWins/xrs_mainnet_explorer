@@ -116,6 +116,13 @@ const u64=digitsWithin(U64),u128=digitsWithin(U128);
 const anyOf=(...checks)=>value=>checks.some(check=>check(value));
 const nil=value=>value===null,maybe=check=>anyOf(nil,check);
 const tokenId=value=>typeof value==='string'&&TOKEN_ID.test(value);
+// The archive also lists tokens whose IDs hold other printable ASCII (a space, '~'): such a
+// registry row says odd_id true, and no route path can name it.
+const LISTED_ID=/^[\x20-\x7e]{1,128}$/;
+const listedId=value=>typeof value==='string'&&LISTED_ID.test(value);
+// A mint authority as the archive writes it for any row: its text without control characters
+// or lone surrogates, 1 to 128 code points.
+const authorityText=value=>typeof value==='string'&&value.length>0&&[...value].length<=128&&!/[\p{Cc}\p{Cs}]/u.test(value);
 // Chain text: a string of at most `limit` characters (as the archive cuts it), well formed.
 const chainText=limit=>value=>typeof value==='string'&&value.length<=limit*2&&[...value].length<=limit&&!/\p{Cs}/u.test(value)&&!value.includes('\u0000');
 const upTo=limit=>value=>integer(value)&&value<=limit;
@@ -125,8 +132,8 @@ const timeMs=value=>integer(value)&&value>0;
 const signatureText=value=>typeof value==='string'&&base58Size(value,64);
 const rankText=value=>typeof value==='string'&&/^[0-9]{20}$/.test(value);
 const schema=(required,optional={})=>({required,optional});
-const REGISTRY=schema({token_id:tokenId,symbol:maybe(chainText(20)),name:maybe(chainText(64)),decimals:upTo(255)},
-  {current_supply:maybe(u64),max_supply:maybe(u64),mint_authority:maybe(tokenId),mint_policy:maybe(chainText(32)),created_slot:maybe(integer),
+const REGISTRY=schema({token_id:listedId,symbol:maybe(chainText(20)),name:maybe(chainText(64)),decimals:upTo(255)},
+  {current_supply:maybe(u64),max_supply:maybe(u64),mint_authority:maybe(authorityText),mint_policy:maybe(chainText(32)),created_slot:maybe(integer),
     created_time_ms:maybe(timeMs),fold_symbol:maybe(chainText(1024)),fold_name:maybe(chainText(4096)),odd_id:flag,rwa_hash:maybe(value=>typeof value==='string'&&HASH.test(value)),
     generation:integer,read_at_slot:integer,receivers_confirmed:integer});
 const ACTIVITY=schema({},{token_id:tokenId,first_seen_slot:maybe(integer),last_slot:maybe(integer),sends_confirmed:integer,sends_all:integer,mints_confirmed:integer,
@@ -146,14 +153,22 @@ const REPLAY=schema({status:value=>['running','waiting','stopped'].includes(valu
 const HOLDING=schema({token_id:tokenId,first_slot:integer,last_slot:integer},{address:tokenId,received_moves:integer,moves:integer});
 const META=schema({token_id:tokenId,symbol:maybe(chainText(20)),name:maybe(chainText(64)),decimals:upTo(255)},{read_at_slot:integer});
 const PROGRESS=schema({status:statusWord},{complete_through_slot:maybe(integer),tip_slot:maybe(integer),swept_tokens:maybe(integer),registry_count:maybe(integer)});
+/**
+ * A registry row by the archive's own rule (token_tables.registry_fields): odd_id is true exactly
+ * when the ID is printable ASCII outside the usual characters. Only such an odd row may carry an
+ * ID, or a mint authority, that no link can hold; a usual row keeps both to the usual characters.
+ */
+const registryRow=row=>shaped(row,REGISTRY)&&((row.odd_id===true||row.odd_id===1)
+  ?!tokenId(row.token_id)
+  :tokenId(row.token_id)&&(row.mint_authority===undefined||maybe(tokenId)(row.mint_authority)));
 const shaped=(value,{required,optional})=>plainObject(value)&&Object.keys(value).every(key=>Object.hasOwn(required,key)||Object.hasOwn(optional,key))
   &&Object.entries(required).every(([key,check])=>Object.hasOwn(value,key)&&check(value[key]))
   &&Object.entries(optional).every(([key,check])=>!Object.hasOwn(value,key)||check(value[key]));
 /** The token routes, by the kind name the Function and this client use for them. */
 export const TOKEN_KINDS=Object.freeze({
-  'tokens/receivers':{page:25,paged:true,before:'number-id'},
-  'tokens/newest':{page:25,paged:true,before:'slot-id'},
-  'tokens/maker':{page:25,paged:true,before:'slot-id'},
+  'tokens/receivers':{page:25,paged:true,before:'number-listed'},
+  'tokens/newest':{page:25,paged:true,before:'slot-listed'},
+  'tokens/maker':{page:25,paged:true,before:'slot-listed'},
   'tokens/search':{page:25,paged:false},
   'tokens/meta':{page:25,paged:false},
   'token':{page:null,paged:false},
@@ -197,7 +212,7 @@ function tokenRecordData(data,id,bad){
     record={token:{}};
     for(const [key,value] of Object.entries(data))(RECORD_KEYS.includes(key)?record:record.token)[key]=value;
   }
-  if(Object.keys(record).some(key=>!RECORD_KEYS.includes(key))||!shaped(record.token,REGISTRY)||record.token.token_id!==id)bad();
+  if(Object.keys(record).some(key=>!RECORD_KEYS.includes(key))||!registryRow(record.token)||record.token.token_id!==id)bad();
   for(const [key,valid] of [['activity',maybe(value=>shaped(value,ACTIVITY))],['launch',maybe(value=>shaped(value,LAUNCH))],
     ['pool_count',integer],['pools_complete',value=>typeof value==='boolean'],['same_symbol_count',upTo(1001)],['maker_count',upTo(1001)],['created_time_ms',maybe(timeMs)]])
     if(Object.hasOwn(record,key)&&!valid(record[key]))bad();
@@ -238,17 +253,21 @@ export function validateTokenAnswer(kind,body,request={}){
   const rows=body.data,tipSlot=out.snapshot_tip?.slot??coverage.tip.slot;
   const list=check=>{if(!Array.isArray(rows)||rows.length>rule.page||rows.some(row=>!check(row)))bad();};
   const unique=key=>{if(new Set(rows.map(key)).size!==rows.length)bad();};
+  // A listed token's block time: only for a block the answer's tip has reached (never block 0).
+  const madeAt=row=>row.created_time_ms===undefined||row.created_time_ms===null
+    ||integer(row.created_slot)&&row.created_slot>0&&row.created_slot<=tipSlot;
+  const listed=row=>registryRow(row)&&madeAt(row);
   switch(kind){
     case 'tokens/receivers':
-      list(row=>shaped(row,REGISTRY)&&integer(row.receivers_confirmed));unique(row=>row.token_id);
+      list(row=>listed(row)&&integer(row.receivers_confirmed));unique(row=>row.token_id);
       if(rows.some((row,n)=>n>0&&rows[n-1].receivers_confirmed<row.receivers_confirmed))bad();
       break;
     case 'tokens/newest':case 'tokens/maker':
-      list(row=>shaped(row,REGISTRY)&&Object.hasOwn(row,'created_slot'));unique(row=>row.token_id);
+      list(row=>listed(row)&&Object.hasOwn(row,'created_slot'));unique(row=>row.token_id);
       if(rows.some((row,n)=>n>0&&(rows[n-1].created_slot??-1)<(row.created_slot??-1)))bad();
       break;
     case 'tokens/search':
-      list(row=>shaped(row,REGISTRY));unique(row=>row.token_id);
+      list(listed);unique(row=>row.token_id);
       if(body.more!==undefined){if(typeof body.more!=='boolean')bad();out.more=body.more;}
       if(body.search_mode!==undefined){if(!statusWord(body.search_mode))bad();out.search_mode=body.search_mode;}
       break;

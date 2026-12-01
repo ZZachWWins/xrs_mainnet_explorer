@@ -7,6 +7,12 @@ import {edgeCacheOn} from '../../src/proxy.mjs';
 const CHAIN='xeris-mainnet-v4', CLOUD='https://mainnetrpc.xerisweb.com/history';
 const MAX_BYTES=4_194_304, ID=/^[A-Za-z0-9_-]{1,128}$/, BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/;
 const HASH=/^[a-f0-9]{64}$/, CURSOR=/^[A-Za-z0-9_-]{1,1024}$/;
+// The archive's own cursor, inside the one this Function writes. A list order's cursor can end on
+// a listed ID of 128 characters, each '"' or '\\' written as two in its JSON: up to 668 characters
+// with every number at its largest, so token routes take up to 680. Every other route's, 640.
+const CLOUD_CURSOR_MAX=640, TOKEN_CURSOR_MAX=680;
+// An ID the archive lists (printable ASCII); only a list order's cursor may end on one.
+const LISTED_ID=/^[\x20-\x7e]{1,128}$/;
 // How long Netlify's CDN may share the first page of a busy token read.
 const SHARED_SECONDS=15;
 class RequestError extends Error {constructor(status,message){super(message);this.status=status;}}
@@ -34,13 +40,16 @@ const TOKEN_ROUTES=[
 ];
 // Inside a token route's cursor: the archive's own base64 JSON, bound to one order. Its
 // `before` holds the last row's order keys; anything else is refused before any read.
+// The registry orders (by receiving wallets, by created slot) go on from a listed ID; a wallet's
+// tokens, from a usual one.
 const BEFORE={
   'number-id':value=>value.length===2&&Number.isSafeInteger(value[0])&&value[0]>=0&&typeof value[1]==='string'&&ID.test(value[1]),
-  'slot-id':value=>value.length===2&&(value[0]===null||Number.isSafeInteger(value[0])&&value[0]>=0)&&typeof value[1]==='string'&&ID.test(value[1]),
+  'number-listed':value=>value.length===2&&Number.isSafeInteger(value[0])&&value[0]>=0&&typeof value[1]==='string'&&LISTED_ID.test(value[1]),
+  'slot-listed':value=>value.length===2&&(value[0]===null||Number.isSafeInteger(value[0])&&value[0]>=0)&&typeof value[1]==='string'&&LISTED_ID.test(value[1]),
   'position':value=>value.length===3&&value.every(item=>Number.isSafeInteger(item)&&item>=0),
 };
 function tokenCursor(kind,cursor){
-  if(typeof cursor!=='string'||cursor.length>640||!CURSOR.test(cursor))return false;
+  if(typeof cursor!=='string'||cursor.length>TOKEN_CURSOR_MAX||!CURSOR.test(cursor))return false;
   try{
     const bytes=Buffer.from(cursor,'base64url');if(bytes.toString('base64url')!==cursor)return false;
     const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
@@ -108,15 +117,15 @@ function route(request){
     try{
       const bytes=Buffer.from(encoded,'base64url');need(bytes.toString('base64url')===encoded,'Noncanonical cursor.');
       continuation=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
-      need(continuation&&Object.keys(continuation).sort().join(',')==='cursor,key,source,v'&&continuation.v===1&&['cloud','blobs'].includes(continuation.source)&&continuation.key===kind+':'+(id||'')&&typeof continuation.cursor==='string'&&continuation.cursor.length<=640&&CURSOR.test(continuation.cursor),'Mismatched cursor.');
+      need(continuation&&Object.keys(continuation).sort().join(',')==='cursor,key,source,v'&&continuation.v===1&&['cloud','blobs'].includes(continuation.source)&&continuation.key===kind+':'+(id||'')&&typeof continuation.cursor==='string'&&continuation.cursor.length<=CLOUD_CURSOR_MAX&&CURSOR.test(continuation.cursor),'Mismatched cursor.');
     }catch(error){if(error instanceof RequestError)throw error;throw new RequestError(400,'Invalid cursor.');}
     url.searchParams.set('cursor',continuation.cursor);
   }
   return {url,kind,id,continuation};
 }
-function wrappedCursor(cursor,source,key){
+function wrappedCursor(cursor,source,key,limit=CLOUD_CURSOR_MAX){
   if(cursor===null||cursor===undefined)return cursor;
-  if(typeof cursor!=='string'||cursor.length>640||!CURSOR.test(cursor))throw new Error('Invalid upstream cursor');
+  if(typeof cursor!=='string'||cursor.length>limit||!CURSOR.test(cursor))throw new Error('Invalid upstream cursor');
   const encoded=Buffer.from(JSON.stringify({v:1,source,key,cursor})).toString('base64url');
   if(encoded.length>1024)throw new Error('Oversized wrapped cursor');return encoded;
 }
@@ -134,7 +143,7 @@ function stamp(body,source,selected,now,tipTimestamp=null){
     snapshot_age_ms:tipTimestamp===null?null:Math.max(0,now-tipTimestamp)};
   if(source==='blobs')body.coverage.stale=true;
   if(selected.kind==='coverage')body.data=body.coverage;
-  if(Object.hasOwn(body,'cursor'))body.cursor=wrappedCursor(body.cursor,source,selected.kind+':'+(selected.id||''));
+  if(Object.hasOwn(body,'cursor'))body.cursor=wrappedCursor(body.cursor,source,selected.kind+':'+(selected.id||''),selected.token?TOKEN_CURSOR_MAX:CLOUD_CURSOR_MAX);
   if(selected.kind==='search'&&body.type==='address'){
     if(!body.data||body.data.address!==selected.url.searchParams.get('q'))throw new Error('Address result mismatch');
     body.data.cursor=wrappedCursor(body.data.cursor,source,'address:'+body.data.address);

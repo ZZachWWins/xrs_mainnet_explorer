@@ -112,7 +112,9 @@ test('a later page goes to the archive with its own cursor only, and a cursor fr
     wrap('tokens/newest:', innerCursor([2, 'xeris_usdc'])), // another order
     wrap('tokens/receivers:', innerCursor([2, 'xeris_usdc']), 'blobs'), // the stored snapshot holds no token tables
     wrap('tokens/receivers:', innerCursor([4700, 0, 0])), // another order's keys
-    wrap('tokens/receivers:', innerCursor([2, 'xeris usdc'])), // an ID outside the pattern
+    wrap('tokens/receivers:', innerCursor([2, 'xeris\u0007usdc'])), // an ID with a control character, which the archive never lists
+    wrap('tokens/receivers:', innerCursor([2, 'x'.repeat(129)])), // an ID longer than any listed one
+    wrap('tokens/receivers:', innerCursor([2, 'xeris_usdé'])), // a letter outside ASCII
     wrap('tokens/receivers:', Buffer.from('{"before":[1,"a"]}').toString('base64url')), // not the archive's cursor
     wrap('tokens/receivers:', 'not-base64-json'),
     'bad!cursor',
@@ -664,3 +666,151 @@ test('first pages and records are kept for a later outage; later pages, searches
 const memoryStorage = () => { const values = new Map(); return {values, getItem: key => values.has(key) ? values.get(key) : null,
   setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key), get length() { return values.size; },
   key: i => [...values.keys()][i] ?? null}; };
+
+// ---- Registry rows whose IDs hold other printable ASCII (odd_id) ----
+// The archive lists them as token_tables.registry_fields() writes them: odd_id true exactly when
+// the ID is printable ASCII outside the usual characters.
+const odd = (token_id, extra = {}) => registry(token_id, {odd_id: true, symbol: 'ODD', name: 'Odd One', receivers_confirmed: 0, created_slot: 900, ...extra});
+const oddTable = () => {
+  const table = answers();
+  table['/tokens/receivers'] = envelope([registry('lp_mvmnt_764612', {odd_id: false}), odd('odd id 7'), odd('xeris_usdb~squat')],
+    {cursor: innerCursor([0, 'xeris_usdb~squat']), truncated: true});
+  table['/tokens/newest'] = envelope([registry('lp_mvmnt_764612'), odd('odd id 7', {created_slot: 900}), odd('lp_zbig_aaaaa`x', {created_slot: 899})],
+    {cursor: innerCursor([899, 'lp_zbig_aaaaa`x']), truncated: true});
+  table[`/tokens/maker/${ADDRESS}`] = envelope([odd('a "quoted" \\ id', {mint_authority: ADDRESS})], {cursor: innerCursor([900, 'a "quoted" \\ id']), truncated: true});
+  table['/tokens/search?q=Squatter'] = envelope([odd('xeris_usdb~squat'), odd('xeris_usdb{'), odd('odd id 7', {mint_authority: 'odd id 7'})], {more: false});
+  return table;
+};
+
+test('a registry row with an odd ID reaches the page: receivers, newest, maker and search, through the Function and the client', async () => {
+  const {client, urls} = browser(archive(oddTable()));
+  const receivers = await client.tokensByReceivers();
+  assert.deepEqual(receivers.data.map(row => [row.token_id, row.odd_id]), [['lp_mvmnt_764612', false], ['odd id 7', true], ['xeris_usdb~squat', true]]);
+  const newest = await client.tokensNewest();
+  assert.deepEqual(newest.data.map(row => row.token_id), ['lp_mvmnt_764612', 'odd id 7', 'lp_zbig_aaaaa`x']);
+  const made = await client.tokensByMaker(ADDRESS);
+  assert.deepEqual(made.data.map(row => row.token_id), ['a "quoted" \\ id']);
+  const search = await client.tokenSearch('Squatter');
+  assert.deepEqual(search.data.map(row => row.token_id), ['xeris_usdb~squat', 'xeris_usdb{', 'odd id 7']);
+  // A launch token with an odd ID is made by a launch contract of the same odd ID: its authority is carried as written.
+  assert.equal(search.data[2].mint_authority, 'odd id 7');
+  // Each order's next page goes on from the odd ID the last page ended on.
+  for (const [read, path, before] of [[() => client.tokensByReceivers(receivers.next), '/tokens/receivers', [0, 'xeris_usdb~squat']],
+    [() => client.tokensNewest(newest.next), '/tokens/newest', [899, 'lp_zbig_aaaaa`x']],
+    [() => client.tokensByMaker(ADDRESS, made.next), `/tokens/maker/${ADDRESS}`, [900, 'a "quoted" \\ id']]]) {
+    assert.equal(await read(), null, 'the stand-in holds no second page, so the archive answers 404');
+    assert.equal(urls.at(-1), CLOUD + path + '?cursor=' + innerCursor(before), path);
+  }
+});
+
+test('the odd_id rule is pinned: a row that breaks it, or carries text no listed ID can hold, is refused whole', async () => {
+  const cases = {
+    'odd ID not marked odd': ['/tokens/receivers', body => { delete body.data[1].odd_id; }],
+    'odd ID marked not odd': ['/tokens/newest', body => { body.data[1].odd_id = false; }],
+    'usual ID marked odd': ['/tokens/receivers', body => { body.data[0].odd_id = true; }],
+    'usual ID marked odd as 1': ['/tokens/newest', body => { body.data[0].odd_id = 1; }],
+    'odd ID with a control character': ['/tokens/search?q=Squatter', body => { body.data[0].token_id = 'xeris\u0007usdb'; }],
+    'odd ID with a tab': ['/tokens/search?q=Squatter', body => { body.data[0].token_id = 'xeris\tusdb'; }],
+    'odd ID outside ASCII': ['/tokens/search?q=Squatter', body => { body.data[0].token_id = 'xeris_usdbé'; }],
+    'odd ID too long': ['/tokens/search?q=Squatter', body => { body.data[0].token_id = ' '.repeat(129); }],
+    'empty ID marked odd': ['/tokens/search?q=Squatter', body => { body.data[0].token_id = ''; }],
+    'odd authority on a usual row': ['/tokens/receivers', body => { body.data[0].mint_authority = 'odd id 7'; }],
+    'authority with a control character': ['/tokens/search?q=Squatter', body => { body.data[2].mint_authority = 'odd\u0000id'; }],
+    'authority with a lone surrogate': ['/tokens/search?q=Squatter', body => { body.data[2].mint_authority = 'odd\ud800'; }],
+    'authority past 128 characters': ['/tokens/search?q=Squatter', body => { body.data[2].mint_authority = 'é'.repeat(129); }],
+    'empty authority': ['/tokens/search?q=Squatter', body => { body.data[2].mint_authority = ''; }],
+    'record of a usual ID marked odd': ['/token/lp_mvmnt_764612', body => { body.data.token.odd_id = true; }],
+  };
+  for (const [name, [path, change]] of Object.entries(cases)) {
+    const table = oddTable(); change(table[path]);
+    const result = await call(fn(archive(table)).handle, '/api/history' + path);
+    assert.equal(result.status, 503, name);
+    assert.equal(result.body.error.code, 'archive_unavailable', name);
+  }
+  // What the archive can write as an odd row's authority (any text without control characters, to 128 code points) passes.
+  for (const authority of ['odd id 7', 'é'.repeat(128), '𝕏'.repeat(128), null]) {
+    const table = oddTable(); table['/tokens/search?q=Squatter'].data[2].mint_authority = authority;
+    assert.equal((await call(fn(archive(table)).handle, '/api/history/tokens/search?q=Squatter')).status, 200, String(authority));
+  }
+  // An odd ID of 128 characters, or of one space, is a listed ID.
+  for (const id of ['~'.repeat(128), ' ']) {
+    const table = oddTable(); table['/tokens/search?q=Squatter'].data[0].token_id = id;
+    assert.equal((await call(fn(archive(table)).handle, '/api/history/tokens/search?q=Squatter')).status, 200, JSON.stringify(id));
+  }
+});
+
+test("a list order's cursor may end on an odd ID; a wallet's tokens' cursor may not", async () => {
+  const {urls, handle} = fn(path => path.includes('?cursor=') ? reply(envelope([], {cursor: null, truncated: false, ...(path.startsWith('/address/') ? {total: 0} : {})}))
+    : archive(oddTable())(path));
+  const wrap = (key, cursor) => Buffer.from(JSON.stringify({v: 1, source: 'cloud', key, cursor})).toString('base64url');
+  for (const [route, before] of [['tokens/receivers', [0, 'odd id 7']], ['tokens/newest', [900, 'xeris_usdb~squat']], [`tokens/maker/${ADDRESS}`, [900, ' ']]]) {
+    const key = route.startsWith('tokens/maker/') ? 'tokens/maker:' + ADDRESS : route + ':';
+    const result = await call(handle, `/api/history/${route}?cursor=` + wrap(key, innerCursor(before)));
+    assert.equal(result.status, 200, route);
+    assert.equal(urls.at(-1), CLOUD + `/${route}?cursor=` + innerCursor(before), route);
+  }
+  const reads = urls.length;
+  for (const id of ['odd id 7', 'xeris_usdb~squat'])
+    assert.equal((await call(handle, `/api/history/address/${ADDRESS}/tokens?cursor=` + wrap('address/tokens:' + ADDRESS, innerCursor([1200, id])))).status, 400, id);
+  assert.equal(urls.length, reads);
+  // An upstream wallet page whose cursor ends on an odd ID is unavailable.
+  const table = answers();
+  Object.assign(table[`/address/${ADDRESS}/tokens`], {cursor: innerCursor([1200, 'odd id 7']), truncated: true});
+  assert.equal((await call(fn(archive(table)).handle, `/api/history/address/${ADDRESS}/tokens`)).status, 503);
+});
+
+test("a cursor ending on the longest odd ID still fits: 128 characters, each written as two in the archive's JSON", async () => {
+  // The archive's canonical cursor (sorted keys).
+  const canonicalCursor = (kind, address, before, numbers) => Buffer.from(JSON.stringify({address, before, kind, revision: numbers, tip_hash: tip.hash,
+    tip_slot: numbers})).toString('base64url');
+  const big = Number.MAX_SAFE_INTEGER;
+  for (const [route, kind, address] of [['/tokens/receivers', 'tokens_receivers', null], ['/tokens/newest', 'tokens_newest', null],
+    [`/tokens/maker/${ADDRESS}`, 'tokens_maker', ADDRESS]]) {
+    for (const id of ['"'.repeat(128), '\\'.repeat(128)]) {
+      // Every number as large as the Function takes; the maker order's key also holds the address, so
+      // there the revision and slots have ten digits (a slot of ten digits is centuries away).
+      const numbers = address ? 9_999_999_999 : big;
+      const cursor = canonicalCursor(kind, address, [numbers, id], numbers);
+      // The maker order's is past the 640 characters other routes' cursors keep to.
+      assert.ok(cursor.length > (address ? 640 : 600), `${kind}: ${cursor.length}`);
+      const table = answers();
+      table[route] = envelope([odd(id, {created_slot: 4000, receivers_confirmed: 0})], {cursor, truncated: true});
+      const {handle, urls} = fn(path => path.includes('?cursor=') ? reply(envelope([], {cursor: null, truncated: false})) : archive(table)(path));
+      const result = await call(handle, '/api/history' + route);
+      assert.equal(result.status, 200, kind);
+      assert.ok(result.body.cursor.length <= 1024, kind);
+      assert.equal((await call(handle, '/api/history' + route + '?cursor=' + result.body.cursor)).status, 200, kind);
+      assert.equal(urls.at(-1), CLOUD + route + '?cursor=' + cursor, kind);
+    }
+  }
+  // Longer than the archive can write: refused.
+  const table = answers();
+  table['/tokens/newest'] = envelope([registry('lp_mvmnt_764612')], {cursor: 'A'.repeat(681), truncated: true});
+  assert.equal((await call(fn(archive(table)).handle, '/api/history/tokens/newest')).status, 503);
+});
+
+// ---- Block times in the registry orders ----
+test("list rows may carry the block time their token was made, only for a block at or below the answer's tip", async () => {
+  const made = now - 86_400_000;
+  for (const path of ['/tokens/receivers', '/tokens/newest', `/tokens/maker/${ADDRESS}`, '/tokens/search?q=MVMNT']) {
+    const table = answers();
+    for (const row of table[path].data) row.created_time_ms = row.created_slot ? made : null;
+    const result = await call(fn(archive(table)).handle, '/api/history' + path);
+    assert.equal(result.status, 200, path);
+    assert.equal(result.body.data[0].created_time_ms, made, path);
+    for (const [name, change] of [['above the tip', row => { row.created_slot = tip.slot + 1; }], ['no block', row => { row.created_slot = null; }],
+      ['the first block', row => { row.created_slot = 0; }], ['not a time', row => { row.created_time_ms = 0; }],
+      ['as text', row => { row.created_time_ms = String(made); }]]) {
+      const bad = answers(); bad[path].data[0].created_time_ms = made; change(bad[path].data[0]);
+      assert.equal((await call(fn(archive(bad)).handle, '/api/history' + path)).status, 503, `${path}: ${name}`);
+    }
+  }
+  // Under an older tip, a token made after it carries no time.
+  const table = answers();
+  table['/tokens/receivers'] = envelope([registry('lp_mvmnt_764612', {created_slot: 4500, created_time_ms: made})], {snapshot_tip: {slot: 4000, hash: tip.hash}});
+  assert.equal((await call(fn(archive(table)).handle, '/api/history/tokens/receivers')).status, 503);
+  table['/tokens/receivers'].data[0].created_time_ms = null;
+  assert.equal((await call(fn(archive(table)).handle, '/api/history/tokens/receivers')).status, 200);
+  const {client} = browser(archive(table));
+  assert.equal((await client.tokensByReceivers()).data[0].created_time_ms, null);
+});
