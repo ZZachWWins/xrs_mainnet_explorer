@@ -55,12 +55,36 @@ test('a tip that is not known is learnt from one shared coverage read, at most o
   assert.equal(await client.learnArchiveTip(), null);
   assert.equal(await client.learnArchiveTip(), null);
   assert.equal(asked.length, 2);
-  // A copy that says it is out of date teaches nothing either.
+  // A copy that says it is out of date (the stored snapshot) leaves archiveTip() unknown, but the
+  // blocks up to the tip it reports are held: it is the floor for a minute, without a read of its own.
   clock += 61_000; mode = 'stale';
-  assert.equal(await client.learnArchiveTip(), null);
+  assert.equal(await client.learnArchiveTip(), 5000);
+  assert.equal(client.archiveTip(), null);
+  assert.equal(asked.length, 3);
+  clock += 30_000;
+  assert.equal(await client.learnArchiveTip(), 5000);
   assert.equal(asked.length, 3);
   clock += 61_000; mode = 'fresh';
   assert.equal(await client.learnArchiveTip(), 5000);
   // Testnet has no archive and asks nothing.
   assert.equal(await createHistoryClient('testnet', {cacheStorage: null, fetchImpl: async () => { throw new Error('never asked'); }}).learnArchiveTip(), null);
+});
+
+test('while the archive answers from its stored snapshot, a block it holds is still asked of it', async () => {
+  let clock = 1_800_000_000_000, down = false;
+  const asked = [];
+  const client = createHistoryClient('mainnet', {cacheStorage: null, now: () => clock, fetchImpl: async path => {
+    path = path.replace('/.netlify/functions/history', ''); asked.push(path);
+    if (down) return reply({error: 'down'}, 500);
+    if (path === '/coverage') return reply({generation, coverage: coverage(5000, true), data: null});
+    return reply({generation, coverage: coverage(5000, true), data: {slot: 12, poh_timestamp: 1_790_000_000_000}});
+  }});
+  // The same rule as the page's block-time reader: the archive is asked only at or below the tip it gives.
+  const fromArchive = async slot => { const tip = await client.learnArchiveTip(); return Number.isSafeInteger(tip) && slot <= tip; };
+  assert.equal(await fromArchive(12), true, 'a block the snapshot holds is asked of the archive');
+  assert.equal(await fromArchive(6000), false, 'a block after the snapshot\'s tip is left to the live node');
+  assert.deepEqual(asked, ['/coverage']);
+  // Once the minute has passed and the archive is down with nothing kept, nothing is known.
+  clock += 61_000; down = true;
+  assert.equal(await fromArchive(12), false);
 });

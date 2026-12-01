@@ -436,14 +436,22 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   const readCoverage=()=>coverageRead??=read('/coverage').then(value=>{learnTokens(value);return value;}).finally(()=>{coverageRead=null;});
   // The archive's tip, learnt when it is not known from the /coverage read the page shares (joined while one is on
   // its way, never a second at once, and at most one a minute of its own). Null when it is still not known (the
-  // archive is down, or answers only from a kept copy): a caller then leaves the block to the live node.
-  let tipAskedAt=null;
+  // archive is down and nothing was kept): a caller then leaves the block to the live node.
+  // An answer marked stale (the Function's stored snapshot, or a copy kept from an earlier visit) does not change
+  // archiveTip(), but it still says the archive holds every block up to the tip it reports, as the snapshot does:
+  // for a minute it is the floor below which a block's time is asked of the archive, so older blocks keep their
+  // dates while the node's window has aged past them.
+  let tipAskedAt=null,tipFloor=null;
+  const floorTip=()=>tipFloor&&now()-tipFloor.at<60_000?tipFloor.slot:null;
   async function learnArchiveTip(){
     if(network!=='mainnet')return null;
-    const known=archiveTip();if(known!==null)return known;
+    const known=archiveTip()??floorTip();if(known!==null)return known;
     if(!coverageRead){if(tipAskedAt!==null&&now()-tipAskedAt<60_000)return null;tipAskedAt=now();}
-    try{await readCoverage();}catch{}
-    return archiveTip();
+    let value=null;try{value=await readCoverage();}catch{}
+    const fresh=archiveTip();if(fresh!==null)return fresh;
+    const slot=value?.coverage?.tip?.slot;
+    if(Number.isSafeInteger(slot))tipFloor={slot,at:now()};
+    return floorTip();
   }
   async function tokenRoutesAvailable(){
     if(network!=='mainnet'||notDeployed)return false;
