@@ -379,3 +379,13 @@ test('shownText keeps the variation selectors and joiners that change how the ch
   assert.equal(note('Made with \ufe0f'), null);
   assert.equal(note('\u200dMade'), null);
 });
+
+test('a web address under a top-level domain in another script, or with its colon written [:], is found', () => {
+  for (const text of ['Claim at xeris-airdrop.рф', 'XERIS.РФ', 'xeris.中国', 'claim。中国', 'xeris.онлайн/drop', 'пепе.рус', 'ペペ.コム', 'ペペ.ｺﾑ',
+    'xeris.भारत', '1.닷컴', 'x.қаз', 'x.みんな', 'hxxps[:]//x', 'hxxp(:)//x', 'hxxps [:] //x', 'https[:]//x'])
+    assert.equal(hasWebAddress(text), true, text);
+  // Other words after a dot are not addresses: a Russian town, a longer word, a sign on its own.
+  for (const text of ['г.Москва', 'ул.Ленина', 'xeris.компания', 'xeris.рфx', 'Happy (:)', '.рф', 'A. рф', 'Token 2.中'])
+    assert.equal(hasWebAddress(text), false, text);
+  assert.equal(webForm('hxxps[:]//x'), 'hxxps://x');
+});

@@ -259,11 +259,16 @@ OWNER_LIST_LINE = 'const OWNER_LIST = null; // owner-list'
 TOKEN_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
 NETWORK_TOKEN_IDS = ('xeris_usdc', 'xrs_native')
 # The module's web-address rule, as written there: WEB_ADDRESS_RULE, tested on webForm(text), which is
-# shownText(text), then NFKC, then the other spellings of a dot (WEB_DOTS) read as '.'. The build refuses
+# shownText(text), then NFKC, then the other spellings of a dot (WEB_DOTS) read as '.' and of a colon (WEB_COLONS)
+# as ':'. The second form of the rule is an address under one of a fixed list of top-level domains in other
+# scripts (WEB_TLDS); Python's [^\W_] is JavaScript's [\p{L}\p{N}] there. The build refuses
 # exactly what it matches; if any of these lines of the module changes, the build stops until the copies
 # below are changed to match it again.
-WEB_ADDRESS_JS = r'/:\/\/|\bwww\.|[\p{L}\p{N}-]\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu'
+WEB_TLDS = 'рф|рус|онлайн|сайт|орг|ком|укр|бел|срб|қаз|中国|中國|公司|网络|网址|在线|みんな|コム|닷컴|भारत'
+WEB_ADDRESS_JS = (r'/:\/\/|\bwww\.|[\p{L}\p{N}-]\.(?:[a-z]{2,24})(?:[/:?#]|\b)|[\p{L}\p{N}-]\.(?:'
+                  + WEB_TLDS + r')(?![\p{L}\p{N}])/iu')
 WEB_DOTS_JS = r'/\u3002| ?[[({] *(?:\.|dot) *[\])}] ?/giu'
+WEB_COLONS_JS = r'/ ?[[({] *: *[\])}] ?/gu'
 BLANKS_JS = r"'\u2800\u{1d159}\u{16fe4}'"
 # The same rule in Python's terms. JavaScript's \b (with the i and u flags) knows only A-Z, a-z,
 # 0-9, _ and the two letters that fold to s and k (U+017F, U+212A); [\p{L}\p{N}-] is a letter or
@@ -273,8 +278,10 @@ BLANKS_JS = r"'\u2800\u{1d159}\u{16fe4}'"
 _JS_WORD = '(?-i:[A-Za-z0-9_\u017f\u212a])'
 _JS_EDGE = f'(?:(?<={_JS_WORD})(?!{_JS_WORD})|(?<!{_JS_WORD})(?={_JS_WORD}))'
 WEB_ADDRESS = re.compile(
-    f'://|{_JS_EDGE}www\\.|(?:[^\\W_]|-)\\.(?:(?!(?-i:[\u0130\u0131]))[a-z]){{2,24}}(?:[/:?#]|{_JS_EDGE})', re.I)
+    f'://|{_JS_EDGE}www\\.|(?:[^\\W_]|-)\\.(?:(?!(?-i:[\u0130\u0131]))[a-z]){{2,24}}(?:[/:?#]|{_JS_EDGE})'
+    f'|(?:[^\\W_]|-)\\.(?:{WEB_TLDS})(?![^\\W_])', re.I)
 WEB_DOTS = re.compile('\u3002| ?[\\[({] *(?:\\.|dot) *[\\])}] ?', re.I)
+WEB_COLONS = re.compile(' ?[\\[({] *: *[\\])}] ?')
 # The module's shownText removes control characters (category C), Unicode's default-ignorable code points
 # (JavaScript's \p{Default_Ignorable_Code_Point}, written out here; a test holds the two equal on every code
 # point) and BLANKS, after making line breaks, tabs and other spaces one space.
@@ -321,7 +328,7 @@ def has_web_address(text):
     import unicodedata
     if not isinstance(text, str):
         return False
-    return WEB_ADDRESS.search(WEB_DOTS.sub('.', unicodedata.normalize('NFKC', shown_text(text)))) is not None
+    return WEB_ADDRESS.search(WEB_COLONS.sub(':', WEB_DOTS.sub('.', unicodedata.normalize('NFKC', shown_text(text))))) is not None
 
 
 def verified_rules(module_text):
@@ -333,9 +340,11 @@ def verified_rules(module_text):
         return tuple(re.findall(r"'([^']*)'", found.group(1)))
     web = re.search(r'^export const WEB_ADDRESS_RULE = (.+);$', module_text, re.M)
     dots = re.search(r'^const WEB_DOTS = (.+);$', module_text, re.M)
-    form = "export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOTS, '.');"
+    colons = re.search(r'^const WEB_COLONS = (.+);$', module_text, re.M)
+    form = "export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOTS, '.').replace(WEB_COLONS, ':');"
     test = 'export const WEB_ADDRESS = Object.freeze({test: hasWebAddress});'
     if (not web or web.group(1) != WEB_ADDRESS_JS or not dots or dots.group(1) != WEB_DOTS_JS
+            or not colons or colons.group(1) != WEB_COLONS_JS
             or form not in module_text or test not in module_text):
         raise ValueError('the web-address rule in src/verified-tokens.mjs changed; change WEB_ADDRESS in build.py to refuse exactly the same')
     blanks = re.search(r'^const BLANKS = (.+);$', module_text, re.M)

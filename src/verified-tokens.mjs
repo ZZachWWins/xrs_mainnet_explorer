@@ -46,11 +46,14 @@ export function shownText(text) {
  * The build's check refuses exactly what this matches (so "Dr.Pepe" is refused there too, with a message), and an
  * entry that matches it never takes effect here.
  */
-export const WEB_ADDRESS_RULE = /:\/\/|\bwww\.|[\p{L}\p{N}-]\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu;
+// The second form is an address under a top-level domain in another script; only these, so that "г.Москва" is not one.
+export const WEB_ADDRESS_RULE = /:\/\/|\bwww\.|[\p{L}\p{N}-]\.(?:[a-z]{2,24})(?:[/:?#]|\b)|[\p{L}\p{N}-]\.(?:рф|рус|онлайн|сайт|орг|ком|укр|бел|срб|қаз|中国|中國|公司|网络|网址|在线|みんな|コム|닷컴|भारत)(?![\p{L}\p{N}])/iu;
 // Other ways of writing the dot of an address, once NFKC has made full-width dots, colons and letters plain.
 const WEB_DOTS = /\u3002| ?[[({] *(?:\.|dot) *[\])}] ?/giu;
-/** The text the web-address rule is tested on: shownText, then NFKC, then "。", "[.]", "(.)", "{.}" and "[dot]" read as a dot. */
-export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOTS, '.');
+// And of writing its colon ("hxxps[:]//").
+const WEB_COLONS = / ?[[({] *: *[\])}] ?/gu;
+/** The text the web-address rule is tested on: shownText, then NFKC, then "。", "[.]", "(.)", "{.}" and "[dot]" read as a dot and "[:]" as a colon. */
+export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOTS, '.').replace(WEB_COLONS, ':');
 /** True when the text holds a web address, however its dots, colons and letters are written. */
 export const hasWebAddress = text => typeof text === 'string' && WEB_ADDRESS_RULE.test(webForm(text));
 /** The web-address test the pages use: WEB_ADDRESS.test(text) is hasWebAddress(text). */

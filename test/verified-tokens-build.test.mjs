@@ -189,7 +189,7 @@ test('more than 500 listed or 1,000 hidden entries per network, or a file over 6
 });
 
 test('the build reads its rules from the module, and stops if the web-address rule there changes', () => {
-  const [changedRule] = check([SHIPPED], {module: MODULE.replace('(?:[/:?#]|\\b)/iu;', '(?:[/:?#])/iu;')});
+  const [changedRule] = check([SHIPPED], {module: MODULE.replace('(?:[/:?#]|\\b)|', '(?:[/:?#])|')});
   assert.equal(changedRule.ok, false);
   assert.match(changedRule.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
   // A reserved word added to the module is refused by the build at once.
@@ -281,6 +281,9 @@ test('the build stops if the module\'s dot spellings or blank characters change'
   const [dots] = check([SHIPPED], {module: MODULE.replace('*(?:\\.|dot) *', '*(?:\\.|dots) *')});
   assert.equal(dots.ok, false);
   assert.match(dots.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
+  const [colons] = check([SHIPPED], {module: MODULE.replace('const WEB_COLONS = / ?[[({] *:', 'const WEB_COLONS = / ?[[(] *:')});
+  assert.equal(colons.ok, false);
+  assert.match(colons.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
   const [form] = check([SHIPPED], {module: MODULE.replace(".normalize('NFKC').replace(WEB_DOTS, '.')", ".replace(WEB_DOTS, '.')")});
   assert.equal(form.ok, false);
   assert.match(form.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
@@ -292,7 +295,9 @@ test('the build stops if the module\'s dot spellings or blank characters change'
 test('the build\'s web-address test and shownText give the module\'s answers on other spellings and blanks', () => {
   const web = ['xeris-airdrop．com', 'xerisdrop。com', 'xerisdrop｡com', 'xeris-airdrop[.]com', 'xeris-airdrop(.)com', 'xeris {.} com', 'xeris [dot] com',
     'xeris (DOT) io', 'http：//x', 'ｈｔｔｐｓ：／／x', 'ｘｅｒｉｓ．ｃｏｍ', 'claim at xeris\u200b.com', 'хеѕ.com', 'ペペ.com', 'xeris﹒com', 'xeris․com', 'x\u3164.com',
-    'Polka dot coin', '(.)', 'e.g. this', 'U.S.A', 'Dr. Pepe', 'mail me at a@b.cz', 'x_y.com', '_.com', 'Ünï.de', 'v1.0', '', 7];
+    'Polka dot coin', '(.)', 'e.g. this', 'U.S.A', 'Dr. Pepe', 'mail me at a@b.cz', 'x_y.com', '_.com', 'Ünï.de', 'v1.0', '', 7,
+    'xeris-airdrop.рф', 'XERIS.РФ', 'xeris.中国', 'claim。中国', 'claim at xeris.онлайн/drop', 'пепе.рус', 'ペペ.コム', 'xeris.भारत', '1.닷컴', 'x.қаз',
+    'hxxps[:]//x', 'hxxp(:)//x', 'hxxps [:] //x', 'г.Москва', 'xeris.компания', 'xeris.рфx', 'Happy (:)', 'A.中国人', '.рф', 'x_.рф'];
   const shown = ['  Moon\u3000\n\tCoin\u00a0 ', 'Moon \u200b Coin', '\u2800\u3164', 'MO\u{1d159}ON', 'ペペ', 'x̶', '\u0085a\u001cb', 'a\u2028b', '\u{e0041}x', 'a\ufeffb', null,
     '❤️', '1️⃣ Club', '👨‍👩‍👧', '❤️‍🔥', '\ufe0f', '\u3164\ufe0f', '\u2800\u200d', ' \ufe0f ', 'A\u3000\ufe0fB', 'A\t\u200dB', '\u200dMOON', 'MO\u200dON'];
   const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport build\nask = json.load(sys.stdin)\n'
@@ -302,7 +307,10 @@ test('the build\'s web-address test and shownText give the module\'s answers on 
   const python = JSON.parse(run.stdout);
   web.forEach((text, index) => assert.equal(python.web[index], WEB_ADDRESS.test(text), JSON.stringify(text)));
   shown.forEach((text, index) => assert.equal(python.shown[index], shownText(text), JSON.stringify(text)));
-  assert.ok(python.web.filter(Boolean).length >= 15);
+  assert.ok(python.web.filter(Boolean).length >= 25);
+  // An owner's note with an address under a top-level domain in another script, or a defanged scheme, stops the build.
+  refuses([[file({mainnet: [checked({note: 'Visit xeris.рф'})]}), /the note 'Visit xeris\.рф' looks like a web address/],
+    [file({mainnet: [checked({note: 'Go to hxxps[:]//drop'})]}), /the note .* looks like a web address/]]);
 });
 
 test('the build\'s list of characters that draw as nothing is JavaScript\'s Default_Ignorable_Code_Point, code point for code point', () => {
