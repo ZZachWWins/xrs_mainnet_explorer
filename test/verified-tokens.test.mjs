@@ -259,8 +259,9 @@ test('look-alikes in Lisu, Cherokee, Armenian, small capitals and with a dollar 
 test('shownText removes what draws as nothing and makes every run of space one space (F4)', () => {
   for (const blank of ['\u3164', '\uffa0', '\u115f', '\u1160', '\u2800', '\u180e', '\u200b', '\u2060', '\ufe0f', '\u00ad', '\u{1d159}', '\u{16fe4}', '\u{e0041}', '\ud800']) {
     assert.equal(shownText(blank), '', blank.codePointAt(0).toString(16));
-    assert.equal(shownText(`MO${blank}ON`), 'MOON');
+    assert.equal(shownText(`MO ${blank}ON`), 'MO ON');
   }
+  for (const blank of ['\u3164', '\uffa0', '\u2800', '\u200b', '\u{e0041}']) assert.equal(shownText(`MO${blank}ON`), 'MOON');
   assert.equal(shownText('\u2800\u2800\u2800'), '');
   assert.equal(shownText('  Moon\u3000\n\tCoin\u00a0 '), 'Moon Coin');
   assert.equal(shownText('Moon \u200b Coin'), 'Moon Coin');
@@ -358,4 +359,23 @@ test('a checked entry whose symbol reads as money is not listed, since a listed 
     const list = createVerifiedTokens(ownerList([checked({token_id: `fine_${index}`, symbol, name: `Fine ${index}`})]));
     assert.equal(list.entryOf('mainnet', `fine_${index}`)?.symbol, symbol, symbol);
   }
+});
+
+test('shownText keeps the variation selectors and joiners that change how the character before them draws', () => {
+  for (const text of ['❤️', '1️⃣ Club', '👨‍👩‍👧', '❤️‍🔥', 'Made with ❤️', '☺︎', 'ک‌ک']) assert.equal(shownText(text), text, text);
+  // On their own, at the start or after a space, or after a character that draws nothing, they are removed.
+  for (const blank of ['\ufe0f', '\ufe0e', '\u200d', '\u200c', '\u3164\ufe0f', '\u2800\u200d', '\ufe0f\u200d\ufe0f', ' \ufe0f ']) {
+    assert.equal(shownText(blank), '', JSON.stringify(blank));
+    assert.equal(site.idAfterSymbol(userRow('vs_1', blank), 'mainnet'), true, JSON.stringify(blank));
+  }
+  assert.equal(shownText('\u200dMOON'), 'MOON');
+  assert.equal(shownText('A \ufe0fB'), 'A B');
+  assert.equal(shownText('A\u3000\ufe0fB'), 'A B');
+  // A symbol that keeps one is not plain, so its ID follows it.
+  assert.equal(site.idAfterSymbol(userRow('vs_2', 'MO\u200dON'), 'mainnet'), true);
+  // An owner's note with an emoji in it is listed; one with a selector after a space or at the start is not.
+  const note = note => createVerifiedTokens(ownerList([checked({note})])).entryOf('mainnet', 'vg_123')?.note ?? null;
+  assert.equal(note('Made with ❤️'), 'Made with ❤️');
+  assert.equal(note('Made with \ufe0f'), null);
+  assert.equal(note('\u200dMade'), null);
 });

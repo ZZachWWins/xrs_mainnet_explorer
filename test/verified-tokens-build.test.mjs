@@ -254,7 +254,9 @@ test('the build refuses a blank-drawing character, a web address written with ot
   refuses([
     [file({mainnet: [checked({name: 'Village\u3164Green'})]}), /the name .* holds a line break, tab or hidden character/],
     [file({mainnet: [checked({symbol: 'VG\u2800'})]}), /the symbol .* holds a line break, tab or hidden character/],
-    [file({mainnet: [checked({note: 'Checked\ufe0f.'})]}), /the note .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({note: 'Checked \ufe0f.'})]}), /the note .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({note: '\u200dChecked.'})]}), /the note .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({note: 'Checked\u3000\ufe0f.'})]}), /the note .* holds a line break, tab or hidden character/],
     [file({mainnet: [checked({name: 'xeris．com'})]}), /the name 'xeris．com' looks like a web address/],
     [file({mainnet: [checked({note: 'See xerisdrop。com'})]}), /the note .* looks like a web address/],
     [file({mainnet: [checked({note: 'See xeris[.]com'})]}), /the note .* looks like a web address/],
@@ -265,6 +267,14 @@ test('the build refuses a blank-drawing character, a web address written with ot
   // "$" in front of an ordinary symbol is not a copy.
   const [cashtag] = check([file({mainnet: [checked({symbol: '$VG'})]})]);
   assert.equal(cashtag.ok, true, cashtag.error);
+});
+
+test('the build accepts an owner\'s note with an emoji in it, and stops if the module\'s joiners change', () => {
+  const [emoji] = check([file({mainnet: [checked({note: 'Made with ❤️ by 👨‍👩‍👧', name: '1️⃣ Club'})]})]);
+  assert.equal(emoji.ok, true, emoji.error);
+  const [joiners] = check([SHIPPED], {module: MODULE.replace("const JOINERS = '\\ufe0e", "const JOINERS = '")});
+  assert.equal(joiners.ok, false);
+  assert.match(joiners.error, /the blank characters in src\/verified-tokens\.mjs changed/);
 });
 
 test('the build stops if the module\'s dot spellings or blank characters change', () => {
@@ -283,7 +293,8 @@ test('the build\'s web-address test and shownText give the module\'s answers on 
   const web = ['xeris-airdrop．com', 'xerisdrop。com', 'xerisdrop｡com', 'xeris-airdrop[.]com', 'xeris-airdrop(.)com', 'xeris {.} com', 'xeris [dot] com',
     'xeris (DOT) io', 'http：//x', 'ｈｔｔｐｓ：／／x', 'ｘｅｒｉｓ．ｃｏｍ', 'claim at xeris\u200b.com', 'хеѕ.com', 'ペペ.com', 'xeris﹒com', 'xeris․com', 'x\u3164.com',
     'Polka dot coin', '(.)', 'e.g. this', 'U.S.A', 'Dr. Pepe', 'mail me at a@b.cz', 'x_y.com', '_.com', 'Ünï.de', 'v1.0', '', 7];
-  const shown = ['  Moon\u3000\n\tCoin\u00a0 ', 'Moon \u200b Coin', '\u2800\u3164', 'MO\u{1d159}ON', 'ペペ', 'x̶', '\u0085a\u001cb', 'a\u2028b', '\u{e0041}x', 'a\ufeffb', null];
+  const shown = ['  Moon\u3000\n\tCoin\u00a0 ', 'Moon \u200b Coin', '\u2800\u3164', 'MO\u{1d159}ON', 'ペペ', 'x̶', '\u0085a\u001cb', 'a\u2028b', '\u{e0041}x', 'a\ufeffb', null,
+    '❤️', '1️⃣ Club', '👨‍👩‍👧', '❤️‍🔥', '\ufe0f', '\u3164\ufe0f', '\u2800\u200d', ' \ufe0f ', 'A\u3000\ufe0fB', 'A\t\u200dB', '\u200dMOON', 'MO\u200dON'];
   const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport build\nask = json.load(sys.stdin)\n'
     + 'print(json.dumps({"web": [build.has_web_address(t) for t in ask["web"]], "shown": [build.shown_text(t) for t in ask["shown"]]}))\n';
   const run = spawnSync('python3', ['-B', '-c', program, ROOT], {input: JSON.stringify({web, shown}), encoding: 'utf8'});

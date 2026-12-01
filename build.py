@@ -282,22 +282,38 @@ DEFAULT_IGNORABLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180
                                '\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3'
                                '\U0001d173-\U0001d17a\U000e0000-\U000e0fff]')
 BLANKS = '\u2800\U0001d159\U00016fe4'
+# The module's JOINERS: kept right after a kept character other than a space ("❤️", "👨‍👩‍👧").
+JOINERS = '\ufe0e\ufe0f\u200c\u200d'
+JOINERS_JS = r"'\ufe0e\ufe0f\u200c\u200d'"
 
 
 def draws_nothing(c):
-    """True for a character the module's shownText removes."""
+    """True for a character that draws as nothing on its own (the module's DRAWS_NOTHING)."""
     import unicodedata
     return unicodedata.category(c).startswith('C') or DEFAULT_IGNORABLE.match(c) is not None or c in BLANKS
 
 
+def without_hidden(text):
+    """The module's withoutHidden: the text without what draws as nothing, keeping JOINERS after a kept character."""
+    out = ''
+    for c in text:
+        if not draws_nothing(c) or (c in JOINERS and out != '' and not is_space(out[-1])):
+            out += c
+    return out
+
+
+def is_space(c):
+    """The module's SPACE: a line break, tab or space of any kind."""
+    import unicodedata
+    return c in '\t\n\v\f\r\x85' or unicodedata.category(c) in ('Zs', 'Zl', 'Zp')
+
+
 def shown_text(text):
     """The module's shownText: chain text as it may be shown, '' when nothing visible is left."""
-    import unicodedata
     if not isinstance(text, str):
         return ''
-    text = ''.join(' ' if c in '\t\n\v\f\r\x85' or unicodedata.category(c) in ('Zs', 'Zl', 'Zp') else c for c in text)
-    text = ''.join(c for c in text if not draws_nothing(c))
-    return re.sub(' {2,}', ' ', text).strip(' ')
+    text = ''.join(' ' if is_space(c) else c for c in text)
+    return re.sub(' {2,}', ' ', without_hidden(text)).strip(' ')
 
 
 def has_web_address(text):
@@ -323,8 +339,9 @@ def verified_rules(module_text):
             or form not in module_text or test not in module_text):
         raise ValueError('the web-address rule in src/verified-tokens.mjs changed; change WEB_ADDRESS in build.py to refuse exactly the same')
     blanks = re.search(r'^const BLANKS = (.+);$', module_text, re.M)
-    if not blanks or blanks.group(1) != BLANKS_JS:
-        raise ValueError('the blank characters in src/verified-tokens.mjs changed; change BLANKS in build.py to match')
+    joiners = re.search(r'^const JOINERS = (.+);$', module_text, re.M)
+    if not blanks or blanks.group(1) != BLANKS_JS or not joiners or joiners.group(1) != JOINERS_JS:
+        raise ValueError('the blank characters in src/verified-tokens.mjs changed; change BLANKS and JOINERS in build.py to match')
     limits = re.search(r'^const MAX_LISTED = (\d+), MAX_HIDDEN = (\d+), MAX_NOTE = (\d+);$', module_text, re.M)
     authority = re.search(r"^const AUTHORITY = Object\.freeze\(\{mainnet: '([^']+)',\s*testnet: '([^']+)'\}\);", module_text, re.M)
     entries = re.findall(r"^\s*\{(token_id: '[^']+', kind: 'network', [^}]*)\},?$", module_text, re.M)
@@ -442,7 +459,7 @@ def check_verified_tokens(text, module_text=None, today=None):
     def check_words(value, label, low, high, where):
         if not isinstance(value, str):
             raise ValueError(f'{where}: "{label}" must be text')
-        if any(draws_nothing(c) for c in value):
+        if without_hidden(value) != value:
             raise ValueError(f'{where}: the {label} {value!r} holds a line break, tab or hidden character')
         if value != value.strip() or re.search(r'\s\s', value):
             raise ValueError(f'{where}: the {label} {value!r} has a space at one end or two spaces together')

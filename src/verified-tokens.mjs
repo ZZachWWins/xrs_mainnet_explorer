@@ -16,17 +16,29 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // selectors, the Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, ...) and the blanks that are not among them:
 // the braille blank, the musical null notehead and the Khitan filler.
 const BLANKS = '\u2800\u{1d159}\u{16fe4}';
-const DRAWS_NOTHING = new RegExp(`[\\p{C}\\p{Default_Ignorable_Code_Point}${BLANKS}]`, 'gu');
-const SPACES = /[\t-\r\u0085\p{Z}]/gu;
+const DRAWS_NOTHING = new RegExp(`[\\p{C}\\p{Default_Ignorable_Code_Point}${BLANKS}]`, 'u');
+// Of those, the ones that change how the character before them draws: the text and emoji variation selectors and the
+// zero-width non-joiner and joiner ("❤️", "1️⃣", "👨‍👩‍👧"). They are kept after a character that is kept, and only there.
+const JOINERS = '\ufe0e\ufe0f\u200c\u200d';
+const SPACES = /[\t-\r\u0085\p{Z}]/gu, SPACE = /[\t-\r\u0085\p{Z}]/u;
+
+/** The text without the characters that draw as nothing, keeping JOINERS right after a kept character other than a space. */
+function withoutHidden(text) {
+  let out = '', last = '';
+  for (const char of text) {
+    if (!DRAWS_NOTHING.test(char) || (JOINERS.includes(char) && last !== '' && !SPACE.test(last))) out += last = char;
+  }
+  return out;
+}
 
 /**
  * Chain text as it may be shown: line breaks, tabs and other spaces made one space, control characters and
- * characters that draw as nothing removed, the ends trimmed. '' when nothing visible is left, or for anything that
- * is not text. A token whose symbol gives '' is shown by its ID.
+ * characters that draw as nothing removed (JOINERS only where nothing comes before them), the ends trimmed. ''
+ * when nothing visible is left, or for anything that is not text. A token whose symbol gives '' is shown by its ID.
  */
 export function shownText(text) {
   if (typeof text !== 'string') return '';
-  return text.replace(SPACES, ' ').replace(DRAWS_NOTHING, '').replace(/ {2,}/g, ' ').replace(/^ | $/g, '');
+  return withoutHidden(text.replace(SPACES, ' ')).replace(/ {2,}/g, ' ').replace(/^ | $/g, '');
 }
 
 /**
@@ -43,8 +55,9 @@ export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOT
 export const hasWebAddress = text => typeof text === 'string' && WEB_ADDRESS_RULE.test(webForm(text));
 /** The web-address test the pages use: WEB_ADDRESS.test(text) is hasWebAddress(text). */
 export const WEB_ADDRESS = Object.freeze({test: hasWebAddress});
-// What a list entry's symbol, name or note may not hold (the build says "a line break, tab or hidden character").
-const HIDDEN = new RegExp(`[\\p{C}\\p{Default_Ignorable_Code_Point}${BLANKS}]`, 'u');
+// A list entry's symbol, name or note may not hold what shownText would remove (the build says "a line break, tab or
+// hidden character"); a variation selector or joiner after a character ("Made with ❤️") is allowed.
+const holdsHidden = value => withoutHidden(value) !== value;
 const MAX_LISTED = 500, MAX_HIDDEN = 1000, MAX_NOTE = 140;
 /** Slots after which an archive copy of a row is too old to carry a mark in a list. */
 export const MARK_FRESH_SLOTS = 3600;
@@ -145,7 +158,7 @@ function copyHit(symbol, name) {
   return null;
 }
 
-const fits = (value, min, max) => typeof value === 'string' && !HIDDEN.test(value) && !hasWebAddress(value) &&
+const fits = (value, min, max) => typeof value === 'string' && !holdsHidden(value) && !hasWebAddress(value) &&
   Array.from(value.trim()).length >= min && Array.from(value.trim()).length <= max;
 
 /** A checked project entry the site can use, or null. The build refuses these cases outright; this only keeps a bad line from taking effect. */
