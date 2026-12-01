@@ -141,7 +141,8 @@ test('a token name search is Testnet only, and only in its searched form', () =>
 test('the proxy takes a Testnet name search exactly when the shared rule says it is already in its searched form', () => {
   const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
   for (const {in: text, out} of [...vectors, ...vectors.filter(item => item.out !== null).map(item => ({in: item.out, out: item.out}))]) {
-    const path = '/networks/testnet/v2/tokens?' + new URLSearchParams({q: text});
+    // Written the one way the explorer writes it (encodeURIComponent); every other spelling is refused below.
+    const path = '/networks/testnet/v2/tokens?q=' + encodeURIComponent(text);
     if (out === text) assert.equal(routeRequest(path).legacyTokens.q, text, JSON.stringify(text));
     else assert.throws(() => routeRequest(path), JSON.stringify(text));
     assert.equal(searchText(text) === text, out === text);
@@ -150,6 +151,22 @@ test('the proxy takes a Testnet name search exactly when the shared rule says it
   for (const name of ['नमस्ते', 'สวัสดี', 'שָׁלוֹם']) assert.equal(routeRequest('/networks/testnet/v2/tokens?q=' + encodeURIComponent(name)).legacyTokens.q, name);
   // Broken text and text past 1,024 UTF-16 units never reach it.
   for (const q of ['%ED%A0%80', 'a'.repeat(1025)]) assert.throws(() => routeRequest('/networks/testnet/v2/tokens?q=' + q), q);
+});
+test('each Testnet registry read has one spelling, so a reordered or rewritten read never downloads the registry again', () => {
+  const legacy = query => routeRequest('/networks/testnet/v2/tokens?' + query).legacyTokens;
+  assert.deepEqual(legacy('limit=100'), {tokenId: null, ids: null, limit: 100, q: null});
+  assert.deepEqual(legacy('token_id=lp_mvmnt_764612'), {tokenId: 'lp_mvmnt_764612', ids: null, limit: 100, q: null});
+  assert.deepEqual(legacy('ids=a,b-c,xeris_usdc'), {tokenId: null, ids: ['a', 'b-c', 'xeris_usdc'], limit: 100, q: null});
+  assert.deepEqual(legacy('q=Pepe%20Coin'), {tokenId: null, ids: null, limit: 100, q: 'Pepe Coin'});
+  // Before, each of these was taken as a read of its own, and each downloaded the whole registry.
+  for (const query of ['', 'limit=25', 'limit=1', 'limit=100&limit=100', 'token_id=lp_mvmnt_764612&limit=100', 'limit=100&token_id=x',
+    'token_id=lp_%6Dvmnt_764612', 'q=Pepe+Coin', 'q=%e3%83%9a', 'q=%E3%83%9A&q=%E3%83%9A', 'q=PEPE&ids=a',
+    'ids=b,a', 'ids=a,a', 'ids=a%2Cb', 'ids=a,,b', 'ids=', 'ids=a b', 'ids=' + Array.from({length: 26}, (_, i) => 't' + String(i).padStart(2, '0')).join(',')])
+    assert.throws(() => routeRequest('/networks/testnet/v2/tokens' + (query ? '?' + query : '')), query);
+  assert.equal(legacy('q=%E3%83%9A').q, 'ペ');
+  assert.equal(legacy('ids=' + Array.from({length: 25}, (_, i) => 't' + String(i).padStart(2, '0')).join(',')).ids.length, 25);
+  // Mainnet has no registry read of many IDs.
+  assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?ids=a,b'));
 });
 test('proxy never forwards user cookies/auth and never caches or follows redirects', async () => {
   let call;
@@ -359,7 +376,7 @@ test('legacy proxy bounds a greater-than-4MiB upstream registry before replying'
 test('legacy proxy exact token lookup is local and never forwards unbounded selection parameters', async () => {
   const route = routeRequest('/networks/testnet/v2/tokens?token_id=older_token');
   assert.equal(route.url, 'http://138.197.116.81:50008/v2/tokens');
-  assert.deepEqual(route.legacyTokens, {tokenId: 'older_token', limit: 100, q: null});
+  assert.deepEqual(route.legacyTokens, {tokenId: 'older_token', ids: null, limit: 100, q: null});
   const result = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?token_id=older_token'), {
     fetchImpl: async () => new Response(JSON.stringify({success: true, data: [
       {token_id: 'newer', decimals: 9, created_slot: 200}, {token_id: 'older_token', decimals: 6, created_slot: 1, current_supply: '1000001'}]}),
