@@ -51,7 +51,11 @@ export const NETWORK_META = Object.freeze([
   Object.freeze({token_id: 'xrs_native', symbol: 'wXRS', name: 'Wrapped XRS', decimals: 9}),
 ]);
 
-export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage, archiveMeta = null} = {}) {
+// The longest tokenMeta() waits for the archive's names (gate and reads together) before the node is asked.
+export const ARCHIVE_META_WAIT_MS = 2500;
+
+export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage, archiveMeta = null,
+  archiveGate = null, archiveWaitMs = ARCHIVE_META_WAIT_MS} = {}) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Unknown network');
   const prefix = `/networks/${network}`;
   let identity, bindingFailure, lastSupply;
@@ -474,7 +478,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   // Testnet, where every read of a token downloads the whole registry, the network's own two start
   // known, so they never cost a read or a place in it.
   const metaSeen = new Map(network === 'testnet' ? NETWORK_META.map(meta => [meta.token_id, meta]) : []);
-  const ARCHIVE_META_MAX = 25;
+  const ARCHIVE_META_MAX = 25, LATE = Symbol('late');
   // Testnet answers up to this many tokens in one read of its registry.
   const TESTNET_META_MAX = 25;
   const shortText = value => value == null || typeof value === 'string' && value.length <= 256;
@@ -491,6 +495,9 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
    * The archive's one read first, when given; then exact reads, at most 3 at a time. Testnet makes
    * one read of up to 25 tokens, as every read there downloads the whole registry. A token that
    * could not be read is left out, and its amounts stay in raw units.
+   * Whatever `archive` is used, the default or a caller's own, it is asked only when `archiveGate()`
+   * (when given) says token routes may be asked, and the node is asked at most `archiveWaitMs` after
+   * the archive was, however long the archive takes.
    */
   async function tokenMeta(ids, {archive = archiveMeta} = {}) {
     const wanted = [...new Set(Array.isArray(ids) ? ids.filter(isTokenId) : [])].slice(0, 100);
@@ -504,13 +511,19 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       found.set(meta.token_id, meta); metaSeen.set(meta.token_id, meta);
     };
     if (missing.length && typeof archive === 'function') {
-      // The archive's meta route takes at most 25 IDs: one read per 25, one after another.
-      for (let at = 0; at < missing.length; at += ARCHIVE_META_MAX) {
-        try {
-          const answer = await archive(missing.slice(at, at + ARCHIVE_META_MAX));
-          if (Array.isArray(answer?.data)) answer.data.forEach(row => keep(metaOf(row)));
-        } catch { /* The archive is optional; the node answers instead. */ }
-      }
+      let timer, late = false;
+      const deadline = new Promise(resolve => { timer = setTimeout(() => { late = true; resolve(LATE); }, archiveWaitMs); });
+      const bounded = work => Promise.race([Promise.resolve().then(work).catch(() => null), deadline]);
+      try {
+        if (typeof archiveGate !== 'function' || await bounded(archiveGate) === true) {
+          // The archive's meta route takes at most 25 IDs: one read per 25, one after another.
+          for (let at = 0; at < missing.length && !late; at += ARCHIVE_META_MAX) {
+            const ids = missing.slice(at, at + ARCHIVE_META_MAX);
+            const answer = await bounded(() => archive(ids));
+            if (Array.isArray(answer?.data)) answer.data.forEach(row => keep(metaOf(row)));
+          }
+        }
+      } finally { clearTimeout(timer); }
       missing = missing.filter(id => !found.has(id));
     }
     if (network === 'testnet') {

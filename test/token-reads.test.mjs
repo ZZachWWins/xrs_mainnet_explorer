@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {NETWORKS} from '../src/network.mjs';
-import {createExplorerAPI, NETWORK_META} from '../src/explorer-api.mjs';
+import {createExplorerAPI, NETWORK_META, ARCHIVE_META_WAIT_MS} from '../src/explorer-api.mjs';
 import {NETWORK_TOKENS} from '../src/verified-tokens.mjs';
 import {proxyResponse, routeRequest} from '../src/proxy.mjs';
 import {ID_ORDER, TOP, TOP_RUN, cursorPast, isCursorText, isTokenId, justBelow, searchText, sortsBefore} from '../src/token-ids.mjs';
@@ -523,6 +523,34 @@ test('symbols for amounts ask the archive 25 IDs at a time, as its meta route ta
   const ids = Array.from({length: 30}, (_, i) => 'tok_' + String(i).padStart(7, '0'));
   const found = await api.tokenMeta(ids, {archive});
   assert.deepEqual(asked, [25, 5]); assert.equal(found.size, 30); assert.equal(calls.length, 0);
+});
+test('a caller\'s own archive seam that never answers still lets the node name the tokens within the wait', async () => {
+  const registry = fakeRegistry(40);
+  const ids = registry.ids.slice(0, 30);
+  const asked = [];
+  const {api, calls} = nodeAPI('mainnet', (path, query) => registry.list(query), {archiveWaitMs: 60});
+  const started = Date.now();
+  // The first 25 never answer: the next 25 are not asked, and every token comes from the node.
+  const found = await api.tokenMeta(ids, {archive: wanted => { asked.push(wanted.length); return new Promise(() => {}); }});
+  const took = Date.now() - started;
+  assert.equal(found.size, 30);
+  assert.deepEqual(asked, [25], 'the wait covers every names read, not each one');
+  assert.ok(calls.length > 0);
+  assert.ok(took < 1000, `the node was asked after the wait, not after the archive (${took} ms)`);
+  // The wait is 2.5 s unless told otherwise.
+  assert.equal(ARCHIVE_META_WAIT_MS, 2500);
+});
+test('the archive gate holds for every archive seam: closed asks nothing, a gate later than the wait hands over to the node', async () => {
+  const registry = fakeRegistry(10);
+  for (const [gate, archiveAsked] of [[() => false, false], [async () => false, false], [() => new Promise(() => {}), false], [async () => true, true], [() => { throw Error('gate'); }, false]]) {
+    let asked = 0;
+    const {api} = nodeAPI('mainnet', (path, query) => registry.list(query), {archiveWaitMs: 60, archiveGate: gate});
+    const archive = async wanted => { asked++; return {data: wanted.map(id => ({token_id: id, symbol: 'A', name: 'Archived', decimals: 6, read_at_slot: 9}))}; };
+    const found = await api.tokenMeta(registry.ids.slice(0, 2), {archive});
+    assert.equal(found.size, 2);
+    assert.equal(asked > 0, archiveAsked, String(gate));
+    assert.equal(found.get(registry.ids[0]).symbol === 'A', archiveAsked);
+  }
 });
 test('symbols for amounts on Testnet: up to 25 tokens in one read of the registry, never the network\'s own', async () => {
   const reads = [];
