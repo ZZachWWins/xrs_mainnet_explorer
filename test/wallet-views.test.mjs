@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
-  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, archiveFiguresCurrent, HOLDER_READS_AT_ONCE, VALUED_TOKENS} from '../src/wallet-views.mjs';
+  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, archiveFiguresCurrent, HOLDER_READS_AT_ONCE, VALUED_TOKENS, COUNTING_RETRY_MS} from '../src/wallet-views.mjs';
 import {tokenAmount, ARCHIVE_META_WAIT_MS} from '../src/token-amounts.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
@@ -847,7 +847,7 @@ const WORLD = {
   fake_xrs: {meta: {symbol: 'XRS', name: 'Not the coin', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []},
 };
 function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many', 800), touched('tok_none', 700), touched('tok_guard', 600), touched('xeris_usdc', 500, 950), touched('fake_xrs', 400)]],
-  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true, timers = {}} = {}) {
+  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true, deps = {}} = {}) {
   const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], exact: [], pools: [], inFlight: 0, most: 0};
   // Every node read counts toward the reads in flight at once.
   const nodeRead = async work => {
@@ -910,7 +910,7 @@ function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many
         Term: ({id, children}) => React.createElement('span', {'data-term': id}, children)},
       link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
       feedFor: () => ({page: async () => ({rows: [], mode: 'archive', hasNext: false})}), collect: collectActivity, times: createBlockTimes({readers: []}),
-      api, history, network, ...timers});
+      api, history, network, ...deps});
     return () => React.createElement(views.WalletTokens, {address: WALLET});
   });
   return {...ui, asked};
@@ -1021,6 +1021,49 @@ test('the section is left out on Testnet, without the archive\'s token tables, a
     assert.equal(clean(find(tree, withClass('wallet-tokens-state'))[0]), 'This wallet\'s tokens are still being counted.');
     assert.equal(find(tree, node => node.type === 'table').length, 0); assert.deepEqual(ui.asked.holders, []);
   } finally { ui.dispose(); }
+});
+
+test('while the archive is counting a wallet\'s tokens it is asked again, waiting longer each time and only while the page is shown', async () => {
+  setNumberLocale('en-US');
+  let calls = 0;
+  const timers = [], listeners = new Set();
+  const doc = {visibilityState: 'visible', addEventListener: (name, run) => { if (name === 'visibilitychange') listeners.add(run); },
+    removeEventListener: (name, run) => listeners.delete(run)};
+  const deps = {doc, wait: (run, ms) => { const timer = {run, ms, cancelled: false}; timers.push(timer); return timer; }, cancel: timer => { timer.cancelled = true; }};
+  // Counting for five answers, then the wallet's page.
+  const ui = tokensWorld({deps, answer: () => ++calls <= 5 ? {notReady: {through: 100, tip: 200}}
+    : {data: [touched('tok_held', 900)], next: null, coverage: {tip: {slot: TIP}}, total: 1, counted_through_slot: TIP}});
+  const waits = () => timers.filter(timer => COUNTING_RETRY_MS.includes(timer.ms) && !timer.cancelled);
+  const fire = async () => { const timer = waits().at(-1); timers.splice(timers.indexOf(timer), 1); timer.run(); return ui.ready(); };
+  const sentence = tree => find(tree, withClass('wallet-tokens-state')).map(clean);
+  try {
+    let tree = await ui.ready();
+    assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
+    assert.deepEqual(waits().map(timer => timer.ms), [15_000]);
+    tree = await fire();
+    assert.equal(calls, 2); assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
+    assert.deepEqual(waits().map(timer => timer.ms), [30_000]);
+    // A wait that ends while the page is hidden asks nothing until the page is shown again.
+    doc.visibilityState = 'hidden';
+    tree = await fire();
+    assert.equal(calls, 2); assert.equal(listeners.size, 1); assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
+    for (const run of [...listeners]) run();
+    await ui.ready(); assert.equal(calls, 2, 'still hidden');
+    doc.visibilityState = 'visible';
+    for (const run of [...listeners]) run();
+    tree = await ui.ready();
+    assert.equal(calls, 3); assert.equal(listeners.size, 0);
+    assert.deepEqual(waits().map(timer => timer.ms), [60_000]);
+    await fire(); assert.deepEqual(waits().map(timer => timer.ms), [120_000]);
+    await fire(); assert.deepEqual(waits().map(timer => timer.ms), [120_000], 'then every two minutes');
+    tree = await fire();
+    for (let turn = 0; turn < 10 && !tokenRowsOf(tree)?.length; turn++) tree = await ui.ready(4);
+    assert.equal(calls, 6);
+    assert.deepEqual(sentence(tree), []);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['MVMNT']);
+    assert.deepEqual(waits(), [], 'nothing is asked again once the archive has answered');
+  } finally { ui.dispose(); }
+  assert.ok(timers.every(timer => timer.cancelled || !COUNTING_RETRY_MS.includes(timer.ms)));
 });
 
 test('a later page that cannot be read says so with Try again; a holder read that fails gives a dash, never 0', async () => {
@@ -1153,7 +1196,7 @@ test('when the archive is slow to name the tokens, the node names them after the
   const waits = [];
   // The deadline's timer runs at once here, and says how long it was set for.
   const timers = {wait: (run, ms) => { waits.push(ms); return setTimeout(run, 0); }, cancel: id => clearTimeout(id)};
-  const ui = tokensWorld({pages: [[touched('tok_held', 900), touched('tok_none', 700)]], archiveMeta: 'never', timers});
+  const ui = tokensWorld({pages: [[touched('tok_held', 900), touched('tok_none', 700)]], archiveMeta: 'never', deps: timers});
   try {
     let tree = await ui.ready(16);
     for (let turn = 0; turn < 20 && clean(cellOf(tokenRowsOf(tree)[0], 'Token')) !== 'MVMNT'; turn++) tree = await ui.ready(4);
