@@ -371,6 +371,36 @@ test('an archive that is not ready, not deployed, has no token routes or answers
   assert.equal(await loadPoolPriceHistory({}, POOL, options), null);
 });
 
+test('a prices page kept from an earlier visit is no chart: as if the archive had not answered, and asked again next time', async () => {
+  const rows = events(['1000000', '1000000'], [['swap', 'a', '1000', '996']]), options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
+  const page = stale => ({data: [...rows].reverse(), next: null, coverage: {tip: {slot: 500}, ...(stale ? {stale: true, snapshot_age_ms: 7 * DAY} : {})},
+    replay: {status: 'running', through_slot: rows.at(-1).slot}});
+  assert.equal((await loadPoolPriceHistory(archive(rows, {answer: () => page(false)}), POOL, options)).status, 'ready');
+  const kept = archive(rows, {answer: () => page(true)});
+  assert.equal(await loadPoolPriceHistory(kept, POOL, options), null);
+  // Not even "not available" from a kept page with no replay.
+  const none = archive(rows, {answer: () => ({...page(true), data: [], replay: null})});
+  assert.equal(await loadPoolPriceHistory(none, POOL, {...options, createdSlot: 100}), null);
+  // A later page kept from earlier ends the read where the fresh pages end.
+  const steps = Array.from({length: 3}, () => ['swap', 'a', '1000', '990']);
+  const longer = events(['10000000', '10000000'], steps), newest = [...longer].reverse();
+  const mixed = archive(longer, {answer: cursor => cursor === null
+    ? {data: newest.slice(0, 2), next: 'p2', coverage: {tip: {slot: 500}}, replay: {status: 'running', through_slot: 103}}
+    : {data: newest.slice(2), next: null, coverage: {tip: {slot: 500}, stale: true}, replay: {status: 'running', through_slot: 103}}});
+  const cut = await loadPoolPriceHistory(mixed, POOL, {...options, live: live(longer), maxPages: 4});
+  assert.equal(cut.status, 'ready');
+  assert.equal(cut.olderLeftOut, true);
+  assert.equal(cut.value.samples.length, 2);
+  // The store keeps no minute for it: the next chart asks again.
+  let stale = true, clock = NOW;
+  const client = archive(rows, {answer: () => page(stale)});
+  const store = createPriceHistory({now: () => clock, historyClient: client});
+  assert.equal(await store.pool(POOL, options), null);
+  stale = false;
+  assert.equal((await store.pool(POOL, options)).status, 'ready');
+  assert.equal(client.asked.length, 2);
+});
+
 test('events that do not follow one another are refused whole, never drawn', async () => {
   const good = events(['1000000', '1000000'], [['swap', 'a', '1000', '996'], ['liquidity_added', null, '10', '10']]);
   const options = {decimals: {a: 6, b: 6}, now: NOW};
