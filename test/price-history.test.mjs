@@ -545,3 +545,22 @@ test('createPriceHistory keeps a read under the pool and the pages it was asked 
   await store.pool(POOL, {...options, maxPages: 50});
   assert.equal(client.asked.length, 3);
 });
+
+test('the side priced as base swaps the decimals, and a swap that also grows the side paid out is refused', async () => {
+  const {ratioText} = await import('../src/token-value.mjs');
+  // A has 9 decimals, B has 6: 2,466.055199338 A against 35.101886 B. One whole B is 70.254... A by hand.
+  const rows = events(['2466055199338', '35101886'], []);
+  const result = await loadPoolPriceHistory(archive(rows), POOL, {decimals: {a: 9, b: 6}, base: 'b', live: live(rows), now: NOW});
+  const {n, d} = result.priceOf(result.points[0].sample);
+  assert.equal(ratioText(n, d, {significant: 4, maxPlaces: 30}), '70.25');
+  assert.ok(Math.abs(result.points[0].y - 2466.055199338 / 35.101886) < 1e-9);
+  // The last event is the bad one, so nothing after it could refuse the read in its place.
+  for (const side of ['a', 'b']) {
+    const swap = events(['1000000', '1000000'], [['swap', side, '1000', '0']]);
+    const good = await loadPoolPriceHistory(archive(swap), POOL, {decimals: {a: 6, b: 6}, now: NOW});
+    assert.equal(good.status, 'ready');
+    const bent = structuredClone(swap);
+    bent[1][side === 'a' ? 'reserve_b' : 'reserve_a'] = '1000001';
+    assert.equal(await loadPoolPriceHistory(archive(bent), POOL, {decimals: {a: 6, b: 6}, now: NOW}), null, side);
+  }
+});
