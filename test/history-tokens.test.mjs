@@ -1188,9 +1188,14 @@ test('first pages of trades, a symbol\'s tokens and a maker\'s tokens are shared
   const symbol = await call(handle, '/api/history/tokens/symbol?q=MVMNT&cursor=' + firsts['/api/history/tokens/symbol?q=MVMNT']);
   assert.equal(symbol.status, 200);
   assert.equal(symbol.headers.get('netlify-cdn-cache-control'), null);
-  // A symbol text in another spelling than the browser client writes is answered but not shared.
-  const spelled = await call(handle, '/api/history/tokens/symbol?q=Wrapped%20XRS');
-  assert.equal(spelled.headers.get('netlify-cdn-cache-control'), null);
+  // The same text in another spelling than the browser client writes is answered but not shared.
+  for (const path of ['/api/history/tokens/symbol?q=%4DVMNT', '/api/history/tokens/symbol?q=MVMN%54']) {
+    const spelled = await call(handle, path);
+    assert.equal(spelled.status, 200, path);
+    assert.equal(spelled.headers.get('netlify-cdn-cache-control'), null, path);
+  }
+  const wrapped = await call(handle, '/api/history/tokens/symbol?q=Wrapped%20XRS');
+  assert.equal(wrapped.headers.get('netlify-cdn-cache-control'), null);
 });
 
 test('stage4() is true only with token routes served at level 2; below it the new methods ask nothing at all', async () => {
