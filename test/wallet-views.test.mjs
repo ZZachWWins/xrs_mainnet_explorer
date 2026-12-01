@@ -1331,3 +1331,19 @@ test('wrapped XRS is settled on the archive\'s copy like any token, and an unwra
   // The unwrap at block 550 is counted as a burn of wXRS: the live supply decides, and the list is too large for it.
   assert.deepEqual(await run(550), {state: 'guard', exact: 1});
 });
+
+test('a supply or another holder\'s balance that cannot be read leaves the balance undecided, never shown', async () => {
+  const run = async ({supply = '1000', other = '500', copied = '1000'} = {}) => {
+    const holders = {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: other}], complete: true, total: 2, next: null};
+    const api = {holdersPage: async () => holders, token: async id => ({token_id: id, current_supply: supply}), poolState: async () => null};
+    // Moved after the copy: the live supply decides.
+    const record = {data: {token: {token_id: 'tok_x', current_supply: copied, read_at_slot: 500}, pools: [], activity: {last_slot: 550}, pools_complete: true},
+      coverage: {tip: {slot: 600}}};
+    return (await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'tok_x'})).state;
+  };
+  assert.equal(await run(), 'held');
+  assert.equal(await run({supply: null}), 'unknown', 'a live supply of null');
+  assert.equal(await run({supply: 'abc'}), 'unknown', 'a live supply that is not a number');
+  assert.equal(await run({other: 'x'}), 'unknown', 'another holder\'s balance that is not a number');
+  assert.equal(await run({supply: null, copied: null}), 'unknown', 'neither the copy nor the live supply readable');
+});
