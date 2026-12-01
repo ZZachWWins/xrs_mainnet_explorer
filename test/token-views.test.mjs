@@ -11,6 +11,7 @@ import {createTokenViews, downText, exactText, middleId, templateParts, tokensQu
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
+import {formatDateTime, setTimeLocale} from '../src/chain-time.mjs';
 
 const AUTH = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', CREATOR = 'CHxEFDgpYzF7mqbjEX4xVx3TBc8NzaWBPLc8bEsK6RZQ';
 const HOLDER = 'Gyn1xqbW9pAqQq5EVzZy9hVZm7Qd8TRBw7kSkBdesfgH', OTHER = '22DwYdQ1Xn2ef4Vb4sVjaJmJdZ9wJRZ2K6QnVq4ktZSx';
@@ -1658,4 +1659,32 @@ test('a Testnet search never opens a row its filter marks as one no route can ca
   assert.ok(rowOf(tree, flagged.token_id));
   assert.deepEqual(tokenLinks(rowOf(tree, flagged.token_id)), []);
   unmount();
+});
+
+// ---- The date a token was made, in the lists --------------------------------------------------
+
+test('a list row with the archive\'s creation time shows its date in the reader\'s language and time zone; a row without one shows its block only', async () => {
+  const made = Date.UTC(2026, 10, 20, 23, 30);
+  const dated = archiveRow(bulkRow(3), {created_time_ms: made}), undated = archiveRow(bulkRow(4), {created_time_ms: null});
+  const cases = [['', 'tokensByReceivers'], ['?order=newest', 'tokensNewest'], ['?maker=' + CREATOR, 'tokensByMaker'], ['?q=Moon', 'tokenSearch']];
+  for (const locale of ['en-US', 'de-DE']) {
+    setTimeLocale(locale);
+    try {
+      for (const [search, method] of cases) {
+        forgetTrails();
+        const history = fakeHistory({answers: {[method]: envelope({data: [dated, undated]})}});
+        const {tree, unmount} = await settle('tokens', {history, search});
+        const cell = row => all(rowOf(tree, row.token_id), node => node.type === 'td').find(td => td.props['data-label'] === 'Created');
+        const time = all(cell(dated), node => node.type === 'time')[0];
+        assert.ok(time, search + ': a date');
+        assert.equal(time.props.dateTime, new Date(made).toISOString());
+        assert.equal(words(time), formatDateTime(made), 'the site\'s own date writer, in the reader\'s language and time zone');
+        assert.equal(words(cell(dated)), 'Block 300,003' + formatDateTime(made));
+        assert.equal(words(cell(undated)), 'Block 300,004', search + ': no date where the archive has none');
+        assert.equal(all(cell(undated), node => node.type === 'time').length, 0);
+        unmount();
+      }
+    } finally { setTimeLocale('en-US'); }
+  }
+  assert.notEqual(formatDateTime(made, {locale: 'de-DE'}), formatDateTime(made, {locale: 'en-US'}));
 });
