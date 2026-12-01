@@ -153,7 +153,8 @@ metadata keys, so neither can clear the other.
   `contract_deploy`, so no starting reserves), is kept `stopped` with `stopped_reason:
   "no_deploy"`: its calls are counted (its last 24 hours of trades), nothing is replayed,
   and a reorganisation keeps it so. A deploy met after such calls starts its replay from
-  the beginning. A swap-method call to a contract that is no pool adds only such a row. And
+  the beginning, unless it failed: a failed deploy (also one whose outcome turns failed
+  later) leaves the pool, and a pool met first by one, `no_deploy`. A swap-method call to a contract that is no pool adds only such a row. And
   `tokens_dirty` (slots whose outcome arrived later). They are built like the daily summary,
   behind a watermark, at most 20,000 blocks, 50,000 transactions and 2 seconds per refresh,
   and rebuilt from nothing after a fault, a version change or an unexpected revision. Only

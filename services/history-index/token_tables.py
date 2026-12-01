@@ -685,19 +685,25 @@ def ingest(db, tx, slot, position, activity, touched, state):
 def record_call(db, pool, slot, position, ix, signature, method, args, outcome, touched):
     """Keep one call to a pool. A pool first met by a call other than its deploy (a launch's pool,
     or a contract that is no pool at all) is kept stopped, 'no_deploy': its calls are counted, but
-    without its starting reserves nothing can be replayed. A deploy met later starts its replay."""
+    without its starting reserves nothing can be replayed. A deploy met later starts its replay.
+
+    A deploy counts only when it did not fail: anyone can send a failed deploy to a launch pool's
+    predictable ID, and the confirmed swaps before it must not be replayed as if no pool existed.
+    A deploy whose outcome is not known yet counts until it fails (the outcome change sets the
+    replay again, by reset_replay)."""
     db.execute('INSERT INTO pool_call VALUES(?,?,?,?,?,?,?,?)', (
         pool, slot, position, ix, signature, method, None if args is None else canonical(args), outcome))
     row = db.execute('SELECT status,stopped_reason FROM pool_replay WHERE pool_id=?', (pool,)).fetchone()
     tokens = (args or {}) if method == '__deploy__' else {}
-    if row is None and method == '__deploy__':
+    deployed = method == '__deploy__' and outcome != 'failed'
+    if row is None and deployed:
         db.execute('INSERT INTO pool_replay(pool_id,status,token_a,token_b,last_event_slot,pending) VALUES(?,?,?,?,?,1)',
                    (pool, 'running', tokens.get('token_a'), tokens.get('token_b'), slot))
     elif row is None:
         db.execute("INSERT INTO pool_replay(pool_id,status,stopped_reason,last_event_slot,pending) "
                    "VALUES(?,'stopped','no_deploy',?,0)", (pool, slot))
-    elif method == '__deploy__' and tuple(row) == ('stopped', 'no_deploy'):
-        # Calls came before the deploy (none of them could have gone through): replay from the start.
+    elif deployed and tuple(row) == ('stopped', 'no_deploy'):
+        # Calls came before the deploy: replay from the start.
         db.execute("UPDATE pool_replay SET status='running',through_slot=NULL,through_position=NULL,through_ix=NULL,"
                    'waiting_signature=NULL,stopped_reason=NULL,token_a=?,token_b=?,fee_bps=NULL,reserve_a=NULL,reserve_b=NULL,'
                    'last_event_slot=max(last_event_slot,?),pending=1 WHERE pool_id=?',
@@ -713,7 +719,8 @@ def reset_replay(db, pool):
         db.execute('DELETE FROM pool_replay WHERE pool_id=?', (pool,))
         db.execute('DELETE FROM pool_event WHERE pool_id=?', (pool,))
         return
-    if not db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND method='__deploy__' LIMIT 1", (pool,)).fetchone():
+    if not db.execute("SELECT 1 FROM pool_call WHERE pool_id=? AND method='__deploy__' AND outcome!='failed' LIMIT 1",
+                      (pool,)).fetchone():
         # Its calls are kept but no deploy made it (a launch's pool): it stays not replayed.
         db.execute('DELETE FROM pool_event WHERE pool_id=?', (pool,))
         db.execute("UPDATE pool_replay SET status='stopped',through_slot=NULL,through_position=NULL,through_ix=NULL,"
@@ -934,8 +941,10 @@ def update_token_wire(index, reorg_slot=None, budget=None):
                            (new, call['pool_id'], slot, call['position'], call['ix']))
                 replay = db.execute('SELECT through_slot,through_position,through_ix FROM pool_replay WHERE pool_id=?',
                                     (call['pool_id'],)).fetchone()
-                if replay and replay[0] is not None and (slot, call['position'], call['ix']) <= tuple(replay):
-                    # An outcome before the replay's position changed: replay this pool again.
+                if replay and (call['method'] == '__deploy__' or replay[0] is not None
+                               and (slot, call['position'], call['ix']) <= tuple(replay)):
+                    # An outcome before the replay's position changed, or a deploy's outcome
+                    # (it decides whether the pool is replayed at all): replay this pool again.
                     db.execute('DELETE FROM pool_event WHERE pool_id=?', (call['pool_id'],))
                     reset_replay(db, call['pool_id'])
                 db.execute('UPDATE pool_replay SET pending=1 WHERE pool_id=?', (call['pool_id'],))

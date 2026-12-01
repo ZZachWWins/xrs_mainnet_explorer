@@ -235,7 +235,8 @@ names. A pool a launch makes when it finishes has no contract_deploy, so its
 starting reserves are not known: it is kept stopped (stopped_reason
 "no_deploy"), its calls are counted (the trades of its last 24 hours) and
 nothing is replayed; a reorganisation keeps it so, and a deploy met later
-starts its replay from the beginning. A swap-method call to a contract that is
+starts its replay from the beginning unless it failed (a failed deploy, also
+one whose outcome turns failed later, leaves the pool "no_deploy"). A swap-method call to a contract that is
 no pool only adds such a stopped row. They are built behind a watermark like the
 daily summary, at most 20,000 blocks, 50,000 transactions and 2 seconds per
 refresh, and rebuilt from nothing after a fault, a version change or an

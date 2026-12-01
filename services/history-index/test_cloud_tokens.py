@@ -1973,6 +1973,34 @@ class GraduationPoolTests(TokenService):
         self.assertEqual([(r['slot'], r['kind']) for r in body['data']], [(11, 'swap'), (10, 'pool_created')])
         self.assertEqual((body['replay']['status'], body['complete_through_slot']), ('running', 11))
 
+    def test_a_failed_deploy_to_a_launch_pool_keeps_it_not_replayed(self):
+        params = {'token_a': 'xrs_native', 'token_b': 'tok_b', 'amount_a': 1000, 'amount_b': 1000, 'fee_bps': 0}
+        failed, waiting = tx(213, 18, deploy(LAUNCH_POOL, params)), tx(214, 18, deploy(LAUNCH_POOL, params))
+        self.outcomes[signature_of(failed)] = [False]
+        self.grow(range(9, 11), {10: [failed]})
+        self.settle()
+        self.assertEqual(self.calls()[-1], (10, '__deploy__', 'failed'))
+        prices = self.get('/history/pool/%s/prices' % LAUNCH_POOL)
+        self.assertEqual((prices['replay'], prices['data'], prices['recent']['swaps']), (NO_DEPLOY, [], 2))
+        # A reorganisation that keeps the failed deploy leaves the pool as it was.
+        self.grow(range(10, 13), {11: [failed]}, keep=9, branch=15)
+        self.settle()
+        self.assertEqual(self.get('/history/pool/%s/prices' % LAUNCH_POOL)['replay'], NO_DEPLOY)
+        # A deploy whose outcome is not known yet counts until the node says it failed.
+        self.outcomes[signature_of(waiting)] = None
+        self.grow(range(13, 14), {13: [waiting]})
+        self.settle()
+        self.assertEqual(self.get('/history/pool/%s/prices' % LAUNCH_POOL)['replay']['stopped_reason'], 'not_created')
+        self.outcomes[signature_of(waiting)] = [False]
+        for _ in range(3):
+            if self.calls()[-1] == (13, '__deploy__', 'failed'):
+                break
+            self.service.refresh()
+        self.settle()
+        self.assertEqual(self.calls()[-1], (13, '__deploy__', 'failed'))
+        self.assertEqual(self.get('/history/pool/%s/prices' % LAUNCH_POOL)['replay'], NO_DEPLOY)
+        self.assertEqual(kept(self.fixture.index_path), oracle(self.fixture.index_path))
+
     @unstarted
     def test_calls_to_the_pool_a_mirrored_launch_names_are_kept_whatever_their_method(self):
         self.node.contracts['lp1'] = {'contract_id': 'lp1', 'type': 'Launchpad', 'created_slot': 1, 'is_active': True,
