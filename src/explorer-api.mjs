@@ -412,13 +412,14 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   const EXACT_SCAN = 100;
   /**
    * One token by its exact ID, in one read, or null when the network has no such token. An ID the
-   * node's routes cannot carry (Testnet has some with spaces) is never looked up: it is refused with
-   * the code UNOPENABLE_ID, so a page can say so instead of "no such token". On Testnet, a registry
+   * node's routes cannot carry (Testnet has some with spaces) is never looked up and answers null,
+   * as interface 7.1 fixes; a page that must tell "cannot be opened" from "no such token" asks
+   * isTokenId() from token-ids.mjs before reading. On Testnet, a registry
    * past the proxy's limits is refused with the code TOO_LARGE_REGISTRY: the network answered, and
    * trying again will not help.
    */
   async function token(id, {optional = false} = {}) {
-    if (!isTokenId(id)) throw refused('UNOPENABLE_ID');
+    if (!isTokenId(id)) return null;
     const options = optional ? {reportError: false} : {};
     if (network === 'testnet') {
       let answer;

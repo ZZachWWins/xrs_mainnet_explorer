@@ -191,11 +191,13 @@ test('an exact read that answers another order or a longer page still names only
   // A node in another order answers some other row first: that is "not found", not the other token.
   const other = nodeAPI('mainnet', () => ({success: true, data: [{token_id: 'xrs_native'}], next_after: null}));
   assert.equal(await other.api.token('xeris_usdc'), null);
-  // An ID the routes cannot carry is never read, and is not called missing: the caller is told
-  // the explorer cannot open it.
-  for (const id of ['with space', '', 'a'.repeat(129)])
-    await assert.rejects(other.api.token(id), {code: 'UNOPENABLE_ID', retryable: false});
+  // An ID the routes cannot carry is never read and answers null, as interface 7.1 fixes: a page
+  // tells it apart from a missing token with isTokenId(), never by a failed read that offers a retry.
+  for (const id of ['with space', '', 'a'.repeat(129)]) assert.equal(await other.api.token(id), null);
   assert.equal(other.calls.length, 1);
+  const testnet = nodeAPI('testnet', () => ({success: true, data: []}));
+  assert.equal(await testnet.api.token('spaced id 0'), null);
+  assert.equal(testnet.calls.length, 0);
 });
 test('an unreadable exact answer is never "no such token"', async () => {
   // A first row that is not a token record.
