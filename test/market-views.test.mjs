@@ -101,8 +101,11 @@ function fakeApi(overrides = {}) {
 }
 
 // The kit: bubbles carry their glossary id; a value shows which amount it was asked for; the price is $0.01423.
-function fakeKit(h, {price = true} = {}) {
+// `ratios`: the money also prices a token through its pool and the XRS / xUSDC pool (xrsQuote and fromRatio).
+function fakeKit(h, {price = true, ratios = false} = {}) {
   const money = {
+    ...(ratios ? {xrsQuote: () => ({numerator: '35101886', denominator: '2466055199338'}),
+      fromRatio: (n, d, {via}) => via ? {text: '$' + (Number(n) / Number(d) * 0.01423).toPrecision(2)} : null} : {}),
     unitPrice: () => price ? {text: '$0.01423'} : null,
     fromUsdMicros: (micros, {decimals = 6, minSignificant} = {}) => {
       if (!price) return null;
@@ -131,7 +134,7 @@ const HISTORY = {range: 'all', fromMs: START, toMs: NOW, recordingSinceMs: null,
   sample(Date.UTC(2026, 10, 28, 19, 30, 56), 2466055199338, 35101886, 'liquidity_added', 156168),
   {...sample(Date.UTC(2026, 10, 30, 6), 2466055199338, 35101886, null, 192000), kind: 'heartbeat', source: 'recorded', signature: null, blockHash: 'a'.repeat(64)}]};
 
-function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null, history} = {}) {
+function page(view, {api = fakeApi(), params = {}, location = null, price = true, importModule, network = 'mainnet', verified, wording = null, history, ratios = false} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const loads = [];
   const imports = importModule ?? (async path => {
@@ -139,7 +142,7 @@ function page(view, {api = fakeApi(), params = {}, location = null, price = true
     if (path === './price-history.mjs') return {createPriceHistory: () => ({load: async range => { loads.push(range); return {...HISTORY, range}; }})};
     throw new Error('Unknown module ' + path);
   });
-  const kit = fakeKit(h, {price});
+  const kit = fakeKit(h, {price, ratios});
   if (wording) kit.t = value => wording[value] ?? value;
   const Route = createMarketViews(harness.React, {Link: 'Link', api, kit, network, useParams: () => params, useLocation: () => location,
     useNavigate: () => () => {}, importModule: imports, now: () => NOW, verified, history});
@@ -826,6 +829,60 @@ test('a pool\'s page lists its trades under its chart: Bought or Sold by the sid
   // The chart's table view points to the Trades table, and its swaps are called trades.
   assert.doesNotMatch(words(tree), /Swap/);
   unmount();
+});
+
+test('with its trades listed, a pool chart\'s table view points to the Trades table and calls each swap a trade', async () => {
+  const made = launchDay({prices: LIVE, trades: tradesPage()});
+  const shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  all(shown.tree, cls('chart-toggle'))[0].props.onClick();
+  const table = all(shown.render(), cls('chart-table'))[0];
+  assert.equal(words(all(table, node => node.type === 'caption')[0]), 'Price after each change, newest first. The Trades table below lists each one.');
+  const what = all(table, node => node.type === 'tr').slice(1).map(row => words(all(row, node => node.type === 'td').at(-1)));
+  assert.deepEqual(what, ['Trade', 'Trade']);
+  shown.unmount();
+});
+
+test('a pool with only its creation says "No trades yet." above its one row', async () => {
+  const made = launchDay({prices: LIVE, trades: tradesPage({data: [TRADE_ROWS[2]]})});
+  const shown = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: made.history, importModule: made.importModule});
+  try {
+    const section = all(shown.tree, cls('market-trades-section'))[0];
+    assert.equal(words(all(section, cls('market-no-trades'))[0] ?? []), 'No trades yet.');
+    assert.deepEqual(all(section, node => node.type === 'td' && node.props['data-label'] === 'What').map(words), ['Pool created']);
+  } finally { shown.unmount(); }
+  // With trades in it, the line is not drawn.
+  const full = await settleMore('contract', {params: {id: 'pool_fake_xrs'}, api: userApi(), history: launchDay({prices: LIVE, trades: tradesPage()}).history,
+    importModule: made.importModule});
+  assert.equal(all(full.tree, cls('market-no-trades')).length, 0);
+  full.unmount();
+});
+
+test('a token\'s price block names the pool of its last 24 hours once: by the money\'s source line, else by "From the pool {pool}."', async () => {
+  // A plain token with one pool against wXRS, so its price may be shown in money.
+  const MOON = {token_id: 'moon_tok', name: 'Moon', symbol: 'MOON', decimals: 9, current_supply: '5000000000000', max_supply: '5000000000000', mint_authority: OWNER, created_slot: 79};
+  const rows = [...TOKENS, MOON], pool = {pool_id: 'pool_moon_tok', ...userPool('moon_tok').state, is_active: true};
+  const api = () => fakeApi({token: id => Promise.resolve(rows.find(row => row.token_id === id) || null),
+    tokenMeta: ids => Promise.resolve(new Map(rows.filter(row => ids.includes(row.token_id)).map(row => [row.token_id, row]))),
+    contract: id => Promise.resolve(id === 'pool_moon_tok' ? userPool('moon_tok') : REGISTRY),
+    page: kind => Promise.resolve(pageOf(kind === 'pools' ? [pool] : kind === 'contracts' ? [] : rows))});
+  const tip = {coverage: {tip: {slot: 600}}, snapshot_tip: {slot: 600, hash: 'a'.repeat(64)}, next: null};
+  for (const ratios of [true, false]) {
+    const made = launchDay({prices: LIVE, trades: tradesPage(), day: {trades: {count: 412, more: false, throughSlot: 207128}, change: null}});
+    Object.assign(made.history, {readiness: async () => ({ready: true, coverage: {tip: {slot: 600}}}),
+      tokenRecord: async () => ({...tip, data: {token: {...MOON, read_at_slot: 598}, pools: [{...pool, read_at_slot: 598, quote_token: null}], pool_count: 1, pools_complete: true}}),
+      tokenMoves: async () => ({...tip, data: []})});
+    const shown = await settleMore('token', {params: {id: 'moon_tok'}, api: api(), ratios, history: made.history, importModule: made.importModule});
+    const price = words(all(shown.tree, cls('market-price'))[0]);
+    assert.deepEqual(made.dayAsked.map(item => item.poolId), ['pool_moon_tok']);
+    assert.match(price, /Trades in the last 24 hours: 412/);
+    if (ratios) {
+      assert.match(price, /Estimated from the pool pool_moon_tok and the XRS \/ xUSDC pool\.$/);
+      assert.doesNotMatch(price, /From the pool/);
+    } else {
+      assert.match(price, /In the pool: 9,000 wXRSFrom the pool pool_moon_tok\.$/);
+    }
+    shown.unmount();
+  }
 });
 
 test('one ending line for chart and trades together, with what it waits for; the chart\'s own "Prices up to" line is not drawn', async () => {
