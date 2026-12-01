@@ -33,6 +33,19 @@
 .market-tokens.has-added .market-col-id{width:18%}
 .market-tokens.has-added .market-col-added{width:12%}
 .market-tokens.has-added .market-col-created{width:10%}
+/* An archive order adds the lifetime receiving wallets: the other columns give it room. */
+.market-tokens.has-receivers .market-col-token{width:23%}
+.market-tokens.has-receivers .market-col-list{width:15%}
+.market-tokens.has-receivers .market-col-id{width:18%}
+.market-tokens.has-receivers .market-col-supply{width:17%}
+.market-tokens.has-receivers .market-col-created{width:14%}
+.market-tokens.has-receivers .market-col-receivers{width:13%}
+/* Movements: the time, the kind, the amount, both sides and the result, the amount to the right. */
+.market-moves-table td{white-space:normal}
+.market-outcome.is-failed{color:var(--x-negative)}
+.market-outcome.is-unknown{color:var(--x-text-dim)}
+.market-maker-line{margin-top:14px}
+.market-pool-chart .market-quiet-line{margin-top:10px}
 .market-table .market-token-cell{max-width:22rem}
 .market-tokens td,.market-tokens th{white-space:normal}
 .market-token-cell .market-quiet,.market-token-cell .market-token-name,.market-token-cell .market-not{overflow-wrap:anywhere}

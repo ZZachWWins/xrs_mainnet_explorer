@@ -146,9 +146,9 @@ function fakeKit(h, {price = true} = {}) {
   };
 }
 
-function view(name, {api = fakeApi(), params = {}, search = '', network = 'mainnet', price = true, verified, navigate = () => {}} = {}) {
+function view(name, {api = fakeApi(), params = {}, search = '', network = 'mainnet', price = true, verified, navigate = () => {}, history, PoolChart} = {}) {
   const harness = createReact(), h = harness.React.createElement;
-  const views = createTokenViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, verified,
+  const views = createTokenViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, verified, history, PoolChart,
     useParams: () => params, useLocation: () => ({search}), useNavigate: () => navigate});
   const element = h(name === 'tokens' ? views.TokensView : views.TokenView, {});
   return {api, element, render: () => harness.render(element), unmount: harness.unmount};
@@ -191,9 +191,10 @@ test('a slot template keeps its places; a translation that drops one is not used
 
 test('the list\'s address: a bad cursor or page opens page 1; the visit remembers where a page came from', () => {
   forgetTrails();
-  assert.deepEqual(tokensQuery('?after=lp_a&page=3'), {q: null, show: 'all', after: 'lp_a', page: 3});
-  assert.deepEqual(tokensQuery('?after=%00bad&page=-1'), {q: null, show: 'all', after: null, page: null});
-  assert.deepEqual(tokensQuery('?show=list&q=%20'), {q: null, show: 'list', after: null, page: null});
+  const none = {order: null, cursor: null, maker: null, moves: null};
+  assert.deepEqual(tokensQuery('?after=lp_a&page=3'), {q: null, show: 'all', after: 'lp_a', page: 3, ...none});
+  assert.deepEqual(tokensQuery('?after=%00bad&page=-1'), {q: null, show: 'all', after: null, page: null, ...none});
+  assert.deepEqual(tokensQuery('?show=list&q=%20'), {q: null, show: 'list', after: null, page: null, ...none});
   assert.equal(tokensQuery('?after=odd%20id%207').after, 'odd id 7', 'an ID with a space is a cursor');
   assert.equal(trailOf('tokens', 'b'), null);
   rememberNext('tokens', null, 1, 'b');
@@ -1150,4 +1151,224 @@ test('First from page 2 of All tokens moves focus to All tokens only, never to t
     assert.deepEqual(focused.map(item => item[0]), ['market-listed-title']);
     made.unmount();
   });
+});
+
+// ---- Stage 3: what the archive adds -------------------------------------------------------
+// A stand-in of the browser's history client: every token method is counted, and resolves to the
+// answer given (or null). tokenRoutesAvailable() says whether the archive serves token routes.
+
+const TIP = 213000;
+function fakeHistory({open = true, answers = {}} = {}) {
+  const calls = [];
+  const made = {calls, asked: () => calls.filter(call => call[0] !== 'routes'),
+    async tokenRoutesAvailable() { calls.push(['routes']); return open; }};
+  for (const name of ['tokensByReceivers', 'tokensNewest', 'tokensByMaker', 'tokenSearch', 'tokenMeta', 'tokenRecord', 'tokenMoves', 'poolPrices', 'addressTokens'])
+    made[name] = async (...args) => { calls.push([name, ...args]); const answer = answers[name]; return typeof answer === 'function' ? answer(...args) : answer ?? null; };
+  return made;
+}
+const envelope = extra => ({coverage: {tip: {slot: TIP}}, snapshot_tip: {slot: TIP, hash: 'a'.repeat(64)}, next: null, ...extra});
+const archiveRow = (row, extra = {}) => ({...row, current_supply: String(row.current_supply), max_supply: String(row.max_supply),
+  created_slot: Number(row.created_slot), read_at_slot: TIP - 2, receivers_confirmed: 7, ...extra});
+
+test('without the archive\'s token routes the Tokens list is today\'s, word for word, and asks the archive nothing but whether it has them', async () => {
+  forgetTrails();
+  const history = fakeHistory({open: false});
+  const {tree, api, unmount} = await settle('tokens', {history});
+  assert.deepEqual(history.asked(), []);
+  assert.equal(api.count('page'), 1);
+  assert.equal(api.count('token'), 2);
+  assert.match(words(tree), /In order of token ID\./);
+  assert.equal(all(tree, node => node.type === 'select').length, 1, 'only "Show": no Order until the archive answers');
+  assert.doesNotMatch(words(tree), /Lifetime receiving wallets|Tokens counted up to/);
+  assert.deepEqual(links(all(tree, node => node.type === 'nav')[0]), [{to: '/tokens?after=lp_n0000024&page=2', text: 'Next'}]);
+  unmount();
+});
+
+test('with the archive the Tokens list opens in the order of most receiving wallets, with the count, the block it was counted to and the archive\'s pager', async () => {
+  forgetTrails();
+  const rows = [archiveRow(NETWORK[0], {receivers_confirmed: 90}), archiveRow(bulkRow(3), {receivers_confirmed: 40}),
+    archiveRow({...NETWORK[1]}, {receivers_confirmed: 30, read_at_slot: TIP - 5000})];
+  const history = fakeHistory({answers: {tokensByReceivers: envelope({data: rows, next: 'CUR1', counted_through_slot: 212999})}});
+  const {tree, api, unmount} = await settle('tokens', {history});
+  assert.deepEqual(history.asked(), [['tokensByReceivers', null]]);
+  assert.equal(api.count('page'), 1, 'the node\'s first page is read beside it, for the lifetime count');
+  assert.deepEqual(all(tree, node => node.type === 'option').map(words), ['Most receiving wallets', 'Newest first', 'In order of token ID', 'All tokens', 'Tokens on the Xeris list']);
+  assert.doesNotMatch(words(all(tree, node => node.type === 'form')[0]), /In order of token ID\./);
+  const table = tokenTables(tree)[1];
+  assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Total supply', 'Created', 'Lifetime receiving wallets']);
+  const shown = all(table, node => node.type === 'tr').slice(1).map(words);
+  assert.match(shown[0], /^xUSDCXeris USD CoinMade by the Xeris networkxeris_usdc.*90$/);
+  assert.match(shown[1], /^T3Moon Cat 3lp_n0000003.*Block 300,00340$/);
+  // A copy of a row read long before the archive's tip keeps its figures, but not the mark: that waits for a live read.
+  assert.doesNotMatch(shown[2], /Made by the Xeris network/);
+  assert.match(words(tree), /Lifetime tokens created: 5,002Tokens counted up to block 212,999\./);
+  assert.deepEqual(links(all(tree, node => node.type === 'nav')[0]), [{to: '/tokens?cursor=CUR1&page=2', text: 'Next'}]);
+  for (const cell of all(table, node => node.type === 'td')) assert.ok(cell.props['data-label']);
+  unmount();
+});
+
+test('newest first reads its own list; an archive that is counting or cannot answer leaves the node\'s order, said above the table', async () => {
+  forgetTrails();
+  let history = fakeHistory({answers: {tokensNewest: envelope({data: [archiveRow(bulkRow(9))], swept_through_slot: 212950})}});
+  let made = await settle('tokens', {history, search: '?order=newest'});
+  assert.deepEqual(history.asked(), [['tokensNewest', null]]);
+  assert.match(words(made.tree), /Tokens counted up to block 212,950\./);
+  made.unmount();
+  for (const answer of [{notReady: {through: 1, tip: 2}}, null]) {
+    forgetTrails();
+    history = fakeHistory({answers: {tokensByReceivers: answer}});
+    made = await settle('tokens', {history});
+    const rows = all(tokenTables(made.tree)[1], node => node.type === 'tr').slice(1);
+    assert.equal(rows.length, PAGE_SIZE);
+    assert.match(words(rows[0]), /^T0Moon Cat 0lp_n0000000/);
+    assert.match(words(all(made.tree, cls('market-hints'))[0]), /^In order of token ID\.Page 1$/);
+    assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]), [{to: '/tokens?order=id&after=lp_n0000024&page=2', text: 'Next'}]);
+    made.unmount();
+  }
+});
+
+test('Mainnet name search: the Xeris list entry first, then the archive\'s matches without repeating it, the shared-symbol lines and "More than 25"', async () => {
+  forgetTrails();
+  const copies = Array.from({length: 25}, (_, index) => archiveRow({token_id: 'copy_' + index, name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6,
+    current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 500000 - index}));
+  copies[3] = archiveRow(NETWORK[0]);
+  const history = fakeHistory({answers: {tokenSearch: envelope({data: copies, more: true})}});
+  const {tree, unmount} = await settle('tokens', {history, search: '?q=xUSDC'});
+  assert.deepEqual(history.asked(), [['tokenSearch', 'xUSDC']]);
+  const rows = all(tokenTables(tree)[0], node => node.type === 'tr').slice(1).map(words);
+  assert.equal(rows.length, 25);
+  assert.match(rows[0], /^xUSDCXeris USD CoinMade by the Xeris networkxeris_usdc/);
+  assert.equal(rows.filter(row => /xeris_usdc/.test(row)).length, 1);
+  assert.match(rows[1], /Not Xeris USD Coin: different ID/);
+  assert.match(words(tree), /Tokens with this symbol: 25Only the ID tells them apart.*The one on the Xeris list is xeris_usdc\./);
+  assert.match(words(tree), /More than 25 match\. Add more letters\./);
+  unmount();
+});
+
+test('Mainnet name search with no match says how far the archive counted; without the archive, that search is not available', async () => {
+  let made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: envelope({data: [], swept_through_slot: 206548})}}), search: '?q=Pepe'});
+  assert.match(words(made.tree), /No token found with this nameTokens counted up to block 206,548\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
+  made.unmount();
+  for (const answer of [null, {notReady: {through: 1, tip: 2}}]) {
+    made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: answer}}), search: '?q=Pepe'});
+    assert.match(words(made.tree), /Name search is not available right nowYou can still open a token by its full ID\./);
+    made.unmount();
+  }
+  const closed = fakeHistory({open: false});
+  made = await settle('tokens', {history: closed, search: '?q=Pepe'});
+  assert.deepEqual(closed.asked(), []);
+  made.unmount();
+});
+
+test('a maker\'s tokens: its heading with the wallet linked, its rows, its pager; quiet words while counting or when the archive cannot answer', async () => {
+  forgetTrails();
+  const rows = [archiveRow(bulkRow(5)), archiveRow(bulkRow(4))];
+  const history = fakeHistory({answers: {tokensByMaker: envelope({data: rows, next: 'M2', swept_through_slot: 212000})}});
+  let made = await settle('tokens', {history, search: '?maker=' + CREATOR});
+  assert.deepEqual(history.asked(), [['tokensByMaker', CREATOR, null]]);
+  const heading = all(made.tree, node => node.type === 'h2').map(words).find(text => text.startsWith('Tokens made by wallet'));
+  assert.equal(heading, 'Tokens made by wallet ' + shortIdentifier(CREATOR));
+  assert.equal(all(made.tree, cls('market-listed')).length, 0);
+  assert.equal(all(tokenTables(made.tree)[0], node => node.type === 'tr').length, 3);
+  assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]), [{to: '/tokens?maker=' + CREATOR + '&cursor=M2&page=2', text: 'Next'}]);
+  made.unmount();
+  made = await settle('tokens', {history: fakeHistory({answers: {tokensByMaker: {notReady: {through: 150000, tip: 206548}}}}), search: '?maker=' + CREATOR});
+  assert.match(words(made.tree), /Tokens are still being countedCounted up to block 150,000 of 206,548\./);
+  made.unmount();
+  made = await settle('tokens', {history: fakeHistory({open: false}), search: '?maker=' + CREATOR});
+  assert.match(words(made.tree), /This list is not available right now\./);
+  made.unmount();
+});
+
+const OTHER_POOLS = Array.from({length: 19}, (_, index) => ({pool_id: 'p' + String(index).padStart(2, '0'), token_a: 'lp_mvmnt_764612', token_b: 'o' + index,
+  quote_token: null, reserve_a: '1000', reserve_b: '1000', fee_bps: 30, is_active: true, read_at_slot: TIP - 2}));
+const signatureOf = letter => '5'.repeat(40) + letter.repeat(48);
+const MOVES = [
+  {signature: signatureOf('a'), slot: 1615900, position: 0, ix: 0, kind: 'send', from_addr: CREATOR, to_addr: HOLDER, amount_raw: '12500000000', outcome: 'unknown', block_time_ms: Date.UTC(2026, 10, 29, 12)},
+  {signature: signatureOf('b'), slot: 1615803, position: 0, ix: 0, kind: 'mint', from_addr: null, to_addr: CREATOR, amount_raw: String(E18), outcome: 'confirmed'},
+];
+const mvmntRecord = (extra = {}) => envelope({counted_through_slot: 212990, data: {token: archiveRow(MVMNT), activity: {mint_sum_raw: String(E18), receivers_confirmed: 3},
+  launch: null, pools: [{pool_id: 'lp_mvmnt_764612_xrs_pool', ...MVMNT_POOL, quote_token: 'xrs_native', read_at_slot: TIP - 2}, ...OTHER_POOLS],
+  pool_count: 34, pools_complete: true, same_symbol_count: 2, maker_count: 21, created_time_ms: Date.UTC(2026, 10, 20, 9), ...extra}});
+
+test('a token with the archive: lifetime issued, the date it was made, the maker\'s count, the shared symbol, the whole list of pools and its movements', async () => {
+  forgetTrails();
+  const charts = [];
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMoves: envelope({data: MOVES, next: 'MV2'})}});
+  const {tree, api, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history, PoolChart: props => { charts.push(props); return null; }});
+  assert.deepEqual([...new Set(history.asked().map(call => call[0]))].sort(), ['tokenMoves', 'tokenRecord']);
+  assert.deepEqual(all(tree, node => node.type === 'dt').map(words), ['Xeris list', 'Total supply', 'Supply limit', 'Lifetime issued', 'Decimals', 'Created', 'Right to issue more', 'Price', 'ID']);
+  const facts = all(tree, cls('market-fact')).map(words);
+  assert.ok(facts.includes('Lifetime issued1,000,000,000 MVMNT'));
+  assert.match(facts.find(fact => fact.startsWith('Created')), /^CreatedBlock 1,615,803Nov 20, 2026.* · /);
+  assert.ok(all(tree, node => node.props?.title === 'Counted up to block 212,990').length);
+  assert.ok(links(tree).some(item => item.to === '/tokens?maker=' + CREATOR && item.text === 'Tokens made by this wallet: 21'));
+  assert.ok(links(tree).some(item => item.to === '/tokens?q=MVMNT' && item.text === 'Other tokens with this symbol: 2'));
+  assert.match(words(tree), /Pools.*Pools: 34\. Showing the 20 largest\./);
+  assert.doesNotMatch(words(tree), /Pools found/);
+  // The pools the archive lists that cannot price the token are not read one by one: those 19 stay its copies.
+  assert.equal(api.count('poolState'), 1);
+  assert.equal(all(all(tree, node => node.type === 'table' && cls('market-pool-table')(node))[0], node => node.type === 'tr').length, 21);
+  // The chart is for the pool that prices the token, in that pool's terms.
+  assert.ok(charts.length >= 1);
+  assert.deepEqual({pool: charts.at(-1).poolId, base: charts.at(-1).base, decimals: charts.at(-1).decimals},
+    {pool: 'lp_mvmnt_764612_xrs_pool', base: 'a', decimals: {a: 9, b: 9}});
+  // MVMNT's holders add up to more than exists: no "In pools", no top-10 line.
+  assert.doesNotMatch(words(tree), /In pools:|Largest 10 wallets/);
+  const moves = all(tree, cls('market-moves'))[0];
+  assert.match(words(moves), /^Movements.*Issues, sends and burns of MVMNT\. Trades inside pools and launch buys are listed on the pool's or launch contract's page\./);
+  const rows = all(moves, node => node.type === 'tr').slice(1).map(words);
+  assert.match(rows[0], /^Nov 29, 2026.*Sent12\.5 MVMNT.*Not known yet$/);
+  assert.match(rows[1], /^Block 1,615,803Issued1,000,000,000 MVMNT—.*Confirmed$/);
+  for (const cell of all(moves, node => node.type === 'td')) assert.ok(cell.props['data-label']);
+  assert.deepEqual(links(all(moves, node => node.type === 'nav')[0]), [{to: '/token/lp_mvmnt_764612?moves=MV2&page=2', text: 'Next'}]);
+  unmount();
+});
+
+test('a token whose archive record is missing, older or counting is today\'s page: pools found, no movements, no lifetime issued', async () => {
+  for (const answers of [{}, {tokenRecord: {notReady: {through: 1, tip: 2}}, tokenMoves: null}]) {
+    const charts = [];
+    const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: fakeHistory({answers}), PoolChart: props => { charts.push(props); return null; }});
+    assert.match(words(tree), /Pools found/);
+    assert.doesNotMatch(words(tree), /Lifetime issued|Movements|Tokens made by this wallet|Other tokens with this symbol/);
+    assert.equal(charts.length, 0);
+    unmount();
+  }
+  const closed = fakeHistory({open: false});
+  const {unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history: closed});
+  assert.deepEqual(closed.asked(), []);
+  unmount();
+});
+
+test('movements still being counted say how far, and nothing else of the section', async () => {
+  const history = fakeHistory({answers: {tokenRecord: null, tokenMoves: {notReady: {through: 150000, tip: 206548}}}});
+  const {tree, unmount} = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), history});
+  const state = all(tree, cls('market-moves-state'))[0];
+  assert.equal(words(state), 'Movements are still being countedCounted up to block 150,000 of 206,548.');
+  assert.equal(all(state, node => node.type === 'button').length, 0, 'no Try again: it asks again by itself');
+  unmount();
+});
+
+test('every pool read live and holders that add up: "In pools" under the pools, and the largest 10 wallets above the holders', async () => {
+  const GOOD = {token_id: 'good_tok', name: 'Good', symbol: 'GOOD', decimals: 0, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, mint_policy: 'Standard', created_slot: 5};
+  const pool = {pool_id: 'good_pool', token_a: 'good_tok', token_b: 'xrs_native', reserve_a: '300', reserve_b: '5000000000000', fee_bps: 30, is_active: true};
+  const holders = Array.from({length: 12}, (_, index) => ({address: 'w' + index + 'x'.repeat(40), balance: index < 2 ? '200' : '30'}));
+  const api = fakeApi({extra: [GOOD], pools: [pool], holders: {good_tok: {rows: holders, next: null, total: 12, complete: true}}});
+  const history = fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(GOOD), pools: [{...pool, quote_token: 'xrs_native'}], pool_count: 1, pools_complete: true}})}});
+  const {tree, unmount} = await settle('token', {params: {id: 'good_tok'}, api, history});
+  assert.match(words(tree), /In pools: 30% of the total supply\./);
+  assert.match(words(tree), /Largest 10 wallets: 64% of the total supply\. In pools: 30%\./);
+  unmount();
+});
+
+test('names of other tokens come from one archive read when it serves them, the node answering only what it leaves out', async () => {
+  const seen = [];
+  const api = mvmntApi({overrides: {async tokenMeta(ids, options) { seen.push(options); return new Map(); }}});
+  // The archive's list of the token's pools names 19 other tokens, none of them known from the bundle.
+  const history = fakeHistory({answers: {tokenRecord: mvmntRecord(), tokenMeta: envelope({data: []})}});
+  const made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api, history, PoolChart: () => null});
+  assert.ok(seen.length && seen.every(options => typeof options?.archive === 'function'));
+  await seen[0].archive(['a_tok']);
+  assert.ok(history.calls.some(call => call[0] === 'tokenMeta'));
+  made.unmount();
 });
