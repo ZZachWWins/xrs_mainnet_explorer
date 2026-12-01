@@ -128,6 +128,254 @@ Until the watermark reaches the tip, the route answers 503 with `error.code: "no
 without reading the table. A failure in this code never fails a refresh: it is rolled back,
 marked unavailable and rebuilt by the next refresh.
 
+## Token tables
+
+`token_tables.py` keeps the tokens' history for the site, in two parts with their own
+metadata keys, so neither can clear the other.
+
+- **Wire tables** (`tokens_wire_state`), counted from the archived transactions, whose
+  instructions are decoded again from their stored bytes: `token_move` (every issue, send
+  and burn, with its outcome; a `wrap_xrs` is counted as an issue of wXRS, `xrs_native`, to
+  the signer and an `unwrap_xrs` as a burn of it from the signer, the same raw amount, which
+  is how the node's receipt names them and how wXRS's supply moves on Mainnet), `token_activity` (running totals per token, including
+  lifetime receiving wallets and `last_confirmed_slot`, the block of the newest issue, send or
+  burn that went through: raised by each confirmed move, and counted again from `token_move`
+  only when a confirmed move at or above it is taken back, so failed and unknown moves never
+  cost a recount), `address_token` (each wallet's tokens), `pool_call`,
+  `pool_event` and `pool_replay` (each pool created on the chain, replayed from its
+  confirmed instructions with the constant-product rule; every `pool_event` row changes
+  the reserves, so a confirmed swap or deposit of 0 is passed without a row; it waits at an instruction whose
+  outcome is unknown and stops at a method whose effect is not documented). Calls are kept
+  for every pool from its first one: a deployed pool's, and also any call whose method is a
+  pool method (`swap_a_to_b`, `swap_b_to_a`, `add_liquidity`, `remove_liquidity`) or whose
+  contract is the pool a mirrored launch names (`launch.dex_pool_id`). A pool met first by
+  such a call, which is how a launch's pool appears when the launch finishes (no
+  `contract_deploy`, so no starting reserves), is kept `stopped` with `stopped_reason:
+  "no_deploy"`: its calls are counted (its last 24 hours of trades), nothing is replayed,
+  and a reorganisation keeps it so. A deploy met after such calls starts its replay from
+  the beginning, unless it failed: a failed deploy (also one whose outcome turns failed
+  later) leaves the pool, and a pool met first by one, `no_deploy`. A swap-method call to a contract that is no pool adds only such a row. And
+  `tokens_dirty` (slots whose outcome arrived later), `call_index` (every contract call and
+  deploy, and every move whose sender or receiver is no wallet address, by target) and
+  `pool_gate` (for launch pools, each instruction that could change one without calling it;
+  see below). Calls to an ID of the form `lp_<launch>_xrs_pool` are kept whatever their
+  method. They are built like the daily summary,
+  behind a watermark, at most 20,000 blocks, 50,000 transactions and 2 seconds per refresh,
+  and rebuilt from nothing after a fault, a version change or an unexpected revision (each
+  rebuild starts a new wire `epoch`, so every launch pool's proof is worked out again). Only
+  confirmed instructions change a wallet's tokens, receiving-wallet counts or prices. A
+  reorganisation takes back each removed row from the running totals.
+- **Mirror tables** (`tokens_mirror_state`), a copy of the node's own lists:
+  `token_registry`, `pool_registry` (with a contract read's `owner` and `created_slot`),
+  `token_pool`, `launch` (with the launch contract's `owner`, `contract_type` and
+  `total_supply` as the chain records them), with `token_absent`,
+  `token_unreadable` and `token_queue` beside them. Before each refresh's writer transaction
+  the service reads at most 30 answers from the same host's node within 2 seconds: first
+  `/v2/stats` (the node's slot, taken from the single reads' share, which leaves 11), then single
+  tokens or contracts the chain has just named, the next pages of the token, pool and
+  contract lists, and launches still open. A revision change never clears the mirror; a
+  version change builds a new generation that is served only once it has finished a whole
+  pass; launches the served generation holds are carried into the new one as its contract
+  pass meets them, so none is missing at the switch, and each carried launch is also read
+  again so the new generation holds it in the new form. One token is read as the site's `token()` reads it: after `just_below(id)` (the ID
+  with its last character lowered by one byte, then U+10FFFF 32 times), looking past a
+  first row that sorts before it with one read of 100 rows; it goes into `token_absent` only
+  when a row after it shows it, or the end of the list (fewer than 100 rows and the node's
+  `next_after` empty). The single-token reads never take more than their 12: a read they
+  cannot afford waits for the next refresh. A token named by a confirmed instruction is
+  read again when its copy is more than 1,200 blocks old; a confirmed issue or burn reads
+  it again whenever its copy is older than that block, so lists show the new supply after
+  the next refresh. These supply reads come last among the 12, after first reads, contract
+  reads and the hourly re-reads, and a token is queued once at a time (a supply read still
+  waiting when the token is named more than 1,200 blocks after its copy becomes its hourly
+  re-read), so a flood of issues delays none of those and never takes the sweep's reads.
+  `token_queue_order` lets each refresh take the first 12 in that order without reading
+  the whole queue. The sweep takes any well-formed
+  cursor of up to 256 UTF-16 units without control characters, so an ID written with other
+  characters never stops it; such rows are still kept only by the odd-ID rule.
+- `token_search`, an FTS5 trigram table over the folded ID, symbol and name, exists only
+  where SQLite has the trigram tokenizer; elsewhere coverage says `search_mode: "prefix"`.
+  `fold()` follows `token_fold.json`, the rule file the site's `src/token-fold.mjs` shares.
+  The stored and searched form is `searchable()`: the characters that draw as nothing
+  (Default_Ignorable_Code_Point and U+2800) are removed first, then `fold()` applies, so a
+  name or symbol made only of them folds to `''` and is never found as a blank.
+  The search text `q` is checked by `search_text()`, which follows `token_search.json`, the
+  one rule the site shares for text that may be searched as a token name. Both files are
+  read by the tests; only `token_fold.json` is needed on the host.
+
+### Launch pools proven from the node's reads
+
+A pool a launch makes when it finishes has no `contract_deploy`, so no instruction holds its
+starting reserves. `update_pool_anchors` (after the mirror, in its own savepoint; a fault
+rolls back that step only and marks `coverage.tokens.anchors.status` `unavailable`, and its
+rows are never reset) works them out from the node's own reads instead. Its tables are kept
+through wire rebuilds: `pool_obs` (pool states read in a refresh, with the window of blocks
+they were read in), `pool_anchor` (each launch pool's proof) and `pool_check` (the last
+read that matched each replayed pool, and the reads that disagreed).
+
+- **Window.** Every pool state read in a refresh (list page or contract read) is kept for a
+  pool that wants one (a launch pool being bound or proven, one waiting at a gate, and any
+  replayed pool without a match in its last 400 blocks and a call since), at most 64 a
+  refresh and 3 waiting a pool: a read whose window is open, or a clean one the replay has
+  not reached yet, waits; the oldest clean one, or one held by an outcome not known yet, makes
+  room for a new read unless a proof or check names it. Its window runs from the lower of the node's slot and the
+  ledger end before the reads, less 2, to the higher of the next refresh's ledger end and the
+  node's slot, plus 2. Without the node's slot, or with one behind the ledger, none is kept.
+- **Clean read.** Once the wire has passed its window, a read is `clean` when no call of
+  the pool and no gate of it went through in the window, `busy` when one did, and stays
+  waiting while an outcome there is not known. Two reads of a pool from one refresh that
+  differ are both `void`. A clean read is the pool's exact state in its window; it keeps the
+  hash of the window's last block, and a read whose block was replaced is judged again.
+- **Binding.** A pool `lp_<L>_xrs_pool` is proven only when the latest reads agree: `L` is a
+  `Launchpad` contract, finished, naming this pool and the token `lp_<L>`; the pool's owner is
+  `__launchpad_pool__`, its tokens `lp_<L>` and wXRS, made at block G; no deploy to the pool or
+  `L` went through (a failed one changed nothing; one whose outcome is not known yet holds the
+  binding until it is), and no call to the pool went through below G (else `unprovable`,
+  `call_before_creation`). Every other launch pool stays `stopped`, `no_deploy`. A launch pool
+  is put up for binding by a call to it that went through (also one whose outcome turns
+  confirmed later) and by a read of it or of its finished launch; calls that failed put up
+  nothing.
+- **Walk back.** From the earliest clean read after the pool's start (its creation at the
+  last call to `L` in block G before the pool's first call, or the gate or stop its history
+  last broke at), the archive steps back over the pool's calls, keeping every state that
+  leads exactly to the read (at most 64), until a call it cannot follow, a call waiting for
+  its outcome, a gate, more than 64 states or 20,000 steps. When it reaches the start, the
+  proven point is the first call after which every state that lands exactly on the read
+  agrees; otherwise the earliest point with a single state. That state replayed forward must
+  land on the read. The first row is `pool_created` (no signature) only when the start
+  itself is that single state and equals the launch's own figures (total supply, XRS
+  collected); otherwise `first_known` (no signature, no amounts) at the proven point. A state
+  proven only after the walk's barrier (a gate, or a call it could not step back over) is
+  drawn at that barrier, never at the start below it. A single start that differs from the
+  launch's figures is counted (`h1_differs`).
+- **Check.** Nothing worked out this way is served until a swap with a fee of at least
+  1,000,000 raw units is checked: by the launch's figures being one of the states that land on
+  the read (when the walk reached the creation), or by a later clean read from another
+  refresh that equals the replay there with such a swap between them. Only a creation row
+  with no call between it and its read is served before (the read is the creation itself).
+  A later read that differs is a failed check: it becomes the next read to prove from; after
+  three, the pool is `unprovable`, `node_disagrees`, until the rules or the wire epoch change.
+- **Gates.** An instruction that could change a launch pool without calling it: a call to
+  `L` at or after G, a move to or from the pool or `L`, a move of `lp_<L>` or wXRS out of
+  `__launchpad_pool__` (wXRS holds every launch pool; a move into it changes no pool), and
+  a call to a contract the archive does not know (no pool it replays, no listed pool, no
+  launch or launch pool; an ID shaped like a launch pool that a deploy went through to is
+  not one, and a contract only ever sent a pool method's call is not known) in a
+  transaction that moves `lp_<L>`. A failed one is nothing. In the walk back a gate is a barrier. The replay
+  waits at the first other one (`waiting`, `waiting_for: "check"`) until a clean read after
+  it, with no call of the pool since, equals the held state; a read that differs, or calls
+  since, start a new proof from the gate, and the history proven before stays served (and
+  says it waits) until the new one is checked; then its events are deleted, 10,000 a refresh
+  until none are left. A clearing marks the pool's own gates after the replay's position; for
+  the moves of wXRS to or from the holder it keeps one cleared range on the pool's replay
+  (never a copy per pool), so each pool reads only those ahead of it. A reorganisation ends
+  that range at the kept blocks, and a proof worked out again drops it with the pool's own
+  cleared marks. Confirmations, self-tests and gate checks take up to 64 clean reads a refresh,
+  going round from a cursor, so reads a replay has not reached yet never hold up the others.
+- **Self-test.** Every clean read a replay has passed is compared with it (deployed pools
+  too). A disagreement is only counted. A second disagreeing read from a later refresh that
+  equals the first one replayed forward, with a checking swap between, is a confirmed
+  divergence: a deployed pool stops at its last match (`node_disagrees`, the events after it
+  removed) and goes on by itself when a later read equals a replay from that match; a
+  launch pool starts a new proof from the match.
+- **Reorganisations and outcomes.** Before any replay goes on, a proof that read or started
+  above a replaced block, or read past a call or gate whose outcome changed, is worked out
+  again and nothing of the pool is served meanwhile; reads whose window reaches above the
+  common block are judged again, and those whose window starts above it are void. A proof
+  whose read block's hash changed is worked out again too.
+
+Pool answers (`prices`, `trades`) say it in `replay`: `start` (`null` for a deployed pool, or
+`{from: "creation" | "later", from_slot, checked_through_slot, launch_id}`: where the served
+history starts and the block of the last read that matched it) and `waiting_for` (`null`,
+`"outcome"` or `"check"`). A launch pool being proven answers `stopped`, `not_proven`, with
+no events; one not provable `stopped`, `no_deploy` or `node_disagrees`. The trades route
+skips the `first_known` row (it is only the row before the first trade); a launch pool's
+`pool_created` row has `signature` and `signer` `null` and names the launch in
+`launch_contract`. `complete_through_slot` also stops before the first gate or unserved call,
+and `recent.open` reads served events only. `coverage.tokens.anchors` is `{status, bound,
+derived, confirmed, unprovable, h1_differs, disagreements, diverged, lost}`. The refresh's
+outcome checks put first only the unknown calls of pools that are replayed or bound.
+
+Routes, each with the usual `generation` and `coverage` plus `data`, `next`, `truncated`
+and `snapshot_tip`, and `counted_through_slot` (wire) or `swept_through_slot` and
+`cycle_started_slot` (mirror):
+
+- `cycle_started_slot` is the tip when the last whole pass over the node's token list
+  began: every token made at or below it is in the mirror (a token made while the pass ran
+  may sit behind it until the next one). `swept_through_slot` is the tip when that pass
+  ended. Both describe the generation being served: while a version change builds a new
+  generation beside it, they keep the served generation's last values and change only when
+  the new one is served. An answer leaves either key out when it is not known, never `null`;
+  the coverage's `tokens.mirror` part says `null`. The token record's `pools_complete` is
+  likewise measured against the served generation's last whole pool pass.
+
+| Route | `data` |
+| --- | --- |
+| `/history/tokens/receivers[?cursor]` | 25 tokens by lifetime receiving wallets, then by ID |
+| `/history/tokens/newest[?cursor]` | 25 tokens by `created_slot`, newest first |
+| `/history/tokens/maker/<address>[?cursor]` | tokens whose mint authority is the address, or whose launch the address started when the token's own mint authority is that launch contract; each row's `launch`: `null`, or `{contract_id, finalized, dex_pool_id, read_at_slot}` (the mirror's copy, read at that block); the record's `maker_count` follows the same rule |
+| `/history/tokens/search?q=` | up to 25: exact ID, then folded symbol or name equal as one group, oldest first (created slot up, then ID down; no created slot last, by ID), then prefixes (newest first within each text), then trigram substrings; `more` when cut; `same_symbol_count` (tokens whose folded symbol is the text's, up to 1,001) and `equal_order: "oldest"` |
+| `/history/tokens/symbol?q=[&cursor]` | 25 tokens whose folded symbol is the text's, oldest first, made at or below the answer's tip, and `total` (up to 1,001); the cursor is bound to the folded text |
+| `/history/tokens/meta?ids=a,b` | `{token_id, symbol, name, decimals, read_at_slot}` for up to 25 IDs |
+| `/history/token/<id>` | the registry row with `activity` (its totals and `last_confirmed_slot`, `last_confirmed_time_ms`, `last_confirmed_signature`: the newest issue, send or burn that went through, all three `null` when none is counted), `launch`, up to 20 `pools`, `pool_count`, `pools_complete`, `same_symbol_count`, `maker_count`, `created_time_ms` |
+| `/history/token/<id>/moves[?cursor]` | 25 moves, newest first |
+| `/history/pool/<id>/prices[?cursor]` | 500 replayed reserves, newest first, `replay`, `complete_through_slot` and, on the first page only, `recent` |
+| `/history/pool/<id>/trades[?cursor]` | 25 trades, newest first: `{signature, slot, position, ix, kind, side, in_a, in_b, out_a, out_b, reserve_a, reserve_b, signer, block_time_ms}`, with `replay` and `complete_through_slot` (no `recent`) |
+| `/history/address/<address>/tokens[?cursor]` | 10 tokens by first touch, newest first, and `total` (up to 1,001) |
+
+A trades row's amounts are worked out from the event before it, whole numbers with no
+rounding: a swap paid `in_<side>` (the replayed `amount_in`) and took `out_<other side>`
+(which can be `"0"`), the other two `null`; liquidity added and a pool's creation put both
+sides in (`out_*` `null`). The page's extra row is the last row's event before it; only a
+creation has none, and a page that does not balance fails the answer. `signer` is the
+transaction's signer when it is a 32-byte address, else `null`.
+`complete_through_slot` is the block before the first call the replay has not passed (a
+call waiting for its outcome, or calls still to replay), the tip when none; `null` without a
+replay or when it stopped. `recent` is the pool's last 24 hours, measured back from the
+block time of the answer's tip: `{since_slot, through_slot, through_ms, swaps, unknown,
+open}`, where `since_slot` is the first dated block with a time no more than 24 hours before
+(found by halving, at most 42 steps of 8 blocks, then checked against the dated block before
+it), `swaps` the confirmed swap calls from it to the tip (up to 10,001, by the
+`pool_call_swap` index, so a launch's pool, which is not replayed, has them too), `unknown`
+1 when a call in it has no known outcome yet, and `open` the reserves `{slot, reserve_a,
+reserve_b}` after the pool's last event before it, or `null`. `recent` is `null` when a block
+time it needs is missing.
+A search or symbol-list row's `launch_creator` is the wallet that started its launch, only
+when the token's mint authority is a launch contract (an ID, not a wallet) whose launch
+names the token and whose creator is a 32-byte address equal to the contract's owner;
+otherwise `null`.
+
+Search, meta and the token record always answer `next: null` and `truncated: false`. A
+paged answer may be shorter than a page and still have `next`: the receiving-wallets order
+looks at no more than 20,000 tokens a page once the tokens with receiving wallets run out.
+Token rows carry `receivers_confirmed` only while the wire tables are ready; while they are
+rebuilt, newest, maker and search rows leave the key out. Rows of the receivers, newest,
+maker and search answers carry `created_time_ms`, the block time of their `created_slot`,
+from one lookup of the page's slots inside the answer's own query budget: `null` for
+block 0, for a block above the answer's `snapshot_tip` (a later page keeps its cursor's
+tip) and for a block whose time is not known. A registry row whose ID holds other
+printable ASCII (a space, `~`) says `odd_id: true`; those four answers list it, and the
+cursors of the receivers, newest and maker answers can end on it, but no route path
+names it. Moves rows name their wallets `from_addr` and `to_addr`.
+
+Counts that could grow without end stop at 1,001 (meaning "more than 1,000"). A route
+whose tables are not ready answers 503 `not_ready` with `progress` and reads nothing; the
+stored Blobs copy answers 503 for every token route. `/history/coverage` carries
+`tokens: {wire, mirror, search_mode, anchors}`; `wire.routes` is 2 from the release that added the
+trades route, the symbol list, the last confirmed move, launch outcomes, starters, the
+oldest-first equal group and `recent` (`TOKEN_ROUTES_VERSION`). A site reads none of those
+until coverage says 2. That release also raised `TOKENS_WIRE_VERSION` to 3 and
+`TOKENS_MIRROR_VERSION` to 2, so an archive with token tables from before rebuilds its wire
+tables from block 1 and its mirror as a new generation; opening it adds
+`token_activity.last_confirmed_slot`, `launch.owner` and the `pool_call_swap` and
+`launch_pool` indexes first. Once the archive answers with `routes: 2`, a site deploy from
+before that release must not be published again: it refuses the new fields and loses its
+token lists and records (CLOUD-OPERATIONS.txt says the order). The daily summary keeps the 1,000 busiest tokens
+of each day in `token_transfers`; every transfer is still counted in `kinds`. The refresh
+checks up to 16 outcomes, token and pool instructions first. Coverage and the kept tables'
+checks read running counts that SQLite triggers (`running_*`) keep in metadata, instead
+of counting the whole history each refresh.
+
 ## Serving
 
 The loopback server answers each request on its own thread with its own read-only SQLite
@@ -141,10 +389,12 @@ either the connection is closed and its slot given back. Every route keeps its o
 ## Table check
 
 `Index` accepts an index with exactly the original five tables, those plus the four
-summary tables (as written by the service before `account_first` existed), or those plus
-`account_first`; anything else is still refused. Only `Index(path, daily=True)`, which the
-cloud refresh uses, creates the summary and first-recorded tables (and an index on
-`addresses(signature)`), so the offline commands here leave a file without them as it is.
+summary tables (as written by the service before `account_first` existed), those plus
+`account_first`, those plus the nineteen token tables, or those plus `token_search` and
+its five SQLite tables; anything else is still refused. Only `Index(path, daily=True)`,
+which the cloud refresh uses, creates the summary, first-recorded and token tables (and an
+index on `addresses(signature)` and the counting triggers), so the offline commands here
+leave a file without them as it is.
 The earlier code refuses an index the cloud service has opened. CLOUD-OPERATIONS.txt has
 the redeploy steps, the reverse-proxy line, and the command that removes the kept tables
 before going back to the earlier code.
@@ -306,6 +556,10 @@ From the repository root the same suites are
 `python3 -B -m unittest discover -s services/history-index -p 'test_*.py'` and
 `node --test services/history-index/*.test.mjs`; `npm test` covers the Function, the
 stored-copy reader and the browser client, including the daily route.
+`test_cloud_tokens.py` covers the token tables and routes, including a 50,000-transaction
+burst, a search over 1,000,000 tokens, a token in 1,000,000 pools, the end of the
+receiving-wallets order over 1,000,000 tokens and a maker with 100,000 launches (about a
+minute and 400 MB of temporary disk).
 
 Tests use temporary synthetic public data/in-memory storage, without connecting to
 nodes or Netlify. They cover wire/Merkle/header integrity, receipt identity,

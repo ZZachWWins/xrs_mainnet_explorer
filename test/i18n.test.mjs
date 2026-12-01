@@ -3,6 +3,7 @@
 // page translator that keeps a compiled UI in the reader's language.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {LANGUAGES, LANGUAGE_CODES, DEFAULT_LANGUAGE, languageByCode, matchLanguage, localeFor} from '../src/languages.mjs';
 import {validateCatalog, createTranslator, createI18n, normalizeSource, isTranslatable, TRANSLATED_ATTRIBUTES} from '../src/i18n.mjs';
 
@@ -786,4 +787,118 @@ test('a page full of rows is handled in one pass, and odd nodes never throw', as
   assert.doesNotThrow(() => i18n.observe({nodeType: 1, get childNodes() { throw new Error('broken node'); }, getAttribute: () => null}));
   const long = dom.el('p', null, 'word '.repeat(700)); root.append(long); dom.deliver();
   assert.equal(long.textContent, 'word '.repeat(700)); assert.ok(!i18n.harvest().some(entry => entry.startsWith('word word')));
+});
+
+// ---- the hand-written patterns of scripts/strings.config.json for the token pages ----
+const STRINGS_CONFIG = JSON.parse(readFileSync(new URL('../scripts/strings.config.json', import.meta.url), 'utf8'));
+const configPattern = start => STRINGS_CONFIG.patterns.find(pattern => pattern.match.startsWith(start));
+
+test('the token pages\' label-and-number patterns hold only numbers, amounts of XRS, wXRS or xUSDC, or money: never chain text', () => {
+  const cases = [
+    ['^Pools: ', 'Pools: 66', ['Pools: wXRS / xUSDC']],
+    ['^Lifetime tokens created: ', 'Lifetime tokens created: 1.000.000', ['Lifetime tokens created: many']],
+    ['^Tokens with this symbol: (', 'Tokens with this symbol: 3', ['Tokens with this symbol: PEPE', 'Tokens with this symbol: 3 PEPE']],
+    ['^Tokens with this symbol: more than ', 'Tokens with this symbol: more than 1 000', ['Tokens with this symbol: more than PEPE']],
+    ['^Still open at block ', 'Still open at block 207.100', ['Still open at block lp_pepe']],
+    ['^Trades in the last 24 hours: (', 'Trades in the last 24 hours: 412', ['Trades in the last 24 hours: PEPE']],
+    ['^Trades in the last 24 hours: more than ', "Trades in the last 24 hours: more than 10'000", ['Trades in the last 24 hours: more than PEPE']],
+    ['^Tokens on this page with no value shown: ', 'Tokens on this page with no value shown: 3', ['Tokens on this page with no value shown: PEPE']],
+    ['^Figures read at block ', 'Figures read at block 207,128', ['Figures read at block xeris_usdc']],
+    ['^Wallets holding it: ', 'Wallets holding it: 1 204', ['Wallets holding it: MVMNT holders']],
+    ['^Trades during the launch: ', 'Trades during the launch: 12', ['Trades during the launch: lp_mvmnt']],
+    ['^Raised so far: ', 'Raised so far: 321,212.5 XRS', ['Raised so far: 5 MVMNT', 'Raised so far: lots XRS']],
+    ['^Goal before it moves to a pool: ', 'Goal before it moves to a pool: — XRS', ['Goal before it moves to a pool: 10 PEPE']],
+    // Only the pool's wXRS or xUSDC side is ever written here, never the token's own symbol.
+    ['^In the pool: ', 'In the pool: 1,204 xUSDC', ['In the pool: 1,204 MVMNT', 'In the pool: 1,204 XRS', 'In the pool: PEPE wXRS']],
+  ];
+  for (const [start, fits, refused] of cases) {
+    const pattern = configPattern(start);
+    assert.ok(pattern, `a pattern for ${start}`);
+    const regex = new RegExp(pattern.match, 'u');
+    assert.match(pattern.example, regex, `${start} example`);
+    assert.match(fits, regex, `${start} reads a number in any of the readers' styles`);
+    for (const text of refused) assert.doesNotMatch(text, regex, `${start} never takes ${text}`);
+    // Every capture is a figure, a dash, or one of the network's own tickers.
+    for (const capture of pattern.match.matchAll(/\((?!\?)([^()]*)\)/g)) {
+      assert.ok([String.raw`\d[\d.,’' ]*`, String.raw`\d[\d.,’' ]*|—`, 'wXRS|xUSDC'].includes(capture[1]), `${start} captures ${capture[1]}`);
+    }
+  }
+  // "About $3.20" is a money figure written by money.mjs after a fixed prefix.
+  assert.match('About $3.20', new RegExp(configPattern('^About ').match, 'u'));
+  assert.match('Value of the tokens listed on this page: about $1,234.56', new RegExp(configPattern('^Value of the tokens listed on this page: ').match, 'u'));
+});
+
+test('no pattern captures a pair of token symbols, and the token page\'s tab and pool titles are not patterns', () => {
+  for (const pattern of STRINGS_CONFIG.patterns) {
+    assert.doesNotMatch(pattern.match, /\\S\+ \/ \\S\+/, `${pattern.match} would capture a pair of symbols`);
+    assert.doesNotMatch(pattern.match, /pool \(/, `${pattern.match} would capture a pool's ID`);
+  }
+  const ignored = new Map(STRINGS_CONFIG.ignoreDynamic.map(entry => [entry.text, entry.note]));
+  assert.match(ignored.get('Token · \u2068${}\u2069 · ${}'), /part by part in <title>/);
+  assert.match(ignored.get('Estimated from the pool ${}.'), /chain text/);
+  assert.match(ignored.get('Estimated from the pool ${} and the XRS / xUSDC pool'), /slot template/);
+  // The tab title is joined parts: translated one part at a time, so the symbol stays as it is.
+  const {translate} = createTranslator(validateCatalog({code: 'es', strings: {Token: 'Token (es)', 'Xeris Mainnet Beta Explorer': 'Explorador de Xeris Mainnet Beta'},
+    patterns: STRINGS_CONFIG.patterns.filter(pattern => pattern.match.startsWith('^Token ')).map(({match, replace}) => ({match, replace: replace.replace('Token', 'Ficha')}))}, 'es'));
+  assert.equal(translate('Token · MVMNT · Xeris Mainnet Beta Explorer', {joined: true}), 'Token (es) · MVMNT · Explorador de Xeris Mainnet Beta');
+});
+
+// ---- chain text in the browser tab: a part wrapped in U+2068 ... U+2069 is never looked up ----
+const FSI = '⁨', PDI = '⁩', isolated = text => `${FSI}${text}${PDI}`;
+
+test('in a tab\'s name, a part wrapped in U+2068 ... U+2069 is kept exactly while the parts beside it are translated', () => {
+  const site = 'Xeris Mainnet Beta Explorer';
+  const catalog = validateCatalog({code: 'de', strings: {Token: 'Token (DE)', [site]: 'Xeris Mainnet Beta Explorer (DE)', Verified: 'Geprüft', Price: 'Preis',
+    // Even an exact string or a pattern for the whole name never sees the symbol.
+    [`Token · ${isolated('Verified')} · ${site}`]: 'Token · Geprüft (whole)'},
+  patterns: [{match: '^Token · (.+) · Xeris Mainnet Beta Explorer$', replace: 'Token · $1 (pattern)'}, {match: '^.*Price.*$', replace: 'Preis (pattern)'}]}, 'de');
+  const {translate} = createTranslator(catalog), tab = text => translate(text, {joined: true});
+  assert.equal(tab(`Token · ${isolated('Verified')} · ${site}`), `Token (DE) · ${isolated('Verified')} · Xeris Mainnet Beta Explorer (DE)`);
+  assert.equal(tab(`Token · ${isolated('Price')} · ${site}`), `Token (DE) · ${isolated('Price')} · Xeris Mainnet Beta Explorer (DE)`);
+  // A " · " inside the symbol does not split it, and a symbol shaped like an address does not keep "Token" in English.
+  assert.equal(tab(`Token · ${isolated('Price · Verified')} · ${site}`), `Token (DE) · ${isolated('Price · Verified')} · Xeris Mainnet Beta Explorer (DE)`);
+  assert.equal(tab(`Token · ${isolated(ADDRESS)} · ${site}`), `Token (DE) · ${isolated(ADDRESS)} · Xeris Mainnet Beta Explorer (DE)`);
+  // A part holding the symbol beside other words is kept whole, as is a right-to-left symbol with an isolate of its own.
+  assert.equal(tab(`Token ${isolated('Verified')} · ${site}`), `Token ${isolated('Verified')} · Xeris Mainnet Beta Explorer (DE)`);
+  assert.equal(tab(`Token · ${isolated('אבג ⁧Price⁩')} · ${site}`), `Token (DE) · ${isolated('אבג ⁧Price⁩')} · Xeris Mainnet Beta Explorer (DE)`);
+  // Nothing else to translate, or an isolate left open or closed unopened: the caller keeps its own text.
+  assert.equal(tab(`${isolated('Verified')} · Alpha`), null);
+  assert.equal(tab(isolated('Verified')), null);
+  assert.equal(tab(`Token · ${FSI}Verified · ${site}`), null);
+  assert.equal(tab(`Token · Verified${PDI} · ${site}`), null);
+  // Nothing else about tab names changes: a part written without the marks is read as before, so pages must wrap chain text.
+  assert.equal(tab(`Token · Verified · ${site}`), 'Token · Verified (pattern)');
+  assert.equal(tab('Transactions · Price'), 'Preis (pattern)');
+  assert.equal(tab('Alpha · Verified'), 'Alpha · Geprüft');
+  // Outside the tab's name the marks change nothing: there, chain text sits in its own translate="no" element.
+  assert.equal(translate(`Token · ${isolated('Verified')} · ${site}`), 'Token · Geprüft (whole)');
+});
+
+test('in every language, a symbol wrapped in U+2068 ... U+2069 stays as written in the tab while its neighbours are translated', () => {
+  // A symbol may itself hold " · " between catalog words.
+  const words = ['Verified', 'Price', 'Holders', 'Wallet', 'Tokens', 'Token', 'Transactions', 'X · Verified · Y'];
+  for (const code of LANGUAGE_CODES.filter(code => code !== DEFAULT_LANGUAGE)) {
+    const catalog = validateCatalog(JSON.parse(readFileSync(new URL(`../locales/${code}.json`, import.meta.url), 'utf8')), code);
+    const {translate, t} = createTranslator(catalog), tab = text => translate(text, {joined: true});
+    assert.notEqual(t('Price'), 'Price', `${code} translates Price`);
+    for (const symbol of words) {
+      assert.equal(tab(`Price · ${isolated(symbol)} · Holders`), `${t('Price')} · ${isolated(symbol)} · ${t('Holders')}`, `${code}: ${symbol}`);
+      assert.equal(tab(`Token · ${isolated(symbol)} · Xeris Mainnet Beta Explorer`), `${t('Token')} · ${isolated(symbol)} · ${t('Xeris Mainnet Beta Explorer')}`, `${code}: ${symbol}`);
+    }
+  }
+});
+
+test('on the page, the tab keeps a wrapped symbol as written, and it is never collected as English to translate', async () => {
+  const dom = createDom();
+  const title = dom.el('title', null, `Search · ${isolated('Loading')} · Loading`);
+  const i18n = await spanishPage(dom);
+  i18n.observe(title);
+  assert.equal(title.textContent, `Buscar · ${isolated('Loading')} · Cargando`);
+  title.textContent = `Loading · ${isolated('Hello, {name}!')}`; dom.deliver();
+  assert.equal(title.textContent, `Cargando · ${isolated('Hello, {name}!')}`);
+  assert.ok(i18n.harvest().includes('Search') && i18n.harvest().includes('Loading'));
+  assert.ok(!i18n.harvest().some(entry => /Hello|[⁦-⁩]/.test(entry)), 'no symbol in the collected text');
+  // A plain tab name is still collected whole, as before.
+  title.textContent = 'Search · Loading'; dom.deliver();
+  assert.equal(title.textContent, 'Buscar · Cargando'); assert.ok(i18n.harvest().includes('Search · Loading'));
 });

@@ -36,12 +36,15 @@ export function rawAmount(value, label = 'amount') {
 // ---- The pool's past, rebuilt -------------------------------------------------
 
 /**
- * Constant product with the fee taken from the input: the input less the fee buys
- * out = reserve_out * net / (reserve_in + net), both divisions rounded down, and the
- * whole input stays in the pool. This reproduces the node's reserves exactly.
+ * Constant product with the fee taken from the input: the fee is rounded down on its own, so a
+ * very small input pays no fee at all, and the input less that fee buys
+ * out = reserve_out * net / (reserve_in + net), rounded down; the whole input stays in the pool.
+ * This is the node's rule. Rounding the input after the fee instead gives the same answer for
+ * most swaps but not for Mainnet's 141-unit swap at block 192,727, which then misses the
+ * node's reserves.
  */
 export function swapOutput(reserveIn, reserveOut, amountIn, feeBps) {
-  const net = amountIn * (BPS - BigInt(feeBps)) / BPS;
+  const net = amountIn - amountIn * BigInt(feeBps) / BPS;
   return reserveOut * net / (reserveIn + net);
 }
 

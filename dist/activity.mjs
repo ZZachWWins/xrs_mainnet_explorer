@@ -39,6 +39,20 @@ export function instructionLabel(decoded) {
   return LABELS[decoded?.type] || 'Unparsed instruction';
 }
 
+/** Kinds of instruction whose amount is in units of the token they name. */
+export const TOKEN_KINDS = Object.freeze(['token_transfer', 'token_mint', 'token_burn']);
+const TOKEN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * {units, token} for an instruction that moves a token: its exact raw units and the token's ID. Null for
+ * anything else, so a token amount is never read as XRS and an XRS amount never as a token's.
+ */
+export function tokenUnits(decoded) {
+  if (!decoded || !TOKEN_KINDS.includes(decoded.type) || typeof decoded.token_id !== 'string' || !TOKEN_ID.test(decoded.token_id)) return null;
+  const units = rawInteger(decoded.amount_raw);
+  return units !== null && BigInt(units) <= U64_MAX ? {units, token: decoded.token_id} : null;
+}
+
 export function instructionAmount(decoded) {
   if (!decoded || typeof decoded.amount_raw !== 'string') return '—';
   return ['native_transfer', 'wrap_xrs', 'unwrap_xrs', 'stake', 'unstake'].includes(decoded.type) ? formatRawXrs(decoded.amount_raw) || '—' : `${decoded.amount_raw} raw units`;
@@ -88,6 +102,9 @@ export function activityFromArchive(tx, wallet = null) {
     to: address(decoded?.to) || (typeof decoded?.contract_id === 'string' ? decoded.contract_id : ''),
     toKind: address(decoded?.to) ? 'address' : decoded?.contract_id ? 'contract' : null,
     token: typeof decoded?.token_id === 'string' ? decoded.token_id : null,
+    // A token's raw units travel with the row, so a view can write them as whole tokens once the token's
+    // decimals are read. Never the node's amount_xrs: that figure is not in the token's units.
+    units: tokenUnits(decoded)?.units ?? null,
     amount, native, amountRaw, status: tx.status,
   };
   return {...row, direction: direction(row, wallet)};
@@ -104,7 +121,8 @@ export function activityFromLive(row, wallet = null) {
     signature: row.signature, slot: Number.isSafeInteger(row.block_slot) ? row.block_slot : Number.isSafeInteger(row.slot) ? row.slot : null,
     source: 'live', signer: address(row.from), timestamp: timestampMs(row.timestamp ?? row.block_time_ms ?? row.poh_timestamp),
     type: LABELS[kind] || (kind ? kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Transfer'), kind,
-    from: address(row.from), to: address(row.to) || contract, toKind: address(row.to) ? 'address' : contract ? 'contract' : null, token: null,
+    // The node's summary names no token, so its amount is never a token amount (and its amount_xrs is never read).
+    from: address(row.from), to: address(row.to) || contract, toKind: address(row.to) ? 'address' : contract ? 'contract' : null, token: null, units: null,
     amount: native ? formatRawXrs(raw) || '—' : '—', native, amountRaw: native && formatRawXrs(raw) ? raw : null,
     status: row.status ?? (row.error ? 'failed' : undefined),
   };

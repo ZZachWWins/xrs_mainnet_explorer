@@ -19,9 +19,28 @@ import path from 'node:path';
 const MAINNET_PAGES = ['/', '/transactions', '/account/8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj',
   '/tx/2DbuhMZLxsRxQkSUiYrnhkHbuPR4hTmRszVjiRTFKqsyAXAgqKNVd5DpT2ch23c9bp5dFU36DGCw8FmX7wX2Moqz', '/block/186363',
   '/balances', '/watchlist', '/tokens', '/token/xeris_usdc', '/pools', '/contracts', '/contract/xrs-xusdc-mainnet-v1',
-  '/validators', '/validator/6Y4eJNvkhNoRgxYNEw93TtNvWYHKp3jvomzfVwsby6XH', '/stats', '/history/blocks'];
+  '/validators', '/validator/6Y4eJNvkhNoRgxYNEw93TtNvWYHKp3jvomzfVwsby6XH', '/stats', '/history/blocks',
+  // The token pages. Each exists on the real Mainnet at any size: the Xeris list, a token search (on Mainnet a name
+  // gets "Name search is not available right now" until the archive has its token routes), and a later page of the
+  // Tokens list, opened from a shared link ("25 tokens, starting after xeris_usdc").
+  '/tokens?show=list', '/tokens?q=MVMNT', '/tokens?after=xeris_usdc'];
 // The account, transaction, block and history pages above exist on Mainnet only.
-const TESTNET_PAGES = ['/', '/transactions', '/balances', '/watchlist', '/tokens', '/pools', '/contracts', '/validators', '/stats'];
+const TESTNET_PAGES = ['/', '/transactions', '/balances', '/watchlist', '/tokens', '/pools', '/contracts', '/validators', '/stats',
+  // A launch token with its page, a token search and a pool that is not the XRS / xUSDC price pool: these exist on
+  // Testnet (the MVMNT launch) and not on Mainnet, so they are loaded only in a Testnet run. Testnet has no pager.
+  '/tokens?show=list', '/tokens?q=MVMNT', '/token/lp_mvmnt_764612', '/contract/lp_mvmnt_764612_xrs_pool'];
+// --stand-in: the Mainnet pages again, plus records that exist only in a stand-in node with a large token registry
+// (its MVMNT launch, a copy of xUSDC, a pool that is not the price pool, and Pools with more than 25 pools, so /pools has
+// a pager). The stand-in is scripts/scale-preview.mjs, a separate preview server; qa-matrix.md lists the records
+// these pages rely on. On the real Mainnet, or behind the plain preview.mjs, these
+// pages answer "not found", so they are never loaded by default.
+// The last five show what the archive's token tables add (the stand-in answers them in the state SCALE_ARCHIVE names): another
+// order of the Tokens list, one maker's tokens, a token with movements and a price chart, its pool, and a wallet with a long
+// list of tokens.
+const STAND_IN_PAGES = [...MAINNET_PAGES, '/token/lp_zmvmnt_764612', '/contract/lp_zmvmnt_764612_xrs_pool', '/token/copy_xusdc',
+  '/tokens?q=xUSDC', '/tokens?after=aaa_first',
+  '/tokens?order=newest', '/tokens?maker=GeTRV7R78XAptvQzN1a54Lz5ZEhbjubJVJtePjHhxpB5', '/token/lp_zbig_aaaaaa',
+  '/contract/lp_zbig_aaaaaa_xrs_pool', '/account/13XeyKzfPpQjxPnhcP3JKbTLjFE8JCuoNYdX1La5aF4z'];
 const THEMES = ['light', 'dark'], NETWORKS = ['mainnet', 'testnet'];
 const STORAGE = {theme: 'xeris:explorer:theme', currency: 'xeris:explorer:currency', lang: 'xeris:explorer:language'};
 // Checks in report order. "focus" and "targets" need a keyboard and a phone width; the rest run on every load.
@@ -36,7 +55,9 @@ const PHONE_WIDTH = 480, VIEWPORT_HEIGHTS = [[480, 844], [1024, 1180], [Infinity
 const HELP = `Usage: NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs [options]
 
   --out <dir>          where report.json and shots/ go (default $QA_MATRIX_OUT or <tmp>/xeris-qa-matrix)
-  --pages a,b          paths to load (default: the twelve Mainnet pages; eight list pages on Testnet)
+  --pages a,b          paths to load (default: ${MAINNET_PAGES.length} Mainnet pages; ${TESTNET_PAGES.length} on Testnet)
+  --stand-in           Mainnet against a stand-in node (not in this repository; see qa-matrix.md):
+                       also loads ${STAND_IN_PAGES.length - MAINNET_PAGES.length} pages whose records exist only there
   --themes light,dark  themes to force (default both)
   --widths 1360,820,390  viewport widths in CSS px (default all three)
   --network mainnet|testnet  (default mainnet)
@@ -55,7 +76,7 @@ Exit code: 0 clean, 1 failures found, 2 the run itself could not be carried out.
 function parseArguments(argv) {
   const options = {out: process.env.QA_MATRIX_OUT || path.join(os.tmpdir(), 'xeris-qa-matrix'), pages: null, themes: THEMES, widths: [1360, 820, 390],
     network: 'mainnet', currency: null, lang: null, shots: false, base: process.env.QA_MATRIX_BASE || 'http://127.0.0.1:8770',
-    pause: 400, settle: 1200, tabs: 8, top: 8, tolerateUpstream: false, help: false};
+    pause: 400, settle: 1200, tabs: 8, top: 8, tolerateUpstream: false, standIn: false, help: false};
   const list = value => value.split(',').map(item => item.trim()).filter(Boolean);
   const whole = (name, value, min) => { const number = Number(value); if (!Number.isInteger(number) || number < min) throw new Error(`--${name} needs a whole number of at least ${min}`); return number; };
   for (let index = 0; index < argv.length; index++) {
@@ -64,6 +85,7 @@ function parseArguments(argv) {
     const name = flag.slice(2);
     if (name === 'help') { options.help = true; continue; }
     if (name === 'shots') { options.shots = value === undefined || value !== 'false'; continue; }
+    if (name === 'stand-in') { options.standIn = value === undefined || value !== 'false'; continue; }
     if (name === 'tolerate-upstream') { options.tolerateUpstream = value === undefined || value !== 'false'; continue; }
     if (value === undefined) value = argv[++index];
     if (value === undefined || value === '') throw new Error(`--${name} needs a value`);
@@ -85,7 +107,8 @@ function parseArguments(argv) {
   for (const theme of options.themes) if (!THEMES.includes(theme)) throw new Error('--themes takes light and/or dark');
   if (options.currency && !/^[A-Z]{3,5}$/.test(options.currency)) throw new Error('--currency takes a code such as EUR');
   if (options.lang && !/^[a-z]{2,3}$/.test(options.lang)) throw new Error('--lang takes a code such as es');
-  options.pages ||= options.network === 'mainnet' ? MAINNET_PAGES : TESTNET_PAGES;
+  if (options.standIn && options.network !== 'mainnet') throw new Error('--stand-in stands in for the Mainnet node; leave out --network testnet');
+  options.pages ||= options.network === 'testnet' ? TESTNET_PAGES : options.standIn ? STAND_IN_PAGES : MAINNET_PAGES;
   if (!options.pages.length || !options.themes.length || !options.widths.length) throw new Error('Nothing to test: pages, themes and widths must each name at least one');
   new URL(options.base);
   return options;

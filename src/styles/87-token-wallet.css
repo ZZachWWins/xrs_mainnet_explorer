@@ -1,0 +1,99 @@
+/* A wallet's tokens (src/wallet-views.mjs, the Tokens section on a wallet's page) and the tokens
+   a reader watches (src/wallets-views.mjs, the watchlist). Both are the maintained lists' tables
+   (history-table in explorer.css); this sheet only adds what a list of tokens needs. Every color
+   is a design token, every corner a shape token. A symbol is chain text: it sits in its own
+   isolated element and may be long, so it wraps rather than pushing the row wider. */
+
+/* The section on a wallet's page: a heading like Transactions above it, one plain sentence,
+   the lifetime count, then the table, in the same card as Transactions above it. */
+/* The explanation mark stays beside the word it explains (the shared section heading spaces its parts wider). */
+#root .history-view .wallet-tokens-heading{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:4px}
+#root .wallet-tokens-heading h2{margin:0}
+.wallet-tokens-heading h2:focus{outline:none}
+.wallet-tokens-heading h2:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.wallet-tokens-lede,.wallet-tokens-state,.wallet-tokens-count,.wallet-tokens-through{margin:6px 0 0;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
+.wallet-tokens-count{margin:4px 0 14px;color:var(--x-text);font-weight:600}
+.wallet-tokens-through{margin-top:12px;color:var(--x-text-dim);font-size:13px}
+.wallet-tokens-state{margin-top:12px}
+
+/* One token: its symbol (a link), its shortened ID where the symbol could be mistaken for
+   another token's, and the Xeris list's words or "Name hidden by Xeris" as quiet text under them. */
+.wallet-token-name,.token-follow-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.history-view a.wallet-token-link,.history-view a.token-follow-link{font-weight:600;overflow-wrap:anywhere}
+.wallet-token-id,.token-follow-id{color:var(--x-text-dim);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wallet-token-quiet,.token-follow-quiet{flex-basis:100%;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+
+/* Figures line up on the right, in the same weight as the wallets list's balances. */
+.wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:right}
+.wallet-token-num{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;white-space:nowrap}
+.wallet-token-missing{color:var(--x-text-faint)}
+/* Why a dash: heard by screen readers and given as the dash's title on wide screens, seen under the dash on a phone's card. */
+.wallet-token-reason{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.wallet-token-waiting{display:inline-flex;justify-content:flex-end}
+.wallet-token-waiting .loading-circle{width:14px;height:14px;border-width:2px}
+.wallet-token-fiat{font:600 15px/1.5 Inter,system-ui,sans-serif;white-space:nowrap}
+/* Under the table: "Adding up…" while values are read, then the total, where it comes from, and how many rows show
+   no value. Plain lines in the section's own type; the sentence wraps and the figure goes with its last word. */
+.wallet-tokens-total{margin-top:12px}
+.wallet-tokens-total p{margin:4px 0 0;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
+#root .wallet-tokens-total .wallet-tokens-value{color:var(--x-text);font-weight:600}
+/* The total is a sentence with a figure at its end, so it wraps on a phone like any sentence. */
+.wallet-tokens-sum{font:inherit;color:inherit;white-space:normal}
+#root .wallet-tokens-total .wallet-tokens-source,#root .wallet-tokens-total .wallet-tokens-adding,#root .wallet-tokens-total .wallet-tokens-unvalued{color:var(--x-text-dim);font-size:13px}
+.wallet-token-moved{white-space:nowrap}
+.wallet-tokens-pager{margin-top:12px}
+
+/* The watchlist: "Wallets you watch" and "Tokens you watch" are headings of the same size,
+   each over its own table. */
+.wallets-watchlist:focus{outline:none}
+#root .wallets-section-title{margin:0 0 12px;color:var(--x-text);font:700 20px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif}
+.token-follow{margin-top:40px}
+.wallets-section-lede{margin:-4px 0 16px;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
+.token-follow-table th.history-number,.token-follow-table td.history-number{text-align:right}
+/* "Your last visit: 3 days ago" under the lede, quiet, with its explanation mark beside it. */
+.token-follow-visit{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:-8px 0 16px;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+/* A figure with what changed under it: each line is one sentence that wraps inside its cell. */
+.token-follow-figure{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;max-width:100%}
+.token-follow-change{color:var(--x-text-body);font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:end;overflow-wrap:anywhere}
+.history-view a.token-follow-pool{color:var(--x-text-dim);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.token-follow-cell-checked{white-space:nowrap}
+.token-follow-checked{align-items:flex-start}
+.token-follow-note{color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;white-space:normal}
+.token-follow-checking{display:inline-flex;align-items:center;gap:6px;color:var(--x-text-body)}
+.token-follow-checking .loading-circle{width:14px;height:14px;border-width:2px}
+/* Under the table: what the check is doing, and the button that checks more. */
+.token-follow-round{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px}
+.token-follow-status{margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.token-follow-status:focus{outline:none}
+.token-follow-status:empty{min-height:0}
+
+@media(max-width:767px){
+  .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
+  /* With no Value column, the balance and when it last moved share a line. */
+  #root .wallet-tokens-table.is-unvalued td.wallet-token-moved{grid-column:auto}
+  #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value{grid-column:auto}
+  .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:start}
+  .wallet-token-waiting{justify-content:flex-start}
+  .wallet-tokens-table .wallet-token-missing{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%}
+  .wallet-tokens-table .wallet-token-reason{position:static;width:auto;height:auto;margin:0;overflow:visible;clip:auto;white-space:normal;
+    overflow-wrap:anywhere;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+  .token-follow-table td.token-follow-cell-token,.token-follow-table td.wallets-cell-action{grid-column:1/-1}
+  /* Total supply and Holders share a line, then Price in the pool and Checked. */
+  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
+  #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:auto}
+  .token-follow-table th.history-number,.token-follow-table td.history-number{text-align:start}
+  .token-follow-figure{align-items:flex-start}
+  .token-follow-cell-checked{white-space:normal}
+  .token-follow-change{text-align:start}
+  .token-follow{margin-top:32px}
+  /* Two figures share a line here, and a supply of twenty digits is legal: a long figure breaks inside its own
+     cell rather than running over the one beside it. */
+  .token-follow-table .wallets-amount,.token-follow-table .token-follow-change,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
+}
+@media(max-width:380px){
+  #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,
+  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
+  #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:1/-1}
+}
+@media print{.wallet-tokens-pager{display:none}}

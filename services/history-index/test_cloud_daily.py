@@ -9,6 +9,7 @@ from unittest.mock import patch
 import cloud_archive as cloud
 import history_index as history
 import test_cloud_archive_independent as fixtures
+import token_tables
 from wire import b58, decode, encode, merkle, short, work_hash
 
 # 2026-11-24T00:00:00Z. Slots 1-3 fall on 23 November, slots 4-8 on 24 November.
@@ -226,7 +227,8 @@ class DailySummaryTests(unittest.TestCase):
         self.service.fetch_receipt = self.observed
         self.service.refresh()
         days = self.days()
-        # Four outcomes per refresh, newest first: slots 7, 4, 4 and 3.
+        # Four outcomes a refresh in the ordinary rotation, newest first: slots 7, 4, 4 and 3;
+        # the token transfer at slot 3 is also among the first checked, ahead of them.
         second = days['2026-11-24']
         self.assertEqual(second['transactions'], {'total': 3, 'confirmed': 2, 'partial': 0, 'failed': 1, 'unknown': 0})
         self.assertEqual(second['xrs_moved_raw'], str(5 + 2**60))
@@ -290,7 +292,7 @@ class DailySummaryTests(unittest.TestCase):
         db = sqlite3.connect(self.fixture.index_path)
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         db.close()
-        self.assertEqual(names, history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
+        self.assertEqual(names, history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES | history.TOKEN_TABLES | history.SEARCH_TABLES)
 
     def test_the_table_check_still_refuses_anything_else(self):
         for extra in ('CREATE TABLE unrelated(x)', 'DROP TABLE daily_dirty', 'DROP TABLE daily'):
@@ -340,6 +342,24 @@ class DailySummaryTests(unittest.TestCase):
                 self.assertEqual(status, 503)
                 self.assertNotIn('data', body)
         self.assertEqual(self.service.dispatch('/history/daily', 'POST')[0], 405)
+
+    def test_a_day_keeps_its_busiest_thousand_tokens(self):
+        index = history.Index(self.fixture.index_path)
+        try:
+            transfer = lambda token: {'decoded': {'type': 'token_transfer', 'token_id': token}}
+            value = json.loads(index.db.execute('SELECT data FROM transactions WHERE slot=4 LIMIT 1').fetchone()[0])
+            value['instructions'] = [transfer('t%04d' % n) for n in range(1200)] + [transfer('busy')] * 3
+            with history.atomic(index.db):
+                index.db.execute('UPDATE transactions SET data=? WHERE signature=?', (history.canonical(value), value['signature']))
+                figures = cloud.daily_figures(index, '2026-11-24')
+        finally:
+            index.close()
+        kept = figures['token_transfers']
+        self.assertEqual(len(kept), cloud.DAILY_TOKENS)
+        self.assertEqual(kept['busy'], {'total': 3, 'confirmed': 0})
+        self.assertEqual(sorted(kept)[:2], ['busy', 't0000'])
+        self.assertNotIn('t1199', kept)
+        self.assertEqual(figures['kinds']['token_transfer'], 1)
 
     def test_utc_day_never_guesses(self):
         self.assertEqual(cloud.utc_day(MIDNIGHT - 1), '2026-11-23')
@@ -437,6 +457,7 @@ class DailySummaryTests(unittest.TestCase):
         source, target = sqlite3.connect(self.fixture.index_path), sqlite3.connect(backup)
         source.backup(target)
         source.close()
+        target.executescript(token_tables.GOING_BACK)
         target.executescript('DROP TABLE daily;DROP TABLE daily_blocks;DROP TABLE daily_signers;DROP TABLE daily_dirty;'
                              'DROP TABLE account_first;')
         target.close()
@@ -458,7 +479,7 @@ class DailySummaryTests(unittest.TestCase):
         db = sqlite3.connect(backup)
         names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         db.close()
-        self.assertEqual(names, history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES)
+        self.assertEqual(names, history.TABLES | history.DAILY_TABLES | history.ACCOUNT_TABLES | history.TOKEN_TABLES | history.SEARCH_TABLES)
 
 
 if __name__ == '__main__':

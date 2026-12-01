@@ -10,10 +10,14 @@
 // scripts/strings.config.json translates it. Addresses and figures carry translate="no".
 import {createPageKit} from './page-kit.mjs';
 import {fallbackKit} from './experience.mjs';
-import {localCount, localNumber, localText} from './numbers.mjs';
+import {localCount, localNumber, localText, numberLocale} from './numbers.mjs';
 import {shortIdentifier} from './activity.mjs';
-import {formatDateTime, formatUTC, isoTime} from './chain-time.mjs';
-import {createWatchlist, isWalletAddress, WATCH_LIMIT} from './watchlist.mjs';
+import {formatDateTime, formatUTC, isoTime, relativeAge} from './chain-time.mjs';
+import {createWatchlist, createTokenWatchlist, tokenChanges, isWalletAddress, WATCH_LIMIT} from './watchlist.mjs';
+import {planRound, checkRound} from './token-watch-check.mjs';
+import {unitPrice, ratioText, changeText} from './token-value.mjs';
+import {tokenAmount, tokenLabel, wholeTokens, shortTokenId} from './token-amounts.mjs';
+import {entryOf} from './verified-tokens.mjs';
 
 export {isWalletAddress};
 /** Rows on one page of either list, as on Transactions. */
@@ -102,11 +106,79 @@ export const WALLETS_TEXT = Object.freeze([
   'All wallets', 'Watching', 'Wallet lists', 'Wallet', 'First recorded', 'Balance (XRS)', 'Value', 'Stop watching',
   'Wallets, largest balance first', 'Wallets you watch', 'Wallets table', 'Sort wallets', 'Highest balance first', 'Lowest balance first',
   'Oldest recorded first', 'Newest recorded first', 'Newest watched first', 'Loading…', 'Wallets could not be loaded', 'The network could not be reached.',
-  'Try again', 'No wallets yet', 'You are not watching any wallets yet', 'Open a wallet and choose Watch.',
+  'Try again', 'No wallets yet', 'No transactions recorded', 'You are not watching any wallets yet', 'You are not watching any wallets yet.', 'Open a wallet and choose Watch.',
   'This browser is not keeping a watchlist for this site, as happens in some private windows.', 'Not available right now', 'Wallet pages',
   'First', 'Previous', 'Next', 'Last', 'Watch', 'Watch this wallet', 'Your watchlist is full. Stop watching a wallet to add this one.',
   'This browser could not save your watchlist.', 'Copy wallet address', '1 wallet',
 ]);
+
+/**
+ * The fixed English strings of the tokens part of the watchlist and of the Watch button on a
+ * token's page. The lines that say what changed ("Since your last visit: +1,000", "Since you
+ * started watching it: up 24%", "Your last visit: 3 days ago") are each one text a pattern
+ * answers; their figure is written the reader's way before the line is translated.
+ */
+export const TOKEN_WATCH_TEXT = Object.freeze([
+  'Tokens you watch', 'Each time you open this page, a few tokens are checked again, the ones checked longest ago first.',
+  'Tokens you watch, newest first', 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.',
+  'Token', 'Total supply', 'Holders', 'Price in the pool', 'Checked', 'Checking…', 'Could not be read right now', 'Checking tokens…',
+  'The network could not be reached.', 'Check more tokens', 'Try again', 'Name hidden by Xeris', 'Stop watching', 'Watch', 'Watching', 'Watch this token',
+  'Your list of tokens is full. Stop watching a token to add this one.', 'This browser could not save your watchlist.', 'Not available right now',
+]);
+/** The two leads of a change line: since the last visit, or since the token was added after it. */
+export const CHANGE_LEADS = Object.freeze({visit: 'Since your last visit', watching: 'Since you started watching it'});
+const QUOTE_SYMBOLS = Object.freeze({xrs_native: 'wXRS', xeris_usdc: 'xUSDC'});
+
+/**
+ * A change of the total supply ("+1000000000", "-500" raw units, from supplyChange) as whole tokens
+ * with a sign: "+1,000", "−500" (a true minus), rounded down like every amount; null when the
+ * decimals are not known. A change too small for the usual places is written in full
+ * ("−0.0000005"), never as a sign before "<0.0001".
+ */
+export function signedTokens(change, decimals) {
+  if (typeof change !== 'string' || !/^[+-]\d+$/.test(change)) return null;
+  const figure = wholeTokens(change.slice(1), decimals);
+  if (!figure) return null;
+  return (change[0] === '-' ? '−' : '+') + (figure.shown.startsWith('<') ? figure.full : figure.shown);
+}
+
+/**
+ * The Watch / Watching toggle on a token's page. `tools`: {storage, network, now, events, tokens}
+ * (`tokens` replaces the store in tests). The component takes {token}: what the page read
+ * ({token_id, symbol, name, decimals, current_supply, holder_count}). Pressing Watch keeps those
+ * figures; while the page is open, the figures it hands over are kept for a token already
+ * followed, so the watchlist can say how the total supply changed. Draws nothing where the
+ * browser keeps no storage.
+ */
+export function createTokenWatchButton(React, tools = {}) {
+  const h = React.createElement;
+  const store = tools.tokens || createTokenWatchlist({storage: tools.storage ?? null, network: tools.network, now: tools.now, events: tools.events ?? null});
+  const star = h('svg', {className: 'watch-toggle-icon', viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
+    strokeLinejoin: 'round', 'aria-hidden': 'true', focusable: 'false'},
+    h('path', {d: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z'}));
+  return function TokenWatchButton({token}) {
+    const [, seen] = React.useState(0), [note, setNote] = React.useState('');
+    const id = typeof token?.token_id === 'string' ? token.token_id : null;
+    React.useEffect(() => store.subscribe(() => seen(value => value + 1)), []);
+    // What the page read now is what the reader has seen of a token they follow: its figures, whether they are a kept
+    // copy, and the pool that priced it (or that none does), so a price the page reads later is handed over too.
+    const price = token?.price;
+    React.useEffect(() => { if (id) attempt(() => store.seen(token)); }, [id, token?.current_supply ?? token?.supply, token?.holder_count ?? token?.holders, token?.symbol, token?.decimals,
+      token?.stale === true, price?.cleared === true, price?.pool ?? null, price?.rt ?? null, price?.rq ?? null]);
+    if (!id || !attempt(() => store.available(), false)) return null;
+    const watching = attempt(() => store.has(id), false);
+    const toggle = () => {
+      if (watching) { setNote(attempt(() => store.remove(id), false) ? '' : 'This browser could not save your watchlist.'); return; }
+      const result = attempt(() => store.add(token), 'unavailable');
+      setNote(result === 'full' ? 'Your list of tokens is full. Stop watching a token to add this one.' : result === 'unavailable' || result === 'invalid' ? 'This browser could not save your watchlist.' : '');
+      seen(value => value + 1);
+    };
+    return h('span', {className: 'watch-toggle-wrap'},
+      h('button', {type: 'button', className: 'watch-toggle', 'aria-pressed': watching, onClick: toggle, title: watching ? 'Stop watching' : 'Watch this token'},
+        star, h('span', null, watching ? 'Watching' : 'Watch')),
+      h('span', {className: 'watch-toggle-note', role: 'status'}, note));
+  };
+}
 
 /**
  * The Watch / Watching toggle for one wallet's page. `tools`: {storage, network, now, events, watchlist}
@@ -150,22 +222,29 @@ export function createWalletsViews(React, tools = {}) {
   const PK = createPageKit(React, {Link, kit: K, ...(clipboard ? {clipboard} : {})});
   const mainnet = network === 'mainnet';
   const store = tools.watchlist || createWatchlist({storage, network, now, events});
-  const dash = () => h('span', {className: 'wallets-missing'}, h('span', {'aria-hidden': 'true'}, '—'), h('span', {className: 'sr-only'}, 'Not available right now'));
+  const tokenStore = tools.tokens || createTokenWatchlist({storage, network, now, events});
+  // A dash whose hidden words (and title, when one is given) say why there is no figure.
+  const dash = (said = null) => h('span', {className: 'wallets-missing', title: said || undefined}, h('span', {'aria-hidden': 'true'}, '—'),
+    h('span', {className: 'sr-only'}, said || 'Not available right now'));
   const spinner = () => h('span', {className: 'loading-circle', 'aria-hidden': 'true'});
 
   // One read of the balance map, shared by both views; `retry` reads it again.
-  function useBalances() {
+  function useBalances(onSettled = null) {
     const [state, setState] = React.useState({status: 'loading', rows: []}), [retry, setRetry] = React.useState(0);
     React.useEffect(() => {
       let alive = true;
       setState(previous => previous.status === 'ready' ? previous : {status: 'loading', rows: []});
+      // `onSettled` hears when the read is over, whatever its answer: the watchlist's token checks wait for it.
       Promise.resolve().then(() => api.balances()).then(map => { if (alive) setState({status: 'ready', rows: walletRows(map)}); },
-        () => { if (alive) setState(previous => previous.status === 'ready' ? previous : {status: 'error', rows: []}); });
+        () => { if (alive) setState(previous => previous.status === 'ready' ? previous : {status: 'error', rows: []}); })
+        .finally(() => attempt(() => onSettled?.()));
       return () => { alive = false; };
     }, [retry]);
     return [state, () => setRetry(value => value + 1)];
   }
   // When each wallet was first recorded, where the Mainnet archive answers. Without it the column is not drawn.
+  // A list the archive gave whole and current is kept in `wholeAges`: only then does a wallet missing from it have no recorded transaction.
+  const wholeAges = new WeakSet();
   function useAges(wanted) {
     const [ages, setAges] = React.useState(null);
     React.useEffect(() => {
@@ -173,7 +252,10 @@ export function createWalletsViews(React, tools = {}) {
       let alive = true;
       Promise.resolve().then(() => api.accountAges()).then(value => {
         if (!alive || !Array.isArray(value?.data) || !value.data.length) return;
-        setAges(new Map(value.data.map(row => [row.address, row])));
+        const found = new Map(value.data.map(row => [row.address, row]));
+        // A list marked stale is behind the node's list of wallets, so a missing wallet may only be newer than it.
+        if (value.truncated === false && value.stale !== true) wholeAges.add(found);
+        setAges(found);
       }, () => { /* the column stays away */ });
       return () => { alive = false; };
     }, [wanted]);
@@ -197,8 +279,8 @@ export function createWalletsViews(React, tools = {}) {
     return h('span', {className: 'wallets-amount', title: parts.full, translate: 'no'},
       h('span', {className: 'wallets-whole'}, parts.whole), h('span', {className: 'wallets-fraction'}, parts.fraction));
   }
-  function FirstRecorded({row}) {
-    if (!row) return dash();
+  function FirstRecorded({row, whole = false}) {
+    if (!row) return dash(whole ? 'No transactions recorded' : null);
     const at = isoTime(row.first_seen_timestamp_ms);
     if (at) return h('time', {dateTime: at, title: formatUTC(row.first_seen_timestamp_ms)}, formatDateTime(row.first_seen_timestamp_ms));
     return Number.isSafeInteger(row.first_seen_slot) ? h('span', null, `Block ${localCount(row.first_seen_slot)}`) : dash();
@@ -232,7 +314,7 @@ export function createWalletsViews(React, tools = {}) {
           watch ? h('th', {scope: 'col', className: 'wallets-action-heading'}, h('span', {className: 'sr-only'}, 'Stop watching')) : null)),
         h('tbody', null, ...rows.map(row => h('tr', {key: row.address},
           h('td', {'data-label': 'Wallet', className: 'wallets-cell-wallet'}, h(WalletCell, {address: row.address})),
-          showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address)})) : null,
+          showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address), whole: wholeAges.has(ages)})) : null,
           h('td', {'data-label': 'Balance (XRS)', className: 'history-number wallets-cell-balance'}, h(Balance, {raw: row.raw})),
           mainnet ? h('td', {'data-label': 'Value', className: 'history-number wallets-cell-value'}, h(ValueCell, {raw: row.raw})) : null,
           watch ? h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', onClick: () => onStop(row.address), ref: stopRef(row.address),
@@ -267,9 +349,10 @@ export function createWalletsViews(React, tools = {}) {
       ...SWITCH.map(([name, to, label]) => h(Link, {key: name, to, className: 'wallets-switch-choice', ...(view === name ? {'aria-current': 'page'} : {})}, label)));
   }
 
-  function Body({view}) {
+  // `following`: the reader follows tokens, so the watchlist goes on below; an empty list of wallets is then one quiet line.
+  function Body({view, following = false, onSettled = null}) {
     const watch = view === 'watchlist';
-    const [balances, retry] = useBalances(), watched = useWatched(), ages = useAges(!watch);
+    const [balances, retry] = useBalances(onSettled), watched = useWatched(), ages = useAges(!watch);
     const [sort, setSortState] = React.useState(() => watch ? {key: 'added', direction: 'desc'} : {key: 'balance', direction: 'desc'});
     const [index, setIndex] = React.useState(0);
     // Where focus goes after Stop watching: the Stop watching button of a row still listed, kept by
@@ -289,6 +372,8 @@ export function createWalletsViews(React, tools = {}) {
       : watch && key === 'balance' && sort.direction === 'asc' ? {key: 'added', direction: 'desc'} : {key, direction: sort.direction === 'asc' ? 'desc' : 'asc'});
     if (watch && !watched.available) return h('section', {className: 'history-state wallets-state', role: 'status'},
       h('p', null, 'This browser is not keeping a watchlist for this site, as happens in some private windows.'));
+    if (watch && !watched.items.length && following) return h('p', {className: 'wallets-section-lede wallets-none', tabIndex: -1, ref: emptyRef},
+      h('span', null, 'You are not watching any wallets yet.'), ' ', h('span', null, 'Open a wallet and choose Watch.'));
     if (watch && !watched.items.length) return h('section', {className: 'history-state wallets-state'},
       h('h2', {tabIndex: -1, ref: emptyRef}, 'You are not watching any wallets yet'), h('p', null, 'Open a wallet and choose Watch.'));
     if (balances.status === 'loading') return h('div', {className: 'view-loading', role: 'status', 'aria-live': 'polite'}, spinner(), h('span', null, 'Loading…'));
@@ -322,15 +407,213 @@ export function createWalletsViews(React, tools = {}) {
       pager);
   }
 
+  /* ---- Tokens you watch ---------------------------------------------------------- */
+
+  const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
+  // Chain text: its own element, never translated, isolated so its direction cannot move its neighbours.
+  const chain = text => h('bdi', {translate: 'no'}, text);
+  // This browser's record is never trusted for a token on the Xeris list: the list's own symbol, name and
+  // decimals name it and scale its figures, so an edited record cannot dress it up or move its decimal point.
+  const listedAs = item => {
+    const entry = attempt(() => entryOf(network, item.token_id));
+    return entry ? {...item, symbol: entry.symbol, name: entry.name, decimals: entry.decimals} : item;
+  };
+  function TokenCell({item: kept, labelId}) {
+    const item = listedAs(kept);
+    const meta = {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals ?? 0};
+    const label = attempt(() => tokenLabel(meta, network), {symbol: null, showId: true, hidden: false});
+    const idText = shortTokenId(item.token_id);
+    return h('span', {className: 'token-follow-name'},
+      h(Link, {to: '/token/' + encodeURIComponent(item.token_id), title: item.token_id, id: labelId, className: 'token-follow-link'},
+        label.symbol !== null ? chain(label.symbol) : h('code', {translate: 'no'}, idText)),
+      label.symbol !== null && label.showId ? h('code', {className: 'token-follow-id', translate: 'no', title: item.token_id}, idText) : null,
+      label.hidden ? h('span', {className: 'token-follow-quiet'}, 'Name hidden by Xeris') : null);
+  }
+  // A figure of a watched token, with the lines under it that say how it changed (each one whole text).
+  const changeLines = lines => lines.filter(Boolean).map((line, index) => h('span', {key: 'c' + index, className: 'token-follow-change'}, say(line)));
+  const signedCount = value => (value > 0 ? '+' : '−') + localCount(Math.abs(value));
+  function SupplyCell({item, lines}) {
+    const amount = item.supply === null ? null : attempt(() => tokenAmount(item.supply, item.token_id, item.decimals === null ? null : {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals}, {network}));
+    if (!amount) return dash();
+    return h('span', {className: 'token-follow-figure'},
+      h('span', {className: 'wallets-amount', translate: 'no', title: amount.kind === 'tokens' && amount.cut ? localText(amount.full) : undefined},
+        amount.kind === 'tokens' ? localText(amount.number) : localText(amount.text)),
+      ...changeLines(lines));
+  }
+  function HoldersCell({item, lines}) {
+    if (!Number.isSafeInteger(item.holders)) return dash();
+    return h('span', {className: 'token-follow-figure'}, h('span', {className: 'wallets-amount', translate: 'no'}, localCount(item.holders)), ...changeLines(lines));
+  }
+  // The price in the pool the token's own page last priced it in, in that pool's terms ("0.000321 wXRS"), never money.
+  function PriceCell({item, lines}) {
+    const now = item.now, unit = QUOTE_SYMBOLS[item.quote];
+    const price = item.pool && unit && now?.rt && now?.rq && item.decimals !== null
+      ? attempt(() => unitPrice({token_a: item.token_id, token_b: item.quote, reserve_a: now.rt, reserve_b: now.rq, fee_bps: 0, is_active: true}, item.token_id, item.decimals)) : null;
+    const figure = price ? attempt(() => ratioText(price.n, price.d)) : null;
+    if (!figure) return dash();
+    return h('span', {className: 'token-follow-figure token-follow-price'},
+      h('span', {className: 'wallets-amount', translate: 'no'}, localText(figure) + ' ' + unit),
+      h(Link, {to: '/contract/' + encodeURIComponent(item.pool), title: item.pool, className: 'token-follow-pool'}, h('code', {translate: 'no'}, shortTokenId(item.pool))),
+      ...changeLines(lines));
+  }
+  // When the figures were read: an age, the full date in its title; "Checking…" while a check runs, and a quiet
+  // note under the age after a check that failed.
+  function CheckedCell({item, state, clock}) {
+    if (state === 'checking') return h('span', {className: 'token-follow-checking'}, spinner(), h('span', null, 'Checking…'));
+    const at = item.now?.at;
+    return h('span', {className: 'token-follow-figure token-follow-checked'},
+      Number.isSafeInteger(at) ? h('time', {dateTime: isoTime(at) || undefined, title: formatDateTime(at)}, relativeAge(at, clock)) : dash(),
+      state === 'failed' ? h('span', {className: 'token-follow-note'}, 'Could not be read right now') : null);
+  }
+  /**
+   * What changed for one watched token since the visit's base, as the lines each column shows under its figure:
+   * {supply, holders, price}, each an array of whole texts ("Since your last visit: +1,000", "Since you started
+   * watching it: down 4%"). No line where nothing changed or nothing can be said.
+   */
+  function linesOf(item, visit) {
+    const change = attempt(() => tokenChanges(item, visit));
+    if (!change) return {supply: [], holders: [], price: []};
+    const lead = CHANGE_LEADS[change.lead] ?? CHANGE_LEADS.visit;
+    const supply = change.supply ? signedTokens(change.supply, item.decimals) : null;
+    return {supply: supply ? [`${lead}: ${localText(supply)}`] : [],
+      holders: Number.isSafeInteger(change.holders) && change.holders !== 0 ? [`${lead}: ${signedCount(change.holders)}`] : [],
+      price: change.price ? [attempt(() => changeText(change.price, {lead, locale: numberLocale()}))] : []};
+  }
+  // The checks can run only with a node client that reads a token's figures: Mainnet's exact read, Testnet's rows read.
+  const canCheck = typeof api?.[mainnet ? 'token' : 'tokenRows'] === 'function' && typeof api?.poolState === 'function' &&
+    (!mainnet || typeof api?.holdersPage === 'function');
+  const clockNow = () => { try { const value = now(); return Number.isSafeInteger(value) ? value : Date.now(); } catch { return Date.now(); } };
+  // Before the page is painted where the platform allows it, so the lines of the new visit are the first ones drawn.
+  const useEarlyEffect = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect;
+
+  function TokensFollowed({onEmpty, after = null}) {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => tokenStore.subscribe(() => seen(value => value + 1)), []);
+    // The visit opens once, when the list is first drawn: a new one moves each token's base to what was shown
+    // last time; a reload within the same visit keeps every line.
+    const [visit, setVisit] = React.useState(undefined);
+    useEarlyEffect(() => { setVisit(attempt(() => tokenStore.openVisit(clockNow()))); }, []);
+    // The checks of this page view: each token's state ('checking' | 'failed' | 'checked'), the tokens tried so far,
+    // and the round's state ('idle' | 'running' | 'done' | 'failed', with the entries that failed).
+    const [states, setStates] = React.useState(() => new Map());
+    const [round, setRound] = React.useState({status: 'idle', failed: [], pressed: null});
+    const tried = React.useRef(new Set()), button = React.useRef(null), status = React.useRef(null), started = React.useRef(false);
+    const items = attempt(() => tokenStore.list(), []);
+    const run = (entries, pressed = null) => {
+      if (!entries.length) return;
+      for (const item of entries) tried.current.add(item.token_id);
+      setRound({status: 'running', failed: [], pressed});
+      const mark = (id, value) => setStates(previous => new Map(previous).set(id, value));
+      // The XRS price is read once the wallets' balance read has settled, not when the round is planned: on a cold
+      // load the money layer may not have it yet, and without it an xUSDC pool's price cannot be measured.
+      Promise.resolve(after).catch(() => {}).then(() => checkRound(api, entries, {network, xrsQuote: attempt(() => K.money?.xrsQuote?.()), now: clockNow, store: tokenStore,
+        onToken: (id, state) => mark(id, state === 'checking' ? 'checking' : state?.failed ? 'failed' : 'checked')}))
+        .then(result => setRound({status: result.allFailed ? 'failed' : 'done', failed: entries.filter(item => result.failed.includes(item.token_id)), pressed}),
+          () => setRound({status: 'failed', failed: entries, pressed}));
+    };
+    // One round by itself per page view, once the visit is open; it waits for the wallets' balance read (`after`).
+    React.useEffect(() => {
+      if (visit === undefined || started.current || !canCheck) return;
+      started.current = true;
+      run(planRound(attempt(() => tokenStore.list(), []), {now: clockNow(), done: tried.current}));
+    }, [visit]);
+    // After a round started by a button: focus stays on the button, or goes to the status line once there is no button.
+    React.useEffect(() => {
+      if (round.status === 'running' || !round.pressed) return;
+      attempt(() => (button.current || status.current)?.focus?.());
+    }, [round.status]);
+    // After Stop watching, focus goes to the Stop watching button of a token still listed (kept by ID until it is drawn).
+    const stops = React.useRef(new Map()), pending = React.useRef(null);
+    const stopRef = id => node => {
+      if (!node) { stops.current.delete(id); return; }
+      stops.current.set(id, node);
+      if (pending.current === id) { pending.current = null; attempt(() => node.focus()); }
+    };
+    const stop = id => {
+      const at = items.findIndex(item => item.token_id === id), target = items[at + 1]?.token_id ?? items[at - 1]?.token_id ?? null;
+      if (!attempt(() => tokenStore.remove(id), false)) return;
+      const node = target === null ? null : stops.current.get(target);
+      if (node) attempt(() => node.focus()); else if (target !== null) pending.current = target; else attempt(() => onEmpty?.());
+    };
+    if (!items.length) return null;
+    const opened = visit ?? null, clock = clockNow();
+    const running = round.status === 'running';
+    // "Try again" when every check of the last round failed; "Check more tokens" while a token is left that this page view has not tried.
+    const next = round.status === 'failed' ? 'retry' : round.status === 'done' && planRound(items, {now: clock, done: tried.current}).length ? 'more' : null;
+    const shownButton = running && round.pressed ? round.pressed : next;
+    const press = () => {
+      if (running) return;
+      if (next === 'retry') run(round.failed.map(entry => items.find(item => item.token_id === entry.token_id)).filter(Boolean), 'retry');
+      else run(planRound(items, {now: clockNow(), done: tried.current}), 'more');
+    };
+    const statusText = running ? 'Checking tokens…' : round.status === 'failed' ? 'The network could not be reached.' : '';
+    const previous = opened?.previous ?? null;
+    return h('section', {className: 'token-follow', 'aria-labelledby': 'token-follow-title'},
+      h('h2', {className: 'wallets-section-title', id: 'token-follow-title'}, 'Tokens you watch'),
+      h('p', {className: 'wallets-section-lede'}, 'Each time you open this page, a few tokens are checked again, the ones checked longest ago first.'),
+      Number.isSafeInteger(previous) ? h('p', {className: 'token-follow-visit'},
+        h('span', {title: formatDateTime(previous)}, say(`Your last visit: ${relativeAge(previous, clock)}`)), h(K.Hint, {id: 'last-visit'})) : null,
+      h('div', {className: 'history-table-wrap history-list-wrap wallets-table-wrap', tabIndex: 0, role: 'region', 'aria-labelledby': 'token-follow-title'},
+        h('table', {className: 'history-table wallets-table token-follow-table' + (mainnet ? '' : ' is-testnet')},
+          h('caption', {className: 'sr-only'}, 'Tokens you watch, newest first'),
+          h('thead', null, h('tr', null,
+            h('th', {scope: 'col'}, 'Token'),
+            h('th', {scope: 'col', className: 'history-number'}, h(K.Term, {id: 'total-supply'}, 'Total supply')),
+            mainnet ? h('th', {scope: 'col', className: 'history-number'}, h(K.Term, {id: 'holders-count'}, 'Holders')) : null,
+            h('th', {scope: 'col', className: 'history-number'}, h(K.Term, {id: 'pool-price'}, 'Price in the pool')),
+            h('th', {scope: 'col'}, 'Checked'),
+            h('th', {scope: 'col', className: 'wallets-action-heading'}, h('span', {className: 'sr-only'}, 'Stop watching')))),
+          h('tbody', null, ...items.map((kept, index) => {
+            const item = listedAs(kept), labelId = 'token-follow-' + index, lines = linesOf(item, opened), state = states.get(item.token_id) ?? null;
+            return h('tr', {key: item.token_id},
+              h('td', {'data-label': 'Token', className: 'token-follow-cell-token'}, h(TokenCell, {item: kept, labelId})),
+              h('td', {'data-label': 'Total supply', className: 'history-number token-follow-cell-supply'}, h(SupplyCell, {item, lines: lines.supply})),
+              mainnet ? h('td', {'data-label': 'Holders', className: 'history-number token-follow-cell-holders'}, h(HoldersCell, {item, lines: lines.holders})) : null,
+              h('td', {'data-label': 'Price in the pool', className: 'history-number token-follow-cell-price'}, h(PriceCell, {item, lines: lines.price})),
+              h('td', {'data-label': 'Checked', className: 'token-follow-cell-checked', 'aria-busy': state === 'checking' ? 'true' : undefined},
+                h(CheckedCell, {item, state, clock})),
+              h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', 'aria-describedby': labelId,
+                ref: stopRef(item.token_id), onClick: () => stop(item.token_id)}, 'Stop watching')));
+          })))),
+      // The button first, so it keeps its place at the start of the line whatever the status line says.
+      h('div', {className: 'token-follow-round'},
+        shownButton ? h('button', {type: 'button', className: 'wallets-stop token-follow-more', ref: button, onClick: press, 'aria-disabled': running ? 'true' : undefined},
+          shownButton === 'retry' ? 'Try again' : 'Check more tokens') : null,
+        h('p', {className: 'token-follow-status', role: 'status', 'aria-live': 'polite', tabIndex: -1, ref: status}, statusText)));
+  }
+  // The watchlist: the wallets, and under them the tokens, once the reader follows any. The tokens' checks wait for
+  // the wallets' one balance read, so the page never has more node reads in flight than the checks' own three.
+  function Watchlist() {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => tokenStore.subscribe(() => seen(value => value + 1)), []);
+    const balancesRead = React.useRef(null);
+    if (!balancesRead.current) { let settle; const promise = new Promise(resolve => { settle = resolve; }); balancesRead.current = {promise, settle}; }
+    const following = attempt(() => tokenStore.list().length > 0, false), holder = React.useRef(null);
+    return h('div', {className: 'wallets-watchlist', tabIndex: -1, ref: holder},
+      following ? h('h2', {className: 'wallets-section-title'}, 'Wallets you watch') : null,
+      h(Body, {key: 'watchlist', view: 'watchlist', following, onSettled: balancesRead.current.settle}),
+      h(TokensFollowed, {onEmpty: () => holder.current?.focus?.(), after: balancesRead.current.promise}));
+  }
+
+  // The page header. On the watchlist it names the tokens too, once the reader follows any.
+  function Header({watch}) {
+    const [, seen] = React.useState(0);
+    React.useEffect(() => watch ? attempt(() => tokenStore.subscribe(() => seen(value => value + 1))) : undefined, [watch]);
+    const following = watch && attempt(() => tokenStore.list().length > 0, false);
+    return h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
+      lede: !watch ? 'Every wallet on Xeris and the XRS it holds, largest first.'
+        : following ? 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.'
+          : 'The wallets you watch, kept in this browser only and never sent anywhere.'});
+  }
+
   return function WalletsRoute({view = 'wallets', Fallback = null} = {}) {
     if (view !== 'wallets' && view !== 'watchlist') return Fallback ? h(Fallback) : null;
     if (!api || typeof api.balances !== 'function') return Fallback ? h(Fallback) : null;
     const watch = view === 'watchlist';
     return h('main', {className: 'history-view wallets-view'},
-      h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
-        lede: watch ? 'The wallets you watch, kept in this browser only and never sent anywhere.' : 'Every wallet on Xeris and the XRS it holds, largest first.'}),
+      h(Header, {watch}),
       h(Switch, {view}),
-      h(Body, {key: view, view}));
+      watch ? h(Watchlist, null) : h(Body, {key: view, view}));
   };
 }
 

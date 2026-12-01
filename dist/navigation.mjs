@@ -1,9 +1,12 @@
 // The explorer header: wordmark, exact-identifier search with live guidance, and the
 // section links. Search never asks the network anything: it only recognises the shape
-// of what was typed and routes to that page of this explorer.
+// of what was typed and routes to that page of this explorer. Text that is no identifier
+// but could be a token's name goes to the Tokens page's name search (/tokens?q=), which
+// is where any reading happens, and only once Enter is pressed.
 import {NETWORKS} from './network.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {localCount} from './numbers.mjs';
+import {searchText} from './token-ids.mjs';
 
 const PUBLIC_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
@@ -74,6 +77,43 @@ function inspect(value, scope = 'auto', {history = false, origin} = {}) {
   return {ok: true, kind: scope === 'block' && hash ? 'hash' : scope, scope, detected, linked: Boolean(link), id: text, path};
 }
 
+// Text that is not an identifier and could be a token's name: letters of any script, spaces and a
+// leading "$" ("Wrapped XRS", "$PEPE", "ペペ"), plain words that are not base58 ("MVMNT0"), and short
+// base58 words ("PEPE"), which are far too short to be the start of a wallet address someone is typing.
+// Address typos keep their errors: a base58-length text with 0, O, I or l ('lookalike'), lengths
+// between an address and a signature, over-long signatures, and partial text of 20 characters or more.
+const NAME_CODES = Object.freeze(['characters', 'unclear', 'id-characters']);
+const NAME_PARTIAL = 20;
+// Only where the type menu is left on "Any type" or set to "Token": text typed as a contract or pool
+// is never sent to the token search.
+const NAME_SCOPES = Object.freeze(['auto', 'token']);
+
+/**
+ * inspect(), plus the name search: text it cannot open as an identifier but that passes the name-search
+ * rule (src/token-ids.mjs searchText) opens /tokens?q=<text>. Returns inspect()'s shape; a name search
+ * is {ok: true, kind: 'name', path, q} and, for short partial text, also keeps the partial code.
+ */
+function route(value, scope = 'auto', options = {}) {
+  let result = inspect(value, scope, options);
+  if (result.ok || !NAME_SCOPES.includes(scope)) return result;
+  // Full-width text, as a Japanese, Chinese or Korean keyboard types it, is read the way the name search
+  // reads it (NFKC): "２７２０１" opens block 27201 and a full-width address its wallet, and a full-width
+  // address with a typo keeps that typo's error instead of being offered as a name.
+  const text = typeof value === 'string' ? value.trim() : '', plain = text.normalize('NFKC');
+  if (plain !== text) {
+    result = inspect(plain, scope, options);
+    if (result.ok) return result;
+  }
+  const partial = result.code === 'partial' && result.length < NAME_PARTIAL;
+  if (!partial && !NAME_CODES.includes(result.code)) return result;
+  // The rule refuses ":" and "/", so a pasted link is never searched as a name.
+  const q = searchText(typeof value === 'string' ? value : '');
+  // At least one letter or digit, as the rule's step 5 says: "_", "-" and spaces alone ("$_", "_ _") are no name.
+  if (q === null || !/[\p{L}\p{N}]/u.test(q)) return result;
+  return {ok: true, kind: 'name', scope, detected: scope === 'auto', linked: false, q, path: `/tokens?q=${encodeURIComponent(q)}`,
+    ...(partial ? {partial: true, length: result.length} : {})};
+}
+
 // Every sentence the search box can say. Each is one complete phrase so it can be translated whole.
 const READY = Object.freeze({
   detected: Object.freeze({account: 'Looks like a wallet address — press Enter', tx: 'Looks like a transaction signature — press Enter',
@@ -83,6 +123,7 @@ const READY = Object.freeze({
     hash: 'Block hash — press Enter', token: 'Token ID — press Enter', contract: 'Contract ID — press Enter', pool: 'Pool ID — press Enter'}),
 });
 const TYPE_TIP = 'Looking for a token, contract or pool? Choose its type first.';
+const NAME_READY = 'Press Enter to look for tokens with this name.';
 const PROBLEMS = Object.freeze({
   empty: ['Enter a wallet address, transaction signature or block number.'],
   'too-long': ['That is too long to be a wallet address, transaction signature or block number.'],
@@ -115,7 +156,7 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
-  field: 'Search by wallet address, transaction or block number', fieldShort: 'Search the network',
+  field: 'Search by address, transaction, block number or token name', fieldShort: 'Address or token name',
   // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
   typeShort: 'Type',
   // Said in the help under the field while it is empty, on a device with a keyboard.
@@ -132,7 +173,7 @@ export function fittingHint(widths, room) {
 }
 /** Every English phrase the header can show or speak, for language catalogs to cover. */
 export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), ...SECTIONS.map(([, label]) => label), ...TYPES.map(([, label]) => label),
-  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), SEARCH_FAILED])]);
+  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), NAME_READY, SEARCH_FAILED])]);
 
 /**
  * The explorer page for an exact identifier, or a thrown Error whose message is a
@@ -141,7 +182,7 @@ export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), 
  * reduced to the identifier it names and then checked like typed text.
  */
 export function searchDestination(value, scope = 'auto', options = {}) {
-  const result = inspect(value, scope, options || {});
+  const result = route(value, scope, options || {});
   if (result.ok) return result.path;
   const [message, tip = null] = PROBLEMS[result.code];
   throw Object.assign(new Error(message), {code: result.code, tip});
@@ -153,7 +194,13 @@ export function searchDestination(value, scope = 'auto', options = {}) {
  * searchDestination would return a page.
  */
 export function searchHint(value, scope = 'auto', options = {}) {
-  const result = inspect(value, scope, options || {});
+  const result = route(value, scope, options || {});
+  // Short partial text ("PEPE") is most likely a name: the hint first says what Enter does now. It may still be
+  // an address being typed, so the address length follows on a quieter line, with the count beside it.
+  if (result.kind === 'name' && result.partial) {
+    return Object.freeze({ready: true, kind: 'partial', message: NAME_READY, tip: PROBLEMS.partial[0], progress: Object.freeze({length: result.length, needed: NEEDED.partial})});
+  }
+  if (result.kind === 'name') return Object.freeze({ready: true, kind: 'name', message: NAME_READY, tip: null, progress: null});
   if (result.ok) return Object.freeze({ready: true, kind: result.kind, message: (result.detected ? READY.detected : READY.chosen)[result.kind], tip: null, progress: null});
   if (result.code === 'empty') return null;
   const [message, tip = null] = PROBLEMS[result.code], needed = NEEDED[result.code];
@@ -352,7 +399,13 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     // Guidance is optional: if it cannot be worked out the field still searches.
     let hint = null;
     try { hint = error ? null : searchHint(query, scope, searchOptions()); } catch { hint = null; }
+    // Whatever Enter would open reads as ready, short partial text that Enter looks up as a name included; its
+    // count still shows what an address needs.
     const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
+    // The count measures an address. When the first line is the name search ("PEPE"), the address length is the
+    // quieter second line, so the count ends that line; elsewhere it stands beside the whole hint.
+    const count = hint?.progress ? h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`) : null;
+    const countOnTip = Boolean(count && hint.ready && hint.tip);
     // With nothing typed yet, the help says how to come back to the field from anywhere. Touch screens hide it.
     const tip = state === 'idle' && !query.trim();
     return h('header', {className:'explorer-header',onKeyDown:closeMenu},
@@ -382,10 +435,10 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
             h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
-              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip)),
+              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip,countOnTip&&' ',countOnTip&&count)),
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
-            hint?.progress&&h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`),
+            !countOnTip&&count,
             hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
             tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},

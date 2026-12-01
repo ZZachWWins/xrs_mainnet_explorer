@@ -15,6 +15,7 @@ import sqlite3
 from contextlib import contextmanager
 from wire import decode, encode, merkle, work_hash, octets, b58, json_safe, require
 from receipt_effects import validate_effects
+import token_tables
 
 CHAIN='xeris-mainnet-v4'
 CHECKPOINT_SLOT=27201
@@ -29,7 +30,61 @@ DAILY_TABLES={'daily','daily_blocks','daily_signers','daily_dirty'}
 # Each address's first recorded slot, kept by cloud_archive.py for /history/accounts.
 # It arrived after the daily summary, so an index with only the summary still opens.
 ACCOUNT_TABLES={'account_first'}
-KNOWN_TABLES=(TABLES,TABLES|DAILY_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES)
+# The token tables kept by token_tables.py, and the name search table beside them. The
+# search table exists only where SQLite has FTS5 with the trigram tokenizer; SQLite keeps
+# five tables of its own for it, and removes them with it.
+TOKEN_TABLES=set(token_tables.TOKEN_TABLES)
+# The token tables of the release before launch pools were proven: such an archive opens and gains the rest.
+EARLIER_TOKEN_TABLES=set(token_tables.EARLIER_TOKEN_TABLES)
+SEARCH_TABLES={'token_search','token_search_config','token_search_content','token_search_data','token_search_docsize','token_search_idx'}
+KNOWN_TABLES=(TABLES,TABLES|DAILY_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES,
+    TABLES|DAILY_TABLES|ACCOUNT_TABLES|EARLIER_TOKEN_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES|EARLIER_TOKEN_TABLES|SEARCH_TABLES,
+    TABLES|DAILY_TABLES|ACCOUNT_TABLES|TOKEN_TABLES,TABLES|DAILY_TABLES|ACCOUNT_TABLES|TOKEN_TABLES|SEARCH_TABLES)
+# Running counts kept by SQLite itself, so coverage and the kept tables' checks never count
+# the whole history again. Each trigger changes only metadata rows named 'running:...'.
+# Every writer fires them, the earlier code and the offline tools included, so the counts
+# stay true for as long as all of them exist; without them the counts are not used.
+RUNNING_TRIGGERS={
+    'running_blocks_insert':"AFTER INSERT ON blocks BEGIN UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='running:blocks'; END",
+    'running_blocks_delete':"AFTER DELETE ON blocks BEGIN UPDATE metadata SET value=CAST(value AS INTEGER)-1 WHERE key='running:blocks'; END",
+    'running_transactions_insert':"AFTER INSERT ON transactions BEGIN UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='running:transactions';"
+        " INSERT INTO metadata(key,value) VALUES('running:status:'||coalesce(json_extract(NEW.data,'$.status'),'null'),'1')"
+        " ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1; END",
+    'running_transactions_delete':"AFTER DELETE ON transactions BEGIN UPDATE metadata SET value=CAST(value AS INTEGER)-1 WHERE key='running:transactions';"
+        " UPDATE metadata SET value=CAST(value AS INTEGER)-1 WHERE key='running:status:'||coalesce(json_extract(OLD.data,'$.status'),'null'); END",
+    'running_transactions_status':"AFTER UPDATE OF data ON transactions WHEN coalesce(json_extract(OLD.data,'$.status'),'null')"
+        " IS NOT coalesce(json_extract(NEW.data,'$.status'),'null') BEGIN"
+        " UPDATE metadata SET value=CAST(value AS INTEGER)-1 WHERE key='running:status:'||coalesce(json_extract(OLD.data,'$.status'),'null');"
+        " INSERT INTO metadata(key,value) VALUES('running:status:'||coalesce(json_extract(NEW.data,'$.status'),'null'),'1')"
+        " ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1; END",
+    'running_addresses_insert':"AFTER INSERT ON addresses BEGIN UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='running:addresses'; END",
+    'running_addresses_delete':"AFTER DELETE ON addresses BEGIN UPDATE metadata SET value=CAST(value AS INTEGER)-1 WHERE key='running:addresses'; END",
+}
+
+def running_counts(db):
+    """{'blocks','transactions','addresses','status':{...}} from the triggers' counts, or None without them."""
+    names={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'running%'")}
+    if not set(RUNNING_TRIGGERS)<=names:return None
+    values={r[0]:r[1] for r in db.execute("SELECT key,value FROM metadata WHERE key LIKE 'running:%'")}
+    try:
+        result={k:int(values['running:'+k]) for k in ('blocks','transactions','addresses')}
+        result['status']={k[len('running:status:'):]:int(v) for k,v in values.items() if k.startswith('running:status:')}
+    except (KeyError,ValueError):return None
+    return result
+
+def keep_running_counts(db):
+    """Create the counting triggers and count once from the stored rows, all in one transaction."""
+    names={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'running%'")}
+    if set(RUNNING_TRIGGERS)<=names and running_counts(db) is not None:return
+    with atomic(db):
+        for name,body in RUNNING_TRIGGERS.items():
+            db.execute('DROP TRIGGER IF EXISTS '+name);db.execute(f'CREATE TRIGGER {name} {body}')
+        db.execute("DELETE FROM metadata WHERE key LIKE 'running:%'")
+        rows=[('running:blocks',db.execute('SELECT count(*) FROM blocks').fetchone()[0]),
+              ('running:transactions',db.execute('SELECT count(*) FROM transactions').fetchone()[0]),
+              ('running:addresses',db.execute('SELECT count(*) FROM addresses').fetchone()[0])]
+        rows+=[('running:status:'+('null' if s is None else str(s)),n) for s,n in db.execute("SELECT json_extract(data,'$.status'),count(*) FROM transactions GROUP BY 1")]
+        db.executemany('INSERT INTO metadata VALUES(?,?)',[(k,str(v)) for k,v in rows])
 
 def canonical(value):return json.dumps(json_safe(value),sort_keys=True,separators=(',',':'),allow_nan=False)
 def readonly(path):
@@ -127,7 +182,8 @@ class Index:
         # daily_dirty lists slots whose stored outcome or time changed after ingest.
         # account_first lists each address once with its first recorded slot; the index on
         # addresses(signature) lets it be built, and a reorganisation's cascade run, by lookup.
-        if daily and not DAILY_TABLES|ACCOUNT_TABLES<=names:self.db.executescript('''BEGIN;
+        # The token tables (token_tables.SCHEMA) are created in the same transaction.
+        if daily and not DAILY_TABLES|ACCOUNT_TABLES|TOKEN_TABLES<=names:self.db.executescript('''BEGIN;
         CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS daily_blocks(slot INTEGER PRIMARY KEY,day TEXT);
         CREATE INDEX IF NOT EXISTS daily_blocks_day ON daily_blocks(day,slot);
@@ -138,7 +194,15 @@ class Index:
         CREATE TABLE IF NOT EXISTS account_first(address TEXT PRIMARY KEY,slot INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS account_first_order ON account_first(slot,address);
         CREATE INDEX IF NOT EXISTS addresses_signature ON addresses(signature);
+        '''+token_tables.SCHEMA+'''
         COMMIT;''')
+        # Outcomes that change later are marked for the token tables, where they are kept.
+        self.keeps_tokens=daily or 'tokens_dirty' in names
+        if daily:
+            # Outside the block above: a host whose SQLite lacks FTS5 or its trigram
+            # tokenizer still opens, and its name search answers whole and starting words.
+            token_tables.create_search(self.db)
+            keep_running_counts(self.db)
         self.db.execute('INSERT OR IGNORE INTO metadata VALUES(?,?)',('chain_id',CHAIN))
         require(self.meta('chain_id')==CHAIN,'wrong chain index');self.db.commit()
     def meta(self,key):
@@ -193,6 +257,7 @@ class Index:
         tx.update(status=status,receipt={'source':source,'evidence':json_safe(value)})
         self.db.execute('UPDATE transactions SET data=? WHERE signature=?',(canonical(tx),signature))
         if self.keeps_daily:self.db.execute('INSERT OR IGNORE INTO daily_dirty VALUES(?)',(tx['slot'],))
+        if self.keeps_tokens:self.db.execute('INSERT OR IGNORE INTO tokens_dirty VALUES(?)',(tx['slot'],))
         for field in ('from','to'):
             address=value.get('transaction',{}).get(field)
             if type(address) is str and re.fullmatch(r'[1-9A-HJ-NP-Za-km-z]{32,44}',address):self.db.execute('INSERT OR IGNORE INTO addresses VALUES(?,?)',(address,signature))
@@ -218,15 +283,26 @@ class Index:
                 self.db.execute('DELETE FROM metadata WHERE key=?',(key,))
     def coverage(self):
         with snapshot(self.db):return self._coverage()
-    def _coverage(self):
-        rows=self.db.execute('SELECT slot,hash,parent FROM blocks ORDER BY slot').fetchall();gaps=[]
+    def _gaps(self):
+        rows=self.db.execute('SELECT slot FROM blocks ORDER BY slot').fetchall();gaps=[]
         for a,b in zip(rows,rows[1:]):
             if b['slot']!=a['slot']+1:gaps.append({'from':a['slot']+1,'to':b['slot']-1,'reason':'slots absent from supplied linked canonical records; no independent gap-certificate validation'})
-        counts={'blocks':len(rows),'transactions':self.db.execute('SELECT count(*) FROM transactions').fetchone()[0]}
-        outcomes={r[0]:r[1] for r in self.db.execute("SELECT json_extract(data,'$.status'),count(*) FROM transactions GROUP BY json_extract(data,'$.status')")}
+        return gaps
+    def _coverage(self):
+        running=running_counts(self.db)
+        first,last=self.db.execute('SELECT min(slot),max(slot) FROM blocks').fetchone()
+        tip=self.db.execute('SELECT slot,hash FROM blocks WHERE slot=?',(last,)).fetchone() if last is not None else None
+        if running is None:
+            counts={'blocks':self.db.execute('SELECT count(*) FROM blocks').fetchone()[0],'transactions':self.db.execute('SELECT count(*) FROM transactions').fetchone()[0]}
+            outcomes={r[0]:r[1] for r in self.db.execute("SELECT json_extract(data,'$.status'),count(*) FROM transactions GROUP BY json_extract(data,'$.status')")}
+        else:
+            counts={'blocks':running['blocks'],'transactions':running['transactions']}
+            outcomes={(None if k=='null' else k):v for k,v in running['status'].items() if v}
+        # Without a missing slot the stored blocks fill first..last exactly: no walk needed.
+        gaps=self._gaps() if last is not None and counts['blocks']!=last-first+1 else []
         observer=self.meta('observer_bounds')
-        return {'chain_id':CHAIN,'indexed_from':rows[0]['slot'] if rows else None,'tip':{'slot':rows[-1]['slot'],'hash':rows[-1]['hash']} if rows else None,
-            'counts':counts,'gaps':gaps,'genesis_block_present':bool(rows and rows[0]['slot']==1),'execution_outcomes':outcomes,
+        return {'chain_id':CHAIN,'indexed_from':first,'tip':{'slot':tip['slot'],'hash':tip['hash']} if tip else None,
+            'counts':counts,'gaps':gaps,'genesis_block_present':first==1,'execution_outcomes':outcomes,
             'observer_coverage':json.loads(observer) if observer else None,'revision':int(self.meta('revision') or 0),
             'canonical_basis':'Supplied local-node/three-node-observer canonical evidence. Ledger imports recompute every v4 scrypt header commitment and transaction Merkle root, join parent hashes, match the pinned checkpoint and all observer overlap. No independent consensus, difficulty, or cryptographic producer-signature verification.',
             'address_coverage':'Message account keys, supported native/token instruction addresses, and receipt participants. Unparsed embedded address fields are not claimed complete.',

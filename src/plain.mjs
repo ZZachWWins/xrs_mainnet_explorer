@@ -7,6 +7,7 @@ const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const XRS_TEXT = /^\d{1,3}(?:,\d{3})*(?:\.\d{1,9})? XRS$/;
 const RAW_TEXT = /^(0|[1-9]\d{0,19}) raw units$/;
 const RAW_DIGITS = /^(?:0|[1-9]\d{0,19})$/;
+const U64_MAX = 18_446_744_073_709_551_615n;
 const id = value => typeof value === 'string' && ID.test(value) ? value : '';
 const count = (value, fallback) => Number.isInteger(value) && value >= 1 && value <= 32 ? value : fallback;
 
@@ -77,23 +78,39 @@ function sentence(verb, said, note = null, translate = null) {
 // XRS actions, raw token units for token actions. Anything else is left unsaid.
 function amountOf(row, xrs) {
   const text = row.amount;
-  if (typeof text !== 'string' || text.length > 40) return null;
   if (xrs) {
+    if (typeof text !== 'string' || text.length > 40) return null;
     if (row.native !== true || !XRS_TEXT.test(text)) return null;
     // The exact figure is passed on (for a fiat value) only when it is the amount shown.
     const exact = typeof row.amountRaw === 'string' && RAW_DIGITS.test(row.amountRaw) && formatRawXrs(row.amountRaw) === text;
     return {type: 'amount', value: text, raw: exact ? row.amountRaw : null, native: true};
   }
-  const units = row.native === true ? null : RAW_TEXT.exec(text);
-  return units && {type: 'amount', value: `${units[1].replace(/\B(?=(\d{3})+$)/g, ',')} ${units[1] === '1' ? 'raw unit' : 'raw units'}`, raw: null, native: false};
+  if (row.native === true) return null;
+  // The row's own raw units when it carries them; otherwise the units its text states.
+  const units = typeof row.units === 'string' && RAW_DIGITS.test(row.units) ? row.units
+    : typeof text === 'string' && text.length <= 40 ? RAW_TEXT.exec(text)?.[1] ?? null : null;
+  if (units === null || BigInt(units) > U64_MAX) return null;
+  // The part carries the units and the token, so a view can write the amount as whole tokens.
+  return {type: 'amount', value: `${units.replace(/\B(?=(\d{3})+$)/g, ',')} ${units === '1' ? 'raw unit' : 'raw units'}`, raw: null, native: false,
+    units, token: id(row.token) || null};
 }
-function tokens(row) {
+// `amountFor(units, token)` is the view's way of writing a token amount once the token's symbol and decimals
+// are known: an object with kind 'tokens' and its `text` ("12.5 MVMNT"). The amount then stands alone in the
+// sentence, the symbol naming the token; until then the raw units are said with the token's ID.
+function tokens(row, amountFor) {
   const amount = amountOf(row, false), token = id(row.token) ? {type: 'token', value: id(row.token)} : null;
+  if (amount && token && typeof amountFor === 'function') {
+    let shown = null;
+    try { shown = amountFor(amount.units, token.value); } catch { shown = null; }
+    if (shown?.kind === 'tokens' && typeof shown.text === 'string' && shown.text && shown.units === amount.units && shown.token === token.value) {
+      return {...amount, value: shown.text, tokens: shown};
+    }
+  }
   if (token) return amount ? phrase('{amount} of token {token}', {amount, token}) : phrase('units of token {token}', {token});
   return amount ? phrase('{amount} of a token', {amount}) : phrase('tokens');
 }
 
-function compose(row, wallet) {
+function compose(row, wallet, amountFor = null) {
   const kind = typeof row.kind === 'string' ? row.kind : '', hint = wallet ? row.direction : null;
   const contract = row.toKind === 'contract' ? id(row.to) : '';
   let from = id(row.from) || id(row.signer), to = row.toKind === 'contract' ? '' : id(row.to);
@@ -119,7 +136,7 @@ function compose(row, wallet) {
   let told = null;
   switch (kind) {
     case 'native_transfer': case 'legacy_transfer': told = transfer({what: xrs()}, 'sent', 'moved'); break;
-    case 'token_transfer': told = transfer({what: tokens(row)}, 'transferred', 'moved'); break;
+    case 'token_transfer': told = transfer({what: tokens(row, amountFor)}, 'transferred', 'moved'); break;
     case 'pq_transfer': {
       const amount = amountOf(row, true);
       told = amount ? transfer({what: amount}, 'sent', 'moved', ' in a post-quantum transfer') : transfer({fixed: 'a post-quantum transfer'}, 'made');
@@ -129,11 +146,11 @@ function compose(row, wallet) {
     case 'zk_private_transfer': told = transfer({fixed: 'a private transfer'}, 'made'); break;
     case 'token_mint':
       told = to && to === wallet && from !== wallet
-          ? said('received', `{to} received {what}${from ? ' created by {from}' : ''}`, {to: who(to), what: tokens(row), ...(from ? {from: address(from)} : null)})
-        : from ? said('created', `{from} created {what}${to && to !== from ? ' for {to}' : ''}`, {from: who(from), what: tokens(row), ...(to && to !== from ? {to: address(to)} : null)})
-        : to ? said('received', '{to} received {what}', {to: address(to), what: tokens(row)}) : null;
+          ? said('received', `{to} received {what}${from ? ' created by {from}' : ''}`, {to: who(to), what: tokens(row, amountFor), ...(from ? {from: address(from)} : null)})
+        : from ? said('created', `{from} created {what}${to && to !== from ? ' for {to}' : ''}`, {from: who(from), what: tokens(row, amountFor), ...(to && to !== from ? {to: address(to)} : null)})
+        : to ? said('received', '{to} received {what}', {to: address(to), what: tokens(row, amountFor)}) : null;
       break;
-    case 'token_burn': told = act('destroyed', tokens(row)); break;
+    case 'token_burn': told = act('destroyed', tokens(row, amountFor)); break;
     case 'wrap_xrs': told = act('wrapped', xrs()); break;
     case 'unwrap_xrs': told = act('unwrapped', xrs()); break;
     case 'stake': told = act('staked', xrs()); break;
@@ -161,15 +178,19 @@ function compose(row, wallet) {
 /**
  * {verb, headline, parts} for one activity row. `wallet` is the wallet
  * being viewed, written as "This wallet". parts are {type: 'text'|'note'|'address'|'amount'|
- * 'contract'|'token', value} (an amount also carries {raw, native}); joined with partText
+ * 'contract'|'token', value} (an amount also carries {raw, native}, and a token amount its exact
+ * `units` and `token`); joined with partText
  * they are the headline. Pass `t` (English in, the reader's language out) to have the parts
  * laid out in that language's own word order; text that came from a translation is marked
- * {translated: true}. Never throws.
+ * {translated: true}. Pass `amountFor(units, token)` (src/token-amounts.mjs tokenAmount with the token's
+ * meta) to have a token amount written as whole tokens: the amount part then also carries `tokens`, the
+ * object it returned, and stands alone ("transferred 12.5 MVMNT to …"). Never throws.
  */
 export function describeActivity(row, options) {
   const translate = typeof options?.t === 'function' ? options.t : null;
   try {
-    const told = compose(row && typeof row === 'object' ? row : {}, id(options?.wallet) || null);
+    const told = compose(row && typeof row === 'object' ? row : {}, id(options?.wallet) || null,
+      typeof options?.amountFor === 'function' ? options.amountFor : null);
     return sentence(told.verb, told.said, told.note || null, translate);
   } catch { return sentence('made', phrase('A transaction was made'), null, translate); }
 }

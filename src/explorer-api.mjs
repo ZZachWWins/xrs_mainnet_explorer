@@ -1,5 +1,6 @@
 import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice} from './accounts.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
+import {cursorPast, isCursorText, isShownId, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
 
 export class ExplorerError extends Error {
   constructor(message, {code = 'UNAVAILABLE', network, retryable = false, retryAfterMs = 0, status = null} = {}) {
@@ -43,12 +44,26 @@ export function answerObservedAt(observed, age, now) {
   return now - ageMs;
 }
 
-export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage} = {}) {
+// The network's own tokens, as the chain fixed them (the same facts as NETWORK_TOKENS in
+// verified-tokens.mjs, which a test holds this copy to; that module is not in the site's core).
+export const NETWORK_META = Object.freeze([
+  Object.freeze({token_id: 'xeris_usdc', symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6}),
+  Object.freeze({token_id: 'xrs_native', symbol: 'wXRS', name: 'Wrapped XRS', decimals: 9}),
+]);
+
+// The longest tokenMeta() waits for the archive's names (gate and reads together) before the node is asked.
+export const ARCHIVE_META_WAIT_MS = 2500;
+
+export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {}, onNotice = () => {}, onFreshness = () => {}, now = Date.now, getContext = () => '', readTimeoutMs, supplyTimeoutMs = 2000, cacheStorage, archiveMeta = null,
+  archiveGate = null, archiveWaitMs = ARCHIVE_META_WAIT_MS} = {}) {
   if (!Object.hasOwn(NETWORKS, network)) throw new Error('Unknown network');
   const prefix = `/networks/${network}`;
   let identity, bindingFailure, lastSupply;
   const pending = new Map();
   const stalePaths = new Set();
+  // Every answer that is a copy kept from an earlier read rather than the node's answer now, so a
+  // caller can tell (a price must not turn into money from reserves weeks old).
+  const keptCopies = new WeakSet();
   const retryNotBefore = new Map(), retryFailures = new Map();
   // When the answer last returned for a path was read from the node, newest paths last.
   const observedAt = new Map();
@@ -165,6 +180,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     if (!value) return null;
     stalePaths.add(path); noteObserved(path, value.observedAtMs);
     try { onFreshness({state:'stale', observedAtMs:value.observedAtMs, path, retryAfterMs}); } catch { /* Presentation callbacks never invalidate verified data. */ }
+    keptCopies.add(value.value);
     return value.value;
   };
   const error = (message, options) => new ExplorerError(message, {network, ...options});
@@ -204,24 +220,31 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             const response = await Promise.race([fetchImpl(prefix + path, {cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal}), deadline]);
             if (!response.ok) {
               if (response.body) void response.body.cancel().catch(() => {});
-              throw error(`${NETWORKS[network].name}: this data is currently unavailable`, {
+              // The proxy names two failures a page words in its own way: the node took too long,
+              // or the answer was past the limits the proxy can carry.
+              const named = response.status === 502 ? response.headers.get('x-xeris-error') : null;
+              if (named === 'timeout') throw error(`${NETWORKS[network].name}: the data request timed out`, {code: 'TIMEOUT', status: 502, retryable: true});
+              // An answer too large to carry is "too many to list here" only for a list read (listRead
+              // says so); a record, block or account page keeps the plain failure and its recovery.
+              throw Object.assign(error(`${NETWORKS[network].name}: this data is currently unavailable`, {
               code: response.status === 429 ? 'RATE_LIMITED' : response.status === 501 ? 'UNSUPPORTED_ENDPOINT' : 'HTTP_ERROR',
               status: response.status, retryable: response.status === 429 || response.status >= 500 && response.status !== 501,
               retryAfterMs: retryAfterMilliseconds(response.headers.get('retry-after'), now()),
-            });
+            }), named === 'too_large' ? {tooLarge: true} : {});
             }
             if (response.headers.get('x-xeris-network') !== network) throw error('Network response binding failed', {code: 'NETWORK_MISMATCH'});
             if (path === '/identity/checkpoint' && response.headers.get('x-xeris-chain-id') !== NETWORKS[network].chainId)
               throw error('Network chain binding failed', {code: 'NETWORK_MISMATCH'});
             const maximumBytes = 4_194_304;
-            if (Number(response.headers.get('content-length') || 0) > maximumBytes) throw error('Public response exceeds size limit', {code: 'INVALID_RESPONSE'});
+            const oversized = () => Object.assign(error('Public response exceeds size limit', {code: 'INVALID_RESPONSE'}), {tooLarge: true});
+            if (Number(response.headers.get('content-length') || 0) > maximumBytes) throw oversized();
             if (!response.body) throw error('Missing public response', {code: 'INVALID_RESPONSE'});
             reader = response.body.getReader(); const chunks = []; let size = 0;
             while (true) {
               const {done, value} = await Promise.race([reader.read(), deadline]);
               if (done) break;
               size += value.byteLength;
-              if (size > maximumBytes) throw error('Public response exceeds size limit', {code: 'INVALID_RESPONSE'});
+              if (size > maximumBytes) throw oversized();
               chunks.push(value);
             }
             const bytes = new Uint8Array(size); let offset = 0;
@@ -234,6 +257,7 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
             const state = response.headers.get('x-xeris-data-state') === 'stale' ? 'stale' : 'live';
             const observedAtMs = answerObservedAt(response.headers.get('x-xeris-observed-at'), response.headers.get('age'), now());
             stalePaths[state === 'stale' ? 'add' : 'delete'](path); noteObserved(path, observedAtMs);
+            if (state === 'stale') keptCopies.add(result);
             retryNotBefore.delete(path); retryFailures.delete(path);
             if (retain) remember(path, result, observedAtMs);
             // A good answer is news of the network whether or not a copy of it is kept.
@@ -289,24 +313,325 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     }
     return identity;
   }
-  // optional: a background read whose failure must not raise a page notice.
-  async function list(path, key = 'data', {optional = false} = {}) {
-    const context = getContext();
-    const rows = []; let after = null; const seen = new Set();
-    for (let page = 0; page < 20; page++) {
-      const response = await read(path + '?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''), optional ? {reportError: false} : {});
-      if (!Array.isArray(response[key]) || response[key].length > 100) throw new Error('Invalid or oversized list response');
-      rows.push(...response[key]);
-      // The count is written in the explorer's own English form, never the device's: the page
-      // rewrites its numbers into the reader's chosen language, which may not be the device's.
-      if (response.truncated === true && !optional) onNotice(`Showing ${response[key].length} core and recent tokens from ${Number(response.total).toLocaleString('en-US')} registered tokens. Direct token links open exact records.` +
-        (response.omitted_count ? ` ${response.omitted_count} historical records are unavailable in this view.` : ''), context);
-      if (!response.next_after) return rows;
-      if (typeof response.next_after !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(response.next_after) || seen.has(response.next_after)) throw new Error('Incomplete list response');
-      after = response.next_after; seen.add(after);
+  // Token, pool and contract lists are read one page at a time and never walked to the end: a page
+  // costs one read whether the network has 2 tokens or a million.
+  const LISTS = {tokens: {key: 'data', id: 'token_id'}, pools: {key: 'pools', id: 'pool_id'}, contracts: {key: 'contracts', id: 'contract_id'}};
+  const tooMany = () => error('Too many to list here. Open a token or pool by its ID.', {code: 'TOO_MANY'});
+  // One wording for every answer of the wrong shape, the one the catalog already has.
+  const invalid = () => error('Invalid public response', {code: 'INVALID_RESPONSE'});
+  // A request the caller should never have made, refused before any read; no visitor sees its words.
+  const refused = code => new ExplorerError('Invalid request', {network, code});
+  const plainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  // A list read whose answer is past the size this browser accepts is "too many to list here".
+  const listRead = async (path, options) => {
+    try { return await read(path, options); }
+    catch (cause) { throw cause?.tooLarge ? tooMany() : cause; }
+  };
+  // One page out of a list answer. The node is trusted with nothing about paging: an answer longer
+  // than asked is cut, and the last row kept gives the next cursor; an answer that still starts at
+  // the cursor (Testnet ignores `after`) is read from the row after it. `cursorOf` turns a row's ID
+  // into the cursor that carries on past it, or null; `stopped` says the list cannot be read further
+  // although it may go on: no cursor can be made, or it would not move the list on.
+  function onePage(answer, rows, idKey, limit, after, cursorOf = cursorPast) {
+    let found = rows;
+    const at = after == null ? -1 : rows.findIndex(row => row[idKey] === after || cursorOf(row[idKey]) === after);
+    if (at >= 0) found = rows.slice(at + 1);
+    const cut = found.length > limit;
+    if (cut) found = found.slice(0, limit);
+    // A cursor goes on only when it moves the list past where this page started.
+    const onward = id => {
+      const cursor = cursorOf(id);
+      return cursor !== null && cursor !== after && (after == null || at >= 0 || sortsBefore(after, cursor)) ? cursor : null;
+    };
+    let next = null, stopped = false;
+    if (cut) {
+      next = onward(found.at(-1)?.[idKey]);
+      stopped = next === null;
+    } else if (answer.next_after != null) {
+      next = onward(answer.next_after);
+      stopped = next === null;
     }
-    throw new Error('List exceeds the explorer display limit');
+    return {rows: found, next, cut, stopped, sliced: at >= 0};
   }
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const english = value => value.toLocaleString('en-US');
+  // "Showing 100 of 64,131 tokens: …": how many are shown and which, how many there are in all, that
+  // a token still opens by its ID, and, when the node says, how many it left out. Those are rows whose
+  // ID no route can carry or whose record could not be read (see legacy-tokens.mjs), of any age: so
+  // they are never called older, and the notice never promises that every token opens by its ID.
+  const listNotice = (shown, total, left) =>
+    `Showing ${english(shown)} of ${english(total)} tokens: the network's own tokens and the newest ones. You can still open a token by its ID.` +
+    (!left ? '' : left === 1 ? ' 1 token cannot be shown here because its ID or record cannot be read.'
+      : ` ${english(left)} tokens cannot be shown here because their IDs or records cannot be read.`);
+  // Testnet's token list is one answer for every visitor: the network's own tokens and the newest
+  // 100, read in this one spelling (the proxy takes no other) and cut here to the size asked.
+  const TESTNET_LIST = 100;
+  /**
+   * One page of tokens, pools or contracts: {rows, next, total, cut, stopped, partial, stale?, lost?}.
+   * `next` is the cursor of the following page or null; `total` is the node's count of the whole
+   * list; `stopped` says the list goes on but cannot be read past this page; `stale: true` says the
+   * answer is a copy the site kept, not the node's answer now; `lost: true` (Testnet, which sends whole lists)
+   * says the cursor is not in the list at all, so no page follows it.
+   */
+  async function page(kind, {limit = 25, after = null, optional = false} = {}) {
+    const list = Object.hasOwn(LISTS, kind) ? LISTS[kind] : null;
+    if (!list || !Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isCursorText(after) ||
+        after != null && network === 'testnet' && kind === 'tokens') throw refused('INVALID_REQUEST');
+    const context = getContext();
+    const testnetTokens = network === 'testnet' && kind === 'tokens';
+    const path = `/v2/${kind}?limit=${testnetTokens ? TESTNET_LIST : limit}` + (after == null ? '' : `&after=${encodeURIComponent(after)}`);
+    // Only a first page is kept for an outage: a later page is soon out of step with the list.
+    const answer = await listRead(path, {reportError: !optional, retain: after == null});
+    const rows = answer[list.key];
+    if (!Array.isArray(rows) || !rows.every(plainObject)) throw invalid();
+    const result = onePage(answer, rows, list.id, limit, after);
+    // Testnet's token list is the network's own tokens and the newest ones, out of all it has, and
+    // the node may say how many tokens it left out because their IDs or records cannot be read.
+    // Counts are written in the explorer's own English form, never the device's: the page rewrites
+    // its numbers into the reader's chosen language, which may not be the device's.
+    const partial = answer.truncated === true;
+    // Without the node's count of all its tokens there is no notice to give.
+    if (partial && !optional && count(answer.total) !== null) onNotice(listNotice(rows.length, answer.total, count(answer.omitted_count)), context);
+    const total = count(answer.count ?? answer.total), stale = keptCopies.has(answer) ? {stale: true} : {};
+    // Testnet sends a whole list and no cursor of its own: a cursor not in it (one carried over from
+    // Mainnet, or a row since gone) has no page after it, and page 1 is not that page.
+    if (network === 'testnet' && after != null && !result.sliced && !Object.hasOwn(answer, 'next_after'))
+      return {rows: [], next: null, total, cut: false, stopped: true, partial, lost: true, ...stale};
+    // Testnet's token list has no later page: what is past the size asked is simply not shown.
+    return {rows: result.rows, next: testnetTokens ? null : result.next, total, cut: result.cut,
+      stopped: testnetTokens ? false : result.stopped, partial, ...stale};
+  }
+  /**
+   * One page of a token's holders: {rows, next, total (the node's holder_count), complete, stopped, stale?}.
+   * `complete` says these rows are every holder: a first page, nothing cut, no next page, as many
+   * rows as the count, and the node's answer now. `stale: true` says the list is a copy the site kept
+   * (from storage, or one the proxy marked stale), not the node's answer now.
+   */
+  async function holdersPage(id, {limit = 25, after = null, optional = false} = {}) {
+    if (!isTokenId(id)) throw refused('INVALID_IDENTIFIER');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || after != null && !isTokenId(after))
+      throw refused('INVALID_REQUEST');
+    const answer = await listRead(`/v2/token/${encodeURIComponent(id)}/holders?limit=${limit}` +
+      (after == null ? '' : `&after=${encodeURIComponent(after)}`), {reportError: !optional, retain: after == null});
+    if (answer.token_id !== undefined && answer.token_id !== id) throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
+    const rows = answer.holders;
+    if (!Array.isArray(rows) || !rows.every(row => plainObject(row) && typeof row.address === 'string')) throw invalid();
+    // A holder cursor is a wallet address, which the proxy carries only in the ID's characters.
+    const result = onePage(answer, rows, 'address', limit, after, address => isTokenId(address) ? address : null);
+    const total = count(answer.holder_count);
+    // A kept list is never called complete: holders may have changed since.
+    const stale = keptCopies.has(answer);
+    const complete = !stale && after == null && !result.sliced && !result.cut && !result.stopped && result.next === null &&
+      answer.next_after == null && total !== null && result.rows.length === total;
+    return {rows: result.rows, next: result.next, total, complete, stopped: result.stopped, ...(stale ? {stale: true} : {})};
+  }
+  // A token row read from a copy the site kept, marked so: never the node's answer now.
+  const marked = (row, answer) => row && keptCopies.has(answer) ? {...row, stale: true} : row;
+  // How many rows are read past IDs that sit between an exact read's cursor and its token.
+  const EXACT_SCAN = 100;
+  /**
+   * One token by its exact ID, in one read, or null when the network has no such token. An ID the
+   * node's routes cannot carry (Testnet has some with spaces) is never looked up and answers null,
+   * as interface 7.1 fixes; a page that must tell "cannot be opened" from "no such token" asks
+   * isTokenId() from token-ids.mjs before reading. On Testnet, a registry
+   * past the proxy's limits is refused with the code TOO_LARGE_REGISTRY: the network answered, and
+   * trying again will not help. A row from a copy the site kept comes marked `stale: true`, as pool
+   * states and pages do. With `withState: true` the answer is {row, stale} instead (row null when the
+   * network has no such token), so a caller that must never take a copy for the node's answer now
+   * reads it in one place.
+   */
+  async function token(id, {optional = false, withState = false} = {}) {
+    if (withState === true) {
+      const row = await token(id, {optional});
+      if (!row) return {row: null, stale: false};
+      const {stale, ...rest} = row;
+      return {row: rest, stale: stale === true};
+    }
+    if (!isTokenId(id)) return null;
+    const options = optional ? {reportError: false} : {};
+    if (network === 'testnet') {
+      let answer;
+      try { answer = await read(`/v2/tokens?token_id=${encodeURIComponent(id)}`, options); }
+      catch (cause) {
+        if (cause?.tooLarge) throw error(cause.message, {code: 'TOO_LARGE_REGISTRY', status: cause.status, retryable: false});
+        throw cause;
+      }
+      if (!Array.isArray(answer.data) || !answer.data.every(plainObject)) throw invalid();
+      return marked(answer.data.find(row => row.token_id === id) ?? null, answer);
+    }
+    // Mainnet: the first row after the cursor just below the ID is the token, or it does not exist.
+    const after = `&after=${encodeURIComponent(justBelow(id))}`;
+    const answer = await read(`/v2/tokens?limit=1${after}`, options);
+    if (!Array.isArray(answer.data)) throw invalid();
+    // No row at all: nothing sorts at or after the ID. A row that is not a token record is an
+    // unreadable answer, never "no such token".
+    if (!answer.data.length) return null;
+    const row = answer.data[0];
+    if (!plainObject(row) || typeof row.token_id !== 'string') throw invalid();
+    if (row.token_id === id) return marked(row, answer);
+    // A first row that sorts before the ID sits in the little room the cursor leaves (an ID made
+    // of the cursor's own padding). The token may still follow it, so the page of rows is read
+    // before anything is called missing; a wall of such rows is an unreadable answer, not "no such token".
+    if (!sortsBefore(row.token_id, id)) return null;
+    const wide = await read(`/v2/tokens?limit=${EXACT_SCAN}${after}`, options);
+    if (!Array.isArray(wide.data) || !wide.data.every(entry => plainObject(entry) && typeof entry.token_id === 'string')) throw invalid();
+    const found = wide.data.find(entry => entry.token_id === id);
+    if (found) return marked(found, wide);
+    // A row past the ID proves it absent. A short page proves the list ended only when the node
+    // also says nothing follows: a node may send fewer rows than asked and go on.
+    if (wide.data.some(entry => !sortsBefore(entry.token_id, id)) || wide.data.length < EXACT_SCAN && wide.next_after == null) return null;
+    throw invalid();
+  }
+  // Symbols and decimals seen in this visit. A token's symbol and decimals do not change. On
+  // Testnet, where every read of a token downloads the whole registry, the network's own two start
+  // known, so they never cost a read or a place in it.
+  const metaSeen = new Map(network === 'testnet' ? NETWORK_META.map(meta => [meta.token_id, meta]) : []);
+  const ARCHIVE_META_MAX = 25, LATE = Symbol('late');
+  // Testnet answers up to this many tokens in one read of its registry.
+  const TESTNET_META_MAX = 25;
+  const shortText = value => value == null || typeof value === 'string' && value.length <= 256;
+  const metaOf = row => plainObject(row) && isTokenId(row.token_id) && Number.isInteger(row.decimals) && row.decimals >= 0 &&
+    row.decimals <= 18 && shortText(row.symbol) && shortText(row.name)
+    ? {token_id: row.token_id, symbol: row.symbol ?? null, name: row.name ?? null, decimals: row.decimals,
+      ...(Number.isSafeInteger(row.read_at_slot) && row.read_at_slot >= 0 ? {read_at_slot: row.read_at_slot} : {})} : null;
+  async function eachAtMost(items, size, work) {
+    let next = 0;
+    await Promise.all(Array.from({length: Math.min(size, items.length)}, async () => { while (next < items.length) await work(items[next++]); }));
+  }
+  /**
+   * Symbol, name and decimals of each token: Map<id, {token_id, symbol, name, decimals, read_at_slot?}>.
+   * The archive's one read first, when given; then exact reads, at most 3 at a time. Testnet makes
+   * one read of up to 25 tokens, as every read there downloads the whole registry. A token that
+   * could not be read is left out, and its amounts stay in raw units.
+   * Whatever `archive` is used, the default or a caller's own, it is asked only when `archiveGate()`
+   * (when given) says token routes may be asked, and the node is asked at most `archiveWaitMs` after
+   * the archive was, however long the archive takes.
+   */
+  async function tokenMeta(ids, {archive = archiveMeta} = {}) {
+    const wanted = [...new Set(Array.isArray(ids) ? ids.filter(isTokenId) : [])].slice(0, 100);
+    const found = new Map();
+    let missing = wanted.filter(id => {
+      if (!metaSeen.has(id)) return true;
+      found.set(id, metaSeen.get(id)); return false;
+    });
+    const keep = meta => {
+      if (!meta || !missing.includes(meta.token_id) || found.has(meta.token_id)) return;
+      found.set(meta.token_id, meta); metaSeen.set(meta.token_id, meta);
+    };
+    if (missing.length && typeof archive === 'function') {
+      let timer, late = false;
+      const deadline = new Promise(resolve => { timer = setTimeout(() => { late = true; resolve(LATE); }, archiveWaitMs); });
+      const bounded = work => Promise.race([Promise.resolve().then(work).catch(() => null), deadline]);
+      try {
+        if (typeof archiveGate !== 'function' || await bounded(archiveGate) === true) {
+          // The archive's meta route takes at most 25 IDs: one read per 25, one after another.
+          for (let at = 0; at < missing.length && !late; at += ARCHIVE_META_MAX) {
+            const ids = missing.slice(at, at + ARCHIVE_META_MAX);
+            const answer = await bounded(() => archive(ids));
+            if (Array.isArray(answer?.data)) answer.data.forEach(row => keep(metaOf(row)));
+          }
+        }
+      } finally { clearTimeout(timer); }
+      missing = missing.filter(id => !found.has(id));
+    }
+    if (network === 'testnet') {
+      // The first 25 asked for, in the read's one spelling: distinct and in byte order (IDs are ASCII).
+      missing = missing.slice(0, TESTNET_META_MAX);
+      if (!missing.length) return found;
+      const spelled = [...missing].sort((a, b) => a < b ? -1 : a > b ? 1 : 0).join(',');
+      try {
+        const answer = await read(`/v2/tokens?ids=${spelled}`, {reportError: false, retain: false});
+        if (Array.isArray(answer.data) && answer.data.length <= TESTNET_META_MAX) answer.data.forEach(row => keep(metaOf(row)));
+      } catch { /* Left in raw units. */ }
+      return found;
+    }
+    await eachAtMost(missing, 3, async id => {
+      try { keep(metaOf(await token(id, {optional: true}))); } catch { /* Left in raw units. */ }
+    });
+    return found;
+  }
+  /**
+   * Whole rows of up to 25 Testnet tokens in one read of the registry (the read tokenMeta() makes there,
+   * in its one spelling: distinct IDs in byte order): {rows: Map<id, row>, stale}. A token the network
+   * does not have is left out. Null on Mainnet, which has no such read, and for a list that is not 1 to
+   * 25 IDs the routes can carry.
+   */
+  async function tokenRows(ids, {optional = false} = {}) {
+    if (network !== 'testnet') return null;
+    const wanted = Array.isArray(ids) ? [...new Set(ids)] : [];
+    if (!wanted.length || wanted.length > TESTNET_META_MAX || !wanted.every(isTokenId)) return null;
+    const spelled = wanted.sort((a, b) => a < b ? -1 : a > b ? 1 : 0).join(',');
+    const answer = await read(`/v2/tokens?ids=${spelled}`, {reportError: !optional, retain: false});
+    if (!Array.isArray(answer.data) || answer.data.length > TESTNET_META_MAX || !answer.data.every(plainObject)) throw invalid();
+    const asked = new Set(wanted), rows = new Map();
+    for (const row of answer.data) if (asked.has(row.token_id) && !rows.has(row.token_id)) rows.set(row.token_id, row);
+    return {rows, stale: keptCopies.has(answer) || stalePaths.has(`/v2/tokens?ids=${spelled}`)};
+  }
+  // One contract's record, or null when the node holds no such contract.
+  const contractRecord = async (id, optional) => {
+    try {
+      const answer = await read(`/v2/contract/${encodeURIComponent(id)}`, optional ? {reportError: false} : {});
+      const contract = answer?.contract || answer?.data;
+      if (!plainObject(contract)) throw invalid();
+      if ((contract.contract_id || contract.id) !== id) throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
+      return {answer, contract};
+    } catch (cause) {
+      if (cause?.code === 'RECORD_UNAVAILABLE') return null;
+      throw cause;
+    }
+  };
+  /** A launch contract's progress (launchState()), from one contract read; null when the ID is not a launch contract. */
+  async function launch(contractId, {optional = false} = {}) {
+    if (!isTokenId(contractId)) return null;
+    const record = await contractRecord(contractId, optional);
+    return record ? launchState(contractId, record.contract) : null;
+  }
+  /** A pool's live reserves, or null when the ID is not a pool. Reserves are raw digit strings. */
+  async function poolState(poolId, {optional = false} = {}) {
+    if (!isTokenId(poolId)) return null;
+    const record = await contractRecord(poolId, optional);
+    if (!record) return null;
+    let pool;
+    try { pool = normalizeContract(record.answer, poolId); } catch { throw invalid(); }
+    const state = pool.contract_type === 'swap' ? pool.params || pool.state : null;
+    if (!plainObject(state)) return null;
+    const reserveA = rawAmount(state.reserve_a), reserveB = rawAmount(state.reserve_b);
+    if (!isTokenId(state.token_a) || !isTokenId(state.token_b) || reserveA === null || reserveB === null ||
+        !Number.isInteger(state.fee_bps) || state.fee_bps < 0 || state.fee_bps >= 10000) throw invalid();
+    const active = typeof record.contract.is_active === 'boolean' ? record.contract.is_active
+      : typeof state.is_active === 'boolean' ? state.is_active : null;
+    // `stale: true`: these reserves are a copy the site kept, not the node's answer now.
+    return {token_a: state.token_a, token_b: state.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: state.fee_bps, is_active: active,
+      ...(keptCopies.has(record.answer) ? {stale: true} : {})};
+  }
+  /**
+   * Tokens found by name on Testnet, through the proxy's filter of the registry: {rows, more, total},
+   * or {timeout: true} when the network took too long. null on Mainnet, where the archive searches.
+   */
+  async function searchTokens(q) {
+    if (network !== 'testnet') return null;
+    const text = searchText(q);
+    if (text === null) throw refused('INVALID_REQUEST');
+    let answer;
+    try { answer = await listRead(`/v2/tokens?q=${encodeURIComponent(text)}`, {reportError: false, retain: false}); }
+    catch (cause) { if (cause?.code === 'TIMEOUT') return {timeout: true}; throw cause; }
+    // A token whose ID the routes cannot carry (empty, or with spaces) comes marked `unlinked: true`:
+    // it exists, and a page shows its ID written out with no link. Any other row needs an ID.
+    // An unlinked row whose ID no page could show (too long, or broken text) is left out on its
+    // own, so one stranger's token never stops the search for the tokens beside it.
+    const row = value => plainObject(value) && (isTokenId(value.token_id) ? value.unlinked === undefined
+      : value.unlinked === true && typeof value.token_id === 'string');
+    if (!Array.isArray(answer.data) || answer.data.length > 25 || !answer.data.every(row)) throw invalid();
+    const rows = answer.data.filter(value => !value.unlinked || isShownId(value.token_id));
+    return {rows, more: answer.more === true, total: count(answer.total)};
+  }
+  // The earlier whole-list methods, kept for views that have not moved to page() yet. None walks a
+  // list: each makes one read of up to 100 rows and refuses a list that goes on past it.
+  const firstHundred = async (readPage, options) => {
+    const result = await readPage({limit: 100, ...options});
+    if (result.next !== null || result.stopped) throw tooMany();
+    return result.rows;
+  };
   // The top-bar price and the page each read the supply feed, often a moment apart. The feed is
   // good for 20 seconds from the node's read, and a shared CDN answer can already be some
   // seconds into that, so a live answer is reused only while it is younger than a few seconds
@@ -381,9 +706,13 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     return value;
   };
   return Object.freeze({network, ready, probe, stats,
-    accountAges: async () => network === 'mainnet'
-      ? validateAccountAges(await read('/history/accounts', {reportError:false}))
-      : {data:[],basis:'unavailable',truncated:false},
+    // A list the site kept, or one the proxy marks stale, is behind the chain like a list the archive
+    // itself marks stale: `stale: true`, so a wallet missing from it is never called one with no transactions.
+    accountAges: async () => {
+      if (network !== 'mainnet') return {data:[],basis:'unavailable',truncated:false};
+      const path = '/history/accounts', answer = await read(path, {reportError:false}), value = validateAccountAges(answer);
+      return keptCopies.has(answer) || stalePaths.has(path) ? {...value, stale: true} : value;
+    },
     accountPrice: async () => {
       if (network !== 'mainnet') return null;
       const feed = await supplyRead();
@@ -428,18 +757,49 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
           !/^(0|[1-9]\d{0,19})$/.test(String(value)) || BigInt(value) > 18446744073709551615n)) throw new Error('Invalid balance map');
       return result;
     },
-    tokens: () => list('/v2/tokens'),
-    token: async id => {
-      const tokens = network === 'testnet' ? (await read(`/v2/tokens?token_id=${encodeURIComponent(id)}`)).data : await list('/v2/tokens');
-      if (!Array.isArray(tokens)) throw new Error('Invalid token lookup');
-      return tokens.find(token => token.token_id === id) || null;
+    token, tokenMeta, tokenRows, page, holdersPage, launch, poolState, searchTokens,
+    tokens: () => firstHundred(options => page('tokens', options)),
+    holders: id => firstHundred(options => holdersPage(id, options)),
+    contracts: () => firstHundred(options => page('contracts', options)),
+    // A contract record. One the site kept (from storage, or marked stale by the proxy) comes with `stale: true` and
+    // `observedAtMs`, when the node was read for it.
+    contract: async id => {
+      const path = `/v2/contract/${encodeURIComponent(id)}`, answer = await read(path), record = normalizeContract(answer, id);
+      return keptCopies.has(answer) ? {...record, stale: true, observedAtMs: observedAt.get(path) ?? now()} : record;
     },
-    holders: id => list(`/v2/token/${encodeURIComponent(id)}/holders`, 'holders'),
-    contracts: () => list('/v2/contracts', 'contracts'),
-    contract: async id => normalizeContract((await read(`/v2/contract/${encodeURIComponent(id)}`)), id),
     quote: async (id, token, amount) => (await read(`/v2/contract/${encodeURIComponent(id)}/quote?input_token=${encodeURIComponent(token)}&amount=${encodeURIComponent(amount)}`)).quote,
-    pools: ({optional = false} = {}) => list('/v2/pools', 'pools', {optional}),
+    // The first page of pools only, for name tags: lists of pools read page().
+    pools: async ({optional = false} = {}) => (await page('pools', {limit: 100, optional})).rows,
   });
+}
+
+const DESCRIPTION_MAX = 4096;
+const rawAmount = value => (typeof value === 'number' ? Number.isSafeInteger(value) : typeof value === 'string') &&
+  /^(0|[1-9]\d{0,19})$/.test(String(value)) && BigInt(value) <= 18446744073709551615n ? String(value) : null;
+const plainRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/**
+ * A launch contract's progress from its contract record (the node's `contract`, as read or as
+ * normalizeContract() gives it), or null when it is not a launch contract, or a record of another ID.
+ * Amounts are raw digit strings (raised and goal in XRS units, left in the token's units). A value the
+ * node did not give in a readable form is null, never 0. `tokenId` is the token the launch made. Pure:
+ * api.launch() and a launch contract's own page read the same facts the same way.
+ */
+export function launchState(contractId, contract) {
+  if (!isTokenId(contractId) || !plainRecord(contract)) return null;
+  const id = contract.contract_id ?? contract.id;
+  if (id !== undefined && id !== contractId) return null;
+  const type = contract.raw_contract_type ?? contract.contract_type;
+  const state = type === 'Launchpad' ? contract.state?.Launchpad : null;
+  if (!plainRecord(state)) return null;
+  return {contractId, tokenId: isTokenId(state.token_id) ? state.token_id : null,
+    creator: typeof state.creator === 'string' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(state.creator) ? state.creator : null,
+    raised: rawAmount(state.xrs_collected), goal: rawAmount(state.target_liquidity_xrs), left: rawAmount(state.tokens_remaining),
+    trades: Number.isSafeInteger(state.trade_count) && state.trade_count >= 0 ? state.trade_count : null,
+    finished: typeof state.finalized === 'boolean' ? state.finalized : null,
+    poolId: isTokenId(state.dex_pool_id) ? state.dex_pool_id : null,
+    // What the maker wrote, cut to a fixed length (never dropped); null when it is not text, so an
+    // unreadable value never reads as "nothing written".
+    description: typeof state.description === 'string' ? Array.from(state.description.slice(0, 2 * DESCRIPTION_MAX)).slice(0, DESCRIPTION_MAX).join('') : null};
 }
 
 export function normalizeContract(response, expectedId) {

@@ -18,14 +18,86 @@
 .market-status.is-inactive{color:var(--x-text-dim)}
 
 /* Lists: the shared table, numbers to the right, the first cell names the row. */
-.market-table .is-numeric{text-align:end}
+/* A figure longer than its column wraps inside it; it never runs under the next column. */
+.market-table .is-numeric{text-align:end;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;overflow-wrap:anywhere}
+/* Token tables share one set of column widths, so two stacked on one page line up, and a long name wraps
+   inside its column instead of pushing the figures out of view. */
+.market-tokens{table-layout:fixed;width:100%}
+/* The supply column holds "999,999,999.9999" on one line down to a tablet's width. */
+.market-col-token{width:27%}
+.market-col-list{width:17%}
+.market-col-id{width:21%}
+.market-col-supply{width:20%}
+.market-col-created{width:15%}
+.market-tokens.has-added .market-col-token{width:23%}
+.market-tokens.has-added .market-col-id{width:18%}
+.market-tokens.has-added .market-col-added{width:12%}
+.market-tokens.has-added .market-col-created{width:10%}
+/* An archive order adds the lifetime receiving wallets: the other columns give it room. */
+.market-tokens.has-receivers .market-col-token{width:23%}
+.market-tokens.has-receivers .market-col-list{width:15%}
+.market-tokens.has-receivers .market-col-id{width:18%}
+.market-tokens.has-receivers .market-col-supply{width:17%}
+.market-tokens.has-receivers .market-col-created{width:14%}
+.market-tokens.has-receivers .market-col-receivers{width:13%}
+/* A maker's tokens put the outcome of each launch, and a search the wallet that started it, in place of the supply. */
+.market-tokens.is-maker .market-col-token,.market-tokens.is-search .market-col-token{width:26%}
+.market-tokens.is-maker .market-col-list,.market-tokens.is-search .market-col-list{width:14%}
+.market-tokens.is-maker .market-col-id,.market-tokens.is-search .market-col-id{width:20%}
+.market-tokens.is-maker .market-col-created,.market-tokens.is-search .market-col-created{width:17%}
+.market-col-launch,.market-col-starter{width:23%}
+.market-tokens.is-maker.has-receivers .market-col-token,.market-tokens.is-search.has-receivers .market-col-token{width:22%}
+.market-tokens.is-maker.has-receivers .market-col-list,.market-tokens.is-search.has-receivers .market-col-list{width:13%}
+.market-tokens.is-maker.has-receivers .market-col-id,.market-tokens.is-search.has-receivers .market-col-id{width:18%}
+.market-tokens.is-maker.has-receivers .market-col-created,.market-tokens.is-search.has-receivers .market-col-created{width:15%}
+.market-tokens.is-maker.has-receivers .market-col-launch,.market-tokens.is-search.has-receivers .market-col-starter{width:20%}
+.market-tokens.is-maker.has-receivers .market-col-receivers,.market-tokens.is-search.has-receivers .market-col-receivers{width:12%}
+.market-launch-cell,.market-starter-cell{overflow-wrap:anywhere}
+/* With no token of the page on the Xeris list, a maker's tokens and a search leave that column out: its room goes to
+   the ID and the date. */
+.market-tokens.is-maker.no-list .market-col-token,.market-tokens.is-search.no-list .market-col-token{width:26%}
+.market-tokens.is-maker.no-list .market-col-id,.market-tokens.is-search.no-list .market-col-id{width:22%}
+.market-tokens.is-maker.no-list .market-col-created,.market-tokens.is-search.no-list .market-col-created{width:26%}
+.market-tokens.is-maker.no-list .market-col-launch,.market-tokens.is-search.no-list .market-col-starter{width:26%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-token,.market-tokens.is-search.no-list.has-receivers .market-col-token{width:22%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-id,.market-tokens.is-search.no-list.has-receivers .market-col-id{width:20%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-created,.market-tokens.is-search.no-list.has-receivers .market-col-created{width:22%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-launch,.market-tokens.is-search.no-list.has-receivers .market-col-starter{width:22%}
+.market-tokens.is-maker.no-list.has-receivers .market-col-receivers,.market-tokens.is-search.no-list.has-receivers .market-col-receivers{width:14%}
+/* How a search orders equal matches: a quiet line right above its table. */
+.market-quiet-line.market-order-line{margin:0 0 12px}
+/* Movements: the time, the kind, the amount, both sides and the result, the amount to the right. */
+.market-moves-table td{white-space:normal}
+.market-outcome.is-failed{color:var(--x-negative)}
+.market-outcome.is-unknown{color:var(--x-text-dim)}
+.market-maker-line{margin-top:14px}
+/* "Tokens counted up to block N." sits on its own line under the count it dates, close to it. */
+.market-maker .market-counted{margin-top:2px}
+.market-notes .market-counted{margin:-6px 0 0}
+.market-pool-chart .market-quiet-line{margin-top:10px}
+.market-table .market-token-cell{max-width:22rem}
+.market-tokens td,.market-tokens th{white-space:normal}
+.market-token-cell .market-quiet,.market-token-cell .market-token-name,.market-token-cell .market-not{overflow-wrap:anywhere}
 .history-view a.market-token-link,.history-view a.market-contract-link{font-weight:600;text-decoration:none}
 .history-view a.market-token-link{font-size:16px}
 .history-view a.market-token-link:hover,.history-view a.market-contract-link:hover{text-decoration:underline}
 .market-row-link{cursor:pointer}
 
-/* A record: the lead box and the facts box side by side, each only as tall as it needs. */
+/* A record: the summary box and the facts box side by side, each only as tall as it needs. A token with
+   no launch has only a short summary to lead with: it then runs across the page, the facts under it
+   in two columns, so no short box stands beside a tall one. */
 .market-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start;margin:0 0 32px}
+.market-cards.is-single{grid-template-columns:minmax(0,1fr)}
+.market-cards.is-single .market-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:48px}
+.market-cards.is-single .market-fact:nth-child(2){padding-top:0;border-top:0}
+/* A token with a launch or an activity card: those stand under the summary on the left, in reading order, and the
+   facts stand on the right beside all of them. The last left row takes what is left of the facts' height, so no gap
+   opens between the cards on the left. */
+.market-cards.is-rows-2{grid-template-rows:auto 1fr}
+.market-cards.is-rows-3{grid-template-rows:auto auto 1fr}
+.market-cards.is-rows-2>.market-card,.market-cards.is-rows-3>.market-card{grid-column:1}
+.market-cards.is-rows-2>.market-details{grid-column:2;grid-row:1/span 2}
+.market-cards.is-rows-3>.market-details{grid-column:2;grid-row:1/span 3}
 .market-card{box-sizing:border-box;min-width:0;padding:24px;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body)}
 .history-view .market-label{margin:0 0 8px;color:var(--x-text-dim);font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none}
 .market-figure{margin:0;color:var(--x-text);font:700 clamp(26px,3vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
@@ -44,7 +116,8 @@
 .history-view a.market-sentence-link{font-weight:500}
 
 /* A pool: its name and the way to its page, then three boxes: price, what it holds, its fee. */
-.market-pools{display:grid;gap:24px}
+/* One column that cannot grow past the page: a table wider than a tablet's screen scrolls inside its own frame. */
+.market-pools{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
 .market-pool-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:0 0 20px}
 .market-pool-name{min-width:0}
 .history-view .market-pool-title{margin:0 0 4px;font:800 24px/1.25 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em}
@@ -85,10 +158,116 @@
 .market-raw[open]{padding-bottom:22px}
 .history-view .market-raw pre{margin:0;color:var(--x-text-body)}
 
+/* The Tokens list: one plain GET form, the line above each table, and the pager's links. */
+.market-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 16px;margin:0 0 28px}
+.market-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.market-field-text{flex:1 1 280px;max-width:480px}
+.market-field-label{color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif}
+.market-form input,.market-form select{box-sizing:border-box;min-height:44px;padding:10px 12px;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);
+  background:var(--x-bg-elevated);color:var(--x-text);font:400 16px/1.3 Inter,system-ui,sans-serif}
+.market-form input{width:100%}
+.market-form input::placeholder{color:var(--x-text-dim)}
+.market-form select{min-width:220px}
+.history-view .market-form-send{min-width:96px}
+.market-form-order{flex:1 0 100%;margin:0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.market-section+.market-section{margin-top:40px}
+.market-hints{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 12px;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.market-more{margin:14px 0 0;font:500 15px/1.5 Inter,system-ui,sans-serif}
+.market-pager .history-pagination-controls{align-items:center}
+.history-view a.market-pager-link{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 16px;border:1px solid var(--x-border-strong);
+  border-radius:var(--x-radius,6px);background:var(--x-bg-elevated);color:var(--x-text);font:600 14px/1.2 Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap}
+.history-view a.market-pager-link:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
+.market-pager-stop{margin:0;color:var(--x-text-dim);text-align:center}
+
+/* Rows of the token table: the symbol strong, the name quiet, the Xeris list words plain. */
+.market-token-name{display:block}
+.market-not{display:block;margin-top:4px;color:var(--x-text-body);font:400 14px/1.45 Inter,system-ui,sans-serif}
+.market-list-cell{color:var(--x-text);font:500 14px/1.45 Inter,system-ui,sans-serif}
+.history-view a.market-id-link{text-decoration:none}
+.history-view a.market-id-link:hover{text-decoration:underline}
+.market-id.is-odd{white-space:pre-wrap}
+
+/* One token: the plain facts, the summary, the price block, the launch and the maker's words. */
+.market-record-symbol{margin-inline-start:.3em}
+.market-token-subtitle{margin:-8px 0 20px;color:var(--x-text-body);font:500 16px/1.5 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-notes{display:grid;gap:8px;margin:0 0 24px}
+.market-note{margin:0;color:var(--x-text);font:400 15px/1.6 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-summary-text{margin:0;color:var(--x-text);font:400 17px/1.7 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-summary-text .market-amount{white-space:normal}
+/* A shortened wallet or contract is one short unit: it never breaks across two lines. */
+.market-summary-text .market-address,.market-launch .market-address{white-space:nowrap}
+.market-strong{font-weight:700}
+.market-quiet-line{margin:12px 0 0;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.market-quiet-inline{color:var(--x-text-dim);font-weight:400}
+.market-read-at{margin-top:16px}
+.market-id-row{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
+.market-price{gap:2px;font-weight:600}
+.market-price .market-quiet-inline{font-size:14px}
+.market-price-money{color:var(--x-text)}
+.no-price{color:var(--x-text-body);font-weight:500}
+/* Activity: the counts over the token's whole life, under the plain line on what they leave out. */
+.market-activity-note{margin:0;color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif}
+.market-activity .market-counted{margin:2px 0 14px}
+/* The last 24 hours beside a price: the change in plain text, the count quiet under it. */
+.market-day-change{color:var(--x-text);font-weight:400}
+.market-updated{margin-top:14px}
+/* Trades: when, what, what went in and out, the price after and the wallet that signed. The head cell is the phone
+   card's first line only. */
+.market-trades td{white-space:normal}
+.market-trades .market-trade-head{display:none}
+.market-pool-block .market-quiet-line+.market-quiet-line{margin-top:4px}
+.history-view .market-card-title{margin:0 0 10px;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.01em}
+.market-lines{margin:0;padding:0;list-style:none}
+.market-lines li{padding:12px 0;border-top:1px solid var(--x-border-soft);color:var(--x-text);font:400 15px/1.55 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-lines li:first-child{border-top:0;padding-top:4px}
+.market-wrote{margin:20px 0 0}
+.history-view .market-subtitle{margin:0 0 8px;color:var(--x-text);font:600 16px/1.4 Inter,system-ui,sans-serif}
+.market-description{margin:0 0 10px;color:var(--x-text-dim);font:400 15px/1.6 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-pair{display:inline}
+.market-pair-id{font-size:13px}
+
 @media(max-width:1023px){
+  /* A tablet: with the receiving wallets the supply column still holds "999,999,999.9999" on one line; the ID, which
+     wraps anyway, and the Xeris list words give it the room. The table without that column keeps its widths. */
+  .market-tokens.has-receivers .market-col-token{width:21%}
+  .market-tokens.has-receivers .market-col-list{width:14%}
+  .market-tokens.has-receivers .market-col-id{width:15%}
+  .market-tokens.has-receivers .market-col-supply{width:21%}
+  .market-tokens.has-receivers .market-col-created{width:15%}
+  .market-tokens.has-receivers .market-col-receivers{width:14%}
   .market-boxes{grid-template-columns:repeat(2,minmax(0,1fr))}
   .market-boxes>.market-box:last-child:nth-child(odd){grid-column:1/-1}
   .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}
+}
+@media(min-width:768px){
+  /* A maker's tokens and a search keep each ID and each block on one line, never broken inside. An ID longer than its
+     column ends in "…"; the whole ID is in its title and its name. */
+  .market-tokens.is-maker a.market-id-link,.market-tokens.is-search a.market-id-link{display:block;min-width:0}
+  .market-tokens.is-maker .market-id:not(.is-odd),.market-tokens.is-search .market-id:not(.is-odd){display:block;overflow:hidden;white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis}
+  .market-tokens.is-maker .market-block-link,.market-tokens.is-search .market-block-link{white-space:nowrap}
+}
+@media(min-width:768px) and (max-width:1023px){
+  /* A tablet: the ID and the date take the room; the date then wraps once, between the day and the time. */
+  .market-tokens.is-maker .market-col-token,.market-tokens.is-search .market-col-token{width:20%}
+  .market-tokens.is-maker .market-col-list,.market-tokens.is-search .market-col-list{width:14%}
+  .market-tokens.is-maker .market-col-id,.market-tokens.is-search .market-col-id{width:24%}
+  .market-tokens.is-maker .market-col-created,.market-tokens.is-search .market-col-created{width:20%}
+  .market-tokens.is-maker .market-col-launch,.market-tokens.is-search .market-col-starter{width:22%}
+  .market-tokens.is-maker.has-receivers .market-col-token,.market-tokens.is-search.has-receivers .market-col-token{width:17%}
+  .market-tokens.is-maker.has-receivers .market-col-list,.market-tokens.is-search.has-receivers .market-col-list{width:13%}
+  .market-tokens.is-maker.has-receivers .market-col-id,.market-tokens.is-search.has-receivers .market-col-id{width:23%}
+  .market-tokens.is-maker.has-receivers .market-col-created,.market-tokens.is-search.has-receivers .market-col-created{width:18%}
+  .market-tokens.is-maker.has-receivers .market-col-launch,.market-tokens.is-search.has-receivers .market-col-starter{width:17%}
+  .market-tokens.is-maker.has-receivers .market-col-receivers,.market-tokens.is-search.has-receivers .market-col-receivers{width:12%}
+  .market-tokens.is-maker.no-list .market-col-token,.market-tokens.is-search.no-list .market-col-token{width:22%}
+  .market-tokens.is-maker.no-list .market-col-id,.market-tokens.is-search.no-list .market-col-id{width:28%}
+  .market-tokens.is-maker.no-list .market-col-created,.market-tokens.is-search.no-list .market-col-created{width:24%}
+  .market-tokens.is-maker.no-list .market-col-launch,.market-tokens.is-search.no-list .market-col-starter{width:26%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-token,.market-tokens.is-search.no-list.has-receivers .market-col-token{width:19%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-id,.market-tokens.is-search.no-list.has-receivers .market-col-id{width:27%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-created,.market-tokens.is-search.no-list.has-receivers .market-col-created{width:20%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-launch,.market-tokens.is-search.no-list.has-receivers .market-col-starter{width:20%}
+  .market-tokens.is-maker.no-list.has-receivers .market-col-receivers,.market-tokens.is-search.no-list.has-receivers .market-col-receivers{width:14%}
 }
 @media(max-width:767px){
   .market-cards{grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:24px}
@@ -103,6 +282,34 @@
   .market-table .market-stack{align-items:flex-start}
   .market-table .market-amount{white-space:normal;overflow-wrap:anywhere}
   .market-raw{padding:0 16px}
+  /* The form stacks; the Xeris list cell takes no room when a token is not on the list. */
+  .market-form{align-items:stretch;gap:12px}
+  .market-field,.market-field-text{flex:1 1 100%;max-width:none}
+  .market-form select{width:100%;min-width:0}
+  .history-view .market-form-send{width:100%}
+  .market-table .market-list-cell:empty{display:none}
+  /* The site's phone cards set every cell to show (#root ...), so the empty cell is left out with the same weight. */
+  .market-table td.market-list-cell.is-empty{display:none!important}
+  .market-table td.market-launch-cell.is-empty,.market-table td.market-starter-cell.is-empty{display:none!important}
+  .market-tokens{table-layout:auto}
+  .market-cards.is-single .market-facts{display:block}
+  .market-cards.is-single .market-fact:nth-child(2){padding-top:14px;border-top:1px solid var(--x-border-soft)}
+  .market-summary-text{font-size:16px}
+  /* One column in reading order: the summary, the facts (the Xeris list first), the launch, the activity. */
+  .market-cards.is-rows-2,.market-cards.is-rows-3{grid-template-rows:none}
+  .market-cards.is-rows-2>.market-card,.market-cards.is-rows-3>.market-card,
+  .market-cards.is-rows-2>.market-details,.market-cards.is-rows-3>.market-details{grid-column:auto;grid-row:auto}
+  /* A trade is a card of five lines: what and when, then what went in and out, the price after and the wallet, each
+     label on the left of its value as in the Details card. A value too wide for its line drops under its label. */
+  .market-trades tr{grid-template-columns:minmax(0,1fr)}
+  #root .market-trades td[data-label]{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px}
+  #root .market-trades td[data-label]::before{display:inline;margin:0}
+  #root .market-trades td[data-label]>*{min-width:0;margin-left:auto;text-align:end}
+  #root .market-trades .market-stack{align-items:flex-end}
+  #root .market-trades td.market-trade-head{display:block;color:var(--x-text);font:600 15px/1.45 Inter,system-ui,sans-serif}
+  #root .market-trades td.market-trade-when,#root .market-trades td.market-trade-what{display:none}
+  .market-id-row{justify-content:flex-start}
+  .history-view a.market-pager-link{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.market-card,.market-raw{transition:none}}
 @media print{.market-raw{display:none}}

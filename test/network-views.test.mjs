@@ -132,7 +132,7 @@ function fakeTelemetry(view) {
   };
 }
 // The title is the money module's own sentence, which the catalogs hold: the page must leave it translatable.
-const PRICE_TITLE = 'Estimated from the XRS/xUSDC pool price.';
+const PRICE_TITLE = 'Estimated from the XRS / xUSDC pool.';
 const money = {unitPrice: () => ({text: '$0.01423', code: 'USD', title: PRICE_TITLE}), value: () => null, fromUsdMicros: () => null};
 function page({view = snapshot(), network = 'mainnet', navigate = null, kit = {}, chartOptions = {}} = {}) {
   const {React, render, unmount} = createReact();

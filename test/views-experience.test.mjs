@@ -227,7 +227,8 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     const amount = row => find(row, withClass('activity-amount'))[0];
     assert.equal(clean(amount(rows[0])), '−200 XRS $400.00', 'a dollar value is plain, with no "≈" before it');
     assert.equal(find(amount(rows[0]), withClass('fiat'))[0].props['data-currency'], 'USD');
-    assert.equal(text(amount(rows[1])), '5000 raw units'); assert.equal(find(amount(rows[1]), withClass('fiat')).length, 0);
+    // A token whose symbol and decimals are not known keeps its raw units, grouped, with its ID after them.
+    assert.equal(text(amount(rows[1])), '5,000 raw units token-1'); assert.equal(find(amount(rows[1]), withClass('fiat')).length, 0);
     assert.equal(find(amount(rows[1]), withClass('activity-fiat')).length, 0, 'no value line is reserved for a token amount');
     assert.equal(find(amount(rows[2]), withClass('fiat')).length, 0);
     // One column names the other side ("To …", "From …"); the viewed wallet is never written out on its own row.
@@ -235,7 +236,8 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     assert.equal(clean(find(rows[0], withClass('activity-cell-party'))[0]), 'To VVVVVV…VVVVVV Validator');
     assert.deepEqual(links(rows[0], '/account/').map(node => node.props.to), ['/account/' + VALIDATOR]);
     assert.deepEqual(find(rows[0], withClass('name-tag')).map(text), ['Validator']);
-    assert.equal(links(rows[1], '/token/').length, 0); assert.equal(find(rows[1], withClass('name-tag')).length, 0);
+    // The token's ID after the amount opens the token; nothing else on the row does.
+    assert.deepEqual(links(rows[1], '/token/').map(node => node.props.to), ['/token/token-1']); assert.equal(find(rows[1], withClass('name-tag')).length, 0);
     assert.deepEqual(links(rows[2], '/contract/').map(node => node.props.to), ['/contract/pool-1']);
     assert.deepEqual(find(rows[2], withClass('name-tag')).map(text), ['Liquidity pool']);
     // Chain data is marked so a translated page never rewrites it.
@@ -402,7 +404,7 @@ test('Download CSV saves the whole wallet history, not just the page on screen',
     assert.equal(saved.length, 1); assert.match(saved[0].name, /^xeris-mainnet-AAAAAAAA-transactions-\d{4}-\d{2}-\d{2}\.csv$/);
     assert.deepEqual([...new Uint8Array(await blobs[0].arrayBuffer()).slice(0, 3)], [0xEF, 0xBB, 0xBF], 'the file opens as UTF-8 in a spreadsheet');
     const lines = (await blobs[0].text()).replace(/^\uFEFF/, '').trimEnd().split('\r\n');
-    assert.equal(lines[0], '"signature","block","time_utc","type","direction","from","to","amount","amount_unit","value","value_currency","outcome","token"');
+    assert.equal(lines[0], '"signature","block","time_utc","type","direction","from","to","amount","amount_unit","value","value_currency","outcome","token","token_symbol","token_decimals","amount_tokens"');
     assert.equal(lines.length, 131); assert.ok(lines[1].startsWith(`"${signature(1)}","900","2026-11-29T12:15:00.000Z","Native transfer","received","${OTHER}","${WALLET}","1","XRS","$2.00","USD","Confirmed"`));
     assert.ok(lines.at(-1).startsWith(`"${signature(130)}","771",`));
     assert.equal(clean(find(tree, withClass('activity-export-status'))[0]), 'Saved 130 transactions as a CSV file.');

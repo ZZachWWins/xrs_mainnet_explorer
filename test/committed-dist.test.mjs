@@ -62,3 +62,18 @@ test('the Netlify build tests what it has just built, so a failing test keeps th
   assert.match(scripts.test, /^node --test /, 'npm test needs nothing but Node');
   assert.ok(existsSync(join(ROOT, 'package-lock.json')), 'Netlify installs the pinned dependency from the lock file');
 });
+
+test('every module the published site imports is published too', () => {
+  // A module copied to dist/ whose import names a file that was not copied stops the whole
+  // page from starting, and no other check notices: the source tree has the file.
+  const dist = join(ROOT, 'dist'), missing = [];
+  for (const name of filesUnder(dist).filter(file => /\.m?js$/.test(file) && !file.startsWith('assets/'))) {
+    const text = readFileSync(join(dist, name), 'utf8');
+    for (const match of text.matchAll(/(?:^|[;\n])\s*(?:import|export)\s[^'"`;]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) {
+      const target = (match[1] || match[2]).split('?')[0];
+      const file = join(dirname(name), target).replace(/\\/g, '/');
+      if (!existsSync(join(dist, file))) missing.push(`dist/${name} imports ${target}, which is not published`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});

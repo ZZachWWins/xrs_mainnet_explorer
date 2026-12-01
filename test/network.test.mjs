@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {DEFAULT_NETWORK, NETWORKS, selectedNetwork, networkLink, verifyCheckpoint, parsePublicJSON, rawUnits} from '../src/network.mjs';
 import {routeRequest, proxyResponse, boundedBody} from '../src/proxy.mjs';
+import {searchText} from '../src/token-ids.mjs';
 import {createExplorerAPI, normalizeContract} from '../src/explorer-api.mjs';
 
 test('the single configurable default drives otherwise-unqualified links', () => {
@@ -106,8 +108,65 @@ test('allowlisted RPC uses the actual root RPC endpoint and validates params', (
   assert.throws(() => routeRequest('/networks/mainnet/rpc', 'POST', JSON.stringify({jsonrpc: '2.0', id: 1, method: 'getSlot', params: ['other']})));
 });
 test('query bounds prevent unbounded pages or ambiguous fields', () => {
-  for (const query of ['limit=101', 'page_size=0', 'page=-1', 'page=1&page=2', 'q=<script>', 'after=x/y', 'amount=18446744073709551616']) assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?' + query));
+  for (const query of ['limit=101', 'page_size=0', 'page=-1', 'page=1&page=2', 'q=<script>', 'after=' + 'a'.repeat(257), 'after=',
+    'after=tab%09id', 'after=line%0Abreak', 'after=c1%C2%85', 'amount=18446744073709551616']) assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?' + query), query);
   assert.match(routeRequest('/networks/mainnet/v2/tokens?limit=100&after=xrs_native').url, /limit=100&after=xrs_native$/);
+});
+test('a list cursor may be any printable text, sent on to the node in one spelling', () => {
+  // Testnet has token IDs with spaces; one of them as a cursor must not stop a pager.
+  for (const list of ['tokens', 'pools', 'contracts']) {
+    for (const [query, sent] of [['limit=25&after=with%20space', 'limit=25&after=with%20space'], ['limit=25&after=with+space', 'limit=25&after=with%20space'],
+      ['limit=25&after=x%2Fy%26z', 'limit=25&after=x%2Fy%26z'], ['after=~%21', 'after=~!'],
+      // IDs are not kept to ASCII, and the cursor of an exact token read ends in U+10FFFF repeated.
+      ['limit=25&after=caf%C3%A9', 'limit=25&after=caf%C3%A9'], ['limit=1&after=xeris_usdb' + '%F4%8F%BF%BF'.repeat(32), 'limit=1&after=xeris_usdb' + '%F4%8F%BF%BF'.repeat(32)]])
+      assert.equal(routeRequest(`/networks/mainnet/v2/${list}?${query}`).url, `https://mainnetrpc.xerisweb.com/v2/${list}?${sent}`, query);
+  }
+  // Every other identifier keeps the ID's characters.
+  for (const path of ['/v2/token/abc/holders?after=with%20space', '/v2/contract/abc/quote?input_token=a%20b&amount=5'])
+    assert.throws(() => routeRequest('/networks/mainnet' + path), path);
+  assert.equal(routeRequest('/networks/mainnet/v2/token/abc/holders?limit=25&after=Gyn1xq').url,
+    'https://mainnetrpc.xerisweb.com/v2/token/abc/holders?limit=25&after=Gyn1xq');
+});
+test('a token name search is Testnet only, and only in its searched form', () => {
+  // Mainnet's node ignores q and would answer its first page as if every token matched.
+  for (const query of ['q=PEPE', 'q=PEPE&limit=25']) assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?' + query), query);
+  for (const q of ['PEPE', 'Pepe Coin', '%E3%83%9A%E3%83%9A', 'x_usdc-2', '%D1%85USDC'])
+    assert.equal(routeRequest('/networks/testnet/v2/tokens?q=' + q).legacyTokens.q, decodeURIComponent(q), q);
+  // Not trimmed, not NFKC, a leading $, past 64 characters, punctuation, or with other fields.
+  for (const q of ['%20PEPE', 'PEPE%20', '%EF%BC%B0EPE', '%24PEPE', 'a'.repeat(65), 'PE.PE', '%3Cscript%3E', '', 'PEPE&limit=25', 'PEPE&token_id=a'])
+    assert.throws(() => routeRequest('/networks/testnet/v2/tokens?q=' + q), q);
+  // The other node routes keep the earlier search rule.
+  assert.throws(() => routeRequest('/networks/mainnet/v2/search?q=Pepe%20Coin'));
+});
+test('the proxy takes a Testnet name search exactly when the shared rule says it is already in its searched form', () => {
+  const {vectors} = JSON.parse(readFileSync(new URL('../services/history-index/token_search.json', import.meta.url), 'utf8'));
+  for (const {in: text, out} of [...vectors, ...vectors.filter(item => item.out !== null).map(item => ({in: item.out, out: item.out}))]) {
+    // Written the one way the explorer writes it (encodeURIComponent); every other spelling is refused below.
+    const path = '/networks/testnet/v2/tokens?q=' + encodeURIComponent(text);
+    if (out === text) assert.equal(routeRequest(path).legacyTokens.q, text, JSON.stringify(text));
+    else assert.throws(() => routeRequest(path), JSON.stringify(text));
+    assert.equal(searchText(text) === text, out === text);
+  }
+  // Names written with marks on their letters reach the registry filter as written.
+  for (const name of ['नमस्ते', 'สวัสดี', 'שָׁלוֹם']) assert.equal(routeRequest('/networks/testnet/v2/tokens?q=' + encodeURIComponent(name)).legacyTokens.q, name);
+  // Broken text and text past 1,024 UTF-16 units never reach it.
+  for (const q of ['%ED%A0%80', 'a'.repeat(1025)]) assert.throws(() => routeRequest('/networks/testnet/v2/tokens?q=' + q), q);
+});
+test('each Testnet registry read has one spelling, so a reordered or rewritten read never downloads the registry again', () => {
+  const legacy = query => routeRequest('/networks/testnet/v2/tokens?' + query).legacyTokens;
+  assert.deepEqual(legacy('limit=100'), {tokenId: null, ids: null, limit: 100, q: null});
+  assert.deepEqual(legacy('token_id=lp_mvmnt_764612'), {tokenId: 'lp_mvmnt_764612', ids: null, limit: 100, q: null});
+  assert.deepEqual(legacy('ids=a,b-c,xeris_usdc'), {tokenId: null, ids: ['a', 'b-c', 'xeris_usdc'], limit: 100, q: null});
+  assert.deepEqual(legacy('q=Pepe%20Coin'), {tokenId: null, ids: null, limit: 100, q: 'Pepe Coin'});
+  // Before, each of these was taken as a read of its own, and each downloaded the whole registry.
+  for (const query of ['', 'limit=25', 'limit=1', 'limit=100&limit=100', 'token_id=lp_mvmnt_764612&limit=100', 'limit=100&token_id=x',
+    'token_id=lp_%6Dvmnt_764612', 'q=Pepe+Coin', 'q=%e3%83%9a', 'q=%E3%83%9A&q=%E3%83%9A', 'q=PEPE&ids=a',
+    'ids=b,a', 'ids=a,a', 'ids=a%2Cb', 'ids=a,,b', 'ids=', 'ids=a b', 'ids=' + Array.from({length: 26}, (_, i) => 't' + String(i).padStart(2, '0')).join(',')])
+    assert.throws(() => routeRequest('/networks/testnet/v2/tokens' + (query ? '?' + query : '')), query);
+  assert.equal(legacy('q=%E3%83%9A').q, 'ペ');
+  assert.equal(legacy('ids=' + Array.from({length: 25}, (_, i) => 't' + String(i).padStart(2, '0')).join(',')).ids.length, 25);
+  // Mainnet has no registry read of many IDs.
+  assert.throws(() => routeRequest('/networks/mainnet/v2/tokens?ids=a,b'));
 });
 test('proxy never forwards user cookies/auth and never caches or follows redirects', async () => {
   let call;
@@ -240,12 +299,13 @@ test('wrapped token holders come from token registry, not native balance map', a
   await api.holders('xrs_native');
   assert.equal(fixture.calls.some(url => url.endsWith('/balances')), false);
 });
-test('cyclic token pagination fails instead of reporting an incomplete registry', async () => {
+test('the earlier whole-list read makes one read and refuses a list that goes on past it', async () => {
   const fixture = apiFixture('mainnet', {
     '/v2/tokens?limit=100': {data: [{token_id: 'one'}], next_after: 'one'},
     '/v2/tokens?limit=100&after=one': {data: [{token_id: 'two'}], next_after: 'one'},
   });
-  await assert.rejects(createExplorerAPI('mainnet', fixture).tokens(), /Incomplete/);
+  await assert.rejects(createExplorerAPI('mainnet', fixture).tokens(), {code: 'TOO_MANY'});
+  assert.equal(fixture.calls.filter(path => path.includes('/v2/tokens')).length, 1);
 });
 test('a component retains its last verified circulation while background refresh catches up', async () => {
   let now = 10000;
@@ -316,7 +376,7 @@ test('legacy proxy bounds a greater-than-4MiB upstream registry before replying'
 test('legacy proxy exact token lookup is local and never forwards unbounded selection parameters', async () => {
   const route = routeRequest('/networks/testnet/v2/tokens?token_id=older_token');
   assert.equal(route.url, 'http://138.197.116.81:50008/v2/tokens');
-  assert.deepEqual(route.legacyTokens, {tokenId: 'older_token', limit: 100});
+  assert.deepEqual(route.legacyTokens, {tokenId: 'older_token', ids: null, limit: 100, q: null});
   const result = await proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?token_id=older_token'), {
     fetchImpl: async () => new Response(JSON.stringify({success: true, data: [
       {token_id: 'newer', decimals: 9, created_slot: 200}, {token_id: 'older_token', decimals: 6, created_slot: 1, current_supply: '1000001'}]}),

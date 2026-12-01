@@ -45,6 +45,31 @@ test('a verified cached feed restores the last market value across a transient r
   assert.deepEqual(restored,{...quote,stale:true});
   assert.equal(accountUSD('198999000000',restored,now+86400000),'$2.83');
 });
+test('a first-recorded list kept from an earlier visit, or marked stale by the proxy, is said to be behind the chain',async()=>{
+  const values=new Map(),cacheStorage={getItem:key=>values.has(key)?values.get(key):null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key),
+    get length(){return values.size;},key:index=>[...values.keys()][index]??null};
+  const headers={'x-xeris-network':'mainnet','x-xeris-chain-id':'xeris-mainnet-v4'};let mode='live';
+  const fetchImpl=async url=>{
+    if(url.endsWith('/identity/checkpoint'))return new Response(JSON.stringify({success:true,data:{slot:27201,hash:'0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3'}}),{headers});
+    if(url.endsWith('/history/accounts')){
+      if(mode==='down')return new Response('',{status:503,headers});
+      return new Response(JSON.stringify(ages),{headers:mode==='marked'?{...headers,'x-xeris-data-state':'stale'}:headers});
+    }
+    throw new Error('Unexpected route');
+  };
+  const live=createExplorerAPI('mainnet',{cacheStorage,fetchImpl,now:()=>now});
+  assert.equal((await live.accountAges()).stale,false);
+  mode='down';
+  const later=createExplorerAPI('mainnet',{cacheStorage,fetchImpl,now:()=>now+86400000});
+  const kept=await later.accountAges();
+  assert.equal(kept.data.length,2,'the kept list is still given');
+  assert.equal(kept.stale,true);
+  mode='marked';
+  assert.equal((await createExplorerAPI('mainnet',{cacheStorage:null,fetchImpl,now:()=>now}).accountAges()).stale,true);
+  // A fresh answer after that is current again.
+  mode='live';
+  assert.equal((await createExplorerAPI('mainnet',{cacheStorage,fetchImpl,now:()=>now}).accountAges()).stale,false);
+});
 test('default order is oldest recorded activity regardless of balances; unknown age is last in both directions',()=>{
   const entries=[[b,'2000000000000'],['unknown','99999999999999999'],[a,'1']];
   assert.deepEqual(sortAccounts(entries,ages.data).map(v=>v[0]),[a,b,'unknown']);
@@ -54,6 +79,9 @@ test('default order is oldest recorded activity regardless of balances; unknown 
 });
 test('age metadata must bind to mainnet coverage and preserves missing dates honestly',()=>{
   assert.equal(validateAccountAges(ages).data[1].first_seen_slot,32924);
+  // The archive's mark that the list is behind the chain is kept, so a view can tell an old list from a current one.
+  assert.equal(validateAccountAges(ages).stale,false);
+  assert.equal(validateAccountAges({...ages,coverage:{...ages.coverage,stale:true}}).stale,true);
   assert.match(accountFirstSeen(ages.data[0]),/2026.*UTC$/);
   assert.equal(accountFirstSeen(null),'Unavailable');
   const withoutDate={...ages.data[0],first_seen_timestamp_ms:null};

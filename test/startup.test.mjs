@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 import {startExplorer, startupViewName, switchLink} from '../src/bootstrap.mjs';
-import {startExperience} from '../src/experience.mjs';
+import {startExperience, fallbackKit} from '../src/experience.mjs';
 import {NETWORKS} from '../src/network.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -226,6 +226,45 @@ test('the built shell loads the startup guard before the module and preloads onl
   assert.match(readFileSync(join(out, 'assets/explorer-ui.js'), 'utf8'), /^if\(window\.XerisExplorerClaim&&!window\.XerisExplorerClaim\(/);
 });
 
+/** The modules a module in src/ imports statically ("import … from './x.mjs'"), by file name. */
+const staticImports = name => [...readFileSync(join(ROOT, 'src', name), 'utf8')
+  .matchAll(/^\s*(?:import|export)\s[^'"`;]*?from\s*['"]\.\/([^'"/]+\.mjs)['"]/gm)].map(match => match[1]);
+/** Every module reachable from these by static imports alone. */
+function staticGraph(roots) {
+  const seen = new Set(), queue = [...roots];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    queue.push(...staticImports(name));
+  }
+  return seen;
+}
+
+test('the core preloads exactly what its static imports need; token modules a page loads are published but not preloaded', () => {
+  const python = readFileSync(join(ROOT, 'build.py'), 'utf8');
+  const list = name => [...python.match(new RegExp(`^${name} = \\(([^)]*)\\)`, 'm'))[1].matchAll(/'([^']+)'/g)].map(match => match[1]);
+  const core = list('CORE_MODULES'), optional = list('OPTIONAL_MODULES'), pages = list('PAGE_MODULES');
+  const bootCore = [...readFileSync(join(ROOT, 'src/bootstrap.mjs'), 'utf8').match(/^const CORE = Object\.freeze\(\[([^\]]*)\]\)/m)[1]
+    .matchAll(/'\.\/([^']+)'/g)].map(match => match[1]);
+  // The startup's own core, and everything it imports statically, is preloaded as the core.
+  const graph = staticGraph(bootCore);
+  assert.deepEqual([...graph].sort(), [...core].sort(), 'CORE_MODULES in build.py must be the static import graph of bootstrap.mjs CORE');
+  // The token modules: token-ids.mjs is in that graph (explorer-api.mjs and navigation.mjs import it); the others are
+  // reached only from a page module (token-views.mjs, market-views.mjs imports pool-trades.mjs, wallets-views.mjs imports
+  // token-watch-check.mjs) or a dynamic import (history-views.mjs loads token-amounts.mjs).
+  assert.ok(graph.has('token-ids.mjs'));
+  for (const name of ['token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs', 'pool-trades.mjs',
+    'token-watch-check.mjs']) {
+    assert.ok(!graph.has(name), `${name} is not imported statically by the core`);
+    assert.ok(pages.includes(name), `${name} is published as a page module`);
+    assert.ok(!core.includes(name) && !optional.includes(name), `${name} is not preloaded`);
+  }
+  // Whatever a page or optional module imports statically is published as well.
+  const published = new Set([...core, ...optional, ...pages]);
+  for (const name of staticGraph([...optional, ...pages].filter(file => existsSync(join(ROOT, 'src', file))))) assert.ok(published.has(name), `${name} is published`);
+});
+
 test('the manifest lists exactly this build, and files only an earlier build wrote are removed', t => {
   const shell = build(); if (shell.skip) return t.skip(shell.skip);
   const out = mkdtempSync(join(tmpdir(), 'xeris-clean-'));
@@ -283,6 +322,122 @@ test('an address that names no network starts on Mainnet', async t => {
   assert.equal(ui.document.title, 'Xeris Mainnet Beta Explorer');
   const pressed = Object.fromEntries(ui.id('network-selector').querySelectorAll('button').map(button => [button.dataset.network, button.getAttribute('aria-pressed')]));
   assert.deepEqual(pressed, {mainnet: 'true', testnet: 'false'});
+});
+
+test('every page\'s token names come from the archive first once it serves token routes, and the startup loads nothing for it before', async t => {
+  for (const [path, gate] of [['/', false], ['/', true], ['/?network=testnet', true]]) {
+    const seen = {options: null, gate: 0, meta: [], imports: []};
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const core = async specifier => {
+      seen.imports.push(specifier);
+      const module = await real(specifier);
+      if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        tokenRoutesAvailable: async () => { seen.gate++; return gate && network === 'mainnet'; },
+        tokenMeta: async ids => { seen.meta.push(ids); return {data: ids.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 6, read_at_slot: 7})), next: null, coverage: {}}; }})};
+      return module;
+    };
+    const ui = page(t, {path, core, bundle: renderingBundle()}); if (!ui) return;
+    await ui.started; await ui.clock.advance(400);
+    assert.ok(mounted(ui));
+    const {archiveMeta} = seen.options;
+    assert.equal(typeof archiveMeta, 'function', 'the API is given the archive at creation');
+    assert.ok(!seen.imports.includes('./token-amounts.mjs'), 'nothing is loaded for it at start-up');
+    const answer = await archiveMeta(['tok_a', 'tok_b']);
+    if (path === '/?network=testnet') {
+      assert.equal(answer, null); assert.equal(seen.gate, 0, 'Testnet has no archive and asks nothing');
+    } else if (!gate) {
+      // Before the archive's redeploy: the node answers, no names read is made and the seam's module is not even loaded.
+      assert.equal(answer, null); assert.equal(seen.gate, 1); assert.deepEqual(seen.meta, []);
+      assert.ok(!seen.imports.includes('./token-amounts.mjs'));
+    } else {
+      assert.deepEqual(answer.data.map(row => row.token_id), ['tok_a', 'tok_b']);
+      assert.deepEqual(seen.meta, [['tok_a', 'tok_b']], 'one read names both');
+      await archiveMeta(['tok_c']);
+      assert.equal(seen.imports.filter(name => name === './token-amounts.mjs').length, 1, 'the seam is loaded once');
+    }
+  }
+});
+
+test('a slow archive hands a page\'s token names to the node 2.5 s after it asked, however the wait is shared out', async t => {
+  // The gate is known; the names read takes 2.6 s, or never answers. Or the gate is not known yet and its read
+  // answers yes after 2.3 s and the names read then takes 0.1 s: the gate is waited for 0.4 s only.
+  for (const [known, meta, cutAt] of [[true, 'slow', 2_500], [true, 'hangs', 2_500], [null, 'quick', 400]]) {
+    let clock = null;
+    const later = (ms, value) => new Promise(resolve => clock.setTimeout(() => resolve(value), ms));
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const seen = {options: null, meta: 0};
+    const named = ids => ({data: ids.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 6, read_at_slot: 7}))});
+    const core = async specifier => {
+      const module = await real(specifier);
+      if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        tokenRoutesKnown: () => known, tokenRoutesAvailable: () => later(2_300, true),
+        tokenMeta: ids => { seen.meta++; return meta === 'hangs' ? new Promise(() => {}) : later(meta === 'slow' ? 2_600 : 100, named(ids)); }})};
+      return module;
+    };
+    const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
+    clock = ui.clock;
+    await ui.started; await ui.clock.advance(400);
+    let settled = false, answer;
+    seen.options.archiveMeta(['tok_a']).then(value => { settled = true; answer = value; });
+    await ui.clock.advance(cutAt - 1);
+    assert.equal(settled, false, meta);
+    await ui.clock.advance(1);
+    assert.equal(settled, true, `${meta}: the node is asked ${cutAt} ms after the page asked, not later`);
+    assert.equal(answer, null, meta);
+    if (known === null) assert.equal(seen.meta, 0, 'a gate not known in time asks no names read for this page');
+  }
+});
+
+test('a block\'s time is asked of the archive only when its tip is known to have reached the block', async t => {
+  for (const [tip, slot, archiveAsked] of [[null, 900, false], [5000, 6000, false], [5000, 5000, true], [5000, 12, true]]) {
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const seen = {records: [], learnt: 0};
+    const core = async specifier => {
+      const module = await real(specifier);
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        archiveTip: () => assert.fail('the tip is learnt, not only looked up'),
+        learnArchiveTip: async () => { seen.learnt++; return tip; },
+        record: async (kind, value) => { seen.records.push([kind, value]); return {data: {poh_timestamp: 1_790_000_000_000}}; }})};
+      return module;
+    };
+    const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
+    await ui.started; await ui.clock.advance(400);
+    const loading = ui.window.XerisExplorerBlockTimes.load(slot);
+    await ui.clock.advance(20_000);
+    await loading;
+    assert.ok(seen.learnt >= 1, `${tip}/${slot}`);
+    assert.deepEqual(seen.records, archiveAsked ? [['block', slot]] : [], `${tip}/${slot}`);
+  }
+});
+
+test('names never wait long on a gate that is not known, and not at all on one known closed', async t => {
+  for (const known of [false, null]) {
+    let clock = null;
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const seen = {options: null, gate: 0};
+    const core = async specifier => {
+      const module = await real(specifier);
+      if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        tokenRoutesKnown: () => known, tokenRoutesAvailable: () => { seen.gate++; return new Promise(resolve => clock.setTimeout(() => resolve(true), 5_000)); },
+        tokenMeta: () => assert.fail('no names read')})};
+      return module;
+    };
+    const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
+    clock = ui.clock;
+    await ui.started; await ui.clock.advance(400);
+    const gate = seen.options.archiveGate;
+    assert.equal(typeof gate, 'function', 'the API is given the gate, so a page\'s own archive seam is held to it too');
+    const before = seen.gate;
+    let settled = false, open;
+    Promise.resolve(gate()).then(value => { settled = true; open = value; });
+    await ui.clock.advance(0);
+    if (known === false) { assert.equal(settled, true); assert.equal(open, false); assert.equal(seen.gate, before, 'nothing is read'); continue; }
+    await ui.clock.advance(399); assert.equal(settled, false);
+    await ui.clock.advance(1); assert.equal(settled, true); assert.equal(open, false);
+  }
 });
 
 test('one core module that fails or never answers ends in a message with a working Refresh', async t => {
@@ -507,4 +662,22 @@ test('values in the reader\'s currency appear when the money modules arrive afte
   views.resolve({createMoneyViews: () => ({useMoney: () => money, Fiat, XrsWithFiat: () => null})});
   await clock.advance(0);
   assert.equal(kit.Fiat({raw: '1'}).type, Fiat);
+});
+
+test('the kit draws "No price" from the money views once they arrive, and nothing before', async () => {
+  const clock = fakeClock(), money = {start() {}, refresh: async () => {}, subscribe() {}, unitPrice: () => null};
+  const views = deferred();
+  const experience = startExperience({api: {accountPrice: async () => null}, network: 'mainnet', document: null,
+    importModule: async path => path === './money.mjs' ? {createMoney: () => money} : path === './money-views.mjs' ? views.promise : null,
+    setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout});
+  const React = fakeReact(), kit = experience.kit(React);
+  await clock.advance(0);
+  assert.equal(typeof kit.NoPrice, 'function');
+  const before = kit.NoPrice({reason: 'not-found'});
+  assert.equal(before.type({reason: 'not-found'}), null, 'until the money views arrive it draws nothing');
+  const NoPrice = ({reason}) => `no price: ${reason}`;
+  views.resolve({createMoneyViews: () => ({useMoney: () => money, Fiat: () => null, XrsWithFiat: () => null, NoPrice})});
+  await clock.advance(0);
+  assert.equal(kit.NoPrice({reason: 'too-small'}).type, NoPrice);
+  assert.equal(fallbackKit().NoPrice({reason: 'closed'}), null);
 });

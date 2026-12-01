@@ -111,13 +111,13 @@ function harness({network = 'mainnet', kit = () => fallbackKit(), api = {}} = {}
 // of "≈" and of tags by not asking for them.
 function stubKit({price = true, stale = false} = {}) {
   const calls = {useMoney: 0, unitPrice: 0, fromUsdMicros: [], fiat: [], hints: [], tags: 0};
-  const figure = textValue => price ? {text: textValue, code: 'EUR', title: 'From the XRS/xUSDC pool price.', stale} : null;
+  const figure = textValue => price ? {text: textValue, code: 'EUR', title: 'From the XRS / xUSDC pool price.', stale} : null;
   const money = {unitPrice() { calls.unitPrice++; return figure('€0.01310'); },
     fromUsdMicros(micros, options) { calls.fromUsdMicros.push([micros, options]); return figure('€2.64M'); },
-    describe: () => 'From the XRS/xUSDC pool price, updated just now.'};
+    describe: () => 'From the XRS / xUSDC pool price, updated just now.'};
   const create = React => ({...fallbackKit(), money,
     useMoney() { calls.useMoney++; return money; },
-    Fiat(props) { calls.fiat.push({...props}); return price ? React.createElement('span', {className: 'fiat', title: 'From the XRS/xUSDC pool price.'}, (props.prefix ?? '') + '€39.30') : null; },
+    Fiat(props) { calls.fiat.push({...props}); return price ? React.createElement('span', {className: 'fiat', title: 'From the XRS / xUSDC pool price.'}, (props.prefix ?? '') + '€39.30') : null; },
     Hint({id}) { calls.hints.push(id); return React.createElement('button', {type: 'button', className: 'hint-stub', 'data-hint': id}, '?'); },
     NameTag() { calls.tags++; return React.createElement('span', {className: 'name-tag'}, 'Validator'); },
     shortAddress: value => value.slice(0, 4) + '…' + value.slice(-4)});
@@ -237,7 +237,7 @@ test('Mainnet home shows the coin and the chain as plain figures, priced through
     // A value in money is the figure and nothing else; where its price comes from is in its title only.
     const money = ['XRS price', 'Market cap'].map(label => one(byClass(statCell(figures, label), 'fiat'), label + ' value'));
     assert.deepEqual(money.map(text), ['€0.01310', '€2.64M']);
-    for (const value of money) { assert.equal(value.props.title, 'From the XRS/xUSDC pool price.'); assert.equal(value.props.translate, 'no'); assert.equal(value.props['data-currency'], 'EUR'); assert.equal(value.props['data-stale'], undefined); }
+    for (const value of money) { assert.equal(value.props.title, 'From the XRS / xUSDC pool price.'); assert.equal(value.props.translate, 'no'); assert.equal(value.props['data-currency'], 'EUR'); assert.equal(value.props['data-stale'], undefined); }
 
     assert.equal(statValue(figures, 'Latest block'), '187,447');
     assert.match(text(byClass(statCell(figures, 'Latest block'), 'home-stat-sub')[0]), /^\d+ secs ago$/);
@@ -354,7 +354,7 @@ test('a figure from an older price keeps showing, with its age in the hover titl
     assert.equal(statValue(figures, 'XRS price'), '€0.01310'); assert.equal(statValue(figures, 'Market cap'), '€2.64M');
     for (const label of ['XRS price', 'Market cap']) {
       const value = one(byClass(statCell(figures, label), 'fiat'), label + ' value');
-      assert.equal(value.props['data-stale'], 'true'); assert.equal(value.props.title, 'From the XRS/xUSDC pool price.');
+      assert.equal(value.props['data-stale'], 'true'); assert.equal(value.props.title, 'From the XRS / xUSDC pool price.');
     }
     assert.doesNotMatch(text(tree), NOTES);
     const css = readFileSync(new URL('../src/styles/70-home.css', import.meta.url), 'utf8');

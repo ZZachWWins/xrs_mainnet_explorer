@@ -1,5 +1,5 @@
 import {transactionStatus} from './view-loaders.mjs';
-import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, createActivityFeed, typeTerm} from './activity.mjs';
+import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, createActivityFeed, typeTerm, tokenUnits, TOKEN_KINDS} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime, relativeAge, timestampMs, createBlockTimes} from './chain-time.mjs';
 import {fallbackKit} from './experience.mjs';
 import {localText, localCount} from './numbers.mjs';
@@ -148,6 +148,9 @@ function exactXrs(raw) {
 
 export const CSV_COLUMNS=Object.freeze(['signature','block','time_utc','type','direction','from','to','amount','amount_unit',
   'value','value_currency','outcome','token']);
+// Added after them when the file is written with `tokenCells`: the token's symbol and decimals and the
+// amount in whole tokens, exact and ungrouped. `amount` and `amount_unit` keep the raw units.
+export const CSV_TOKEN_COLUMNS=Object.freeze(['token_symbol','token_decimals','amount_tokens']);
 const DIRECTION_WORDS={in:'received',out:'sent',self:'self'};
 // A byte-order mark at the start of the file tells a spreadsheet the text is UTF-8.
 const UTF8_MARK=String.fromCharCode(0xFEFF);
@@ -156,21 +159,26 @@ const UTF8_MARK=String.fromCharCode(0xFEFF);
  * The rows of a transaction list as CSV text. `timeFor(row)` gives a block time in
  * milliseconds (or null) and `money` is the optional value store. A value is written
  * only for an exact XRS amount and only when a price exists. Token amounts stay in raw
- * units and are never given a value.
+ * units and are never given a value. With `tokenCells(row)` ([symbol, decimals, whole tokens],
+ * src/token-amounts.mjs csvTokenCells) the CSV_TOKEN_COLUMNS are added after the others.
  */
-export function activityCsv(rows,{timeFor=row=>row?.timestamp??null,money=null}={}) {
-  const lines=[CSV_COLUMNS.map(csvCell).join(',')];
+export function activityCsv(rows,{timeFor=row=>row?.timestamp??null,money=null,tokenCells=null}={}) {
+  const withTokens=typeof tokenCells==='function';
+  const lines=[[...CSV_COLUMNS,...(withTokens?CSV_TOKEN_COLUMNS:[])].map(csvCell).join(',')];
   for(const row of Array.isArray(rows)?rows:[]){
     if(!row||typeof row!=='object')continue;
     const xrs=row.native===true?exactXrs(row.amountRaw):null;
-    const units=xrs===null&&typeof row.amount==='string'?/^(\d{1,20}) raw units$/.exec(row.amount):null;
+    const units=xrs===null&&row.native!==true?(typeof row.units==='string'&&RAW_AMOUNT.test(row.units)?[row.units,row.units]
+      :typeof row.amount==='string'?/^(\d{1,20}) raw units$/.exec(row.amount):null):null;
+    let tokenColumns=['','',''];
+    if(withTokens&&units){try{const cells=tokenCells(row);if(Array.isArray(cells)&&cells.length===3)tokenColumns=cells.map(cell=>cell==null?'':String(cell));}catch{/* left empty */}}
     let worth=null,time=null;
     if(xrs!==null&&money){try{worth=money.value(row.amountRaw);}catch{worth=null;}}
     try{time=isoTime(timeFor(row));}catch{time=null;}
     const priced=typeof worth?.text==='string'&&worth.text!==''&&typeof worth.code==='string';
     lines.push([row.signature,Number.isSafeInteger(row.slot)?row.slot:'',time||'',row.type,DIRECTION_WORDS[row.direction]||'',row.from,row.to,
       xrs??(units?units[1]:''),xrs!==null?'XRS':units?'raw units':'',priced?worth.text:'',priced?worth.code:'',
-      transactionStatus(row.status).label,row.token].map(csvCell).join(','));
+      transactionStatus(row.status).label,row.token,...(withTokens?tokenColumns:[])].map(csvCell).join(','));
   }
   return lines.join('\r\n')+'\r\n';
 }
@@ -280,6 +288,67 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // Each sentence is its own element, so each can be translated on its own.
   const sentences=(...parts)=>parts.filter(Boolean).flatMap((text,index)=>[index?' ':null,h('span',{key:index},text)]).filter(Boolean);
   const spinner=()=>h('span',{className:'loading-circle','aria-hidden':'true'});
+
+  // Token amounts ("12.5 MVMNT") are written by their own module, fetched the first time a list or a
+  // transaction names a token, so no page waits for it; until it arrives (or if it cannot) the amount stays in
+  // raw units. Symbols and decimals are read through the API's tokenMeta(): at most one read per token for the
+  // whole visit, shared by every list and page.
+  const tokenNetwork=client.network==='testnet'?'testnet':'mainnet';
+  let amounts=null,amountsTask=null,metaReader=null;
+  const loadAmounts=()=>amountsTask||(amountsTask=Promise.resolve().then(()=>importModule('./token-amounts.mjs')).then(module=>{
+    if(typeof module?.tokenAmount!=='function'||typeof module.createTokenMetaReader!=='function')throw new Error('The token amounts module is not usable');
+    metaReader=module.createTokenMetaReader(api,{archive:attempt(()=>module.archiveMetaRoute(client))});
+    amounts=module;
+    return module;
+  }).catch(error=>{amountsTask=null;throw error;}));
+  const tokenIdsOf=rows=>[...new Set((rows||[]).filter(row=>row&&typeof row.units==='string'&&typeof row.token==='string'&&SAFE_ID.test(row.token)).map(row=>row.token))];
+  // amountFor(units, token) for the tokens of one page: their meta is read once and the page drawn again. A
+  // symbol two tokens on the page share is followed by each token's ID.
+  function useTokenAmounts(ids) {
+    const wanted=[...new Set((ids||[]).filter(id=>typeof id==='string'&&SAFE_ID.test(id)))].sort(),key=wanted.join(' ');
+    const [,setRead]=React.useState(0);
+    React.useEffect(()=>{
+      if(!key)return undefined;
+      let active=true;
+      loadAmounts().then(()=>metaReader.read(wanted)).then(()=>{if(active)setRead(value=>value+1);},()=>{});
+      return()=>{active=false;};
+    },[key]);
+    if(!amounts||!metaReader||!key)return null;
+    const shared=attempt(()=>amounts.sharedSymbols(wanted.map(id=>metaReader.known(id)).filter(Boolean)));
+    return(units,token)=>attempt(()=>amounts.tokenAmount(units,token,metaReader.known(token),{network:tokenNetwork,shared}));
+  }
+  // The token-amounts module's shortTokenId rule, for the moments that module is not loaded (or never loads).
+  const shortId=id=>id.length>28?id.slice(0,19)+'…'+id.slice(-8):id;
+  const groupDigits=digits=>String(digits).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  /**
+   * A token amount. Written as whole tokens: the figure (its full value in the title when it was cut to 4
+   * decimals, in the reader's digits like the figure itself), the symbol as a link to the token with the ID in its title and accessible name, the shortened ID
+   * after a symbol that could be taken for another token's, and the value in a quiet line when the amount has one.
+   * A hidden token's ID stands in place of its symbol. Without the token's symbol and decimals: its raw units,
+   * with the token's ID in the quiet line. `stack` puts the quiet lines under the amount (lists).
+   */
+  function TokenAmount({units,token,value=null,sign='',stack=false,compact=false,strong=false}) {
+    // The ID is quiet text (the dim small words used beside a party), never the value line's class.
+    const quiet=(key,content,props={})=>h('span',{key,className:'activity-with-word token-amount-quiet',...props},stack?null:' ',content);
+    const idLink=(text,props={})=>link('/token/'+token,text,{title:token,translate:'no',...props});
+    const figure=(content,props={})=>h(strong?'strong':'span',props,...[].concat(content));
+    if(!value||value.kind!=='tokens'){
+      const raw=units==='1'?'1 raw unit':`${groupDigits(units)} raw units`;
+      return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},figure(shown(raw),{className:stack?'activity-amount-xrs':undefined}),
+        token&&SAFE_ID.test(token)?quiet('id',idLink(value?.idText||shortId(token),{className:'token-amount-id','aria-label':token})):null);
+    }
+    const name=value.symbol!==null
+      ?idLink(value.symbol,{className:'token-amount-symbol','aria-label':`${value.symbol} ${token}`})
+      :idLink(value.idText,{className:'token-amount-id','aria-label':token});
+    const worth=value.worth==='xrs'?h(K.Fiat,{raw:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'})
+      :value.worth==='usd'?h(K.Fiat,{usdMicros:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'}):null;
+    return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},
+      // The symbol is chain text in a <bdi>: a right-to-left or mixed symbol cannot move the figure, the words or the ID.
+      figure([sign+shown(value.number),' ',h('bdi',{key:'name',translate:'no'},name)],
+        {className:stack?'activity-amount-xrs':undefined,...(value.cut?{title:shown(value.full)}:{})}),
+      value.symbol!==null&&value.showId?quiet('id',value.idText,{translate:'no',title:token}):null,
+      worth);
+  }
 
   function CopyButton({value,label='Copy'}) {
     const [state,setState]=React.useState('idle');
@@ -396,23 +465,32 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // {text, raw}. raw is set only when the text is an exact XRS amount: a token amount in
   // raw units is never given a value, because its worth is not known here.
   const instructionValue=decoded=>{
-    const text=instructionAmount(decoded);
-    return{text,raw:decoded&&NATIVE_INSTRUCTIONS.includes(decoded.type)&&text.endsWith(' XRS')?decoded.amount_raw:null};
+    const text=instructionAmount(decoded),moved=tokenUnits(decoded);
+    return{text,raw:decoded&&NATIVE_INSTRUCTIONS.includes(decoded.type)&&text.endsWith(' XRS')?decoded.amount_raw:null,units:moved?.units??null,token:moved?.token??null};
   };
-  const effectValue=effect=>{
+  // A result names no token; it is the transaction's token only when every token step names the same one.
+  const effectValue=(effect,token=null)=>{
     if(typeof effect?.amount_raw!=='string')return{text:'—',raw:null};
-    if(!NATIVE_EFFECTS.includes(effect.tx_type))return{text:`${effect.amount_raw} raw units`,raw:null};
+    if(!NATIVE_EFFECTS.includes(effect.tx_type)){
+      const units=TOKEN_KINDS.includes(effect.tx_type)&&token&&RAW_AMOUNT.test(effect.amount_raw)?effect.amount_raw:null;
+      return{text:`${effect.amount_raw} raw units`,raw:null,units,token:units?token:null};
+    }
     const text=formatRawXrs(effect.amount_raw);
     return text?{text,raw:effect.amount_raw}:{text:'—',raw:null};
   };
+  const soleToken=tx=>{
+    const named=[...new Set((Array.isArray(tx?.instructions)?tx.instructions:[]).map(ix=>tokenUnits(ix?.decoded)?.token).filter(Boolean))];
+    return named.length===1?named[0]:null;
+  };
   const transactionValue=tx=>{
     const effects=Array.isArray(tx?.effects)?tx.effects:[];
-    if(effects.length===1&&typeof effects[0].amount_raw==='string')return effectValue(effects[0]);
+    if(effects.length===1&&typeof effects[0].amount_raw==='string')return effectValue(effects[0],soleToken(tx));
     if(effects.length>1)return{text:'Several amounts, listed below',raw:null};
     return instructionValue(firstDecoded(tx));
   };
-  // An XRS amount with its value after it; anything else as it is.
-  const amountNode=value=>value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
+  // An XRS amount with its value after it; a token amount as whole tokens; anything else as it is.
+  const amountNode=(value,amountFor=null)=>value.units&&value.token?h(TokenAmount,{units:value.units,token:value.token,value:amountFor?.(value.units,value.token)??null})
+    :value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
 
   function Party({value,kind='address'}) {
     if(!value)return h('span',{className:'activity-party is-empty'},'—');
@@ -439,13 +517,18 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // where the panel is narrow every row becomes a short card of three lines: what it was and how much,
   // who it went between and its value, then when and how it ended. The two headings that hide a
   // meaning (Type and Outcome) carry their "?", and stay above the cards as a small key.
-  function ActivityTable({rows,wallet=null,timeFor,settled,now}) {
+  function ActivityTable({rows,wallet=null,timeFor,settled,now,amountFor=null}) {
     const columns=[['Transaction'],['Block'],['Time'],['Type','transaction-type'],...(wallet?[['Other party']]:[['From'],['To']]),['Amount'],['Outcome','outcome']];
     return h('div',{className:'history-table-wrap history-list-wrap',tabIndex:0,role:'region','aria-label':'Transactions table'},h('table',{className:'history-table history-transaction-table activity-table'+(wallet?' is-wallet':'')},
       h('caption',{className:'sr-only'},wallet?'Transactions involving this wallet, newest first':'Transactions, newest first'),
       h('thead',null,h('tr',null,...columns.map(([name,id])=>heading(name,id)))),
       h('tbody',null,...rows.map(row=>{
-        const sign=row.native&&row.amount!=='—'?(row.direction==='in'?'+':row.direction==='out'?'−':''):'';
+        const tokenAmount=typeof row.units==='string'&&typeof row.token==='string'?(amountFor?.(row.units,row.token)??null):null;
+        // A token amount is signed only when it changed this wallet's balance that way: a send either way, tokens
+        // issued to it, tokens it burned. Issuing tokens to someone else takes nothing from the issuer.
+        const tokenSigned=tokenAmount?.kind==='tokens'&&(row.kind==='token_transfer'||row.kind==='token_mint'&&row.direction==='in'||row.kind==='token_burn'&&row.direction==='out');
+        const counted=row.native&&row.amount!=='—'||tokenSigned;
+        const sign=counted?(row.direction==='in'?'+':row.direction==='out'?'−':''):'';
         const priced=row.native===true&&typeof row.amountRaw==='string',slot=Number.isSafeInteger(row.slot);
         return h('tr',{key:row.signature},
           h('td',{'data-label':'Transaction',className:'activity-cell-signature'},h(Identifier,{value:row.signature,to:'/tx/'+row.signature,compact:true,label:'Copy transaction signature'})),
@@ -459,8 +542,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
             :[h('td',{key:'from','data-label':'From',className:'activity-cell-from'},h(Party,{value:row.from})),
               h('td',{key:'to','data-label':'To',className:'activity-cell-to'},row.to?h(Party,{value:row.to,kind:row.toKind||'address'}):row.token?h(Party,{value:row.token,kind:'token'}):h(Party,{value:''}))]),
           h('td',{'data-label':'Amount',className:'history-number activity-amount activity-cell-amount'+(sign==='+'?' is-in':sign==='−'?' is-out':'')},
-            h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},sign+shown(row.amount)),
-              priced?fiat(row.amountRaw,{className:'activity-fiat'}):null)),
+            typeof row.units==='string'&&typeof row.token==='string'?h(TokenAmount,{units:row.units,token:row.token,value:tokenAmount,sign,stack:true})
+              :h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},sign+shown(row.amount)),
+                priced?fiat(row.amountRaw,{className:'activity-fiat'}):null)),
           h('td',{'data-label':'Outcome',className:'activity-cell-outcome'},statusBadge(row.status)));
       }))));
   }
@@ -501,6 +585,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
    * archive and adds newer live rows. A wallet can also be filtered by direction
    * and saved as a CSV file; both read the whole history first.
    */
+  // Whether the node lists this address among its validators: the same list that gives it the "Validator" tag.
+  // The tags may arrive after the page: their list says when it changes, and a list that arrives later is
+  // picked up at the panel's next repaint (its clock repaints it every 20 seconds).
+  function useValidator(address) {
+    const [,seen]=React.useState(0),labels=attempt(()=>K.labels);
+    React.useEffect(()=>address&&typeof labels?.subscribe==='function'?attempt(()=>labels.subscribe(()=>seen(value=>value+1)),undefined):undefined,[address,labels]);
+    return Boolean(address)&&attempt(()=>labels?.label(address,'address')?.kind==='validator',false);
+  }
   function ActivityPanel({address=null,summary=false,onCount=null}) {
     const [version,setVersion]=React.useState(0);
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
@@ -508,6 +600,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const [choice,setChoice]=React.useState({way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
     const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0),spoken=React.useRef(null),sayTimer=React.useRef(null),keep=useFocusKeeper();
     const [said,setSaid]=React.useState('');
+    const validator=useValidator(address);
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
     const index=view.feed===feed?view.index:0,key=index+':'+view.retry,now=useNow();
     latest.current={feed,index,key};
@@ -591,6 +684,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return()=>{active=false;clearTimeout(timer);};
     },[timed]);
     const timeFor=row=>row?row.timestamp??times.get(row.slot):null;
+    const amountFor=useTokenAmounts(tokenIdsOf(shown));
     // A page that then fails to load replaces the list and its pager: keep() hands focus on when the pressed button is gone.
     const go=next=>{keep();setView({feed,index:Math.max(0,next),retry:view.feed===feed?view.retry:0});};
     const busy=state.status==='loading';
@@ -616,7 +710,15 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
           await times.resolve(wanted,{active:()=>alive.current&&Date.now()<deadline,onProgress:progress});
         }
         if(!alive.current)return;
-        const saved=saveTextFile({name:csvFileName(client.network,address),text:UTF8_MARK+activityCsv(data.rows,{timeFor,money:K.money})});
+        // The token columns: each token's symbol and decimals, read once (the API reads at most 100 tokens a call).
+        const tokens=tokenIdsOf(data.rows).slice(0,100);
+        if(tokens.length){
+          report({status:'working',step:'tokens',loaded:data.rows.length});
+          await loadAmounts().then(()=>metaReader.read(tokens)).catch(()=>{});
+          if(!alive.current)return;
+        }
+        const tokenCells=row=>amounts&&metaReader?amounts.csvTokenCells(row.units,row.token,metaReader.known(row.token),{network:tokenNetwork}):['','',''];
+        const saved=saveTextFile({name:csvFileName(client.network,address),text:UTF8_MARK+activityCsv(data.rows,{timeFor,money:K.money,tokenCells})});
         report(saved?{status:'done',count:data.rows.length,capped:data.capped,recent:data.mode!=='archive',gap:data.gap,untimed:data.rows.filter(row=>timeFor(row)===null).length}:{status:'error'});
         setFull(previous=>previous.feed===feed&&previous.status==='loading'?previous:{feed,status:'ready',data});
         refreshSummary();
@@ -641,6 +743,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const saving=download.feed!==feed||download.status==='idle'?null
       :download.status==='working'?h('p',{className:'activity-export-status',role:'status'},spinner(),
         h('span',null,download.step==='times'?`Reading block times: ${numeric(download.done)} of ${numeric(download.total)}`
+          :download.loaded===1?'Loading the full history: 1 transaction so far'
           :download.loaded?`Loading the full history: ${numeric(download.loaded)} transactions so far`:'Loading the full history…'))
       :download.status==='done'?h('p',{className:'activity-export-status is-done',role:'status'},h('span',null,...sentences(
         download.count===1?'Saved 1 transaction as a CSV file.':`Saved ${numeric(download.count)} transactions as a CSV file.`,
@@ -681,15 +784,18 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const filterPager=matches&&filterPages>1?pagerNav({label:'Filtered transaction pages',index:filterIndex,pageCount:filterPages,hasNext:filterIndex<filterPages-1,busy:false,
       go:next=>setChoice(value=>({...value,index:Math.max(0,Math.min(next,filterPages-1))}))}):null;
     const fact=(label,value,note=null)=>h('div',null,h('dt',null,label),h('dd',null,value),note&&h('dd',{className:'activity-fact-note'},note));
-    const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:['—',null];};
+    // A wallet with no transaction to its name says so in words, never with a dash that reads as missing data.
+    // The heading below already says "This wallet has no transactions", so the facts say only "None" and the page says it once.
+    const nothing=result?.total===0?result.mode==='archive'?'None':'No recent transactions':null;
+    const edge=row=>{const value=timeFor(row);return row?value!==null?[formatDateTime(value),relativeAge(value,now)]:[`Block ${numeric(row.slot)}`,clock.settled?null:'Reading block time…']:[nothing||'—',null];};
     const overview=summary&&result?h('dl',{className:'history-metrics activity-summary'},
       // The archive holds every transaction the wallet ever made, so its count is a lifetime count and says so.
       fact(result.mode==='archive'&&result.total!==null?term('lifetime-transactions','Lifetime transactions'):'Transactions',result.total!==null?numeric(result.total):`${numeric(index*feed.pageSize+rows.length)}+`,
         result.mode!=='archive'?'Recent only':result.total===null?'Full history':mainnet?'On Xeris Mainnet Beta':'On Xeris Testnet'),
       fact('Received / sent',result.counts?`${numeric(result.counts.in)} / ${numeric(result.counts.out)}`:'—',result.counts?.self?`${numeric(result.counts.self)} to itself`:null),
-      fact('First activity',...(result.first?edge(result.first):[result.total===0?'None':'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
+      fact('First activity',...(result.first?edge(result.first):[nothing||'—',result.mode==='archive'&&result.first===null&&rows.length?'Open the last page to load it':null])),
       fact('Latest activity',...edge(result.latest))):null;
-    const table=list=>h(ActivityTable,{rows:list,wallet:address,timeFor,settled:clock.settled,now});
+    const table=list=>h(ActivityTable,{rows:list,wallet:address,timeFor,settled:clock.settled,now,amountFor});
     const body=state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'Transactions could not be loaded'),
         h('p',null,'The network could not be reached.'),
         h('button',{type:'button',onClick:()=>{keep();setView({feed,index,retry:view.retry+1});}},'Try again')):
@@ -704,7 +810,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         matches.length===0?h('section',{className:'history-state'},h('h2',null,choice.way==='in'?'No received transactions':'No sent transactions'),
           h('button',{type:'button',className:'history-quiet-action',onClick:()=>{keep();pick('all');}},'Show all transactions')):
         h(React.Fragment,null,filterPager,table(picked),filterPager)):
-      rows.length===0?h('section',{className:'history-state'},h('h2',null,result.mode!=='archive'?'No recent transactions':address?'This wallet has no transactions':'No transactions found')):
+      rows.length===0?h('section',{className:'history-state'},h('h2',null,result.mode!=='archive'?'No recent transactions':address?'This wallet has no transactions':'No transactions found'),
+        validator&&h('p',null,'Validators are paid for the blocks they produce, and those payments are not transactions.')):
       h(React.Fragment,null,pager,h('div',{className:busy?'activity-refreshing':null},table(rows)),pager);
     return h('div',{className:'activity-panel','aria-busy':busy||working||(filtering&&all.status==='loading')},
       overview,
@@ -763,14 +870,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // One step of a transaction. `told` is true when the sentence at the top of the page already says
   // who sent what to whom for this step, so only its name and program are shown and its values stay
   // in "Decoded fields".
-  function Instruction({instruction,told=false}) {
+  function Instruction({instruction,told=false,amountFor=null}) {
     const decoded=instruction?.decoded||{},facts=[];
     if(decoded.token_id)facts.push(['Token',h('span',{className:'history-identifier-stack'},link('/token/'+decoded.token_id,decoded.token_id,{translate:'no'}),h(K.NameTag,{address:decoded.token_id,type:'token'}))]);
     if(decoded.contract_id)facts.push(['Contract',h('span',{className:'history-identifier-stack'},link('/contract/'+decoded.contract_id,decoded.contract_id,{translate:'no'}),h(K.NameTag,{address:decoded.contract_id}))]);
     if(decoded.method)facts.push(['Method',h('code',{translate:'no'},decoded.method)]);
     if(!told){
       for(const side of ['from','to'])if(decoded[side])facts.push([side==='from'?'From':'To',h(Identifier,{value:decoded[side],to:'/account/'+decoded[side],compact:true,label:`Copy ${side} address`,tag:true})]);
-      if(decoded.amount_raw)facts.push(['Amount',amountNode(instructionValue(decoded))]);
+      if(decoded.amount_raw)facts.push(['Amount',amountNode(instructionValue(decoded),amountFor)]);
     }
     return h('article',{className:'history-instruction'},
       h('div',{className:'history-instruction-heading'},h('div',null,h('span',null,`Instruction ${instruction.index+1}`),h('h3',null,instructionLabel(decoded))),
@@ -780,7 +887,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
 
   // What the transaction changed, one row per recorded result.
-  function Effects({effects}) {
+  function Effects({effects,token=null,amountFor=null}) {
     const kind=effect=>{const label=instructionLabel({type:effect.tx_type});return label==='Unparsed instruction'?effect.tx_type||'—':label;};
     return h('div',{className:'history-table-wrap',tabIndex:0,role:'region','aria-label':'Transaction results'},h('table',{className:'history-table history-effects-table'},
       h('caption',{className:'sr-only'},'Results of this transaction'),h('thead',null,h('tr',null,heading('Type','transaction-type'),heading('From'),heading('To'),
@@ -788,7 +895,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       h('tbody',null,...effects.map((effect,index)=>h('tr',{key:effect.receipt_id||index},h('td',{'data-label':'Type'},kind(effect)),
         h('td',{'data-label':'From'},effect.from?h(Identifier,{value:effect.from,to:'/account/'+effect.from,compact:true,label:'Copy sender address',tag:'inline'}):'—'),
         h('td',{'data-label':'To'},effect.to?h(Identifier,{value:effect.to,to:'/account/'+effect.to,compact:true,label:'Copy recipient address',tag:'inline'}):'—'),
-        h('td',{'data-label':'Amount',className:'history-number'},amountNode(effectValue(effect))),
+        h('td',{'data-label':'Amount',className:'history-number'},amountNode(effectValue(effect,token),amountFor)),
         h('td',{'data-label':'Validation'},effect.validation==='wire_fields_match'?'Verified':'Not reported'))))));
   }
 
@@ -815,6 +922,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(part.type==='address'&&id)return linked('/account/',shortIdentifier(id));
     if(part.type==='contract'&&id)return linked('/contract/',id.length>28?shortIdentifier(id):id);
     if(part.type==='token'&&id)return linked('/token/',id.length>28?shortIdentifier(id):id);
+    if(part.type==='amount'&&part.tokens?.kind==='tokens'&&typeof part.units==='string'&&typeof part.token==='string'&&SAFE_ID.test(part.token)){
+      return h('span',{key:index,className:'tx-amount'},h(TokenAmount,{units:part.units,token:part.token,value:part.tokens,strong:true}));
+    }
     if(part.type==='amount'){
       const priced=part.native===true&&typeof part.raw==='string';
       return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,shown(value)),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
@@ -825,7 +935,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
 
   /** What a transaction did, how it ended and when, in words a first-time reader can follow. */
-  function TransactionStory({value,row}) {
+  function TransactionStory({value,row,amountFor=null}) {
     // The sentence is laid out in the reader's language, so it is drawn again once that language has loaded.
     const language=attempt(()=>K.i18n,null),[,languageLoaded]=React.useState(0);
     attempt(()=>K.useMoney());
@@ -834,7 +944,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       attempt(()=>{const ready=language?.ready;if(ready&&typeof ready.then==='function')ready.then(()=>{if(showing)languageLoaded(count=>count+1);},()=>{});});
       return()=>{showing=false;};
     },[language]);
-    const said=attempt(()=>typeof K.describeActivity==='function'?K.describeActivity(row,{t:K.t}):null);
+    const said=attempt(()=>typeof K.describeActivity==='function'?K.describeActivity(row,{t:K.t,...(amountFor?{amountFor}:{})}):null);
     const parts=Array.isArray(said?.parts)?said.parts.filter(part=>part&&typeof part.value==='string'&&part.value):[];
     return h('section',{className:'history-record-section tx-story'},
       // The sentence is the heading of this box. The outcome sits alone in the top right corner, with
@@ -873,7 +983,13 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
             h(Identifier,{value:signature,to:'/tx/'+signature,compact:true,label:'Copy transaction signature'})))):h('p',{className:'history-empty-inline'},'No transactions in this block.')),
         rawRecord(fromNode?'Raw node record':'Raw archive record',raw,{live:livePath?livePath+'?source=live':null}));
     }
+    return h(TransactionRecord,{value,raw,fromNode});
+  }
+  // One transaction's body. The tokens it moves are read once, so its amounts are written as whole tokens.
+  function TransactionRecord({value,raw,fromNode}) {
     const summary=activityFromArchive(value),amount=transactionValue(value),effects=Array.isArray(value.effects)?value.effects:[];
+    const token=soleToken(value);
+    const amountFor=useTokenAmounts((Array.isArray(value.instructions)?value.instructions:[]).map(ix=>tokenUnits(ix?.decoded)?.token).filter(Boolean));
     const instructions=Array.isArray(value.instructions)?value.instructions:[];
     // The sentence at the top names the sender, the amount and the recipient whenever the kit can write it.
     const told=typeof attempt(()=>K.describeActivity)==='function';
@@ -882,19 +998,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return(!decoded.from||decoded.from===summary.from)&&(!decoded.to||decoded.to===summary.to)&&(!decoded.amount_raw||instructionAmount(decoded)===summary.amount);
     })();
     return h(React.Fragment,null,
-      h(TransactionStory,{value,row:summary}),
+      h(TransactionStory,{value,row:summary,amountFor}),
       // The heading is the kind of transaction, with the bubble that explains that kind.
       h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,term(typeTerm(instructions[0]?.decoded?.type),transactionType(value)))),
         h('dl',{className:'history-details'},
           // The sentence shortens both sides; their full addresses, with a copy button each, are here.
           details('From',summary.from?h(Identifier,{value:summary.from,to:'/account/'+summary.from,label:'Copy sender address',tag:true}):'—'),
           details('To',summary.to?h(Identifier,{value:summary.to,to:(summary.toKind==='contract'?'/contract/':'/account/')+summary.to,label:'Copy recipient',tag:true}):'—'),
-          (!told||effects.length>1)&&details('Amount',amountNode(amount)),
+          (!told||effects.length>1)&&details('Amount',amountNode(amount,amountFor)),
           value.signer&&details('Signer',h(Identifier,{value:value.signer,to:'/account/'+value.signer,label:'Copy signer address',tag:true}),'signer'),
           details('Instructions',numeric(instructions.length),'instruction'))),
-      effects.length>0&&h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Results')),h(Effects,{effects})),
+      effects.length>0&&h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Results')),h(Effects,{effects,token,amountFor})),
       h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Instructions')),
-        ...instructions.map(instruction=>h(Instruction,{instruction,told:lone,key:instruction.index}))),
+        ...instructions.map(instruction=>h(Instruction,{instruction,told:lone,amountFor,key:instruction.index}))),
       rawRecord(fromNode?'Raw node record':'Signed wire data and raw record',raw,{wire:!fromNode&&typeof value.wire_base64==='string'?value.wire_base64:null}));
   }
 
@@ -1061,7 +1177,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   let walletCharts=null;
   const loadWalletCharts=()=>walletCharts||(walletCharts=Promise.resolve().then(()=>importModule('./wallet-views.mjs')).then(module=>{
     if(typeof module?.createWalletViews!=='function')throw new Error('The charts module is not usable');
-    return module.createWalletViews(React,{kit:K,link,collect:collectActivity,times,api,
+    return module.createWalletViews(React,{kit:K,link,collect:collectActivity,times,api,history:client,network:client.network,
       feedFor:address=>createActivityFeed({api,history:client,address,pageSize:100})});
   }).catch(error=>{walletCharts=null;throw error;}));
   // A chart that fails while drawing takes only the charts with it, never the page.
@@ -1083,6 +1199,20 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(state.status!=='ready')return h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,'Loading charts…'));
     const drawn=h(state.views.WalletCharts,{key:address,address});
     return ChartsBoundary?h(ChartsBoundary,{key:address+':'+turn,fallback:failed},drawn):drawn;
+  }
+  // A wallet's tokens, from the same module as the charts. It is fetched only once the archive has shown that
+  // it serves token routes, so while the archive has no token tables the page loads nothing more and says nothing new.
+  function WalletTokensView({address}) {
+    const [views,setViews]=React.useState(null);
+    React.useEffect(()=>{
+      let active=true;
+      Promise.resolve().then(()=>typeof client.tokenRoutesAvailable==='function'?client.tokenRoutesAvailable():false)
+        .then(ready=>ready?loadWalletCharts():null).then(found=>{if(active&&found?.WalletTokens)setViews(found);},()=>{});
+      return()=>{active=false;};
+    },[]);
+    if(!views)return null;
+    const drawn=h(views.WalletTokens,{key:address,address});
+    return ChartsBoundary?h(ChartsBoundary,{key:address,fallback:null},drawn):drawn;
   }
   // The chosen view is kept in the address, so a link or a reload opens the same one. The
   // address is rewritten in place: nothing is loaded again, and Back still leaves the wallet.
@@ -1107,13 +1237,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const choose=next=>{if(next===view)return;setChosen({address,view:next});rememberView(next);};
     // A wallet with nothing to list has nothing to chart, so the switch waits for the first transaction.
     const offered=mainnet&&(view==='charts'||listed.address===address&&listed.count>0);
-    return h('section',{className:'history-view activity-embedded','aria-label':'Transactions for this wallet'},
+    return h(React.Fragment,null,h('section',{className:'history-view activity-embedded','aria-label':'Transactions for this wallet'},
       h('div',{className:'history-section-heading'},h('h2',null,'Transactions'),
         offered&&h('div',{className:'wallet-view-switch',role:'group','aria-label':'View'},
           ...WALLET_VIEWS.map(([value,label])=>h('button',{key:value,type:'button',className:'wallet-view-choice',
             'aria-pressed':view===value,onClick:()=>choose(value)},label)))),
       view==='charts'?h(WalletChartsView,{key:address,address})
-        :h(ActivityPanel,{key:address,address,summary:true,onCount:count=>setListed(previous=>previous.address===address&&previous.count===count?previous:{address,count})}));
+        :h(ActivityPanel,{key:address,address,summary:true,onCount:count=>setListed(previous=>previous.address===address&&previous.count===count?previous:{address,count})})),
+      mainnet&&h(WalletTokensView,{key:address,address}));
   };
   // Dashboard card: the newest transactions on the network, each with its time.
   HistoryRoute.RecentActivity=function RecentActivity({limit=6}) {
@@ -1150,14 +1281,18 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       },REFRESH_MS);
       return()=>{active=false;clearInterval(timer);};
     },[feed]);
+    const amountFor=useTokenAmounts(tokenIdsOf(state.rows));
     if(state.status==='loading')return h('div',{className:'view-loading',role:'status'},spinner(),h('span',null,'Loading recent activity…'));
     if(!state.rows.length)return h('p',{className:'recent-empty'},state.status==='error'?'Recent activity is updating.':'No transactions recorded yet.');
     return h('ol',{className:'recent-activity'},...state.rows.map(row=>{
       const value=row.timestamp??times.get(row.slot),priced=row.native===true&&typeof row.amountRaw==='string';
       return h('li',{key:row.signature},
         h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature),{title:row.signature,className:'recent-signature',translate:'no'}),
-          h('span',{className:'recent-route',translate:'no'},row.from?shortIdentifier(row.from):'—',' → ',row.to?shortIdentifier(row.to):'—')),
-        h('div',{className:'recent-value'},h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),
+          // Each address is one unbreakable piece, so a narrow row breaks at the arrow, never inside an address.
+          h('span',{className:'recent-route',translate:'no'},h('span',{className:'recent-party'},row.from?shortIdentifier(row.from):'—'),' → ',h('span',{className:'recent-party'},row.to?shortIdentifier(row.to):'—'))),
+        h('div',{className:'recent-value'},typeof row.units==='string'&&typeof row.token==='string'
+            ?h(TokenAmount,{units:row.units,token:row.token,value:amountFor?.(row.units,row.token)??null,compact:true,strong:true})
+            :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),
           h('span',{className:'recent-meta'},priced?fiat(row.amountRaw,{compact:true,className:'recent-fiat'}):null,
             value!==null?h('time',{dateTime:isoTime(value),title:formatDateTime(value)+' · '+formatUTC(value)},relativeAge(value,now)):h('span',null,`Block ${numeric(row.slot)}`))));
     }));

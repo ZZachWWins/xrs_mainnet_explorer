@@ -7,6 +7,8 @@ const BUNDLE_DEADLINE_MS = 30_000;
 // The bundle waits at most this long for the optional layer; a later module still
 // upgrades the views (see experience.mjs).
 const EXPERIENCE_WAIT_MS = 300, LANGUAGE_WAIT_MS = 1500;
+// A page waits at most this long, from asking, for the archive to name its tokens (gate, module and read together), then asks the node.
+const ARCHIVE_META_WAIT_MS = 2500;
 // The network buttons work before any other module has loaded, so the two names
 // are known here too (network.mjs holds their details).
 const NETWORK_NAMES = Object.freeze(['mainnet', 'testnet']);
@@ -158,7 +160,7 @@ export async function startExplorer(env = {}) {
   catch { showStartupFailure({document, location}); }
 
   function run([{NETWORKS, selectedNetwork, networkLink, rawUnits, compactUSD}, {createExplorerAPI}, views, {createNavigation},
-    {createHistoryClient}, {createHistoryViews}, {createBlockTimes}, {startExperience, fallbackKit}, {createConnectionRecovery, createFreshnessState}]) {
+    {createHistoryClient, tokenRoutesWithin}, {createHistoryViews}, {createBlockTimes}, {startExperience, fallbackKit}, {createConnectionRecovery, createFreshnessState}]) {
 const status = document.getElementById('network-status');
 const freshness = document.getElementById('network-freshness');
 const notice = document.getElementById('data-notice');
@@ -279,7 +281,30 @@ if (network) {
     else if (notice.dataset.transient === 'true') { notice.hidden = true; notice.replaceChildren(); delete notice.dataset.transient; }
   };
   const io = {...(fetchImpl ? {fetchImpl} : {}), ...(storage !== undefined ? {cacheStorage: storage} : {})};
-  const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context});
+  const historyClient = createHistoryClient(network, io);
+  // Every page's api.tokenMeta() asks the archive first: one read names every token on a page (src/token-amounts.mjs
+  // archiveMetaRoute). It is asked only once it has said it serves token routes; until then, on Testnet, and whenever it
+  // cannot answer in time, the node answers exactly as before. The module holding the seam loads only after that answer,
+  // so nothing at start-up waits for it and a page before the archive's redeploy loads nothing new.
+  // The gate: known at once (tokenRoutesKnown), or waited for at most TOKEN_GATE_WAIT_MS; when it is later, this page's
+  // names come from the node and a later page uses the archive. explorer-api applies it to every caller's own archive seam too.
+  const archiveGate = () => network === 'mainnet' && typeof tokenRoutesWithin === 'function'
+    ? tokenRoutesWithin(historyClient, undefined, {setTimer: setTimeout, clearTimer: clearTimeout}) : false;
+  let metaRoute = null;
+  // One deadline covers the whole ask (the gate, the seam's module and the names read), so a page hands its tokens to
+  // the node at most ARCHIVE_META_WAIT_MS after asking. The module keeps its own deadline too, so a stalled load is retried.
+  const archiveMeta = async ids => {
+    if (network !== 'mainnet') return null;
+    const ask = async () => {
+      if (await archiveGate() !== true) return null;
+      const route = await (metaRoute ??= withDeadline(Promise.resolve().then(() => importModule('./token-amounts.mjs')), ARCHIVE_META_WAIT_MS, timers)
+        .then(module => module.archiveMetaRoute(historyClient, {setTimer: setTimeout, clearTimer: clearTimeout}))
+        .catch(error => { metaRoute = null; throw error; }));
+      return typeof route === 'function' ? await route(ids) : null;
+    };
+    try { return await withDeadline(Promise.resolve().then(ask), ARCHIVE_META_WAIT_MS, timers); } catch { return null; }
+  };
+  const api = createExplorerAPI(network, {...io, onError: showError, onNotice: showNotice, onFreshness, getContext: context, archiveMeta, archiveGate});
   window.XerisExplorerAPI = api;
   window.XerisExplorerFormat = rawUnits;
   // A whole number in the reader's writing once the number writer is there; English grouping until then.
@@ -287,7 +312,6 @@ if (network) {
   window.XerisExplorerUSD = compactUSD;
   window.XerisExplorerViews = views;
   window.XerisExplorerNavigation = (...args) => createNavigation(...args, {network});
-  const historyClient = createHistoryClient(network, io);
   const mountArchiveFallback = async (error, epoch) => {
     // The archive stands in for a delayed live node, not for an interface that failed to load.
     if (network !== 'mainnet' || error?.retryable !== true || error?.code === 'UI_LOAD_ERROR') return false;
@@ -331,11 +355,17 @@ if (network) {
     return true;
   };
   // One slot -> time cache for every view. The archive holds every block; the live
-  // node answers for blocks newer than the archive tip.
+  // node answers for blocks newer than the archive tip. The archive is asked for a block only
+  // when its tip is known to have reached it (learnt from the coverage read the page shares when
+  // not known); otherwise the node answers, so a new block costs no "not found" answer.
   let timeStorage = storage ?? null;
   if (storage === undefined) { try { timeStorage = globalThis.localStorage ?? null; } catch { /* private mode: session cache only */ } }
   const blockTimes = createBlockTimes({storage: timeStorage, storageKey: 'xeris:explorer:block-times:v1:' + network, readers: [
-    async slot => network === 'mainnet' ? (await historyClient.record('block', slot)).data.poh_timestamp : null,
+    async slot => {
+      if (network !== 'mainnet') return null;
+      const tip = typeof historyClient.learnArchiveTip === 'function' ? await historyClient.learnArchiveTip() : historyClient.archiveTip?.();
+      return Number.isSafeInteger(tip) && slot <= tip ? (await historyClient.record('block', slot)).data.poh_timestamp : null;
+    },
     async slot => { const block = await api.block(slot, {optional: true}); return block?.slot === slot ? block.poh_timestamp : null; },
   ]});
   window.XerisExplorerBlockTimes = blockTimes;

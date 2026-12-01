@@ -29,10 +29,13 @@ html[data-theme="light"]{
 #root .chart-frame .chart-title,.chart-frame .chart-title{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
 #root .chart-frame h3.chart-title,.chart-frame h3.chart-title{font-size:17px}
 .chart-summary{margin:4px 0 0;color:var(--x-text-dim);font:400 15px/1.5 Inter,system-ui,sans-serif;text-wrap:pretty}
-.chart-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+/* The controls may be narrower than their buttons, so the range group's 100% is the head's width, not the buttons' own. */
+.chart-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%}
 
 /* Range: ordinary buttons side by side; the chosen one is filled and ticked. */
-.chart-ranges{display:inline-flex;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+/* On a phone narrower than the buttons, the group keeps to its box and the buttons give up space, never under 44px. */
+.chart-ranges{display:inline-flex;max-width:100%;min-width:0;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.chart-frame .chart-range{flex:0 1 auto}
 .chart-frame .chart-range,.chart-frame .chart-toggle{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;min-width:44px;min-height:44px;margin:0;padding:0 14px;
   border:0;border-radius:0;background:transparent;color:var(--x-text-body);font:500 14px/1.2 Inter,system-ui,sans-serif;text-transform:none;white-space:nowrap;cursor:pointer;
   transition:background-color .15s ease,color .15s ease}
@@ -126,6 +129,9 @@ html[data-theme="light"]{
 @media(max-width:640px){
   .chart-frame{padding:16px 16px 18px}
   .chart-frame-head{margin-bottom:10px}
+}
+@media(max-width:359px){
+  .chart-frame .chart-range{padding-inline:8px}
 }
 @media(prefers-reduced-motion:reduce){
   .chart-frame .chart-range,.chart-frame .chart-toggle{transition:none}

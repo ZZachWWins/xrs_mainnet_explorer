@@ -12,7 +12,7 @@ const storageOrNull = () => { try { return globalThis.localStorage ?? null; } ca
 export function fallbackKit() {
   return Object.freeze({
     money: null, labels: null, i18n: null, theme: null, t: source => source,
-    useMoney: () => null, Fiat: () => null, XrsWithFiat: ({text}) => text ?? null,
+    useMoney: () => null, Fiat: () => null, XrsWithFiat: ({text}) => text ?? null, NoPrice: () => null,
     Term: ({children}) => children ?? null, Hint: () => null, NameTag: () => null,
     describeActivity: null, outcomeSentence: () => '', shortAddress: value => value,
   });
@@ -45,6 +45,7 @@ function createKit(React, parts) {
   return Object.freeze({...base, money, labels, i18n, theme,
     t: (source, params) => i18n?.t ? i18n.t(source, params) : source,
     useMoney: views?.useMoney || base.useMoney, Fiat: views?.Fiat || base.Fiat, XrsWithFiat: views?.XrsWithFiat || base.XrsWithFiat,
+    NoPrice: views?.NoPrice || base.NoPrice,
     Term: terms?.Term || base.Term, Hint: terms?.Hint || base.Hint, NameTag,
     describeActivity: plain?.describeActivity || null, outcomeSentence: plain?.outcomeSentence || base.outcomeSentence,
     shortAddress: plain?.shortAddress || base.shortAddress});
@@ -75,7 +76,7 @@ function createLiveKit(React, layer) {
     get i18n() { return now().i18n; }, get theme() { return now().theme; },
     t: (source, params) => now().t(source, params),
     useMoney() { useLayer(); return now().money; },
-    Fiat: part('Fiat'), XrsWithFiat: part('XrsWithFiat'), Term: part('Term'), Hint: part('Hint'), NameTag: part('NameTag'),
+    Fiat: part('Fiat'), XrsWithFiat: part('XrsWithFiat'), NoPrice: part('NoPrice'), Term: part('Term'), Hint: part('Hint'), NameTag: part('NameTag'),
     get describeActivity() { return now().describeActivity; },
     outcomeSentence: (...args) => now().outcomeSentence(...args),
     shortAddress: (...args) => now().shortAddress(...args),
@@ -161,9 +162,11 @@ export function startExperience({api, network, document = globalThis.document, l
     attempt(() => theme?.start());
     return arrived('theme', theme);
   }));
-  // Name tags are a nicety: their reads are quiet, and skip the large token registry.
+  // Name tags are a nicety: their reads are quiet and small. Pools are tagged from the first page of
+  // pools only, and the token registry is never a source: no page reads a whole list for a tag.
   const labelsReady = modules.labels.then(step(module => {
-    const tagSources = {validators: () => api.validators({optional: true}), pools: () => api.pools({optional: true})};
+    const tagSources = {validators: () => api.validators({optional: true}),
+      pools: () => typeof api.page === 'function' ? api.page('pools', {optional: true}).then(answer => answer?.rows) : api.pools({optional: true})};
     const labels = module?.createLabels ? attempt(() => module.createLabels({api: tagSources, fetch: fetchImpl, setTimeout: wait, clearTimeout: cancel})) : null;
     if (!labels) return null;
     attempt(() => { void labels.load(); });

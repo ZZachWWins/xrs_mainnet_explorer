@@ -17,10 +17,11 @@ Exit code `0` clean, `1` failures found, `2` the run could not be carried out
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--out <dir>` | `$QA_MATRIX_OUT`, else `<tmp>/xeris-qa-matrix` | Where `report.json` and `shots/` go |
-| `--pages a,b` | sixteen Mainnet pages (nine list pages on Testnet) | Paths to load |
+| `--pages a,b` | nineteen Mainnet pages (thirteen on Testnet; see [Pages](#pages)) | Paths to load |
 | `--themes light,dark` | both | Themes to force |
 | `--widths 1360,820,390` | all three | Viewport widths in CSS px (480 and below is treated as a phone) |
 | `--network mainnet\|testnet` | `mainnet` | Added to every address as `?network=` |
+| `--stand-in` | off | The site runs against a stand-in Mainnet node (a large stand-in token registry, not in this repository; see [Pages](#pages)): also load the pages whose records exist only there |
 | `--currency EUR` | reader's default | Saved currency choice |
 | `--lang es` | reader's default | Saved language choice |
 | `--shots` | off | Full-page screenshot per load: `<out>/shots/<page>__<theme>__<width>.png` |
@@ -31,8 +32,102 @@ Exit code `0` clean, `1` failures found, `2` the run could not be carried out
 | `--top <n>` | 8 | Offenders listed per check in the console summary |
 | `--tolerate-upstream` | off | Report 429/5xx from the data proxy as warnings |
 
-A full default run is 72 loads and takes about 7 minutes (longer when the public
+A full default run is 114 loads and takes about 11 minutes (longer when the public
 node is busy, because such loads are tried a second time).
+
+## Pages
+
+Every page is loaded by its address, with `?network=` added. The default lists hold
+only pages whose records exist on that network's real node, so a page that is missing
+there never fails a run against the live network.
+
+- **Mainnet** (19): Overview, Transactions, one wallet, one transaction, one block,
+  Wallets, the watchlist, Tokens, the xUSDC token, Pools, Contracts, the XRS / xUSDC
+  pool, Validators, one validator, Network, the archive's blocks, and three token
+  pages that exist at any size: the Xeris list (`/tokens?show=list`), a token search
+  (`/tokens?q=MVMNT`, which on Mainnet says "Name search is not available right now"
+  until the archive has its token routes) and a later page of the Tokens list opened
+  from a shared link (`/tokens?after=xeris_usdc`).
+- **Testnet** (13): the nine list pages, plus the Xeris list, a token search
+  (`/tokens?q=MVMNT`), a launch token (`/token/lp_mvmnt_764612`) and a pool that is
+  not the price pool (`/contract/lp_mvmnt_764612_xrs_pool`). Testnet's node does not
+  page, so there is no later page of the Tokens list there.
+- **Stand-in** (`--stand-in`, 29): the Mainnet pages plus records that exist only in
+  the stand-in node: its MVMNT launch (`/token/lp_zmvmnt_764612`), its pool
+  (`/contract/lp_zmvmnt_764612_xrs_pool`), a copy of xUSDC (`/token/copy_xusdc`), a
+  search that finds it beside the real one (`/tokens?q=xUSDC`) and a later Tokens page
+  (`/tokens?after=aaa_first`). Its 300 pools also give `/pools` a pager. Five more pages
+  show what the archive's token tables add: the newest tokens (`/tokens?order=newest`),
+  one maker's tokens (`/tokens?maker=…`), a token with movements and a price chart
+  (`/token/lp_zbig_aaaaaa`), its pool (`/contract/lp_zbig_aaaaaa_xrs_pool`) and a wallet
+  with a long list of tokens (`/account/…`). Run it once in each archive state (below).
+
+The stand-in node is `scripts/scale-preview.mjs`: the explorer's own preview server in front
+of a made-up registry. It answers the Mainnet node's token, pool, contract and holder lists
+with as many tokens as you ask for, answers the archive's token routes for the same tokens
+(`scripts/scale-archive.mjs` builds both), and passes everything else to the real network.
+Start it on a port of its own and point `--base` at it:
+
+    SCALE_TOKENS=1000000 SCALE_POOLS=300 PORT=8780 node scripts/scale-preview.mjs
+    node scripts/qa-matrix.mjs --stand-in --base http://127.0.0.1:8780
+
+The archive behind it is in one of three states, chosen by `SCALE_ARCHIVE` when it starts.
+Look at the pages that use the archive in all three:
+
+| `SCALE_ARCHIVE` | Coverage (`/history/coverage`) | Token routes | What the pages should do |
+| --- | --- | --- | --- |
+| `ready` (default) | carries `tokens`, every part ready | answered for the made-up registry | show every archive part |
+| `counting` | carries `tokens`, the tables still being counted | 503 `not_ready` with the archive's progress | see the list below |
+| `old` | no `tokens` part (the real archive today) | passed to the real archive, which has none | look and read exactly as they do today, without the archive's token tables; no token route is asked |
+
+With `counting`, look for these exact words, and for nothing else in their place:
+
+- token page (`/token/<id>`): the Movements section says "Movements are still being counted"
+  with "Counted up to block N of M." (M is the archive's latest block, N about 62% of it);
+- wallet (`/account/<address>`): the Tokens section says "This wallet's tokens are still being
+  counted.";
+- name search (`/tokens?q=BIG`): "Name search is not available right now" with "You can still
+  open a token by its full ID." (an ID typed in full still opens its token).
+
+Every other part that uses the archive is left out or falls back to the node, as it does without the archive's token tables
+(the tokens list in ID order from the node, "Pools found", "No price found.", no dates, no
+"Lifetime issued", no maker or shared-symbol lines), and every node part shows as usual.
+
+`node scripts/scale-check.mjs` opens the token pages against it and prints what each page
+asked the network for, with the archive routes it asked; it fails when a page walks a whole
+list. Its default list includes a wallet with a long Tokens list (`WHALE` in
+`scripts/scale-archive.mjs`). Any holder listed on a launch token's page (`/token/lp_n…`) also
+works: its wallet lists that one token, from the first visit. Run against the plain
+`node preview.mjs` or the real site, `--stand-in` only reports the extra pages as
+"not found" or empty. The pages rely on these records of the stand-in:
+
+- a token `aaa_first`, so `/tokens?after=aaa_first` is a later page of the Tokens list;
+- a token `copy_xusdc` with the symbol `xUSDC` and the name `Xeris USD Coin`, so its page
+  and `/tokens?q=xUSDC` show a copy beside the real xUSDC;
+- a finished launch token `lp_zmvmnt_764612` (MVMNT), with its launch contract
+  `zmvmnt_764612` and its pool `lp_zmvmnt_764612_xrs_pool` (MVMNT and XRS);
+- more than 25 pools, so `/pools` has a pager;
+- a finished launch token `lp_zbig_aaaaaa` (BIG) with its pool `lp_zbig_aaaaaa_xrs_pool`, many
+  holders, movements and trades;
+- the maker wallet `GeTRV7R78XAptvQzN1a54Lz5ZEhbjubJVJtePjHhxpB5` (it made `lp_zbig_aaaaaa`,
+  `lp_zmvmnt_764612` and many more) and the wallet
+  `13XeyKzfPpQjxPnhcP3JKbTLjFE8JCuoNYdX1La5aF4z`, which holds more than 1,000 tokens.
+
+In the archive (`ready`), the same tokens have creation slots, moves that add up to their
+supply and leave the node's holders, pool histories that end on the node's reserves, 101 maker
+wallets (the one behind `lp_zbig_aaaaaa`, `lp_zmvmnt_764612` and `lp_zopen_bbbbbb` has made
+many more), and
+tokens kept the way the real archive keeps them: an ID with a space or another unusual
+printable character (`odd id 7`, `xeris_usdb~squat`) is marked `odd_id` and never has moves,
+one with a letter outside ASCII is not kept, and each copy of xUSDC keeps its own symbol.
+The history Function refuses any answer that holds an `odd_id` row today, so a search that
+reaches one (`/tokens?q=BIG` finds ``lp_zbig_aaaaa`x``) or the last pages of "Newest first"
+are unavailable on the stand-in, as they would be on the real archive. Start the stand-in with
+`SCALE_ODD_IDS=off` to leave those tokens out of the archive while looking at the pages.
+
+Once the real Mainnet lists more than 25 pools, add a later page of Pools with
+`--pages` (`/pools?after=<the 25th pool's ID>`), or move it into the Mainnet list.
+To look at one page only, pass it with `--pages`.
 
 ## How a load works
 

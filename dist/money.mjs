@@ -3,7 +3,9 @@
 // other currency converts that dollar value with a public reference rate. The
 // arithmetic is exact: BigInt ratios, rounded once, at the end. A value is always
 // an estimate and is labelled as one. No price (Testnet, or nothing verified yet)
-// means "unavailable" and is never shown as $0.
+// means "unavailable" and is never shown as $0. A token priced in a pool against
+// wXRS or xUSDC (token-value.mjs) reaches money through fromRatio with `via`, which
+// names that pool in the provenance sentence.
 import {CURRENCIES, CURRENCY_CODES, RATE_CODES, BASE_CURRENCY, currencyByCode} from './currencies.mjs';
 import {relativeAge} from './chain-time.mjs';
 
@@ -16,7 +18,26 @@ const MAX_WHOLE = 10n ** 27n;         // anything larger is bad input, not money
 const MAX_DIGITS = 18;                // most fraction digits ever shown
 const DASH = '—', NBSP = '\u00A0';
 const pow10 = exponent => 10n ** BigInt(exponent);
+const VIA_QUOTES = new Set(['xrs_native', 'xeris_usdc']);
+const POOL_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** {pool, quote} naming the pool a token value comes through; null unless both are well formed. */
+function readVia(via) {
+  if (!via || typeof via !== 'object') return null;
+  return typeof via.pool === 'string' && POOL_ID.test(via.pool) && VIA_QUOTES.has(via.quote) ? {pool: via.pool, quote: via.quote} : null;
+}
+/** A non-negative ratio part from a bigint or digit text (up to 80 digits); else null. */
+function ratioPart(value) {
+  if (typeof value === 'bigint') return value >= 0n ? value : null;
+  return typeof value === 'string' && /^\d{1,80}$/.test(value) ? BigInt(value) : null;
+}
 const roundHalfUp = (n, d) => (2n * n + d) / (2n * d);
+/** One part of a sum of holdings: a bigint or digit text of at most 40 digits, at least 0; else null. */
+function sumPart(value) {
+  if (typeof value === 'bigint') return value >= 0n && value < 10n ** 40n ? value : null;
+  return typeof value === 'string' && /^(?:0|[1-9]\d{0,39})$/.test(value) ? BigInt(value) : null;
+}
+/** Where a sum of several tokens' values comes from. */
+export const MANY_PROVENANCE = "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price.";
 
 /** Raw XRS units from a digit string, bigint or safe integer (0..u64); else null. */
 function rawUnits(value) {
@@ -320,24 +341,34 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
     try { page?.removeEventListener?.('visibilitychange', onVisibility); } catch { /* visibility is optional */ }
   }
 
-  /** Where a value comes from, in plain words. withAge also says when a fresh price was updated. */
-  function provenance(withAge) {
+  /**
+   * Where a value comes from, in plain words. withAge also says when a fresh price was updated.
+   * With `via` the value came through a token's pool: through wXRS it also rests on the XRS price,
+   * through xUSDC (1 xUSDC is $1) on that pool alone. With `many` the value adds up several tokens, each through
+   * its own pool (fromParts); it is never worked out from an out-of-date price, so it has no age.
+   */
+  function provenance(withAge, via = null, many = false) {
     const age = relativeAge(price.observedAtMs, clock()), known = age !== DASH;
-    let text = 'Estimated from the XRS/xUSDC pool price';
-    if (priceStale()) text += `${known ? `, last updated ${age}` : ''}. It may be out of date.`;
-    else text += `${withAge && known ? `, updated ${age}` : ''}.`;
+    let text;
+    if (many) text = MANY_PROVENANCE;
+    else if (via?.quote === 'xeris_usdc') text = `Estimated from the pool ${via.pool}.`;
+    else {
+      text = via ? `Estimated from the pool ${via.pool} and the XRS / xUSDC pool` : 'Estimated from the XRS / xUSDC pool';
+      if (priceStale()) text += `${known ? `, last updated ${age}` : ''}. It may be out of date.`;
+      else text += `${withAge && known ? `, updated ${age}` : ''}.`;
+    }
     if (currency === BASE_CURRENCY) return text;
     if (!rateFor(currency)) return `${text} Shown in US dollars because no ${currency} rate is available right now.`;
     const day = dayText(rates.asOf, tag());
     return `${text} ${currency} uses ${day ? `the reference rate of ${day}` : 'a reference exchange rate'}${ratesStale() ? ', which may be out of date' : ''}.`;
   }
   /** n/d is an exact whole-dollar amount. Null when there is no price to stand behind it. */
-  function estimate(n, d, {compact = false, minSignificant} = {}) {
+  function estimate(n, d, {compact = false, minSignificant, via = null, many = false} = {}) {
     if (!price) return null;
     const rate = rateFor(currency), code = rate ? currency : BASE_CURRENCY;
     const text = formatRatio(rate ? n * rate.int : n, rate ? d * pow10(rate.scale) : d, code, {locale: tag(), compact: compact === true, minSignificant});
     if (text === DASH) return null;
-    return {text, code, title: provenance(false), approximate: true, stale: priceStale() || Boolean(rate) && ratesStale()};
+    return {text, code, title: provenance(false, via, many), approximate: true, stale: priceStale() || Boolean(rate) && ratesStale()};
   }
 
   return Object.freeze({
@@ -384,6 +415,52 @@ export function createMoney({loadPrice, loadRates, storage = null, now = Date.no
         if (amount === null || amount < 0n || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
         return estimate(amount, pow10(decimals), {compact: options?.compact, minSignificant: options?.minSignificant});
       } catch { return null; }
+    },
+    /**
+     * Estimated money for n / d whole units of a pool's quote token (wXRS or xUSDC), the token's
+     * value worked out in pool terms by token-value.mjs and rounded here, once. `via` is {pool, quote}.
+     * Null without a well-formed via, without a price, or while the XRS price is out of date: a
+     * token's value is shown in its pool's terms only then (5.2), never as an old figure.
+     */
+    fromRatio(n, d, {via, compact = false, minSignificant} = {}) {
+      try {
+        const source = readVia(via), num = ratioPart(n), den = ratioPart(d);
+        if (!source || !price || priceStale() || num === null || den === null || den === 0n) return null;
+        const options = {compact: compact === true, minSignificant, via: source};
+        return source.quote === 'xeris_usdc' ? estimate(num, den, options) : estimate(num * XRS_RAW * price.numerator, den * price.denominator * MICRO, options);
+      } catch { return null; }
+    },
+    /**
+     * Estimated money for several holdings added up: `xrsRaw` raw wXRS / XRS units (each token's sale value in its wXRS
+     * pool, plus wXRS held, counted at the XRS price) and `usdMicros` raw xUSDC units (sale values in xUSDC pools, plus
+     * xUSDC held). Exact, rounded once: (X × price + U) dollars. Null without a price, while the XRS price is out of date,
+     * or for parts that are not digit strings or BigInts of at most 40 digits (a part left out counts as 0).
+     */
+    fromParts({xrsRaw = 0n, usdMicros = 0n} = {}, {compact = false} = {}) {
+      try {
+        const x = sumPart(xrsRaw), u = sumPart(usdMicros);
+        if (!price || priceStale() || x === null || u === null) return null;
+        return estimate(x * price.numerator + u * price.denominator, price.denominator * MICRO, {compact: compact === true, many: true});
+      } catch { return null; }
+    },
+    /**
+     * The provenance sentence for a value, with `via` for one that came through a token's pool, or `many` for one that
+     * adds up several tokens' values (fromParts); null without a price.
+     */
+    provenance({via, withAge = false, many = false} = {}) {
+      try {
+        if (!price) return null;
+        if (many === true) return provenance(false, null, true);
+        const source = via == null ? null : readVia(via);
+        return via != null && !source ? null : provenance(withAge === true, source);
+      } catch { return null; }
+    },
+    /**
+     * The last XRS price as {numerator, denominator} (raw xUSDC per raw XRS), for measuring a pool's
+     * xUSDC side against the floor; null without one. A price out of date still measures a pool's size.
+     */
+    xrsQuote() {
+      return price ? {numerator: String(price.numerator), denominator: String(price.denominator)} : null;
     },
     describe() {
       try { return price ? provenance(true) : 'No XRS price is available right now, so estimated values are not shown.'; }

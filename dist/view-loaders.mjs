@@ -1,4 +1,5 @@
 import {createBlockTimes, timestampMs, formatDateTime, formatUTC, relativeAge} from './chain-time.mjs';
+import {NETWORK_META} from './explorer-api.mjs';
 export {sortAccounts, accountUSD, accountFirstSeen} from './accounts.mjs';
 export {formatDateTime, formatUTC, relativeAge};
 // View lifetimes are independent of RPC lifetimes. A response for a previous
@@ -85,8 +86,39 @@ export function dashboardLoader(api, emit) {
   };
 }
 
-// Pool records remain useful if optional token metadata cannot be retrieved.
+// The compiled Pools view, drawn only when the page module cannot load: one page of pools, and
+// the decimals of the tokens in it from one bounded lookup, never the whole token or pool list.
+// Pool records remain useful if the optional token metadata cannot be retrieved. The network's own
+// two tokens have fixed decimals (NETWORK_META) and are never read. The lookup is api.tokenMeta()
+// with its own default: the page's API asks the archive's names route first while the archive
+// serves token routes, hands what it leaves out to the node's exact reads after at most 2.5 s,
+// and asks the archive nothing while it does not serve them.
 export function loadPoolsView(api, emit) {
+  if (typeof api?.page !== 'function' || typeof api?.tokenMeta !== 'function') return loadPoolsLegacy(api, emit);
+  let active = true;
+  const rows = Promise.resolve().then(() => api.page('pools', {limit: 25})).then(result => {
+    if (!Array.isArray(result?.rows)) throw new Error('Pool records unavailable');
+    if (active) emit.pools(result.rows);
+    return result.rows;
+  });
+  rows.catch(error => { if (active) emit.error(error); });
+  rows.then(pools => {
+    const ids = [...new Set(pools.flatMap(pool => [pool?.token_a, pool?.token_b]).filter(id => typeof id === 'string' && !OWN_DECIMALS.has(id)))];
+    if (!ids.length) return new Map();
+    return api.tokenMeta(ids);
+  }).then(meta => {
+    if (!(meta instanceof Map)) throw new Error('Token metadata unavailable');
+    const decimals = Object.assign(Object.create(null), Object.fromEntries(OWN_DECIMALS));
+    for (const [id, token] of meta) {
+      if (typeof id === 'string' && Number.isInteger(token?.decimals) && token.decimals >= 0 && token.decimals <= 18) decimals[id] = token.decimals;
+    }
+    if (active) emit.decimals(decimals);
+  }).catch(() => { if (active) emit.decimals(Object.assign(Object.create(null), Object.fromEntries(OWN_DECIMALS))); });
+  return () => { active = false; };
+}
+const OWN_DECIMALS = new Map(NETWORK_META.map(meta => [meta.token_id, meta.decimals]));
+// An API from before one-page reads (page(), tokenMeta()) existed; the explorer's own API always has them.
+function loadPoolsLegacy(api, emit) {
   let active = true;
   Promise.resolve().then(() => api.pools()).then(rows => {
     if (!Array.isArray(rows)) throw new Error('Pool records unavailable');

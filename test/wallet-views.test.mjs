@@ -5,7 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
-  WALLET_CHART_TEXT} from '../src/wallet-views.mjs';
+  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, archiveFiguresCurrent, HOLDER_READS_AT_ONCE, VALUED_TOKENS, COUNTING_RETRY_MS,
+  WALLET_PRICE_READS, VALUE_DASH, priceCandidates, planPriceReads, readPricePools, walletTokenValue, walletTotalParts} from '../src/wallet-views.mjs';
+import {saleValue} from '../src/token-value.mjs';
+import {NO_PRICE_TEXT, SOME_POOLS_CHECKED} from '../src/money-views.mjs';
+import {MANY_PROVENANCE} from '../src/money.mjs';
+import {tokenAmount, ARCHIVE_META_WAIT_MS} from '../src/token-amounts.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {walletInsights} from '../src/wallet-insights.mjs';
@@ -818,4 +823,994 @@ test('the tiles and the chart headings carry their explanation bubbles', async (
     }
     assert.equal(find(tree, withClass('chart-title-row')).length, 3);
   } finally { ui.dispose(); }
+});
+
+/* ---- a wallet's tokens ------------------------------------------------------------ */
+
+const OTHER = 'O' + 'e'.repeat(43);
+const TIP = 206_548;
+/** A token on the archive's address page: first and last touch. */
+const touched = (id, first, last = first) => ({token_id: id, first_slot: first, last_slot: last});
+/**
+ * A world of tokens: for each, the node's holder list ({rows, complete, total}) and the archive record
+ * (supply and pools; `record` adds to or replaces its other parts, which by default say the copies are
+ * current: last move before the copy, pool list complete). The node's live supply and reserves are the
+ * record's unless `live` says otherwise ({supply, reserves: {pool_id: [reserve_a, reserve_b]}}). Synthetic figures; the guard
+ * case has the MVMNT shape (a holder listed with all of the supply while the pool also holds all of it).
+ */
+const WORLD = {
+  tok_held: {meta: {symbol: 'MVMNT', name: 'Movement', decimals: 9}, holders: {rows: [{address: WALLET, balance: '12500000000'}, {address: OTHER, balance: '7500000000'}], complete: true, total: 2},
+    supply: '20000000000', pools: []},
+  tok_many: {meta: {symbol: 'BIG', name: 'Big', decimals: 0}, holders: {rows: [{address: OTHER, balance: '1'}], complete: false, total: 5000}, supply: '9000', pools: []},
+  tok_none: {meta: {symbol: 'GONE', name: 'Gone', decimals: 0}, holders: {rows: [{address: OTHER, balance: '40'}], complete: true, total: 1}, supply: '100',
+    pools: [{pool_id: 'pool_gone', token_a: 'tok_none', token_b: 'xrs_native', reserve_a: '60', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1}]},
+  tok_guard: {meta: {symbol: 'LP', name: 'Launch', decimals: 0}, holders: {rows: [{address: WALLET, balance: '1000'}], complete: true, total: 1}, supply: '1000',
+    pools: [{pool_id: 'pool_lp', token_a: 'tok_guard', token_b: 'xrs_native', reserve_a: '1000', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1}]},
+  xeris_usdc: {meta: {symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6}, holders: {rows: [{address: WALLET, balance: '2500000'}], complete: true, total: 1}, supply: '35101886',
+    pools: [], token: {mint_authority: '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL'}},
+  fake_xrs: {meta: {symbol: 'XRS', name: 'Not the coin', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []},
+};
+function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many', 800), touched('tok_none', 700), touched('tok_guard', 600), touched('xeris_usdc', 500, 950), touched('fake_xrs', 400)]],
+  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true, deps = {}, launchDayOn = false, money = null, poolsPage = null} = {}) {
+  const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], exact: [], pools: [], poolPages: [], inFlight: 0, most: 0};
+  // Every node read counts toward the reads in flight at once.
+  const nodeRead = async work => {
+    asked.inFlight++; asked.most = Math.max(asked.most, asked.inFlight);
+    try { await new Promise(resolve => setTimeout(resolve, holdersDelay)); return work(); } finally { asked.inFlight--; }
+  };
+  const coverage = {tip: {slot: TIP}};
+  const history = {network,
+    addressTokens: async (address, cursor = null) => {
+      asked.pages.push([address, cursor]);
+      if (answer) return answer(cursor);
+      const index = cursor === null ? 0 : Number(cursor.slice(1));
+      return {data: pages[index], next: index + 1 < pages.length ? 'c' + (index + 1) : null, coverage, total: total ?? pages.flat().length, counted_through_slot: TIP};
+    },
+    tokenRoutesAvailable: async () => true,
+    servesLaunchDayRoutes: async () => launchDayOn,
+    tokenMeta: async ids => {
+      asked.archiveMeta.push(ids);
+      if (archiveMeta === 'never') return new Promise(() => {});
+      return archiveMeta ? {data: ids.map(id => ({token_id: id, ...WORLD[id].meta, read_at_slot: TIP})), next: null, coverage} : null;
+    },
+    tokenRecord: async id => {
+      asked.records.push(id);
+      return {data: {token: {token_id: id, ...WORLD[id].meta, current_supply: WORLD[id].supply, read_at_slot: TIP, generation: 1, ...(WORLD[id].token || {})}, pools: WORLD[id].pools,
+        activity: {last_slot: 100, burns_confirmed: 0}, pools_complete: true, pool_count: WORLD[id].pools.length, ...(WORLD[id].record || {})}, next: null,
+        coverage: WORLD[id].recordCoverage ?? coverage};
+    },
+  };
+  const api = {
+    token: (id, options) => { asked.exact.push([id, options]); return nodeRead(() => WORLD[id] ? {token_id: id, ...WORLD[id].meta, current_supply: WORLD[id].live?.supply ?? WORLD[id].supply} : null); },
+    poolState: (poolId, options) => {
+      asked.pools.push([poolId, options]);
+      return nodeRead(() => {
+        const [id, pool] = Object.entries(WORLD).flatMap(([id, entry]) => (entry.pools || []).filter(row => row.pool_id === poolId).map(row => [id, row]))[0] || [];
+        if (!pool) return null;
+        if (WORLD[id].live?.fail?.includes(poolId)) throw new Error('the node could not be reached');
+        const [reserveA, reserveB] = WORLD[id].live?.reserves?.[poolId] ?? [pool.reserve_a, pool.reserve_b];
+        return {token_a: pool.token_a, token_b: pool.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: 30, is_active: pool.is_active !== 0,
+          ...(WORLD[id].live?.kept?.includes(poolId) ? {stale: true} : {})};
+      });
+    },
+    // The first page of pools: the pools named in `poolsPage` ({ids, stale}), with their live reserves.
+    page: (kind, options) => {
+      asked.poolPages.push([kind, options]);
+      return nodeRead(async () => {
+        const rows = [];
+        for (const poolId of poolsPage?.ids ?? []) {
+          const [id, pool] = Object.entries(WORLD).flatMap(([id, entry]) => (entry.pools || []).filter(row => row.pool_id === poolId).map(row => [id, row]))[0] || [];
+          const [reserveA, reserveB] = WORLD[id].live?.reserves?.[poolId] ?? [pool.reserve_a, pool.reserve_b];
+          rows.push({pool_id: poolId, token_a: pool.token_a, token_b: pool.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: 30, is_active: pool.is_active !== 0});
+        }
+        return {rows, next: null, total: rows.length, ...(poolsPage?.stale ? {stale: true} : {})};
+      });
+    },
+    // As the real one: the archive's names first, else exact reads three at a time.
+    tokenMeta: async (ids, {archive} = {}) => {
+      asked.meta.push(ids);
+      const found = archive ? await archive(ids) : null;
+      if (found) return new Map(found.data.map(row => [row.token_id, row]));
+      const out = new Map();
+      let next = 0;
+      await Promise.all(Array.from({length: 3}, async () => { while (next < ids.length) { const id = ids[next++]; const row = await api.token(id, {optional: true}); if (row) out.set(id, row); } }));
+      return out;
+    },
+    holdersPage: (id, options) => {
+      asked.holders.push([id, options]);
+      return nodeRead(() => {
+        if (!WORLD[id]?.holders) throw new Error('the node could not be reached');
+        return {next: null, stopped: false, ...WORLD[id].holders};
+      });
+    },
+  };
+  const ui = mount(React => {
+    const views = createWalletViews(React, {
+      kit: {t: value => value, useMoney: () => money,
+        // As the real one: a value through a pool, or a sum, is refused while the XRS price is out of date.
+        Fiat: props => (props.via || props.parts) && money?.snapshot().priceStale ? props.fallback ?? null
+          : React.createElement('span', {className: 'fiat', 'data-usd': props.usdMicros ?? null, 'data-raw': props.raw ?? null, 'data-pool': props.via?.pool ?? null,
+            'data-quote': props.via?.quote ?? null, 'data-parts': props.parts ? `${props.parts.xrsRaw}|${props.parts.usdMicros}` : null}, (props.prefix ?? '') + 'value'),
+        Hint: ({id}) => React.createElement('span', {className: 'glossary-hint', 'data-id': id}),
+        Term: ({id, children}) => React.createElement('span', {'data-term': id}, children)},
+      link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
+      feedFor: () => ({page: async () => ({rows: [], mode: 'archive', hasNext: false})}), collect: collectActivity, times: createBlockTimes({readers: []}),
+      api, history, network, ...deps});
+    return () => React.createElement(views.WalletTokens, {address: WALLET});
+  });
+  return {...ui, asked};
+}
+const tokenRowsOf = tree => find(find(tree, node => node.type === 'tbody')[0], node => node.type === 'tr');
+const cellOf = (row, label) => row.children.find(node => node.props['data-label'] === label);
+
+test('a wallet\'s tokens: names by the shared rules, balances only from complete holder lists that add up, values for the network\'s own tokens', async () => {
+  setNumberLocale('en-US');
+  const ui = tokensWorld();
+  try {
+    const tree = await ui.ready(16);
+    const section = find(tree, withClass('wallet-tokens'))[0];
+    assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'wallet-tokens-title');
+    assert.equal(clean(find(section, node => node.type === 'h2')[0]), 'Tokens');
+    assert.equal(find(section, withClass('glossary-hint'))[0].props['data-id'], 'wallet-tokens');
+    assert.equal(clean(find(section, withClass('wallet-tokens-lede'))[0]), 'Tokens this wallet has received, sent or burned.');
+    assert.equal(clean(find(section, withClass('wallet-tokens-count'))[0]), 'Lifetime tokens: 6');
+    assert.equal(clean(find(section, withClass('wallet-tokens-through'))[0]), 'Counted up to block 206,548.');
+    assert.deepEqual(find(section, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Value', 'Last moved']);
+    const rows = tokenRowsOf(section);
+    // In the archive's order (first touch, newest first), each linked to its page.
+    assert.deepEqual(rows.map(row => find(cellOf(row, 'Token'), node => node.type === 'Link')[0].props.to),
+      ['/token/tok_held', '/token/tok_many', '/token/tok_none', '/token/tok_guard', '/token/xeris_usdc', '/token/fake_xrs']);
+    const [held, many, none, guard, usdc, fake] = rows;
+    // A complete list that adds up: the wallet's balance in whole tokens; its value needs a pool, which a list does not read.
+    assert.equal(clean(cellOf(held, 'Token')), 'MVMNT');
+    assert.equal(clean(cellOf(held, 'Balance now')), '12.5');
+    assert.match(clean(cellOf(held, 'Value')), /—/);
+    // A list that is not complete: a dash that says why, never 0.
+    const tooMany = find(cellOf(many, 'Balance now'), withClass('wallet-token-missing'))[0];
+    assert.equal(tooMany.props.title, 'Too many holders to look this up here.');
+    assert.equal(clean(cellOf(many, 'Balance now')), '— Too many holders to look this up here.');
+    assert.equal(ui.asked.records.includes('tok_many'), false, 'no record is read for a list that cannot give a balance');
+    // A complete list without the wallet: 0, and only then.
+    assert.equal(clean(cellOf(none, 'Balance now')), '0');
+    // MVMNT's shape: the holder and the pool each hold all of the supply. The guard's sentence, no balance.
+    assert.equal(find(cellOf(guard, 'Balance now'), withClass('wallet-token-missing'))[0].props.title,
+      'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.');
+    assert.doesNotMatch(clean(cellOf(guard, 'Balance now')), /1,000/);
+    // The network's own token: the Xeris list's words from its record, its balance, and its value as dollars.
+    assert.equal(clean(cellOf(usdc, 'Token')), 'xUSDC Made by the Xeris network');
+    assert.equal(clean(cellOf(usdc, 'Balance now')), '2.5');
+    assert.equal(find(cellOf(usdc, 'Value'), withClass('fiat'))[0].props['data-usd'], '2500000');
+    // A user token calling itself XRS: its ID follows the symbol, and it gets no Xeris words.
+    assert.equal(clean(cellOf(fake, 'Token')), 'XRS fake_xrs');
+    // When each was last moved: its block, linked.
+    assert.deepEqual(find(cellOf(usdc, 'Last moved'), node => node.type === 'Link').map(node => [node.props.to, clean(node)]), [['/block/950', 'Block 950']]);
+    assert.equal(find(cellOf(held, 'Token'), node => node.type === 'bdi')[0].props.translate, 'no');
+    // Reads: one archive page, one names read (through the archive), one holder read of at most 100 rows per token, 3 at a time.
+    assert.deepEqual(ui.asked.pages, [[WALLET, null]]);
+    assert.equal(ui.asked.meta.length, 1); assert.deepEqual(ui.asked.archiveMeta, [['tok_held', 'tok_many', 'tok_none', 'tok_guard', 'xeris_usdc', 'fake_xrs']]);
+    assert.equal(ui.asked.holders.length, 6);
+    assert.ok(ui.asked.holders.every(([, options]) => options.limit === 100 && options.optional === true));
+    assert.ok(ui.asked.most <= 3, 'at most three holder reads at once: ' + ui.asked.most);
+    // The archive's own figures settle every complete list but the guard's: only that one reads the node's supply and pool.
+    assert.deepEqual(ui.asked.exact.map(([id]) => id), ['tok_guard']);
+    assert.deepEqual(ui.asked.pools.map(([id]) => id), ['pool_lp']);
+  } finally { ui.dispose(); }
+});
+
+test('ten tokens a page cost at most ten holder reads, three at a time, and pages follow the archive\'s cursor', async () => {
+  setNumberLocale('en-US');
+  for (let index = 0; index < 12; index++) WORLD['tok_p' + index] = {meta: {symbol: 'P' + index, name: 'P', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []};
+  const first = Array.from({length: 10}, (_, index) => touched('tok_p' + index, 1000 - index)), second = [touched('tok_p10', 10), touched('tok_p11', 5)];
+  const ui = tokensWorld({pages: [first, second], total: 1001, holdersDelay: 2});
+  try {
+    let tree = await ui.ready(40);
+    for (let turn = 0; turn < 20 && ui.asked.holders.length < 10; turn++) tree = await ui.ready(4);
+    assert.equal(ui.asked.holders.length, 10); assert.ok(ui.asked.most > 1 && ui.asked.most <= 3, String(ui.asked.most));
+    assert.equal(clean(find(tree, withClass('wallet-tokens-count'))[0]), 'Lifetime tokens: more than 1,000');
+    let pager = find(tree, withClass('wallet-tokens-pager'))[0];
+    assert.deepEqual(find(pager, node => node.type === 'button').map(clean), ['Next'], 'no Previous on the first page');
+    button(pager, 'Next').props.onClick();
+    // While the next page is read, the page before stays, marked busy.
+    tree = ui.render();
+    assert.equal(tokenRowsOf(tree).length, 10); assert.equal(find(tree, withClass('wallet-tokens-wrap'))[0].props['aria-busy'], true);
+    tree = await ui.ready(20);
+    assert.deepEqual(ui.asked.pages, [[WALLET, null], [WALLET, 'c1']], 'the second page is asked for by the archive\'s own cursor');
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['P10', 'P11']);
+    pager = find(tree, withClass('wallet-tokens-pager'))[0];
+    assert.deepEqual(find(pager, node => node.type === 'button').map(clean), ['Previous']);
+    assert.deepEqual(find(pager, node => node.type === 'span').map(clean).filter(Boolean), ['Page 2']);
+    button(pager, 'Previous').props.onClick();
+    tree = await ui.ready(20);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))).slice(0, 2), ['P0', 'P1']);
+  } finally { ui.dispose(); for (let index = 0; index < 12; index++) delete WORLD['tok_p' + index]; }
+});
+
+test('the section is left out on Testnet, without the archive\'s token tables, and for a wallet with no tokens; it says so while counting', async () => {
+  // Testnet: not even asked.
+  let ui = tokensWorld({network: 'testnet'});
+  try { const tree = await ui.ready(); assert.equal(find(tree, withClass('wallet-tokens')).length, 0); assert.deepEqual(ui.asked.pages, []); } finally { ui.dispose(); }
+  // The archive has no token routes, or could not answer: null, and nothing is shown or read further.
+  ui = tokensWorld({answer: () => null});
+  try {
+    const tree = await ui.ready();
+    assert.equal(find(tree, withClass('wallet-tokens')).length, 0); assert.equal(clean(tree), '');
+    assert.deepEqual(ui.asked.holders, []); assert.deepEqual(ui.asked.meta, []);
+  } finally { ui.dispose(); }
+  // No tokens at all.
+  ui = tokensWorld({pages: [[]], total: 0});
+  try { assert.equal(find(await ui.ready(), withClass('wallet-tokens')).length, 0); } finally { ui.dispose(); }
+  // Still being counted: it says so, and nothing else is read.
+  ui = tokensWorld({answer: () => ({notReady: {through: 100, tip: 200}})});
+  try {
+    const tree = await ui.ready();
+    assert.equal(clean(find(tree, withClass('wallet-tokens-state'))[0]), 'This wallet\'s tokens are still being counted.');
+    assert.equal(find(tree, node => node.type === 'table').length, 0); assert.deepEqual(ui.asked.holders, []);
+  } finally { ui.dispose(); }
+});
+
+test('while the archive is counting a wallet\'s tokens it is asked again, waiting longer each time and only while the page is shown', async () => {
+  setNumberLocale('en-US');
+  let calls = 0;
+  const timers = [], listeners = new Set();
+  const doc = {visibilityState: 'visible', addEventListener: (name, run) => { if (name === 'visibilitychange') listeners.add(run); },
+    removeEventListener: (name, run) => listeners.delete(run)};
+  const deps = {doc, wait: (run, ms) => { const timer = {run, ms, cancelled: false}; timers.push(timer); return timer; }, cancel: timer => { timer.cancelled = true; }};
+  // Counting for five answers, then the wallet's page.
+  // The second ask is answered by hand, so the page can be seen while it is still waiting.
+  let release = null;
+  const ui = tokensWorld({deps, answer: () => {
+    const answer = ++calls <= 5 ? {notReady: {through: 100, tip: 200}}
+      : {data: [touched('tok_held', 900)], next: null, coverage: {tip: {slot: TIP}}, total: 1, counted_through_slot: TIP};
+    return calls === 2 ? new Promise(resolve => { release = () => resolve(answer); }) : answer;
+  }});
+  const waits = () => timers.filter(timer => COUNTING_RETRY_MS.includes(timer.ms) && !timer.cancelled);
+  const fire = async () => { const timer = waits().at(-1); timers.splice(timers.indexOf(timer), 1); timer.run(); return ui.ready(); };
+  const sentence = tree => find(tree, withClass('wallet-tokens-state')).map(clean);
+  try {
+    let tree = await ui.ready();
+    assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
+    assert.deepEqual(waits().map(timer => timer.ms), [15_000]);
+    // While the archive is asked again, the sentence stays and the section does not go away.
+    tree = await fire();
+    assert.equal(calls, 2); assert.equal(typeof release, 'function');
+    assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.'], 'the sentence stays while the archive is asked again');
+    assert.equal(find(tree, withClass('wallet-tokens')).length, 1);
+    assert.deepEqual(waits().map(timer => timer.ms), []);
+    release();
+    tree = await ui.ready();
+    assert.equal(calls, 2); assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
+    assert.deepEqual(waits().map(timer => timer.ms), [30_000]);
+    // A wait that ends while the page is hidden asks nothing until the page is shown again.
+    doc.visibilityState = 'hidden';
+    tree = await fire();
+    assert.equal(calls, 2); assert.equal(listeners.size, 1); assert.deepEqual(sentence(tree), ['This wallet\'s tokens are still being counted.']);
+    for (const run of [...listeners]) run();
+    await ui.ready(); assert.equal(calls, 2, 'still hidden');
+    doc.visibilityState = 'visible';
+    for (const run of [...listeners]) run();
+    tree = await ui.ready();
+    assert.equal(calls, 3); assert.equal(listeners.size, 0);
+    assert.deepEqual(waits().map(timer => timer.ms), [60_000]);
+    await fire(); assert.deepEqual(waits().map(timer => timer.ms), [120_000]);
+    await fire(); assert.deepEqual(waits().map(timer => timer.ms), [120_000], 'then every two minutes');
+    tree = await fire();
+    for (let turn = 0; turn < 10 && !tokenRowsOf(tree)?.length; turn++) tree = await ui.ready(4);
+    assert.equal(calls, 6);
+    assert.deepEqual(sentence(tree), []);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['MVMNT']);
+    assert.deepEqual(waits(), [], 'nothing is asked again once the archive has answered');
+  } finally { ui.dispose(); }
+  assert.ok(timers.every(timer => timer.cancelled || !COUNTING_RETRY_MS.includes(timer.ms)));
+});
+
+test('a later page that cannot be read says so with Try again; a holder read that fails gives a dash, never 0', async () => {
+  setNumberLocale('en-US');
+  let failing = true;
+  WORLD.nowhere_token = {meta: {symbol: 'NOW', name: 'Nowhere', decimals: 0}, holders: null, supply: '1', pools: []};
+  const ui = tokensWorld({answer: cursor => cursor === null ? {data: [touched('tok_held', 900), touched('nowhere_token', 800)], next: 'c1', coverage: {tip: {slot: TIP}}, total: 3}
+    : failing ? null : {data: [touched('tok_none', 10)], next: null, coverage: {tip: {slot: TIP}}, total: 3}});
+  try {
+    let tree = await ui.ready(16);
+    assert.equal(clean(cellOf(tokenRowsOf(tree)[1], 'Balance now')), '— Not available right now');
+    assert.equal(find(tree, withClass('wallet-tokens-through')).length, 0, 'no block line when the answer gives none');
+    button(find(tree, withClass('wallet-tokens-pager'))[0], 'Next').props.onClick();
+    tree = await ui.ready(12);
+    const alert = find(tree, node => node.props?.role === 'alert')[0];
+    assert.equal(clean(alert), 'Tokens could not be loaded The network could not be reached. Try again First');
+    failing = false;
+    button(alert, 'Try again').props.onClick();
+    tree = await ui.ready(12);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['GONE']);
+  } finally { ui.dispose(); delete WORLD.nowhere_token; }
+});
+
+test('a later page whose cursor the archive refuses for good leads back to the first page', async () => {
+  setNumberLocale('en-US');
+  // After the chain changed, the archive refuses every cursor it gave before: the client answers null.
+  const ui = tokensWorld({answer: cursor => cursor === null ? {data: [touched('tok_held', 900)], next: 'c1', coverage: {tip: {slot: TIP}}, total: 2} : null});
+  try {
+    let tree = await ui.ready(16);
+    button(find(tree, withClass('wallet-tokens-pager'))[0], 'Next').props.onClick();
+    tree = await ui.ready(12);
+    let alert = find(tree, node => node.props?.role === 'alert')[0];
+    button(alert, 'Try again').props.onClick();
+    tree = await ui.ready(12);
+    alert = find(tree, node => node.props?.role === 'alert')[0];
+    assert.ok(alert, 'the same cursor is refused again');
+    button(alert, 'First').props.onClick();
+    tree = await ui.ready(16);
+    assert.equal(find(tree, node => node.props?.role === 'alert').length, 0);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['MVMNT']);
+    assert.deepEqual(ui.asked.pages.map(([, cursor]) => cursor), [null, 'c1', 'c1', null]);
+    assert.deepEqual(find(find(tree, withClass('wallet-tokens-pager'))[0], node => node.type === 'button').map(clean), ['Next'], 'back on the first page');
+  } finally { ui.dispose(); }
+  // The first page has nowhere earlier to go: when it cannot be read, the section is left out.
+  const first = tokensWorld({answer: () => { throw new Error('unreachable'); }});
+  try {
+    const tree = await first.ready(12);
+    assert.equal(find(tree, node => node.props?.role === 'alert').length, 0, 'a first page that cannot be read leaves the section out');
+  } finally { first.dispose(); }
+});
+
+test('when the archive\'s copies do not add up, the node\'s live supply and reserves decide, and only they give the guard\'s sentence', async () => {
+  setNumberLocale('en-US');
+  const POOL = {pool_id: 'pool_bought', token_a: 'tok_bought', token_b: 'xrs_native', reserve_a: '1000', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1};
+  // At the archive's read the pool held all 1,000; since then the wallet bought 100 from it.
+  WORLD.tok_bought = {meta: {symbol: 'BUY', name: 'Bought', decimals: 0}, holders: {rows: [{address: WALLET, balance: '100'}], complete: true, total: 1}, supply: '1000',
+    pools: [POOL], live: {reserves: {pool_bought: ['900', '6']}}};
+  // Since the archive's read, 500 more were issued to the wallet.
+  WORLD.tok_minted = {meta: {symbol: 'MINT', name: 'Minted', decimals: 0}, holders: {rows: [{address: WALLET, balance: '500'}, {address: OTHER, balance: '1000'}], complete: true, total: 2},
+    supply: '1000', pools: [], live: {supply: '1500'}};
+  const ui = tokensWorld({pages: [[touched('tok_bought', 900), touched('tok_minted', 800), touched('tok_guard', 700)]]});
+  try {
+    const tree = await ui.ready(24);
+    const [bought, minted, guard] = tokenRowsOf(tree);
+    assert.equal(clean(cellOf(bought, 'Balance now')), '100');
+    assert.equal(clean(cellOf(minted, 'Balance now')), '500');
+    // Live figures that do not add up still say so.
+    assert.equal(find(cellOf(guard, 'Balance now'), withClass('wallet-token-missing'))[0].props.title,
+      'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.');
+    assert.ok(ui.asked.exact.some(([id]) => id === 'tok_bought'), 'the supply is read from the node');
+    assert.deepEqual(ui.asked.pools.map(([id]) => id).sort(), ['pool_bought', 'pool_lp']);
+  } finally { ui.dispose(); delete WORLD.tok_bought; delete WORLD.tok_minted; }
+});
+
+test('a pool that cannot be read live, or a kept copy of one, leaves a plain dash and no guard sentence', async () => {
+  const record = {data: {token: {token_id: 'tok_x', current_supply: '1000', read_at_slot: TIP}, pools: [{pool_id: 'p1', token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '5000', reserve_b: '1'}]}, coverage: {tip: {slot: TIP}}};
+  const holders = {rows: [{address: WALLET, balance: '100'}], complete: true, total: 1, next: null};
+  const base = {holdersPage: async () => holders, token: async id => ({token_id: id, current_supply: '1000'})};
+  for (const poolState of [async () => { throw new Error('busy'); }, async () => null,
+    async () => ({token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '5000', reserve_b: '1', stale: true})]) {
+    const answer = await walletTokenBalance({api: {...base, poolState}, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'tok_x'});
+    assert.equal(answer.state, 'unknown');
+  }
+  // No live supply: undecided too.
+  const answer = await walletTokenBalance({api: {...base, token: async () => null, poolState: async () => null}, history: {tokenRecord: async () => ({...record, data: {...record.data, pools: []}})}, address: WALLET, tokenId: 'tok_x'});
+  assert.equal(answer.state, 'unknown');
+});
+
+test('"Too many holders" only when the read shows more than one read holds; any other short list is a plain dash', async () => {
+  const history = {tokenRecord: async () => null};
+  const state = async page => (await walletTokenBalance({api: {holdersPage: async () => page}, history, address: WALLET, tokenId: 'tok_x'})).state;
+  const two = [{address: OTHER, balance: '1'}, {address: WALLET, balance: '2'}];
+  assert.equal(await state({rows: two, total: 3, next: null, complete: false}), 'unknown', 'rows short of the count with no next page');
+  assert.equal(await state({rows: two, total: null, next: null, complete: false}), 'unknown', 'no count');
+  assert.equal(await state({rows: two, total: 2, next: null, complete: false, stopped: true}), 'unknown', 'a read that was stopped');
+  assert.equal(await state({rows: two, total: 5000, next: null, complete: false}), 'too-many');
+  assert.equal(await state({rows: two, total: null, next: OTHER, complete: false}), 'too-many');
+  // On the page: a plain dash with no title.
+  setNumberLocale('en-US');
+  WORLD.tok_short = {meta: {symbol: 'SHORT', name: 'Short', decimals: 0}, holders: {rows: two, complete: false, total: 3}, supply: '10', pools: []};
+  const ui = tokensWorld({pages: [[touched('tok_short', 900)]]});
+  try {
+    const cell = cellOf(tokenRowsOf(await ui.ready(16))[0], 'Balance now');
+    assert.equal(find(cell, withClass('wallet-token-missing'))[0].props.title, undefined);
+    assert.equal(clean(cell), '— Not available right now');
+  } finally { ui.dispose(); delete WORLD.tok_short; }
+});
+
+test('a token on the Xeris list keeps its words when it has too many holders to look up, and only it costs a record read', async () => {
+  setNumberLocale('en-US');
+  const saved = WORLD.xeris_usdc;
+  const rows = Array.from({length: 100}, (_, index) => ({address: 'H' + String(index).padStart(43, 'a'), balance: '1'}));
+  WORLD.xeris_usdc = {...saved, holders: {rows, complete: false, total: 400, next: rows[99].address}};
+  const ui = tokensWorld({pages: [[touched('xeris_usdc', 500, 950), touched('tok_many', 800)]]});
+  try {
+    const [usdc, many] = tokenRowsOf(await ui.ready(16));
+    assert.equal(clean(cellOf(usdc, 'Token')), 'xUSDC Made by the Xeris network');
+    assert.equal(find(cellOf(usdc, 'Balance now'), withClass('wallet-token-missing'))[0].props.title, 'Too many holders to look this up here.');
+    assert.equal(find(cellOf(usdc, 'Value'), withClass('fiat')).length, 0, 'no value without a balance');
+    // A token not on the list reads nothing more than its holders.
+    assert.equal(clean(cellOf(many, 'Token')), 'BIG');
+    assert.deepEqual(ui.asked.records, ['xeris_usdc']); assert.deepEqual(ui.asked.exact, []);
+  } finally { ui.dispose(); WORLD.xeris_usdc = saved; }
+  // The answer itself: the state stays 'too-many', with the record's row and tip for the words; a record that is
+  // not the token's own, or that cannot be read, gives no row.
+  const page = {holdersPage: async () => ({rows, complete: false, total: 400, next: 'x'})};
+  const record = {data: {token: {token_id: 'xeris_usdc', symbol: 'xUSDC', decimals: 6}}, coverage: {tip: {slot: TIP}}};
+  assert.deepEqual(await walletTokenBalance({api: page, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xeris_usdc'}),
+    {state: 'too-many', token: record.data.token, tipSlot: TIP});
+  for (const tokenRecord of [async () => ({...record, data: {token: {token_id: 'other'}}}), async () => { throw new Error('busy'); }, async () => null])
+    assert.deepEqual(await walletTokenBalance({api: page, history: {tokenRecord}, address: WALLET, tokenId: 'xeris_usdc'}), {state: 'too-many'});
+  // A failed holder read of a listed token still names it; for a token not on the list, nothing more is read.
+  const failed = {holdersPage: async () => { throw new Error('offline'); }};
+  assert.equal((await walletTokenBalance({api: failed, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xeris_usdc'})).token, record.data.token);
+  let reads = 0;
+  for (const api of [page, failed]) {
+    const answer = await walletTokenBalance({api, history: {network: 'mainnet', tokenRecord: async () => { reads++; return record; }}, address: WALLET, tokenId: 'tok_x'});
+    assert.equal(answer.token, undefined);
+  }
+  assert.equal(reads, 0);
+});
+
+test('when the archive cannot name the tokens, the node\'s name reads and the balance reads never run more than three at once', async () => {
+  setNumberLocale('en-US');
+  for (let index = 0; index < 10; index++) WORLD['tok_q' + index] = {meta: {symbol: 'Q' + index, name: 'Q', decimals: 0}, holders: {rows: [{address: OTHER, balance: '1'}], complete: true, total: 1}, supply: '1', pools: []};
+  const ui = tokensWorld({pages: [Array.from({length: 10}, (_, index) => touched('tok_q' + index, 1000 - index))], archiveMeta: false, holdersDelay: 3});
+  try {
+    let tree = await ui.ready(40);
+    for (let turn = 0; turn < 40 && tokenRowsOf(tree).some(row => !/^0$/.test(clean(cellOf(row, 'Balance now')))); turn++) tree = await ui.ready(4);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), Array.from({length: 10}, (_, index) => 'Q' + index), 'named by the node\'s exact reads');
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Balance now'))), Array(10).fill('0'));
+    assert.ok(ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
+  } finally { ui.dispose(); for (let index = 0; index < 10; index++) delete WORLD['tok_q' + index]; }
+});
+
+test('when the archive is slow to name the tokens, the node names them after the shared deadline', async () => {
+  setNumberLocale('en-US');
+  const waits = [];
+  // The deadline's timer runs at once here, and says how long it was set for.
+  const timers = {wait: (run, ms) => { waits.push(ms); return setTimeout(run, 0); }, cancel: id => clearTimeout(id)};
+  const ui = tokensWorld({pages: [[touched('tok_held', 900), touched('tok_none', 700)]], archiveMeta: 'never', deps: timers});
+  try {
+    let tree = await ui.ready(16);
+    for (let turn = 0; turn < 20 && clean(cellOf(tokenRowsOf(tree)[0], 'Token')) !== 'MVMNT'; turn++) tree = await ui.ready(4);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['MVMNT', 'GONE'], 'named by the node\'s exact reads');
+    assert.deepEqual(ui.asked.archiveMeta, [['tok_held', 'tok_none']], 'the archive was asked once');
+    assert.ok(waits.includes(ARCHIVE_META_WAIT_MS), 'the names wait at most ' + ARCHIVE_META_WAIT_MS + ' ms: ' + waits);
+  } finally { ui.dispose(); }
+});
+
+test('a page with neither wXRS nor xUSDC has no Value column, rather than a column of dashes', async () => {
+  setNumberLocale('en-US');
+  const ui = tokensWorld({pages: [[touched('tok_held', 900), touched('tok_none', 700)]]});
+  try {
+    const tree = await ui.ready(16);
+    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Last moved']);
+    assert.equal(find(tree, node => node.props?.['data-label'] === 'Value').length, 0);
+    assert.match(find(tree, withClass('wallet-tokens-table'))[0].props.className, /\bis-unvalued\b/);
+  } finally { ui.dispose(); }
+  // The list of valued tokens is the one tokenAmount() values.
+  for (const [id, decimals] of [['xrs_native', 9], ['xeris_usdc', 6]]) {
+    assert.ok(VALUED_TOKENS.includes(id));
+    assert.ok(tokenAmount('1', id, {token_id: id, symbol: 'S', name: 'N', decimals}, {network: 'mainnet'}).worth, id);
+  }
+  assert.equal(VALUED_TOKENS.length, 2);
+});
+
+test('the Value heading explains a money value, not a pool\'s sale value, which this column never shows', async () => {
+  const ui = tokensWorld();
+  try {
+    const tree = await ui.ready(16);
+    const heading = find(tree, node => node.type === 'th')[2];
+    assert.equal(clean(heading), 'Value');
+    assert.deepEqual(find(heading, node => node.props?.['data-term']).map(node => node.props['data-term']), ['fiat-value']);
+  } finally { ui.dispose(); }
+});
+
+test('every word of the Tokens section is a listed string or a phrase a pattern answers', async () => {
+  setNumberLocale('en-US');
+  const known = new Set(WALLET_TOKEN_TEXT), patterns = [/^Lifetime tokens: \d[\d,]*$/, /^Lifetime tokens: more than \d[\d,]*$/, /^Counted up to block \d[\d,]*\.$/, /^Block \d[\d,]*$/, /^Page \d[\d,]*$/];
+  for (const value of WALLET_TOKEN_TEXT) assert.doesNotMatch(value, /\d/, value);
+  const ui = tokensWorld();
+  try {
+    const tree = await ui.ready(16);
+    const unknown = [...new Set(texts(tree))].filter(value => !known.has(value) && !patterns.some(rule => rule.test(value)));
+    assert.deepEqual(unknown, []);
+    // A symbol never sits inside a phrase: each is its own element marked translate="no".
+    for (const node of find(tree, node => node.type === 'bdi')) assert.equal(node.props.translate, 'no');
+  } finally { ui.dispose(); }
+});
+
+test('a page of ten tokens whose archive figures add up reads no token and no pool from the node', async () => {
+  setNumberLocale('en-US');
+  const ids = Array.from({length: 10}, (_, index) => 'tok_a' + index);
+  ids.forEach((id, index) => {
+    // Each with a pool holding part of it; the wallet holds some of the even ones, none of the odd ones.
+    const pools = [{pool_id: 'pool_a' + index, token_a: 'xrs_native', token_b: id, reserve_a: '5', reserve_b: '300', read_at_slot: TIP, is_active: 1, generation: 1},
+      {pool_id: 'pool_b' + index, token_a: id, token_b: 'xeris_usdc', reserve_a: '200', reserve_b: '7', read_at_slot: TIP, is_active: 1, generation: 1}];
+    WORLD[id] = {meta: {symbol: 'A' + index, name: 'A', decimals: 0}, supply: '1000', pools,
+      holders: {rows: index % 2 ? [{address: OTHER, balance: '500'}] : [{address: WALLET, balance: String(10 + index)}, {address: OTHER, balance: '480'}], complete: true, total: index % 2 ? 1 : 2}};
+  });
+  const ui = tokensWorld({pages: [ids.map((id, index) => touched(id, 1000 - index))], holdersDelay: 2});
+  try {
+    let tree = await ui.ready(40);
+    for (let turn = 0; turn < 40 && ui.asked.holders.length < 10; turn++) tree = await ui.ready(4);
+    tree = await ui.ready(8);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Balance now'))), ['10', '0', '12', '0', '14', '0', '16', '0', '18', '0']);
+    assert.equal(ui.asked.holders.length, 10); assert.equal(ui.asked.records.length, 10);
+    assert.equal(ui.asked.exact.length, 0, 'no exact token read');
+    assert.equal(ui.asked.pools.length, 0, 'no pool read');
+    assert.ok(ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
+  } finally { ui.dispose(); ids.forEach(id => delete WORLD[id]); }
+});
+
+test('a token whose archive figures do not add up makes exactly its live reads, then shows the balance, the guard\'s sentence or a dash', async () => {
+  const record = (pools, extra = {}) => ({data: {token: {token_id: 'tok_x', current_supply: '1000', read_at_slot: TIP}, pools, activity: {last_slot: 10}, pools_complete: true, ...extra},
+    coverage: {tip: {slot: TIP}}});
+  const pool = id => ({pool_id: id, token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '600', reserve_b: '1'});
+  const four = [pool('p1'), pool('p2'), pool('p3'), pool('p4')];
+  const holders = {rows: [{address: WALLET, balance: '100'}], complete: true, total: 1, next: null};
+  const run = async ({live = {}, pools = four, extra} = {}) => {
+    const asked = {exact: 0, pools: []};
+    const api = {holdersPage: async () => holders,
+      token: async id => { asked.exact++; return live.token === undefined ? {token_id: id, current_supply: live.supply ?? '1000'} : live.token; },
+      poolState: async id => {
+        asked.pools.push(id);
+        const given = live.pool?.(id);
+        return given !== undefined ? given : {token_a: 'tok_x', token_b: 'xrs_native', reserve_a: live.reserves?.[id] ?? '600', reserve_b: '1'};
+      }};
+    const answer = await walletTokenBalance({api, history: {tokenRecord: async () => record(pools, extra)}, address: WALLET, tokenId: 'tok_x'});
+    return {state: answer.state, raw: answer.raw, ...asked};
+  };
+  // The copies say 100 + 3 × 600 > 1,000. Since then the pools have paid most of it out: live, it adds up.
+  assert.deepEqual(await run({live: {reserves: {p1: '100', p2: '100', p3: '100'}}}), {state: 'held', raw: '100', exact: 1, pools: ['p1', 'p2', 'p3']});
+  // Live, it still does not add up: the guard's sentence.
+  assert.deepEqual(await run(), {state: 'guard', raw: undefined, exact: 1, pools: ['p1', 'p2', 'p3']});
+  // A live read missing, failed or a kept copy: a plain dash, never the guard's sentence on the copies alone.
+  assert.deepEqual(await run({live: {token: null}}), {state: 'unknown', raw: undefined, exact: 1, pools: []});
+  assert.deepEqual(await run({live: {token: {token_id: 'tok_x', current_supply: '9000', stale: true}}}), {state: 'unknown', raw: undefined, exact: 1, pools: []});
+  assert.deepEqual(await run({live: {pool: id => id === 'p2' ? null : undefined}}), {state: 'unknown', raw: undefined, exact: 1, pools: ['p1', 'p2']});
+  assert.deepEqual(await run({live: {pool: id => id === 'p1' ? {token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '1', reserve_b: '1', stale: true} : undefined}}),
+    {state: 'unknown', raw: undefined, exact: 1, pools: ['p1']});
+  // A copied pool row that does not say which side is the token: the copies cannot decide.
+  assert.deepEqual(await run({pools: [{pool_id: 'p1', reserve_a: '1', reserve_b: '1'}], live: {pool: () => ({token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '1', reserve_b: '1'})}}),
+    {state: 'held', raw: '100', exact: 1, pools: ['p1']});
+});
+
+test('copies that may be older than a burn or a pool trade never pass an overstated list: the live figures decide', async () => {
+  // The holder list says 900 while only 600 exist now: 300 were burned after the archive copied the supply of 1,000.
+  const holders = {rows: [{address: WALLET, balance: '400'}, {address: OTHER, balance: '500'}], complete: true, total: 2, next: null};
+  const run = async data => {
+    const asked = {exact: 0, pools: 0};
+    const api = {holdersPage: async () => holders, token: async id => { asked.exact++; return {token_id: id, current_supply: '600'}; },
+      poolState: async () => { asked.pools++; return {token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '50', reserve_b: '1'}; }};
+    const answer = await walletTokenBalance({api, history: {tokenRecord: async () => ({data: {token: {token_id: 'tok_x', current_supply: '1000', read_at_slot: 500}, pools: [], ...data}})},
+      address: WALLET, tokenId: 'tok_x'});
+    return {state: answer.state, ...asked};
+  };
+  // A move after the copy (here the burn): the copies are not used, and the live figures catch it.
+  assert.deepEqual(await run({activity: {last_slot: 600}, pools_complete: true}), {state: 'guard', exact: 1, pools: 0});
+  assert.deepEqual(await run({activity: {last_slot: 500}, pools_complete: true}), {state: 'guard', exact: 1, pools: 0}, 'a move in the very block of the copy');
+  // Moves not known to be counted: no activity and no complete pool list.
+  assert.deepEqual(await run({activity: null, pools_complete: false}), {state: 'guard', exact: 1, pools: 0});
+  // A listed pool copied before the token's newest pool event (the pool list is not complete): live, pools included.
+  assert.deepEqual(await run({activity: {last_slot: 10}, pools_complete: false,
+    pools: [{pool_id: 'p1', token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '50', reserve_b: '1'}]}), {state: 'guard', exact: 1, pools: 1});
+  // Nothing since the copies: they decide alone (and here the list fits the copied 1,000).
+  assert.deepEqual(await run({activity: {last_slot: 10}, pools_complete: true}), {state: 'held', exact: 0, pools: 0});
+  // archiveFiguresCurrent itself.
+  const token = {token_id: 'tok_x', read_at_slot: 500}, pool = {pool_id: 'p1'};
+  assert.equal(archiveFiguresCurrent({token: {token_id: 'xrs_native', read_at_slot: 500}, pools: [], activity: {last_slot: 10}, pools_complete: true}), true,
+    'wrapped XRS: its wraps and unwraps are counted as its issues and burns');
+  assert.equal(archiveFiguresCurrent({token: {token_id: 'xrs_native', read_at_slot: 500}, pools: [], activity: {last_slot: 500}, pools_complete: true}), false,
+    'wrapped XRS: a wrap or unwrap in the block of the copy or later');
+  assert.equal(archiveFiguresCurrent({token, pools: [], activity: {last_slot: 499}, pools_complete: false}), true, 'no pool listed, nothing moved since');
+  assert.equal(archiveFiguresCurrent({token, pools: [], activity: {last_slot: null}}), true);
+  assert.equal(archiveFiguresCurrent({token, pools: [], activity: null, pools_complete: true}), true, 'counted moves, none of them');
+  assert.equal(archiveFiguresCurrent({token, pools: [pool], activity: {last_slot: 499}, pools_complete: true}), true);
+  assert.equal(archiveFiguresCurrent({token, pools: [pool], activity: {last_slot: 499}, pools_complete: false}), false);
+  assert.equal(archiveFiguresCurrent({token, pools: [], activity: {last_slot: 500}}), false);
+  assert.equal(archiveFiguresCurrent({token, pools: [], activity: null}), false);
+  assert.equal(archiveFiguresCurrent({token, pools: [], activity: {last_slot: '499'}}), false);
+  assert.equal(archiveFiguresCurrent({token: {token_id: 'tok_x'}, pools: [], activity: {last_slot: 1}}), false, 'a copy with no slot');
+  assert.equal(archiveFiguresCurrent(null), false);
+});
+
+test('when every token of a page needs its live figures, the node still never has more than three reads in flight', async () => {
+  setNumberLocale('en-US');
+  const ids = Array.from({length: 10}, (_, index) => 'tok_l' + index);
+  ids.forEach((id, index) => {
+    // The copied reserve is from before the pool paid out; live, the pool holds only what the list leaves.
+    const pools = [{pool_id: 'pool_l' + index, token_a: id, token_b: 'xrs_native', reserve_a: '2000', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1}];
+    WORLD[id] = {meta: {symbol: 'L' + index, name: 'L', decimals: 0}, supply: '1000', pools, live: {reserves: {['pool_l' + index]: ['500', '5']}},
+      holders: {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: '400'}], complete: true, total: 2}};
+  });
+  const ui = tokensWorld({pages: [ids.map((id, index) => touched(id, 1000 - index))], holdersDelay: 3});
+  try {
+    let tree = await ui.ready(40);
+    for (let turn = 0; turn < 60 && tokenRowsOf(tree).some(row => clean(cellOf(row, 'Balance now')) !== '100'); turn++) tree = await ui.ready(4);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Balance now'))), Array(10).fill('100'));
+    assert.deepEqual(ui.asked.exact.map(([id]) => id).sort(), [...ids].sort(), 'one exact read each');
+    assert.deepEqual(ui.asked.pools.map(([id]) => id).sort(), ids.map((_, index) => 'pool_l' + index).sort(), 'one pool read each');
+    assert.ok(ui.asked.most > 1 && ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
+  } finally { ui.dispose(); ids.forEach(id => delete WORLD[id]); }
+});
+
+test('a kept copy of the token record, however its figures look, never stands in for the live figures', async () => {
+  // A visitor's browser kept the record when 1,000 existed; 300 were burned since, and the archive cannot be reached now.
+  const holders = {rows: [{address: WALLET, balance: '400'}, {address: OTHER, balance: '500'}], complete: true, total: 2, next: null};
+  const run = async coverage => {
+    const asked = {exact: 0};
+    const api = {holdersPage: async () => holders, token: async id => { asked.exact++; return {token_id: id, current_supply: '600'}; }, poolState: async () => null};
+    const record = {data: {token: {token_id: 'tok_x', current_supply: '1000', read_at_slot: 500}, pools: [], activity: {last_slot: 10}, pools_complete: true}, coverage};
+    const answer = await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'tok_x'});
+    return {state: answer.state, ...asked};
+  };
+  assert.deepEqual(await run({tip: {slot: 500}, stale: true, snapshot_age_ms: 3 * 86_400_000}), {state: 'guard', exact: 1});
+  // The same figures in a fresh answer from the archive decide alone.
+  assert.deepEqual(await run({tip: {slot: 500}}), {state: 'held', exact: 0});
+});
+
+test('wrapped XRS is settled on the archive\'s copy like any token, and an unwrap counted after the copy sends it to the live supply', async () => {
+  // Copied at 1,000 at block 500; the list holds 900.
+  const holders = {rows: [{address: WALLET, balance: '400'}, {address: OTHER, balance: '500'}], complete: true, total: 2, next: null};
+  const run = async lastSlot => {
+    let exact = 0;
+    // A wallet unwrapped 300 at block 550, so 700 exist now.
+    const api = {holdersPage: async () => holders, token: async id => { exact++; return {token_id: id, current_supply: '700'}; }, poolState: async () => null};
+    const record = {data: {token: {token_id: 'xrs_native', current_supply: '1000', read_at_slot: 500}, pools: [], activity: {last_slot: lastSlot}, pools_complete: true},
+      coverage: {tip: {slot: 600}}};
+    const answer = await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xrs_native'});
+    return {state: answer.state, exact};
+  };
+  // No wrap or unwrap counted since the copy: the copy decides, with no node read.
+  assert.deepEqual(await run(400), {state: 'held', exact: 0});
+  // The unwrap at block 550 is counted as a burn of wXRS: the live supply decides, and the list is too large for it.
+  assert.deepEqual(await run(550), {state: 'guard', exact: 1});
+});
+
+test('a supply or another holder\'s balance that cannot be read leaves the balance undecided, never shown', async () => {
+  const run = async ({supply = '1000', other = '500', copied = '1000'} = {}) => {
+    const holders = {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: other}], complete: true, total: 2, next: null};
+    const api = {holdersPage: async () => holders, token: async id => ({token_id: id, current_supply: supply}), poolState: async () => null};
+    // Moved after the copy: the live supply decides.
+    const record = {data: {token: {token_id: 'tok_x', current_supply: copied, read_at_slot: 500}, pools: [], activity: {last_slot: 550}, pools_complete: true},
+      coverage: {tip: {slot: 600}}};
+    return (await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'tok_x'})).state;
+  };
+  assert.equal(await run(), 'held');
+  assert.equal(await run({supply: null}), 'unknown', 'a live supply of null');
+  assert.equal(await run({supply: 'abc'}), 'unknown', 'a live supply that is not a number');
+  assert.equal(await run({other: 'x'}), 'unknown', 'another holder\'s balance that is not a number');
+  assert.equal(await run({supply: null, copied: null}), 'unknown', 'neither the copy nor the live supply readable');
+});
+
+/* ---- what a wallet's tokens would fetch now ------------------------------------------------ */
+
+// The XRS price: $0.01, as raw xUSDC per raw XRS.
+const XRS_QUOTE = {numerator: '10000', denominator: '1000000000'};
+const priced = ({stale = false, available = true} = {}) => ({snapshot: () => ({available, priceStale: stale}), xrsQuote: () => available ? XRS_QUOTE : null});
+const poolOf = (id, a, b, reserveA, reserveB, extra = {}) => ({pool_id: id, token_a: a, token_b: b, reserve_a: reserveA, reserve_b: reserveB, read_at_slot: TIP, is_active: 1, generation: 1, ...extra});
+const XRS_SIDE = n => String(BigInt(n) * 1_000_000_000n), USDC_SIDE = n => String(BigInt(n) * 1_000_000n);
+// Tokens a wallet holds, each with a complete holder list that adds up on the archive's copies (synthetic figures).
+const VALUE_WORLD = {
+  tok_snack: {meta: {symbol: 'SNACK', name: 'Snack', decimals: 0}, holders: {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: '500'}], complete: true, total: 2},
+    supply: '1000', pools: [poolOf('pool_snack', 'tok_snack', 'xrs_native', '400', XRS_SIDE(5000))]},
+  tok_dolr: {meta: {symbol: 'DOLR', name: 'Dollar', decimals: 0}, holders: {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: '600'}], complete: true, total: 2},
+    supply: '1000', pools: [poolOf('pool_dolr', 'xeris_usdc', 'tok_dolr', USDC_SIDE(2000), '300')]},
+  // Two pools: 3,000 wXRS, and 1,500 xUSDC (150,000 XRS at $0.01), which is the larger and prices it.
+  tok_twin: {meta: {symbol: 'TWIN', name: 'Twin', decimals: 0}, holders: {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: '600'}], complete: true, total: 2},
+    supply: '1000', pools: [poolOf('pool_twin_x', 'tok_twin', 'xrs_native', '200', XRS_SIDE(3000)), poolOf('pool_twin_u', 'tok_twin', 'xeris_usdc', '100', USDC_SIDE(1500))]},
+  // Testnet's shape: the holders add up to 1.9 times the supply.
+  tok_odd: {meta: {symbol: 'ODD', name: 'Odd Sums', decimals: 0}, holders: {rows: [{address: WALLET, balance: '1000'}, {address: OTHER, balance: '900'}], complete: true, total: 2},
+    supply: '1000', pools: [poolOf('pool_odd', 'tok_odd', 'xrs_native', '400', XRS_SIDE(5000))]},
+  tok_copy: {meta: {symbol: 'wXRS', name: 'Wrapped XRS', decimals: 0}, holders: {rows: [{address: WALLET, balance: '50'}, {address: OTHER, balance: '50'}], complete: true, total: 2},
+    supply: '1000', pools: [poolOf('pool_copy', 'tok_copy', 'xrs_native', '900', XRS_SIDE(900000))]},
+  tok_dust: {meta: {symbol: 'DUST', name: 'Dust', decimals: 0}, holders: {rows: [{address: WALLET, balance: '1'}], complete: true, total: 1},
+    supply: '1000000000000001', pools: [poolOf('pool_dust', 'tok_dust', 'xrs_native', '1000000000000000', XRS_SIDE(1000))]},
+  tok_lost: {meta: {symbol: 'LOST', name: 'Lost', decimals: 0}, holders: {rows: [{address: WALLET, balance: '10'}, {address: OTHER, balance: '10'}], complete: true, total: 2},
+    supply: '100', pools: [poolOf('pool_lost', 'tok_lost', 'xrs_native', '80', XRS_SIDE(5000))], live: {fail: ['pool_lost']}},
+  tok_shut: {meta: {symbol: 'SHUT', name: 'Shut', decimals: 0}, holders: {rows: [{address: WALLET, balance: '10'}], complete: true, total: 1},
+    supply: '100', pools: [poolOf('pool_shut', 'tok_shut', 'xrs_native', '90', XRS_SIDE(5000), {is_active: 0})]},
+};
+const VALUE_PAGE = ['tok_snack', 'tok_dolr', 'tok_twin', 'tok_odd', 'tok_copy', 'tok_dust', 'tok_lost', 'tok_shut', 'tok_held', 'tok_none', 'xeris_usdc'];
+function valuesWorld(options = {}, ids = VALUE_PAGE) {
+  const {world = {}, ...rest} = options;
+  Object.assign(WORLD, VALUE_WORLD, world);
+  const ui = tokensWorld({pages: [ids.map((id, index) => touched(id, 1000 - index))], launchDayOn: true, money: priced(), ...rest});
+  return {...ui, dispose: () => { ui.dispose(); for (const id of [...Object.keys(VALUE_WORLD), ...Object.keys(world)]) delete WORLD[id]; }};
+}
+// Until every value is in: the line under the table says so meanwhile.
+async function valued(ui, turns = 60) {
+  let tree = await ui.ready(16);
+  for (let turn = 0; turn < turns && find(tree, withClass('wallet-tokens-adding')).length; turn++) tree = await ui.ready(4);
+  return tree;
+}
+const valueCell = (tree, symbol) => cellOf(tokenRowsOf(tree).find(row => clean(cellOf(row, 'Token')).split(' ')[0] === symbol), 'Value');
+const dashOf = cell => find(cell, withClass('wallet-token-missing'))[0];
+const fiatOf = cell => find(cell, withClass('fiat'))[0];
+
+test('every row a pool can price gets what the pool would pay for the whole balance, and every other row a dash that says why', async () => {
+  setNumberLocale('en-US');
+  const ui = valuesWorld();
+  try {
+    const tree = await valued(ui);
+    const section = find(tree, withClass('wallet-tokens'))[0];
+    assert.deepEqual(find(section, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Value', 'Last moved']);
+    // The Value heading explains a sale value now; Last moved carries its own bubble.
+    assert.deepEqual(find(section, node => node.props?.['data-term']).map(node => node.props['data-term']), ['token-value', 'last-moved']);
+    assert.deepEqual(find(find(section, withClass('wallet-tokens-lede'))[0], node => node.type === 'span').map(clean),
+      ['Tokens this wallet has received, sent or burned.', 'Tokens bought in a launch or in a pool are not listed yet.']);
+    // What each pool would pay after its fee, never balance × price.
+    const sale = (id, pool) => saleValue({...VALUE_WORLD[id].pools.find(row => row.pool_id === pool), fee_bps: 30, is_active: true}, id, VALUE_WORLD[id].holders.rows[0].balance);
+    for (const [symbol, id, pool] of [['SNACK', 'tok_snack', 'pool_snack'], ['DOLR', 'tok_dolr', 'pool_dolr'], ['TWIN', 'tok_twin', 'pool_twin_u']]) {
+      const money = fiatOf(valueCell(tree, symbol));
+      assert.deepEqual([money.props['data-pool'], money.props['data-raw'], money.props['data-quote'], clean(money)],
+        [pool, sale(id, pool).quoteRaw, sale(id, pool).quote, 'About value'], symbol);
+    }
+    assert.equal(fiatOf(valueCell(tree, 'SNACK')).props['data-raw'], '1000000000000', '1,000 wXRS for 100 against 400 in the pool, not 1,250 at its price');
+    // The network's own token: its balance as dollars, with the same word.
+    assert.deepEqual([fiatOf(valueCell(tree, 'xUSDC')).props['data-usd'], clean(fiatOf(valueCell(tree, 'xUSDC')))], ['2500000', 'About value']);
+    // Each dash, with its reason in its title and in words a screen reader hears.
+    const reasons = [['ODD', VALUE_DASH.unknown], ['wXRS', VALUE_DASH.copy], ['DUST', VALUE_DASH.nothing], ['LOST', VALUE_DASH.unread],
+      ['SHUT', NO_PRICE_TEXT.closed], ['MVMNT', NO_PRICE_TEXT['no-pool']], ['GONE', VALUE_DASH.zero]];
+    for (const [symbol, words] of reasons) {
+      const cell = valueCell(tree, symbol);
+      assert.equal(dashOf(cell).props.title, words, symbol); assert.equal(clean(cell), '— ' + words, symbol);
+      assert.equal(find(cell, withClass('fiat')).length, 0, symbol);
+      // The reason is a line of its own, seen on a phone's card where no title shows; a balance that is not known
+      // says why once, under the Balance dash, and its Value dash stays bare there.
+      const shown = find(cell, withClass('wallet-token-reason')).map(clean);
+      assert.deepEqual(shown, words === VALUE_DASH.unknown ? [] : [words], symbol);
+    }
+    const odd = tokenRowsOf(tree).find(row => clean(cellOf(row, 'Token')).split(' ')[0] === 'ODD');
+    assert.equal(find(cellOf(odd, 'Balance now'), withClass('wallet-token-reason')).length, 1, 'the unknown balance says why under its own dash');
+    assert.doesNotMatch(clean(section), /\$0\.00/);
+    // Under the table: the total of the five values shown, where it comes from, and how many rows that hold something show none.
+    const total = find(section, withClass('wallet-tokens-total'))[0];
+    assert.equal(total.props.role, 'status'); assert.equal(total.props['aria-live'], 'polite');
+    const sum = find(total, withClass('fiat'))[0];
+    assert.equal(sum.props['data-parts'], `1000000000000|${500_000_000 + 750_000_000 + 2_500_000}`);
+    assert.equal(clean(sum), 'Value of the tokens listed on this page: about value');
+    assert.equal(clean(find(total, withClass('wallet-tokens-source'))[0]), MANY_PROVENANCE);
+    assert.equal(clean(find(total, withClass('wallet-tokens-unvalued'))[0]), 'Tokens on this page with no value shown: 6');
+    assert.equal(find(total, withClass('wallet-tokens-adding')).length, 0);
+    // The total sits under the table, never above it.
+    const order = section.children.map(node => String(node.props?.className || ''));
+    assert.ok(order.findIndex(name => name.includes('wallet-tokens-wrap')) < order.findIndex(name => name.includes('wallet-tokens-total')));
+    // Reads: the look-alike's pool, the zero row and the unknown balance read nothing; one pools page, then each pool once.
+    assert.deepEqual(ui.asked.poolPages.map(([kind, options]) => [kind, options.limit, options.optional]), [['pools', 25, true]]);
+    const later = ui.asked.pools.map(([id]) => id).filter(id => id !== 'pool_odd');
+    assert.deepEqual(later.sort(), ['pool_dolr', 'pool_dust', 'pool_lost', 'pool_shut', 'pool_snack', 'pool_twin_u', 'pool_twin_x']);
+    assert.ok(ui.asked.pools.every(([, options]) => options.optional === true));
+    assert.equal(ui.asked.pools.some(([id]) => id === 'pool_copy'), false);
+  } finally { ui.dispose(); }
+});
+
+test('while values are read the cells wait and the line under the table says it is adding up', async () => {
+  setNumberLocale('en-US');
+  const ui = valuesWorld({holdersDelay: 5}, ['tok_snack', 'tok_dolr']);
+  try {
+    let tree = await ui.ready(2);
+    assert.equal(clean(find(tree, withClass('wallet-tokens-adding'))[0]), 'Adding up the value of the tokens on this page…');
+    assert.equal(find(valueCell(tree, 'SNACK'), withClass('wallet-token-waiting')).length, 1);
+    assert.equal(find(tree, withClass('wallet-tokens-value')).length, 0);
+    tree = await valued(ui);
+    assert.equal(find(tree, withClass('wallet-tokens-adding')).length, 0);
+    assert.equal(fiatOf(valueCell(tree, 'DOLR')).props['data-raw'], '500000000');
+  } finally { ui.dispose(); }
+});
+
+test('a token whose balance took the live figures is valued from the pools already read, none read twice, and the archive\'s reserves are never used', async () => {
+  setNumberLocale('en-US');
+  // The archive's copy of the pool holds a thousand times what the pool holds now: the copies do not add up, so the
+  // balance check reads the pool live, and the value comes from that same live read.
+  const world = {tok_live: {meta: {symbol: 'LIVE', name: 'Live', decimals: 0}, holders: {rows: [{address: WALLET, balance: '100'}], complete: true, total: 1},
+    supply: '1000', pools: [poolOf('pool_live', 'tok_live', 'xrs_native', '900000', XRS_SIDE(5000))], live: {reserves: {pool_live: ['900', XRS_SIDE(5000)]}}}};
+  const ui = valuesWorld({world}, ['tok_live', 'xeris_usdc']);
+  try {
+    const tree = await valued(ui);
+    const live = {token_a: 'tok_live', token_b: 'xrs_native', reserve_a: '900', reserve_b: XRS_SIDE(5000), fee_bps: 30, is_active: true};
+    assert.equal(fiatOf(valueCell(tree, 'LIVE')).props['data-raw'], saleValue(live, 'tok_live', '100').quoteRaw);
+    assert.deepEqual(ui.asked.pools.map(([id]) => id), ['pool_live'], 'read once, by the balance check');
+    assert.deepEqual(ui.asked.poolPages, [], 'nothing left to read, so no pools page');
+  } finally { ui.dispose(); }
+});
+
+test('the page reads at most ten pools for its values, whole rows only, and later rows that fit still get theirs', () => {
+  const held = (pools, live = new Map()) => ({state: 'held', raw: '5', record: {pools: pools.map(pool => ({pool_id: pool})), pools_complete: true, pool_count: pools.length}, live});
+  const rows = Array.from({length: 12}, (_, index) => ({token_id: 'tok_c' + index}));
+  const balances = new Map(rows.map((row, index) => [row.token_id, held(['pool_c' + index])]));
+  const plan = planPriceReads(rows, balances);
+  assert.equal(WALLET_PRICE_READS, 10);
+  assert.deepEqual([...plan.values()].map(entry => entry.skip ?? entry.reads.length), [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 'cap', 'cap']);
+  assert.deepEqual([...plan.keys()], rows.map(row => row.token_id), 'in page order');
+  // A row with three pools that does not fit is skipped; the one-pool row after it still fits.
+  balances.set('tok_three', held(['p1', 'p2', 'p3'])); balances.set('tok_one', held(['p4']));
+  const second = planPriceReads([...rows.slice(0, 8), {token_id: 'tok_three'}, {token_id: 'tok_one'}], balances);
+  assert.deepEqual(second.get('tok_three'), {skip: 'cap'});
+  assert.deepEqual(second.get('tok_one'), {reads: ['p4'], candidates: ['p4']});
+  // Pools the balance check already read live cost nothing; the other reasons read nothing either.
+  balances.set('tok_read', held(['p5', 'p6'], new Map([['p5', {}]])));
+  balances.set('xeris_usdc', {state: 'held', raw: '5', record: {pools: []}});
+  balances.set('tok_zero', {state: 'zero'}); balances.set('tok_unknown', {state: 'guard'}); balances.set('tok_bare', {state: 'held', raw: '5'});
+  balances.set('tok_copy', held(['p7']));
+  const others = planPriceReads(['tok_read', 'xeris_usdc', 'tok_zero', 'tok_unknown', 'tok_bare', 'tok_copy'].map(token_id => ({token_id})), balances,
+    {lookalike: id => id === 'tok_copy'});
+  assert.deepEqual(Object.fromEntries([...others].map(([id, entry]) => [id, entry.skip ?? entry.reads])),
+    {tok_read: ['p6'], xeris_usdc: 'network', tok_zero: 'zero', tok_unknown: 'unknown', tok_bare: 'no-record', tok_copy: 'copy'});
+  // Without a fresh XRS price nothing is planned.
+  assert.equal(planPriceReads(rows, balances, {priced: false}).size, 0);
+  // The candidates: the record's first three pools, then a finished launch's pool while there is room.
+  assert.deepEqual(priceCandidates({pools: [{pool_id: 'a'}, {pool_id: 'b'}], launch: {finalized: true, dex_pool_id: 'c'}}, 'tok'), ['a', 'b', 'c']);
+  assert.deepEqual(priceCandidates({pools: [{pool_id: 'a'}, {pool_id: 'b'}, {pool_id: 'c'}, {pool_id: 'd'}], launch: {finalized: true, dex_pool_id: 'e'}}, 'tok'), ['a', 'b', 'c']);
+  assert.deepEqual(priceCandidates({pools: [], launch: {finalized: false, dex_pool_id: 'e'}}, 'tok'), []);
+  assert.deepEqual(priceCandidates({pools: [{pool_id: 'a'}], launch: {finalized: true, dex_pool_id: 'a'}}, 'tok'), ['a']);
+  assert.deepEqual(priceCandidates({pools: [{pool_id: 'bad id!'}], launch: {finalized: true, dex_pool_id: 'e', token_id: 'other'}}, 'tok'), []);
+});
+
+test('twelve tokens on a page: ten are looked up, the last two say their own page shows their price, and never more than three reads at once', async () => {
+  setNumberLocale('en-US');
+  const world = {};
+  for (let index = 0; index < 12; index++) world['tok_m' + index] = {meta: {symbol: 'M' + index, name: 'M', decimals: 0}, supply: '1000',
+    holders: {rows: [{address: WALLET, balance: '100'}, {address: OTHER, balance: '400'}], complete: true, total: 2},
+    pools: [poolOf('pool_m' + index, 'tok_m' + index, 'xrs_native', '500', XRS_SIDE(5000))]};
+  const ui = valuesWorld({world, holdersDelay: 2}, Object.keys(world));
+  try {
+    const tree = await valued(ui, 200);
+    const cells = tokenRowsOf(tree).map(row => cellOf(row, 'Value'));
+    assert.equal(cells.slice(0, 10).filter(cell => fiatOf(cell)).length, 10);
+    for (const cell of cells.slice(10)) assert.equal(dashOf(cell).props.title, VALUE_DASH.cap);
+    assert.equal(ui.asked.pools.length, 10);
+    assert.ok(ui.asked.most > 1 && ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once across both phases: ' + ui.asked.most);
+    assert.equal(clean(find(tree, withClass('wallet-tokens-unvalued'))[0]), 'Tokens on this page with no value shown: 2');
+  } finally { ui.dispose(); }
+});
+
+test('the first page of pools is read once when two or more pools are wanted, a pool on it is not read again, and a kept copy of it is not used', async () => {
+  const live = {token_a: 't1', token_b: 'xrs_native', reserve_a: '1', reserve_b: '2', fee_bps: 30, is_active: true};
+  const fake = page => {
+    const asked = {pages: 0, pools: []};
+    return {asked, api: {page: async () => { asked.pages++; return page; }, poolState: async id => { asked.pools.push(id); return {...live}; }}};
+  };
+  const one = fake({rows: []});
+  await readPricePools(one.api, new Map([['t1', {reads: ['p1'], candidates: ['p1']}]]));
+  assert.deepEqual(one.asked, {pages: 0, pools: ['p1']}, 'one pool: no page read');
+  const plan = new Map([['t1', {reads: ['p1'], candidates: ['p1']}], ['t2', {reads: ['p2'], candidates: ['p2']}], ['t3', {skip: 'cap'}]]);
+  const row = {pool_id: 'p2', token_a: 't2', token_b: 'xrs_native', reserve_a: '3', reserve_b: '4', fee_bps: 30, is_active: true};
+  const listed = fake({rows: [row, {pool_id: 'p9', token_a: 'x1', token_b: 'y1', reserve_a: '1', reserve_b: '1'}]});
+  const found = await readPricePools(listed.api, plan);
+  assert.deepEqual(listed.asked, {pages: 1, pools: ['p1']});
+  assert.deepEqual([...found.keys()].sort(), ['p1', 'p2']);
+  assert.deepEqual([found.get('p2').reserve_a, found.get('p2').id], ['3', 'p2']);
+  const kept = fake({rows: [row], stale: true});
+  await readPricePools(kept.api, plan);
+  assert.deepEqual(kept.asked.pools.sort(), ['p1', 'p2'], 'a kept copy of the page is read past');
+  // A read that fails or answers with a kept copy is marked unread; a contract that is not a pool is null.
+  const odd = await readPricePools({poolState: async id => id === 'p1' ? {...live, stale: true} : id === 'p2' ? null : Promise.reject(new Error('down'))},
+    new Map([['t', {reads: ['p1', 'p2', 'p3'], candidates: ['p1', 'p2', 'p3']}]]));
+  assert.deepEqual([odd.get('p1').unread, odd.get('p2'), odd.get('p3').unread], [true, null, true]);
+});
+
+test('no pool is read for a value on Testnet, without the archive, while counting, without an XRS price, before the launch-day routes, or for rows holding none', async () => {
+  setNumberLocale('en-US');
+  const quiet = ui => [ui.asked.poolPages.length, ui.asked.pools.length];
+  for (const options of [{network: 'testnet'}, {answer: () => null}, {answer: () => ({notReady: {through: 1, tip: 2}})}]) {
+    const ui = valuesWorld(options);
+    try { await ui.ready(16); assert.deepEqual(quiet(ui), [0, 0], Object.keys(options).join()); } finally { ui.dispose(); }
+  }
+  // No XRS price: no Value column, no lines under the table, nothing read for values.
+  let ui = valuesWorld({money: priced({available: false})}, ['tok_snack', 'tok_dolr', 'xeris_usdc']);
+  try {
+    const tree = await ui.ready(30);
+    assert.deepEqual(find(tree, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Last moved']);
+    assert.equal(find(tree, withClass('wallet-tokens-total')).length, 0);
+    assert.equal(find(find(tree, withClass('wallet-tokens-lede'))[0], node => node.type === 'span').length, 1, 'no second sentence without the column');
+    assert.deepEqual(quiet(ui), [0, 0]);
+  } finally { ui.dispose(); }
+  // Before the archive serves its launch-day routes the section is as it was: wXRS and xUSDC only, no reads, no total.
+  ui = valuesWorld({launchDayOn: false}, ['tok_snack', 'tok_dolr', 'xeris_usdc']);
+  try {
+    const tree = await ui.ready(30);
+    // The plain headings: no bubble on Last moved until the archive serves the launch-day routes.
+    assert.deepEqual(find(tree, node => node.props?.['data-term']).map(node => node.props['data-term']), ['fiat-value']);
+    assert.equal(fiatOf(valueCell(tree, 'xUSDC')).props['data-usd'], '2500000');
+    assert.equal(clean(fiatOf(valueCell(tree, 'xUSDC'))), 'value', 'no "About" before the launch-day routes');
+    assert.equal(clean(valueCell(tree, 'SNACK')), '— Not available right now');
+    assert.equal(find(tree, withClass('wallet-tokens-total')).length, 0);
+    assert.equal(find(find(tree, withClass('wallet-tokens-lede'))[0], node => node.type === 'span').length, 1);
+    assert.deepEqual(quiet(ui), [0, 0]);
+  } finally { ui.dispose(); }
+  // A page of rows holding none.
+  ui = valuesWorld({}, ['tok_none', 'fake_xrs']);
+  try {
+    const tree = await valued(ui);
+    for (const row of tokenRowsOf(tree)) assert.equal(dashOf(cellOf(row, 'Value')).props.title, VALUE_DASH.zero);
+    assert.equal(find(tree, withClass('wallet-tokens-unvalued')).length, 0, 'rows holding none are not counted');
+    assert.equal(find(tree, withClass('wallet-tokens-value')).length, 0);
+    assert.deepEqual(quiet(ui), [0, 0]);
+  } finally { ui.dispose(); }
+});
+
+test('an XRS price that is out of date: pool values give way to a dash that says so, the network\'s tokens keep theirs, and the total is left out', async () => {
+  setNumberLocale('en-US');
+  const ui = valuesWorld({money: priced({stale: true})}, ['tok_snack', 'xeris_usdc', 'tok_held']);
+  try {
+    const tree = await valued(ui);
+    assert.equal(dashOf(valueCell(tree, 'SNACK')).props.title, VALUE_DASH.outdated);
+    assert.equal(dashOf(valueCell(tree, 'MVMNT')).props.title, VALUE_DASH.outdated);
+    assert.deepEqual(find(valueCell(tree, 'SNACK'), withClass('wallet-token-reason')).map(clean), [VALUE_DASH.outdated]);
+    assert.equal(fiatOf(valueCell(tree, 'xUSDC')).props['data-usd'], '2500000');
+    assert.equal(find(tree, withClass('wallet-tokens-value')).length, 0); assert.equal(find(tree, withClass('wallet-tokens-source')).length, 0);
+    assert.equal(clean(find(tree, withClass('wallet-tokens-unvalued'))[0]), 'Tokens on this page with no value shown: 2');
+    assert.deepEqual([ui.asked.poolPages.length, ui.asked.pools.length], [0, 0], 'no pool is read on an old price');
+  } finally { ui.dispose(); }
+});
+
+test('a page of one row has no total and no source line, and the count of rows without a value still follows its rules', async () => {
+  setNumberLocale('en-US');
+  let ui = valuesWorld({}, ['tok_snack']);
+  try {
+    const tree = await valued(ui);
+    assert.ok(fiatOf(valueCell(tree, 'SNACK')));
+    assert.deepEqual(['wallet-tokens-value', 'wallet-tokens-source', 'wallet-tokens-unvalued'].map(name => find(tree, withClass(name)).length), [0, 0, 0]);
+  } finally { ui.dispose(); }
+  ui = valuesWorld({}, ['tok_odd']);
+  try {
+    const tree = await valued(ui);
+    assert.equal(clean(find(tree, withClass('wallet-tokens-unvalued'))[0]), 'Tokens on this page with no value shown: 1');
+    assert.equal(find(tree, withClass('wallet-tokens-value')).length, 0);
+  } finally { ui.dispose(); }
+});
+
+test('the total adds the exact values the cells show, past the largest single amount, and only those', () => {
+  const big = '18446744073709551615';
+  const parts = walletTotalParts([{network: 'xrs', raw: big}, {via: {pool: 'p', quote: 'xrs_native'}, quote: 'xrs_native', quoteRaw: big},
+    {via: {pool: 'q', quote: 'xeris_usdc'}, quote: 'xeris_usdc', quoteRaw: '7'}, {network: 'usd', raw: '3'}, {dash: 'x', title: 'x'}, {waiting: true}, null]);
+  assert.deepEqual(parts, {xrsRaw: 2n * BigInt(big), usdMicros: 10n, count: 4});
+});
+
+test('a value cell\'s answer: the order of its reasons, and "No price found." only with the pools that were checked', () => {
+  const record = (pools, extra = {}) => ({pools: pools.map(id => ({pool_id: id})), pools_complete: true, pool_count: pools.length, ...extra});
+  const held = (pools, extra = {}) => ({state: 'held', raw: '100', record: record(pools, extra), supplyRaw: '1000', live: new Map()});
+  const pool = (id, extra = {}) => ({id, token_a: 'tok', token_b: 'xrs_native', reserve_a: '400', reserve_b: XRS_SIDE(5000), fee_bps: 30, is_active: true, ...extra});
+  const plan = ids => ({reads: ids, candidates: ids});
+  const value = (balance, pools, extra = {}) => walletTokenValue({tokenId: 'tok', balance, plan: plan(balance.record.pools.map(row => row.pool_id)),
+    pools: new Map(pools.map(state => [state.id, state])), xrsQuote: XRS_QUOTE, ...extra});
+  assert.deepEqual(walletTokenValue({tokenId: 'tok', balance: null}), {waiting: true});
+  assert.equal(value(held(['p1']), [pool('p1')]).quoteRaw, saleValue(pool('p1'), 'tok', '100').quoteRaw);
+  assert.deepEqual(walletTokenValue({tokenId: 'tok', balance: held(['p1']), plan: plan(['p1']), pools: null}), {waiting: true}, 'its pool not read yet');
+  // A record whose list of pools is not whole cannot say there is no pool.
+  const notFound = {dash: NO_PRICE_TEXT['not-found'], title: SOME_POOLS_CHECKED};
+  assert.deepEqual(value(held([], {pools_complete: false}), []), notFound);
+  assert.deepEqual(value(held([], {pool_count: 4}), []), notFound);
+  assert.deepEqual(value({...held([]), recordStale: true}, []), notFound, 'a kept copy of the record');
+  assert.deepEqual(value(held([]), []), {dash: NO_PRICE_TEXT['no-pool'], title: NO_PRICE_TEXT['no-pool']});
+  assert.deepEqual(value(held(['p1']), [pool('p1', {reserve_b: XRS_SIDE(10)})]), {dash: NO_PRICE_TEXT['too-small'], title: NO_PRICE_TEXT['too-small']});
+  assert.equal(value(held(['p1']), [pool('p1', {stale: true})]).dash, VALUE_DASH.unread);
+  assert.equal(value(held(['p1']), [{id: 'p1', unread: true}]).dash, VALUE_DASH.unread);
+  // A pool holding more of the token than exists cannot be real.
+  assert.equal(value({...held(['p1']), supplyRaw: '300'}, [pool('p1')]).title, NO_PRICE_TEXT['no-pool']);
+  assert.equal(value(held(['p1']), [pool('p1')], {lookalike: true}).dash, VALUE_DASH.copy);
+  assert.equal(value(held(['p1']), [pool('p1')], {priceStale: true}).dash, VALUE_DASH.outdated);
+  assert.equal(walletTokenValue({tokenId: 'tok', balance: held(['p1']), plan: {skip: 'cap'}}).dash, VALUE_DASH.cap);
+  assert.equal(walletTokenValue({tokenId: 'tok', balance: {state: 'too-many'}}).dash, VALUE_DASH.unknown);
+  assert.equal(walletTokenValue({tokenId: 'tok', balance: {state: 'held', raw: '0'}}).dash, VALUE_DASH.zero);
+  assert.deepEqual(walletTokenValue({tokenId: 'xrs_native', balance: {state: 'held', raw: '9'}}), {network: 'xrs', raw: '9'});
+  for (const words of Object.values(VALUE_DASH)) assert.ok(WALLET_TOKEN_TEXT.includes(words), words);
+  assert.ok(WALLET_TOKEN_TEXT.includes(MANY_PROVENANCE));
+});
+
+test('every word of the Tokens section with values is a listed string or a phrase a pattern answers', async () => {
+  setNumberLocale('en-US');
+  const known = new Set([...WALLET_TOKEN_TEXT, ...Object.values(NO_PRICE_TEXT), SOME_POOLS_CHECKED]);
+  const patterns = [/^Lifetime tokens: \d[\d,]*$/, /^Counted up to block \d[\d,]*\.$/, /^Block \d[\d,]*$/, /^Tokens on this page with no value shown: \d[\d,]*$/];
+  const ui = valuesWorld();
+  try {
+    const tree = await valued(ui);
+    const unknown = [...new Set(texts(tree))].filter(value => !known.has(value) && !patterns.some(rule => rule.test(value)));
+    assert.deepEqual(unknown, []);
+  } finally { ui.dispose(); }
+});
+
+test('a dash\'s reason in a wallet\'s token list is seen under it on a phone\'s card, and left to its title on wider screens', () => {
+  const css = readFileSync(new URL('../src/styles/87-token-wallet.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const phone = css.indexOf('@media(max-width:767px)');
+  assert.ok(phone > 0);
+  const wide = css.slice(0, phone), narrow = css.slice(phone, css.indexOf('@media', phone + 1));
+  assert.match(wide, /\.wallet-token-reason\{position:absolute;width:1px;height:1px;[^}]*clip:rect\(0,0,0,0\)/);
+  assert.match(narrow, /\.wallet-tokens-table \.wallet-token-reason\{position:static;width:auto;height:auto;[^}]*clip:auto;/);
+  const built = readFileSync(new URL('../dist/experience.css', import.meta.url), 'utf8');
+  assert.ok(built.includes('.wallet-token-reason'), 'the built sheet carries it');
 });

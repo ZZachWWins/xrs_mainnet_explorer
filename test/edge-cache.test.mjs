@@ -61,9 +61,11 @@ test('detail lookups, later pages, other queries and every other route are never
     '/networks/mainnet/v2/contracts?limit=100&after=c1', '/networks/mainnet/v2/stats?page=1', '/networks/mainnet/v2/validators?limit=100',
     '/networks/mainnet/market/supply?limit=1', '/networks/mainnet/v2/tx/abc', '/networks/mainnet/v2/account/abc',
     '/networks/mainnet/v2/account/abc/transactions?page=1&page_size=20', '/networks/mainnet/v2/block/slot/5', '/networks/mainnet/v2/search?q=abc',
-    '/networks/mainnet/v2/token/xrs_native/holders?limit=100', '/networks/mainnet/v2/contract/abc',
+    '/networks/mainnet/v2/token/xrs_native/holders?limit=100&after=Gyn1xq', '/networks/mainnet/v2/token/xrs_native/holders?after=Gyn1xq',
+    '/networks/mainnet/v2/contract/abc?limit=1', '/networks/mainnet/v2/tokens?limit=2&after=xeris_usdb',
+    '/networks/mainnet/v2/tokens?after=xeris_usdb', '/networks/mainnet/v2/contracts?limit=1&after=c0',
     '/networks/mainnet/v2/contract/abc/quote?input_token=a&amount=5', '/networks/mainnet/contract/abc', '/networks/mainnet/balances',
-    '/networks/mainnet/history/accounts', '/networks/testnet/v2/tokens?token_id=xeris_usdc', '/networks/testnet/v2/block/slot/27201',
+    '/networks/mainnet/history/accounts', '/networks/testnet/v2/block/slot/27201',
   ];
   for (const path of paths) {
     const response = await ask(path);
@@ -83,6 +85,83 @@ test('detail lookups, later pages, other queries and every other route are never
   assert.equal(rpc.status, 200); notShared(rpc);
   for (const method of ['POST', 'HEAD', 'PUT']) assert.equal(sharedSeconds('/networks/mainnet/v2/stats', method), 0);
   for (const bad of ['/networks/other/v2/stats', '/v2/stats', 'http://[', '/networks/mainnet/v2/stats?page=1&page=1']) assert.equal(sharedSeconds(bad), 0, bad);
+});
+
+test('the new token reads are shared: one token, a contract, a first page of holders and a Testnet name search', async () => {
+  const rules = [
+    // One token, read as the first row after the ID just below it.
+    ['/networks/mainnet/v2/tokens?limit=1&after=xeris_usdbzzzz', 30, 'mainnet'],
+    ['/networks/mainnet/v2/tokens?after=xeris_usdbzzzz&limit=1', 30, 'mainnet'],
+    ['/networks/mainnet/v2/tokens?limit=1', 30, 'mainnet'],
+    // A pool's reserves or a launch's progress.
+    ['/networks/mainnet/v2/contract/xrs-xusdc-mainnet-v1', 10, 'mainnet'], ['/networks/testnet/v2/contract/mvmnt_764612', 10, 'testnet'],
+    // The first page of a token's holders.
+    ['/networks/mainnet/v2/token/xeris_usdc/holders?limit=25', 10, 'mainnet'], ['/networks/mainnet/v2/token/xeris_usdc/holders', 10, 'mainnet'],
+    // A Testnet name search, per searched text.
+    ['/networks/testnet/v2/tokens?q=PEPE', 60, 'testnet'], ['/networks/testnet/v2/tokens?q=%E3%83%9A%E3%83%9A', 60, 'testnet'],
+    // A name written with marks on its letters (Hindi).
+    ['/networks/testnet/v2/tokens?q=' + encodeURIComponent('नमस्ते'), 60, 'testnet'],
+    // Testnet: one token by its ID, and up to 25 tokens by their IDs, each answered from the whole registry.
+    ['/networks/testnet/v2/tokens?token_id=lp_mvmnt_764612', 30, 'testnet'], ['/networks/testnet/v2/tokens?ids=xeris_usdc,xrs_native', 30, 'testnet'],
+    ['/networks/testnet/v2/tokens?limit=100', 30, 'testnet'],
+  ];
+  for (const [path, seconds, network] of rules) {
+    shared(await ask(path), seconds, network);
+    assert.equal(sharedSeconds(path), seconds, path);
+  }
+  // Only these: a later page, another limit with a cursor, or a search on Mainnet never is.
+  for (const path of ['/networks/mainnet/v2/tokens?q=PEPE', '/networks/mainnet/v2/tokens?limit=25&after=a',
+    '/networks/testnet/v2/tokens?q=PEPE&limit=25', '/networks/mainnet/v2/tokens?token_id=lp_mvmnt_764612',
+    '/networks/mainnet/v2/tokens?ids=a,b', '/networks/testnet/v2/tokens?ids=a,b&limit=100', '/networks/testnet/v2/tokens?token_id=a&limit=100',
+    '/networks/mainnet/v2/token/xeris_usdc/holders?limit=25&after=Gyn1xq', '/networks/mainnet/v2/contract/abc/quote?input_token=a&amount=5'])
+    assert.equal(sharedSeconds(path), 0, path);
+});
+
+test('a Testnet read spelled any other way is refused before any read, so it can never be a second shared copy', async () => {
+  for (const path of ['/networks/testnet/v2/tokens?ids=b,a', '/networks/testnet/v2/tokens?token_id=%61', '/networks/testnet/v2/tokens?q=Pepe+Coin',
+    '/networks/testnet/v2/tokens?limit=25', '/networks/testnet/v2/tokens']) {
+    let reads = 0;
+    const response = await ask(path, {fetchImpl: async () => { reads++; return json({success: true, data: []}); }});
+    assert.equal(response.status, 400, path); notShared(response); assert.equal(reads, 0, path);
+  }
+});
+test('a warm Function downloads the Testnet registry once for every read in 30 seconds, and again after', async () => {
+  let clock = NOW, downloads = 0;
+  const data = [{token_id: 'xrs_native', symbol: 'wXRS', name: 'Wrapped XRS', decimals: 9, created_slot: 0},
+    {token_id: 'pepe', symbol: 'PEPE', name: 'Pepe', decimals: 9, created_slot: 5}];
+  const fetchImpl = async url => { downloads++; assert.equal(url, 'http://138.197.116.81:50008/v2/tokens'); return json({success: true, data}); };
+  const read = path => proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?' + path), {fetchImpl, now: () => clock, timeoutMs: 1000});
+  // Before, each of these read the whole registry from the node: five downloads.
+  const answers = await Promise.all(['limit=100', 'token_id=pepe', 'ids=pepe,xrs_native', 'q=PEPE', 'q=Pepe'].map(read));
+  assert.deepEqual(answers.map(response => response.status), [200, 200, 200, 200, 200]);
+  assert.equal(downloads, 1);
+  assert.deepEqual((await answers[2].json()).data.map(row => row.token_id), ['pepe', 'xrs_native']);
+  // Every answer says when the node was read, which is the one download's time.
+  clock = NOW + 29_000;
+  const later = await read('token_id=xrs_native');
+  assert.equal(later.headers.get('x-xeris-observed-at'), String(NOW)); assert.equal(downloads, 1);
+  clock = NOW + 30_000;
+  await read('token_id=xrs_native');
+  assert.equal(downloads, 2);
+});
+test('a failed registry download is not kept; one past the limits is, so it is not downloaded again and again', async () => {
+  let downloads = 0, clock = NOW;
+  const failing = async () => { downloads++; return json({error: 'busy'}, {status: 503}); };
+  const read = (fetchImpl, options = {}) => proxyResponse(new Request('https://explorer.example/networks/testnet/v2/tokens?token_id=pepe'),
+    {fetchImpl, now: () => clock, timeoutMs: 1000, ...options});
+  assert.equal((await read(failing)).status, 503);
+  assert.equal((await read(failing)).status, 503);
+  assert.equal(downloads, 2);
+  downloads = 0;
+  const huge = async () => { downloads++; return new Response('{}', {headers: {'Content-Type': 'application/json', 'Content-Length': String(25 * 1024 * 1024)}}); };
+  for (let i = 0; i < 3; i++) {
+    const response = await read(huge);
+    assert.equal(response.status, 502); assert.equal(response.headers.get('x-xeris-error'), 'too_large');
+  }
+  assert.equal(downloads, 1);
+  clock = NOW + 30_000;
+  await read(huge);
+  assert.equal(downloads, 2);
 });
 
 test('no answer other than a 200 carries the CDN instructions or a read time', async () => {

@@ -1,0 +1,593 @@
+{
+ "about": "How two token names or symbols are compared to see whether one imitates the other. The site (src/token-fold.mjs) and the archive (services/history-index/token_tables.py) each implement these steps and must give every 'out' below for its 'in'.",
+ "steps": [
+  "1. Unicode NFKC, then lower case.",
+  "2. Unicode NFD, then remove every combining mark (general category M).",
+  "3. Replace each character that has an entry in 'single' with its value.",
+  "4. Keep only letters and digits (general categories L and N); everything else is removed.",
+  "5. Replace each 'sequences' pair, in order, everywhere it occurs.",
+  "Anything that is not text folds to the empty string.",
+  "Compare folded text only with folded text: a fixed word such as 'xerislist' is folded too before it is compared (it becomes 'xerisiist')."
+ ],
+ "single": {
+  "0": "o",
+  "1": "i",
+  "l": "i",
+  "|": "i",
+  "5": "s",
+  "а": "a",
+  "в": "b",
+  "е": "e",
+  "к": "k",
+  "м": "m",
+  "н": "h",
+  "о": "o",
+  "р": "p",
+  "с": "c",
+  "т": "t",
+  "у": "y",
+  "х": "x",
+  "ѕ": "s",
+  "і": "i",
+  "ј": "j",
+  "ԁ": "d",
+  "һ": "h",
+  "ԛ": "q",
+  "ԝ": "w",
+  "α": "a",
+  "β": "b",
+  "ε": "e",
+  "ι": "i",
+  "κ": "k",
+  "ν": "v",
+  "ο": "o",
+  "ρ": "p",
+  "τ": "t",
+  "υ": "u",
+  "χ": "x",
+  "ω": "w",
+  "ᅟ": "",
+  "ᅠ": "",
+  "ɑ": "a",
+  "ᴀ": "a",
+  "ᴄ": "c",
+  "ↄ": "c",
+  "ɔ": "c",
+  "ᴐ": "c",
+  "ᴅ": "d",
+  "ᴇ": "e",
+  "ɛ": "e",
+  "ɪ": "i",
+  "ı": "i",
+  "ɩ": "i",
+  "ǀ": "i",
+  "ᴏ": "o",
+  "ᴘ": "p",
+  "ʀ": "r",
+  "ꭇ": "r",
+  "ꜱ": "s",
+  "ᴜ": "u",
+  "ʋ": "u",
+  "ᴡ": "w",
+  "ɯ": "w",
+  "ꭓ": "x",
+  "ꭗ": "x",
+  "ɴ": "n",
+  "ӏ": "i",
+  "ꙇ": "i",
+  "ѡ": "w",
+  "ҽ": "e",
+  "г": "r",
+  "ա": "w",
+  "ո": "n",
+  "ս": "u",
+  "տ": "s",
+  "օ": "o",
+  "ꭰ": "d",
+  "ꭱ": "r",
+  "ꮢ": "r",
+  "ꭵ": "i",
+  "ꭺ": "a",
+  "ꭼ": "e",
+  "ꮃ": "w",
+  "ꮤ": "w",
+  "ꮪ": "s",
+  "ꮥ": "s",
+  "ꮯ": "c",
+  "ꮲ": "p",
+  "ꮮ": "i",
+  "ꓮ": "a",
+  "ꓚ": "c",
+  "ꓛ": "c",
+  "ꓓ": "d",
+  "ꓰ": "e",
+  "ꓲ": "i",
+  "ꓠ": "n",
+  "ꓳ": "o",
+  "ꓑ": "p",
+  "ꓣ": "r",
+  "ꓢ": "s",
+  "ꓴ": "u",
+  "ꓪ": "w",
+  "ꓫ": "x",
+  "ⲁ": "a",
+  "ⲉ": "e",
+  "ⲓ": "i",
+  "ⲟ": "o",
+  "ⲣ": "p",
+  "ⲥ": "c",
+  "ⲅ": "r",
+  "ⲱ": "w",
+  "ⲭ": "x",
+  "ᗩ": "a",
+  "ᗅ": "a",
+  "ᑕ": "c",
+  "ᗪ": "d",
+  "ᗞ": "d",
+  "ᑯ": "d",
+  "ᗴ": "e",
+  "ᑎ": "n",
+  "ᑭ": "p",
+  "ᖇ": "r",
+  "ᔕ": "s",
+  "ᑌ": "u",
+  "ᗯ": "w",
+  "᙭": "x",
+  "ᕁ": "x",
+  "᙮": "x",
+  "ⵏ": "i",
+  "ⵔ": "o",
+  "ⵝ": "x",
+  "ᛁ": "i",
+  "ᚱ": "r",
+  "ᚹ": "p",
+  "ᚷ": "x",
+  "𐌉": "i",
+  "𐌏": "o",
+  "𐌗": "x",
+  "ᥱ": "e",
+  "ᥙ": "u",
+  "ו": "i",
+  "ן": "i",
+  "ס": "o",
+  "׀": "i",
+  "ا": "i",
+  "ه": "o",
+  "ہ": "o",
+  "ھ": "o",
+  "ە": "o",
+  "١": "i",
+  "۱": "i",
+  "٥": "o",
+  "۵": "o",
+  "ߊ": "i",
+  "߀": "o",
+  "ዐ": "o",
+  "०": "o",
+  "০": "o",
+  "੦": "o",
+  "૦": "o",
+  "୦": "o",
+  "ଠ": "o",
+  "௦": "o",
+  "౦": "o",
+  "೦": "o",
+  "൦": "o",
+  "ഠ": "o",
+  "๐": "o",
+  "໐": "o",
+  "၀": "o",
+  "ဝ": "o",
+  "丨": "i",
+  "ᅵ": "i",
+  "〇": "o",
+  "×": "x",
+  "⨯": "x",
+  "╳": "x",
+  "∣": "i",
+  "│": "i",
+  "❘": "i",
+  "⍺": "a",
+  "⍴": "p",
+  "℮": "e",
+  "∊": "e",
+  "🅐": "a",
+  "🅒": "c",
+  "🅓": "d",
+  "🅔": "e",
+  "🅘": "i",
+  "🅝": "n",
+  "🅞": "o",
+  "🅟": "p",
+  "🅡": "r",
+  "🅢": "s",
+  "🅤": "u",
+  "🅦": "w",
+  "🅧": "x",
+  "🅰": "a",
+  "🅲": "c",
+  "🅳": "d",
+  "🅴": "e",
+  "🅸": "i",
+  "🅽": "n",
+  "🅾": "o",
+  "🅿": "p",
+  "🆁": "r",
+  "🆂": "s",
+  "🆄": "u",
+  "🆆": "w",
+  "🆇": "x",
+  "🇦": "a",
+  "🇨": "c",
+  "🇩": "d",
+  "🇪": "e",
+  "🇮": "i",
+  "🇳": "n",
+  "🇴": "o",
+  "🇵": "p",
+  "🇷": "r",
+  "🇸": "s",
+  "🇺": "u",
+  "🇼": "w",
+  "🇽": "x",
+  "∪": "u",
+  "⋃": "u",
+  "ሀ": "u",
+  "ꭎ": "u",
+  "ꭒ": "u",
+  "ꞟ": "u",
+  "𐓶": "u",
+  "𖽂": "u",
+  "𑣘": "u",
+  "ᴦ": "r",
+  "ꭈ": "r",
+  "𐓜": "r",
+  "𖼵": "r",
+  "ᕽ": "x",
+  "⤫": "x",
+  "⤬": "x",
+  "𐌢": "x",
+  "𐊴": "x",
+  "𐊖": "s",
+  "𖼺": "s",
+  "𐑈": "s",
+  "ᴑ": "o",
+  "ჿ": "o",
+  "𐐬": "o",
+  "𐓪": "o",
+  "ꬲ": "e",
+  "ⴹ": "e",
+  "𐐽": "c",
+  "𐔜": "c",
+  "🝌": "c",
+  "ꓒ": "d",
+  "ռ": "n",
+  "⍳": "i",
+  "⍵": "w"
+ },
+ "sequences": [
+  [
+   "rn",
+   "m"
+  ],
+  [
+   "vv",
+   "w"
+  ]
+ ],
+ "vectors": [
+  {
+   "in": "xUSDC",
+   "out": "xusdc"
+  },
+  {
+   "in": "XUSDC ",
+   "out": "xusdc"
+  },
+  {
+   "in": "  x usdc  ",
+   "out": "xusdc"
+  },
+  {
+   "in": "хUSDC",
+   "out": "xusdc"
+  },
+  {
+   "in": "xUSDС",
+   "out": "xusdc"
+  },
+  {
+   "in": "xU5DC",
+   "out": "xusdc"
+  },
+  {
+   "in": "XRS2",
+   "out": "xrs2"
+  },
+  {
+   "in": "x-U.S_D C",
+   "out": "xusdc"
+  },
+  {
+   "in": "ＸＲＳ",
+   "out": "xrs"
+  },
+  {
+   "in": "x​US‍DC",
+   "out": "xusdc"
+  },
+  {
+   "in": "Wrapped  XRS",
+   "out": "wrappedxrs"
+  },
+  {
+   "in": "Xeris USD Coin",
+   "out": "xerisusdcoin"
+  },
+  {
+   "in": "$MVMNT",
+   "out": "mvmnt"
+  },
+  {
+   "in": "vvXRS",
+   "out": "wxrs"
+  },
+  {
+   "in": "wXRS",
+   "out": "wxrs"
+  },
+  {
+   "in": "Verified by Xeris",
+   "out": "verifiedbyxeris"
+  },
+  {
+   "in": "Verified by Xer1s",
+   "out": "verifiedbyxeris"
+  },
+  {
+   "in": "Сhecked by Xeris",
+   "out": "checkedbyxeris"
+  },
+  {
+   "in": "Made by the Xeris network",
+   "out": "madebythexerisnetwork"
+  },
+  {
+   "in": "Xeris list",
+   "out": "xerisiist"
+  },
+  {
+   "in": "XERIS-LIST!",
+   "out": "xerisiist"
+  },
+  {
+   "in": "ペペ",
+   "out": "ヘヘ"
+  },
+  {
+   "in": "ﾍﾟﾍﾟ",
+   "out": "ヘヘ"
+  },
+  {
+   "in": "İstanbul",
+   "out": "istanbui"
+  },
+  {
+   "in": "Café Token",
+   "out": "cafetoken"
+  },
+  {
+   "in": "x|RS",
+   "out": "xirs"
+  },
+  {
+   "in": "X.R.S",
+   "out": "xrs"
+  },
+  {
+   "in": "XR5",
+   "out": "xrs"
+  },
+  {
+   "in": "ХRЅ",
+   "out": "xrs"
+  },
+  {
+   "in": "USDC.x",
+   "out": "usdcx"
+  },
+  {
+   "in": "rnoon",
+   "out": "moon"
+  },
+  {
+   "in": "burn",
+   "out": "bum"
+  },
+  {
+   "in": "",
+   "out": ""
+  },
+  {
+   "in": "   ",
+   "out": ""
+  },
+  {
+   "in": "!!!",
+   "out": ""
+  },
+  {
+   "in": "χρυσός",
+   "out": "xpuσoς"
+  },
+  {
+   "in": "Zürich",
+   "out": "zurich"
+  },
+  {
+   "in": "ß",
+   "out": "ß"
+  },
+  {
+   "in": "№1",
+   "out": "noi"
+  },
+  {
+   "in": "x­rs",
+   "out": "xrs"
+  },
+  {
+   "in": "ꓫꓣꓢ",
+   "out": "xrs"
+  },
+  {
+   "in": "xꓴꓢꓓꓚ",
+   "out": "xusdc"
+  },
+  {
+   "in": "xUᏚᎠᏟ",
+   "out": "xusdc"
+  },
+  {
+   "in": "wXRՏ",
+   "out": "wxrs"
+  },
+  {
+   "in": "XRꓢ",
+   "out": "xrs"
+  },
+  {
+   "in": "XᎡS",
+   "out": "xrs"
+  },
+  {
+   "in": "ꭓRS",
+   "out": "xrs"
+  },
+  {
+   "in": "xUSDↃ",
+   "out": "xusdc"
+  },
+  {
+   "in": "ᴡxʀꜱ",
+   "out": "wxrs"
+  },
+  {
+   "in": "ХГЅ",
+   "out": "xrs"
+  },
+  {
+   "in": "XRՏ",
+   "out": "xrs"
+  },
+  {
+   "in": "Ꮃ X Ꭱ Ꮪ",
+   "out": "wxrs"
+  },
+  {
+   "in": "᙭ᖇᔕ",
+   "out": "xrs"
+  },
+  {
+   "in": "🅧🅡🅢",
+   "out": "xrs"
+  },
+  {
+   "in": "🇽🇷🇸",
+   "out": "xrs"
+  },
+  {
+   "in": "🆇🆄🆂🅳🅲",
+   "out": "xusdc"
+  },
+  {
+   "in": "Xer١s",
+   "out": "xeris"
+  },
+  {
+   "in": "ХERIՏ",
+   "out": "xeris"
+  },
+  {
+   "in": "ⲭⲣⲥ",
+   "out": "xpc"
+  },
+  {
+   "in": "XㅤRS",
+   "out": "xrs"
+  },
+  {
+   "in": "ㅤ",
+   "out": ""
+  },
+  {
+   "in": "⠀⠀",
+   "out": ""
+  },
+  {
+   "in": "XRﾠS",
+   "out": "xrs"
+  },
+  {
+   "in": "xᅟusdc",
+   "out": "xusdc"
+  },
+  {
+   "in": "Xeris USD C०in",
+   "out": "xerisusdcoin"
+  },
+  {
+   "in": "ꓪrapped XRS",
+   "out": "wrappedxrs"
+  },
+  {
+   "in": "ᴡʀᴀᴘᴘᴇᴅ xʀꜱ",
+   "out": "wrappedxrs"
+  },
+  {
+   "in": "Ꮯhecked by Xeris",
+   "out": "checkedbyxeris"
+  },
+  {
+   "in": "xꓴꓢꓓꓚ2",
+   "out": "xusdc2"
+  },
+  {
+   "in": "ꓫꓣꓢ̸",
+   "out": "xrs"
+  },
+  {
+   "in": "Հայաստան",
+   "out": "հwյwuswն"
+  },
+  {
+   "in": "ᏣᎳᎩ",
+   "out": "ꮳwꭹ"
+  },
+  {
+   "in": "x∪SDC",
+   "out": "xusdc"
+  },
+  {
+   "in": "Xᴦs",
+   "out": "xrs"
+  },
+  {
+   "in": "ᕽRS",
+   "out": "xrs"
+  },
+  {
+   "in": "xꭒSDC",
+   "out": "xusdc"
+  },
+  {
+   "in": "⤫RS",
+   "out": "xrs"
+  },
+  {
+   "in": "𐐠𐐽𐐬",
+   "out": "sco"
+  }
+ ],
+ "single_source": "The look-alikes in 'single' follow Unicode's confusables data (UTS #39, confusables.txt): for the letters of the reserved words and the mark words (a c d e i n o p r s u w x) and the digits 0, 1 and 5, the characters of other scripts that data gives as the same letter, written in the form steps 1 and 2 leave them in (so lower case where the script has case), and only those NFKC does not already turn into the Latin letter. Beyond that data: the reversed and open c (c), and the Hangul fillers, which draw as nothing and are removed. '$' is not mapped: '$MVMNT' is how people write a token's symbol, so the site's copy check tries '$' as 's' on its own (src/verified-tokens.mjs)."
+}

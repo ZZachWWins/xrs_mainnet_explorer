@@ -8,6 +8,12 @@ import {createCharts, lineLayout, linearScale, niceNumberTicks, keyStep, barPath
 import {formatDateTime, formatUTC} from './chain-time.mjs';
 import {formatRawXrs, shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
+import {tokenAmount, tokenLabel, sharedSymbols, shortTokenId, unitsOf, archiveMetaRoute} from './token-amounts.mjs';
+import {markOf, entryOf, networkLookalikeOf} from './verified-tokens.mjs';
+import {holdersCheck, holdingValue, XRS_TOKEN, USDC_TOKEN} from './token-value.mjs';
+import {NO_PRICE_TEXT, SOME_POOLS_CHECKED} from './money-views.mjs';
+import {MANY_PROVENANCE} from './money.mjs';
+import {isTokenId} from './token-ids.mjs';
 
 /** The charts read at most this many of a wallet's newest transactions. */
 export const CHART_ROW_CAP = 1000;
@@ -227,8 +233,8 @@ export const WALLET_CHART_TEXT = Object.freeze(['Range', '7 days', '30 days', '9
  * @param {object} deps.times The shared block-time resolver (get, remember, resolve).
  * @param {object} deps.api The explorer API (account).
  */
-export function createWalletViews(React, {kit, link, feedFor, collect, times, api = null, now = () => Date.now(), timeZone,
-  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), ResizeObserver: Observer = globalThis.ResizeObserver} = {}) {
+export function createWalletViews(React, {kit, link, feedFor, collect, times, api = null, history = null, network = history?.network ?? 'mainnet', now = () => Date.now(), timeZone,
+  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), ResizeObserver: Observer = globalThis.ResizeObserver, doc = globalThis.document ?? null} = {}) {
   const h = React.createElement, K = kit || {};
   const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
   // One locale for every figure and date on the page: the same one the rest of the explorer writes numbers in.
@@ -595,5 +601,615 @@ export function createWalletViews(React, {kit, link, feedFor, collect, times, ap
         parties('Sent to', insights.counterparties.sent, 'Nothing sent in this range.', 1)));
   }
 
-  return Object.freeze({WalletCharts});
+  const tokens = createWalletTokens(React, {kit, link, api, history, network, wait, cancel, doc});
+  return Object.freeze({WalletCharts, WalletTokens: tokens.WalletTokens});
+}
+
+/* ---- A wallet's tokens ------------------------------------------------------------- */
+
+/** Tokens on one page of a wallet's Tokens section, as the archive serves them. */
+export const WALLET_TOKENS_PAGE = 10;
+/** A holder list is used for a balance only when it is complete within one read of this many rows. */
+export const HOLDER_LIST_MAX = 100;
+/** Holder reads (with the token's record after each) that run at the same time. */
+export const HOLDER_READS_AT_ONCE = 3;
+/** Pools of a token whose live reserves are read for the add-up guard on a wallet's page. */
+export const WALLET_POOL_READS = 3;
+/**
+ * While the archive is still counting a wallet's tokens, it is asked again after each of these waits in turn,
+ * and then after the last one each time. A wait that ends while the page is hidden asks once the page is shown.
+ */
+export const COUNTING_RETRY_MS = Object.freeze([15_000, 30_000, 60_000, 120_000]);
+const GUARD_SENTENCE = 'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.';
+const TOO_MANY_HOLDERS = 'Too many holders to look this up here.';
+const MARK_WORDS_SHOWN = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
+/**
+ * The only tokens whose amounts tokenAmount() (src/token-amounts.mjs) gives a value in money on
+ * Mainnet: wXRS at the XRS price, xUSDC as dollars. A page of tokens with neither has no Value column.
+ */
+export const VALUED_TOKENS = Object.freeze(['xrs_native', 'xeris_usdc']);
+
+/**
+ * Every fixed English string of the Tokens section, for the page translator's catalog. The
+ * phrases with a number in them ("Lifetime tokens: 12", "Lifetime tokens: more than 1,000",
+ * "Counted up to block 206,548.", "Page 2", "Block 206,548") are each one text a pattern answers.
+ */
+export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has received, sent or burned.', 'Token', 'Balance now', 'Value',
+  'Last moved', TOO_MANY_HOLDERS, GUARD_SENTENCE, 'This wallet\'s tokens are still being counted.', 'Made by the Xeris network', 'Checked by Xeris',
+  'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'First', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
+  'Try again', 'Loading…', 'Not available right now', 'Tokens bought in a launch or in a pool are not listed yet.', 'Adding up the value of the tokens on this page…',
+  'This wallet holds none now.', 'The balance is not known, so there is no value.', 'This token uses a network token\'s name, so no value is shown for it.',
+  'Its pool could not be read right now.', 'Not looked up on this page. Its own page shows its price.', 'Too small to fetch anything in its pool.',
+  'The XRS price is out of date, so no value is shown.', "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price."]);
+
+async function eachAtMost(items, size, work) {
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(size, items.length)}, async () => { while (next < items.length) await work(items[next++]); }));
+}
+
+/**
+ * Whether the archive's copy of a token's supply and of its listed pools' reserves may stand in for
+ * the node's live figures in the add-up check against the node's live holder list. The mix can only
+ * err one way. A mint, or a wallet buying from a listed pool, since the copy makes the live list
+ * larger against an older, smaller supply or larger reserve: the sum then fails and the live figures
+ * are read, so nothing wrong is shown. A burn, or a sale or deposit into a listed pool, since the copy
+ * goes the other way: the copied supply or reserve is larger than now, and a list overstated by up to
+ * that amount (a node fault, not just a list that is behind) would pass on the copies while the live
+ * figures catch it. The archive cannot tell a burn from a send in its counts, so the copies decide
+ * only when it shows that nothing of either kind came after them:
+ *  - no move of the token at all, of any kind or outcome, after its supply was copied
+ *    (`activity.last_slot` below the record's `read_at_slot`; with no activity row, only when the
+ *    moves are known to be counted, which `pools_complete` implies);
+ *  - no pool event of the token after any listed pool was copied (`pools_complete`: every listed
+ *    pool was read after the token's newest pool event), or no pool listed.
+ * Wrapped XRS (`xrs_native`) follows the same rule: the archive counts wrapping XRS as an issue of
+ * it and unwrapping as a burn, so its activity shows either one after the copy.
+ * The one case left is a burn or a pool trade in blocks after the archive's tip, which it has not
+ * counted yet: only there could live figures differ, and only for a list overstated by no more than
+ * that one recent amount. The archive's next refresh counts it and sends the token to the live check.
+ * This holds only for a fresh answer from the archive: a kept copy (`coverage.stale`) may be days
+ * old, so walletTokenBalance() never lets one stand in for the live figures.
+ */
+export function archiveFiguresCurrent(record) {
+  const token = record?.token, activity = record?.activity ?? null;
+  if (!token || !Number.isSafeInteger(token.read_at_slot)) return false;
+  const pools = Array.isArray(record.pools) ? record.pools.slice(0, WALLET_POOL_READS) : [];
+  if (pools.length && record.pools_complete !== true) return false;
+  if (activity === null) return record.pools_complete === true;
+  if (typeof activity !== 'object') return false;
+  return activity.last_slot == null || Number.isSafeInteger(activity.last_slot) && activity.last_slot < token.read_at_slot;
+}
+
+/** The token's side of a pool's reserves, or null when the pool row does not say which side it is. */
+function tokenSide(pool, tokenId) {
+  if (!pool || typeof pool !== 'object') return null;
+  return pool.token_a === tokenId ? pool.reserve_a ?? null : pool.token_b === tokenId ? pool.reserve_b ?? null : null;
+}
+
+/**
+ * How much of one token a wallet holds now, as far as the network's own lists allow:
+ *  - {state: 'held', raw} or {state: 'zero'}: the token's holder list is complete (as many rows as
+ *    its holder count, no next page, at most HOLDER_LIST_MAX rows) and adds up (holdersCheck());
+ *  - {state: 'too-many'}: the read shows more holders than one read of HOLDER_LIST_MAX rows holds
+ *    ("Too many holders to look this up here.");
+ *  - {state: 'guard'}: the list adds up to more than exists, on live figures (the guard's sentence);
+ *  - {state: 'unknown'}: a read failed or was a kept copy, a figure was not readable, or the list is
+ *    short of its own count for another reason (no count, rows missing with no next page, a read cut
+ *    or stopped).
+ * The order of evidence keeps node reads few. The live holder list is first checked against the
+ * archive record's own supply and the reserves of its first WALLET_POOL_READS listed pools; when
+ * those copies are a fresh archive answer and current (archiveFiguresCurrent()) and the sum adds up, the answer is given with
+ * no further read. Otherwise the node is read for the supply now (one exact read) and the live
+ * reserves of the same pools, and those decide: adds up, a balance; does not, the guard's sentence;
+ * any of them missing, failed or a kept copy, undecided. The guard's sentence is never given on the
+ * archive's copies alone. Every read runs one after the other, so a page's HOLDER_READS_AT_ONCE
+ * workers never have more node reads in flight than that. `token` is the record's registry row when
+ * it was read (for the Xeris list's words), `tipSlot` the archive's tip then. For a token on the Xeris
+ * list the record is read with every answer, 'too-many' and 'unknown' too, so its words never depend
+ * on how many holders it has.
+ * Every answer given once the token's record was read also carries what was read for it, so its value needs
+ * no read twice: `record` (the record's data), `recordStale` (a kept copy), `supplyRaw` (the supply the list
+ * was checked against: the node's live one when it was read, else the record's) and `live` (Map of pool ID to
+ * the live state of each pool read for the check, empty when the record's copies settled it).
+ */
+export async function walletTokenBalance({api, history, address, tokenId, network = history?.network ?? 'mainnet'}) {
+  const readRecord = async () => {
+    try { return typeof history?.tokenRecord === 'function' ? await history.tokenRecord(tokenId) : null; } catch { return null; }
+  };
+  const ownRow = record => record?.data?.token?.token_id === tokenId ? {token: record.data.token, tipSlot: record.coverage?.tip?.slot ?? null} : {};
+  // A token on the Xeris list keeps its words whatever its holder list shows: its record is read even when no
+  // balance can be (at most one archive read for each listed token on the page).
+  const listedHere = () => { try { return Boolean(entryOf(network, tokenId)); } catch { return false; } };
+  const undecided = async state => listedHere() ? {state, ...ownRow(await readRecord())} : {state};
+  let holders;
+  try { holders = await api.holdersPage(tokenId, {limit: HOLDER_LIST_MAX, optional: true}); } catch { return undecided('unknown'); }
+  if (!holders || !Array.isArray(holders.rows)) return undecided('unknown');
+  if (holders.complete !== true || holders.rows.length > HOLDER_LIST_MAX) {
+    // "Too many" only when the read itself shows more than one read holds: a next page, or a count past it.
+    const more = holders.next != null || holders.rows.length > HOLDER_LIST_MAX || Number.isSafeInteger(holders.total) && holders.total > HOLDER_LIST_MAX;
+    return undecided(more ? 'too-many' : 'unknown');
+  }
+  const record = await readRecord();
+  const token = record?.data?.token, tipSlot = record?.coverage?.tip?.slot ?? null;
+  if (!token || token.token_id !== tokenId) return {state: 'unknown'};
+  // What was read on the way, handed on so the value of a holding needs no read made twice: the record
+  // (its pools are the candidates), whether it is a kept copy, the supply the balance was checked
+  // against, and the live states of the pools read for the check.
+  const known = {record: record.data, recordStale: record.coverage?.stale === true, supplyRaw: unitsOf(token.current_supply), live: new Map()};
+  const answer = fields => ({...fields, token, tipSlot, ...known});
+  const balances = holders.rows.map(row => row?.balance ?? row?.amount);
+  const decided = check => {
+    if (check !== 'adds-up') return answer({state: 'unknown'});
+    const mine = holders.rows.find(row => row?.address === address);
+    if (!mine) return answer({state: 'zero'});
+    const raw = unitsOf(mine.balance ?? mine.amount);
+    return raw === null ? answer({state: 'unknown'}) : answer({state: 'held', raw});
+  };
+  const pools = (Array.isArray(record.data.pools) ? record.data.pools : []).filter(pool => typeof pool?.pool_id === 'string').slice(0, WALLET_POOL_READS);
+  // First the archive's own copies: when they are current and the sum adds up, no node read is needed.
+  if (record.coverage?.stale !== true && archiveFiguresCurrent(record.data)) {
+    const copied = pools.map(pool => tokenSide(pool, tokenId));
+    if (!copied.includes(null) && holdersCheck(token.current_supply, balances, copied) === 'adds-up') return decided('adds-up');
+  }
+  // Then the node's live figures: the total supply now, in one exact read.
+  let live = null;
+  try { live = typeof api?.token === 'function' ? await api.token(tokenId, {optional: true}) : null; } catch { live = null; }
+  if (!live || live.token_id !== tokenId || live.stale === true) return answer({state: 'unknown'});
+  known.supplyRaw = unitsOf(live.current_supply);
+  // Each listed pool's reserves now; a pool that cannot be read live leaves the check undecided.
+  const reserves = [];
+  for (const pool of pools) {
+    let state = null;
+    try { state = typeof api?.poolState === 'function' ? await api.poolState(pool.pool_id, {optional: true}) : null; } catch { state = null; }
+    if (!state || state.stale === true) return answer({state: 'unknown'});
+    known.live.set(pool.pool_id, {...state, id: pool.pool_id});
+    reserves.push(state.token_a === tokenId ? state.reserve_a : state.token_b === tokenId ? state.reserve_b : '0');
+  }
+  const check = holdersCheck(live.current_supply, balances, reserves);
+  return check === 'too-many' ? answer({state: 'guard'}) : decided(check);
+}
+
+/* ---- What a wallet's tokens would fetch now ------------------------------------------ */
+
+/** Pool reads a page of a wallet's tokens may make for their values, on top of its balance reads. */
+export const WALLET_PRICE_READS = 10;
+/** Why a value cell shows a dash instead of a figure. Each is one fixed text. */
+export const VALUE_DASH = Object.freeze({
+  zero: 'This wallet holds none now.',
+  unknown: 'The balance is not known, so there is no value.',
+  copy: 'This token uses a network token\'s name, so no value is shown for it.',
+  unread: 'Its pool could not be read right now.',
+  cap: 'Not looked up on this page. Its own page shows its price.',
+  nothing: 'Too small to fetch anything in its pool.',
+  outdated: 'The XRS price is out of date, so no value is shown.',
+});
+const LAUNCH_LEDE = 'Tokens bought in a launch or in a pool are not listed yet.';
+const ADDING_UP = 'Adding up the value of the tokens on this page…';
+const TOTAL_PREFIX = 'Value of the tokens listed on this page: about ';
+// A pool read that failed or could not be made, told apart from a contract that is not a pool (null).
+const UNREAD = Object.freeze({unread: true});
+
+/**
+ * The pools that may price a token in a wallet's list, at most WALLET_POOL_READS: the first pools of its
+ * archive record (the archive lists the priceable ones first, largest quote side first), then its launch's
+ * pool when the launch has finished and the pool is not listed yet. The record gives the IDs only; the
+ * reserves always come from the node.
+ */
+export function priceCandidates(record, tokenId) {
+  const out = [];
+  for (const pool of Array.isArray(record?.pools) ? record.pools : []) {
+    if (out.length >= WALLET_POOL_READS) break;
+    if (isTokenId(pool?.pool_id) && !out.includes(pool.pool_id)) out.push(pool.pool_id);
+  }
+  const launch = record?.launch;
+  if (out.length < WALLET_POOL_READS && launch && launch.finalized === true && isTokenId(launch.dex_pool_id) && !out.includes(launch.dex_pool_id) &&
+    (launch.token_id == null || launch.token_id === tokenId)) out.push(launch.dex_pool_id);
+  return out;
+}
+
+const heldRaw = balance => balance?.state === 'held' && typeof balance.raw === 'string' && balance.raw !== '0' ? balance.raw : null;
+const holdsNone = balance => balance?.state === 'zero' || balance?.state === 'held' && balance.raw === '0';
+
+/**
+ * Which pools each row of a page reads for its value, in page order: Map<tokenId, {reads, candidates}> for a row
+ * that is valued through its pools (`reads` are the candidates its balance check did not already read live), or
+ * {skip} with the reason it reads nothing: 'zero' (holds none), 'unknown' (no balance), 'network' (wXRS or xUSDC,
+ * valued without a pool), 'copy' (uses a network token's name: `lookalike(tokenId)`), 'no-record', or 'cap'. A row
+ * gets all its reads or none, within WALLET_PRICE_READS for the page; a row that does not fit is skipped and a
+ * later one that fits still gets its reads. Without a fresh XRS price (`priced` false) nothing is planned: an
+ * empty Map.
+ */
+export function planPriceReads(rows, balances, {priced = true, lookalike = () => false, cap = WALLET_PRICE_READS} = {}) {
+  const plan = new Map();
+  if (!priced) return plan;
+  let left = cap;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const id = row?.token_id;
+    if (typeof id !== 'string' || plan.has(id)) continue;
+    const balance = balances instanceof Map ? balances.get(id) : null;
+    if (holdsNone(balance)) { plan.set(id, {skip: 'zero'}); continue; }
+    if (heldRaw(balance) === null) { plan.set(id, {skip: 'unknown'}); continue; }
+    if (VALUED_TOKENS.includes(id)) { plan.set(id, {skip: 'network'}); continue; }
+    let copy = false;
+    try { copy = lookalike(id) === true; } catch { copy = false; }
+    if (copy) { plan.set(id, {skip: 'copy'}); continue; }
+    if (!balance.record) { plan.set(id, {skip: 'no-record'}); continue; }
+    const candidates = priceCandidates(balance.record, id);
+    const reads = candidates.filter(pool => !(balance.live instanceof Map && balance.live.has(pool)));
+    if (reads.length > left) { plan.set(id, {skip: 'cap'}); continue; }
+    left -= reads.length;
+    plan.set(id, {reads, candidates});
+  }
+  return plan;
+}
+
+// A row of the node's list of pools (or a contract record) as a pool state with its ID; null when it is not one.
+function poolStateOf(record) {
+  const id = [record?.pool_id, record?.id, record?.contract_id].find(value => typeof value === 'string');
+  const state = record?.params && typeof record.params === 'object' ? record.params : record?.state && typeof record.state === 'object' && !record.token_a ? record.state : record;
+  if (!isTokenId(id) || !state || !isTokenId(state.token_a) || !isTokenId(state.token_b) || unitsOf(state.reserve_a) === null || unitsOf(state.reserve_b) === null) return null;
+  const active = typeof record.is_active === 'boolean' ? record.is_active : typeof state.is_active === 'boolean' ? state.is_active : null;
+  return {id, token_a: state.token_a, token_b: state.token_b, reserve_a: unitsOf(state.reserve_a), reserve_b: unitsOf(state.reserve_b),
+    fee_bps: Number.isInteger(state.fee_bps) ? state.fee_bps : null, is_active: active};
+}
+
+/**
+ * The live states of the pools a plan (planPriceReads) reads: Map<poolId, state | null | {unread: true}>, where
+ * null is a contract that is not a pool. With two or more pools to read, the first page of pools is read once
+ * first (the same request as the token page and the Pools list, so the CDN shares it); a pool found on a page
+ * the node answered now is not read again. The rest are read one by one, HOLDER_READS_AT_ONCE at a time. A
+ * read that fails or answers with a kept copy is {unread: true}.
+ */
+export async function readPricePools(api, plan, {atOnce = HOLDER_READS_AT_ONCE} = {}) {
+  const wanted = [...new Set([...(plan instanceof Map ? plan.values() : [])].flatMap(entry => Array.isArray(entry?.reads) ? entry.reads : []))];
+  const found = new Map();
+  if (!wanted.length) return found;
+  if (wanted.length >= 2 && typeof api?.page === 'function') {
+    try {
+      const page = await api.page('pools', {limit: 25, optional: true});
+      if (page && page.stale !== true && Array.isArray(page.rows)) {
+        for (const record of page.rows) { const state = poolStateOf(record); if (state && wanted.includes(state.id) && !found.has(state.id)) found.set(state.id, state); }
+      }
+    } catch { /* each pool is read on its own instead */ }
+  }
+  await eachAtMost(wanted.filter(id => !found.has(id)), atOnce, async id => {
+    let state;
+    try { state = typeof api?.poolState === 'function' ? await api.poolState(id, {optional: true}) : undefined; } catch { state = undefined; }
+    found.set(id, state === null ? null : !state || typeof state !== 'object' || state.stale === true ? UNREAD : {...state, id});
+  });
+  return found;
+}
+
+/**
+ * What one row's Value cell says, decided from what has been read; pure, so the cell and the total line read
+ * the same answer. Returns
+ *  - {waiting: true} while its balance or its pools are still being read;
+ *  - {network: 'xrs'|'usd', raw}: wXRS at the XRS price, xUSDC as dollars;
+ *  - {via, quote, quoteRaw}: what its pool would pay now for the whole balance (holdingValue);
+ *  - {dash, title}: no value, `dash` the words a screen reader hears and `title` the same or "Only some pools were checked.".
+ * `plan` is the row's entry of planPriceReads (null before the plan is made), `pools` the states readPricePools
+ * gave (null before they are read), `priceStale` whether the XRS price is out of date, `xrsQuote` money's XRS price.
+ */
+export function walletTokenValue({tokenId, balance, plan = null, pools = null, lookalike = false, priceStale = false, xrsQuote = null, network = 'mainnet'} = {}) {
+  const none = words => ({dash: words, title: words});
+  if (!balance) return {waiting: true};
+  if (holdsNone(balance)) return none(VALUE_DASH.zero);
+  const raw = heldRaw(balance);
+  if (raw === null) return none(VALUE_DASH.unknown);
+  if (tokenId === XRS_TOKEN) return {network: 'xrs', raw};
+  if (tokenId === USDC_TOKEN) return {network: 'usd', raw};
+  if (lookalike || plan?.skip === 'copy') return none(VALUE_DASH.copy);
+  if (priceStale) return none(VALUE_DASH.outdated);
+  if (plan?.skip === 'cap') return none(VALUE_DASH.cap);
+  if (plan?.skip === 'no-record' || !balance.record) return none(NO_PRICE_TEXT['not-found']);
+  if (!plan || !Array.isArray(plan.candidates)) return {waiting: true};
+  const live = balance.live instanceof Map ? balance.live : new Map();
+  if (plan.reads.length && !(pools instanceof Map)) return {waiting: true};
+  const states = plan.candidates.map(id => live.has(id) ? live.get(id) : pools?.has(id) ? pools.get(id) : UNREAD);
+  const unread = states.some(state => state?.unread === true);
+  const record = balance.record, listed = Array.isArray(record.pools) ? record.pools : [];
+  // "No pool" may be said only of a whole list: a fresh record, every pool it lists read now, none failing.
+  const complete = balance.recordStale !== true && record.pools_complete === true && record.pool_count === listed.length &&
+    listed.every(pool => plan.candidates.includes(pool?.pool_id)) && !unread;
+  let answer;
+  try {
+    answer = holdingValue(states.filter(state => state && state.unread !== true), {tokenId, amountRaw: raw, supplyRaw: balance.supplyRaw ?? null, complete, xrsQuote, network});
+  } catch { answer = {none: 'not-found', complete: false}; }
+  if (answer.quoteRaw) return {via: answer.via, quote: answer.quote, quoteRaw: answer.quoteRaw};
+  if (answer.none === 'kept' || unread) return none(VALUE_DASH.unread);
+  if (answer.none === 'zero') return none(VALUE_DASH.nothing);
+  if (answer.none === 'copy') return none(VALUE_DASH.copy);
+  const words = NO_PRICE_TEXT[answer.none] ?? NO_PRICE_TEXT['not-found'];
+  return {dash: words, title: answer.none === 'not-found' && answer.complete !== true ? SOME_POOLS_CHECKED : words};
+}
+
+/**
+ * The total of the values a page shows, as money.fromParts takes it: {xrsRaw, usdMicros} (BigInt sums, which may
+ * pass u64), and how many rows have one. Only rows whose cell shows a figure are added: wXRS at its balance,
+ * xUSDC at its balance, and every other token at what its pool would pay, by the pool's quote token.
+ */
+export function walletTotalParts(values) {
+  let xrsRaw = 0n, usdMicros = 0n, count = 0;
+  for (const value of values) {
+    if (!value) continue;
+    const add = value.network === 'xrs' ? ['x', value.raw] : value.network === 'usd' ? ['u', value.raw]
+      : value.quoteRaw ? [value.quote === USDC_TOKEN ? 'u' : value.quote === XRS_TOKEN ? 'x' : null, value.quoteRaw] : null;
+    if (!add || !add[0] || !/^\d{1,40}$/.test(add[1])) continue;
+    if (add[0] === 'x') xrsRaw += BigInt(add[1]); else usdMicros += BigInt(add[1]);
+    count++;
+  }
+  return {xrsRaw, usdMicros, count};
+}
+
+/**
+ * The Tokens section of a wallet's page (Mainnet). `deps`: {kit, link(to, children, props),
+ * api (tokenMeta, holdersPage, token, poolState), history (addressTokens, tokenMeta, tokenRoutesAvailable, tokenRecord), network,
+ * wait(run, ms) and cancel(id), the timers, doc, the page's document (whether it is hidden)}.
+ * Returns {WalletTokens}, a component taking {address}. It draws nothing on Testnet, while the
+ * archive has no token tables (history answers null), for a wallet with no tokens, and until the
+ * first page has arrived; it says so in plain words while the archive is still counting, and asks again after
+ * the waits of COUNTING_RETRY_MS, so the section appears once the archive is ready.
+ * Each page costs one archive page, one names read, and for each of its tokens one holder read
+ * (plus, when the holder list is complete or the token is on the Xeris list, the token's archive record; and only when the record's
+ * own figures do not settle it, one exact read of the token and the live state of up to
+ * WALLET_POOL_READS of its pools). The names are read first, then the
+ * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
+ * Once the archive serves its launch-day routes (history.servesLaunchDayRoutes()) and the money layer (kit.useMoney) has an XRS
+ * price, every row has a Value cell: what its pool would pay now for the balance shown (walletTokenValue), and a
+ * total under the table. Those values cost, after every balance is in and only with a fresh XRS price, at most one
+ * first page of pools and WALLET_PRICE_READS pool reads (readPricePools), still HOLDER_READS_AT_ONCE at a time.
+ */
+export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet',
+  wait = (run, ms) => setTimeout(run, ms), cancel = id => clearTimeout(id), doc = globalThis.document ?? null} = {}) {
+  const h = React.createElement, K = kit || {};
+  const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
+  const say = text => attempt(() => typeof K.t === 'function' ? K.t(text) : text, text);
+  const go = (to, children, props = {}) => typeof link === 'function' ? link(to, children, props) : h('a', {href: to, ...props}, children);
+  const term = (id, label) => typeof K.Term === 'function' ? h(K.Term, {id}, label) : label;
+  const hint = id => typeof K.Hint === 'function' ? h(K.Hint, {id}) : null;
+  const fiat = props => typeof K.Fiat === 'function' ? h(K.Fiat, props) : null;
+  const figure = (text, props = {}) => h('span', {translate: 'no', ...props, className: 'wallet-token-num' + (props.className ? ' ' + props.className : '')}, text);
+  const hidden = text => h('span', {className: 'sr-only'}, text);
+  const dash = (title = null) => h('span', {className: 'wallet-token-missing', title: title || undefined},
+    h('span', {'aria-hidden': 'true'}, '—'), hidden(title || 'Not available right now'));
+  // A dash whose reason is also seen: quiet text under it on a phone's card (where no title shows), heard by a screen
+  // reader everywhere, and on wider screens left to the title so a page of dashes does not repeat its sentences.
+  const reasoned = (reason, title = reason) => h('span', {className: 'wallet-token-missing', title: title || undefined},
+    h('span', {'aria-hidden': 'true'}, '—'), h('span', {className: 'wallet-token-reason'}, reason));
+  const mainnet = network === 'mainnet';
+  // Each address keeps its own place in its pages; the Charts module may be shared by every wallet page.
+  // The names come through the one archive seam every list uses (archiveMetaRoute): it asks only once the archive has
+  // said it serves token routes, gives the node the names after ARCHIVE_META_WAIT_MS at most, and leaves a route that
+  // is still counting alone for a while. Without it, api.tokenMeta() keeps its own seam.
+  const archiveMeta = attempt(() => archiveMetaRoute(history, {setTimer: wait, clearTimer: cancel}));
+  const metaRead = ids => typeof api?.tokenMeta === 'function'
+    ? Promise.resolve().then(() => api.tokenMeta(ids, typeof archiveMeta === 'function' ? {archive: archiveMeta} : {})).catch(() => new Map())
+    : Promise.resolve(new Map());
+
+  function TokenName({row, meta, shared, balance}) {
+    const id = row.token_id, known = meta?.token_id === id ? meta : null;
+    const label = known ? attempt(() => tokenLabel(known, network, {shared}), {symbol: null, showId: true, hidden: false}) : {symbol: null, showId: true, hidden: false};
+    const idText = shortTokenId(id);
+    // The Xeris list's words only from the token's own record, read recently enough (verified-tokens.mjs decides).
+    const mark = balance?.token ? attempt(() => markOf(balance.token, network, {tipSlot: balance.tipSlot})) : null;
+    return h('span', {className: 'wallet-token-name'},
+      go('/token/' + encodeURIComponent(id), label.symbol !== null ? h('bdi', {translate: 'no'}, label.symbol) : h('code', {translate: 'no'}, idText),
+        {title: id, className: 'wallet-token-link'}),
+      label.symbol !== null && label.showId ? h('code', {className: 'wallet-token-id', translate: 'no', title: id}, idText) : null,
+      label.hidden ? h('span', {className: 'wallet-token-quiet'}, 'Name hidden by Xeris')
+        : mark && MARK_WORDS_SHOWN[mark] ? h('span', {className: 'wallet-token-quiet'}, MARK_WORDS_SHOWN[mark]) : null);
+  }
+
+  function BalanceCell({row, meta, balance}) {
+    if (!balance) return h('span', {className: 'wallet-token-waiting', 'aria-busy': 'true'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), hidden('Loading…'));
+    if (balance.state === 'too-many') return reasoned(TOO_MANY_HOLDERS);
+    if (balance.state === 'guard') return reasoned(GUARD_SENTENCE);
+    if (balance.state === 'zero') return figure(localCount(0));
+    if (balance.state !== 'held') return reasoned('Not available right now', null);
+    const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
+    if (!amount) return reasoned('Not available right now', null);
+    return amount.kind === 'tokens' ? figure(localText(amount.number), {title: amount.cut ? localText(amount.full) : undefined}) : figure(localText(amount.text));
+  }
+
+  // A value worked out for one row (walletTokenValue), in the reader's currency: "About $1,234.56", or a dash that says why not.
+  // When the balance itself is not known, the Balance cell already shows why, so on a phone's card the Value dash stays bare.
+  function WorthCell({value}) {
+    if (value.waiting) return h('span', {className: 'wallet-token-waiting', 'aria-busy': 'true'}, h('span', {className: 'loading-circle', 'aria-hidden': 'true'}), hidden('Loading…'));
+    if (value.dash === VALUE_DASH.unknown) return h('span', {className: 'wallet-token-missing', title: value.title || undefined}, h('span', {'aria-hidden': 'true'}, '—'), hidden(value.dash));
+    if (value.dash) return reasoned(value.dash, value.title);
+    const outdated = reasoned(VALUE_DASH.outdated), className = 'fiat-secondary wallet-token-fiat';
+    if (value.network === 'xrs') return fiat({raw: value.raw, prefix: 'About ', className, fallback: dash()});
+    if (value.network === 'usd') return fiat({usdMicros: value.raw, prefix: 'About ', className, fallback: dash()});
+    return fiat({via: value.via, raw: value.quoteRaw, prefix: 'About ', className, fallback: outdated}) || outdated;
+  }
+
+  /**
+   * The lines under the table, never above it, so nothing moves the rows when they arrive: "Adding up…" while a value is
+   * still being read; then, on a page of more than one row with at least one value, the total and where it comes from;
+   * then how many rows that hold something show no value. The total is left out when money cannot stand behind it
+   * (an XRS price out of date); the count stays.
+   */
+  function TotalLines({values, rows, outdated}) {
+    const waiting = values.some(value => value?.waiting);
+    const sum = waiting ? null : walletTotalParts(values);
+    const missing = waiting ? 0 : values.filter(value => value?.dash && value.dash !== VALUE_DASH.zero).length;
+    const totalLine = sum && sum.count > 0 && rows > 1 && !outdated ? fiat({parts: {xrsRaw: sum.xrsRaw, usdMicros: sum.usdMicros}, prefix: TOTAL_PREFIX,
+      className: 'wallet-tokens-sum'}) : null;
+    return h('div', {className: 'wallet-tokens-total', role: 'status', 'aria-live': 'polite'},
+      waiting ? h('p', {className: 'wallet-tokens-adding'}, ADDING_UP) : null,
+      totalLine ? h('p', {className: 'wallet-tokens-value'}, totalLine) : null,
+      totalLine ? h('p', {className: 'wallet-tokens-source'}, MANY_PROVENANCE) : null,
+      missing > 0 ? h('p', {className: 'wallet-tokens-unvalued'}, say(`Tokens on this page with no value shown: ${localCount(missing)}`)) : null);
+  }
+
+  function ValueCell({row, meta, balance}) {
+    if (balance?.state !== 'held') return dash();
+    const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
+    // Only the network's own tokens have a value here: wXRS at the XRS price, xUSDC as dollars (the fiat-value bubble's words).
+    const worth = amount?.worth === 'xrs' ? fiat({raw: amount.units, className: 'fiat-secondary wallet-token-fiat'})
+      : amount?.worth === 'usd' ? fiat({usdMicros: amount.units, className: 'fiat-secondary wallet-token-fiat'}) : null;
+    return worth || dash();
+  }
+
+  // A token named like wXRS, xUSDC or XRS gets no value, even through its own pool: by its record's row, else its names-read row.
+  const isLookalike = (id, balance, meta) => {
+    const row = balance?.token?.token_id === id ? balance.token : meta?.token_id === id ? meta : null;
+    return row ? Boolean(attempt(() => networkLookalikeOf(row, network))) : false;
+  };
+
+  function WalletTokens({address}) {
+    // The money layer: whether an XRS price exists decides the Value column, and only a fresh one lets pools be read.
+    const money = attempt(() => typeof K.useMoney === 'function' ? K.useMoney() : K.money ?? null);
+    const snapshot = attempt(() => money?.snapshot?.()) || {};
+    const fresh = snapshot.available === true && snapshot.priceStale !== true;
+    const [pages, setPages] = React.useState({address, stack: [null], index: 0});
+    const [state, setState] = React.useState({key: null, status: 'loading'}), [retry, setRetry] = React.useState(0);
+    const shown = React.useRef(null), heading = React.useRef(null), moved = React.useRef(false);
+    // How many answers in a row said the archive is still counting this wallet's tokens, and whether the last one did.
+    const counting = React.useRef({address, times: 0, now: false});
+    const place = pages.address === address ? pages : {address, stack: [null], index: 0};
+    const cursor = place.stack[place.index] ?? null, key = address + '\n' + (cursor ?? '') + '\n' + retry;
+    React.useEffect(() => {
+      let alive = true, timer = null, onShown = null;
+      const set = change => { if (alive) setState(previous => previous.key === key ? {...previous, ...change} : {key, ...change}); };
+      const hidden = () => attempt(() => doc?.visibilityState === 'hidden', false);
+      const forget = () => { if (onShown) attempt(() => doc.removeEventListener('visibilitychange', onShown)); onShown = null; };
+      const again = () => { if (alive) setRetry(value => value + 1); };
+      // Still counting: ask again after the next wait, or, when the wait ends on a hidden page, once it is shown.
+      const later = () => {
+        if (counting.current.address !== address) counting.current = {address, times: 0, now: false};
+        const delay = COUNTING_RETRY_MS[Math.min(counting.current.times, COUNTING_RETRY_MS.length - 1)];
+        counting.current = {address, times: counting.current.times + 1, now: true};
+        timer = wait(() => {
+          timer = null;
+          if (!alive) return;
+          if (!hidden()) return again();
+          onShown = () => { if (!hidden()) { forget(); again(); } };
+          if (!attempt(() => { doc.addEventListener('visibilitychange', onShown); return true; }, false)) { onShown = null; again(); }
+        }, delay);
+      };
+      const settled = () => { counting.current = {address, times: 0, now: false}; };
+      setState({key, status: 'loading'});
+      if (!mainnet || typeof history?.addressTokens !== 'function') { set({status: 'absent'}); return () => { alive = false; }; }
+      (async () => {
+        const answer = await history.addressTokens(address, cursor);
+        if (!alive) return;
+        if (!answer) { settled(); return set({status: cursor === null ? 'absent' : 'error'}); }
+        if (answer.notReady) { later(); return set({status: 'counting'}); }
+        settled();
+        // Values come with the archive's launch-day routes; before them the section is drawn as it always was.
+        let launchDayOn = false;
+        try { launchDayOn = mainnet && typeof history.servesLaunchDayRoutes === 'function' && await history.servesLaunchDayRoutes() === true; } catch { launchDayOn = false; }
+        if (!alive) return undefined;
+        const rows = (Array.isArray(answer.data) ? answer.data : []).filter(row => isTokenId(row?.token_id) && Number.isSafeInteger(row.last_slot));
+        set({status: 'ready', rows, next: answer.next ?? null, total: Number.isSafeInteger(answer.total) ? answer.total : null,
+          through: Number.isSafeInteger(answer.counted_through_slot) ? answer.counted_through_slot : null, meta: new Map(), balances: new Map(),
+          launchDayOn, settled: false, plan: null, pools: null});
+        const ids = rows.map(row => row.token_id);
+        if (!ids.length) return set({settled: true});
+        // The names first: their fallback is the node's exact reads, three at a time, and the balances' reads wait for it.
+        const found = await metaRead(ids);
+        if (!alive) return undefined;
+        set({meta: found instanceof Map ? found : new Map()});
+        await eachAtMost(ids, HOLDER_READS_AT_ONCE, async id => {
+          if (!alive) return;
+          const balance = await walletTokenBalance({api, history, address, tokenId: id, network}).catch(() => ({state: 'unknown'}));
+          if (alive) setState(previous => previous.key === key ? {...previous, balances: new Map(previous.balances).set(id, balance)} : previous);
+        });
+        // Every balance is in: the values' pool reads may start (never while a balance read is still in flight).
+        return set({settled: true});
+      })().catch(() => { settled(); set({status: cursor === null ? 'absent' : 'error'}); });
+      return () => { alive = false; if (timer !== null) attempt(() => cancel(timer)); forget(); };
+    }, [key]);
+    // The values' pool reads: once every balance of the page is in, and only with a fresh XRS price (one plan and
+    // one set of reads per page; a price that turns fresh later starts them then).
+    const ready = state.key === key && state.status === 'ready' && state.launchDayOn === true && state.settled === true;
+    React.useEffect(() => {
+      if (!ready || !fresh || state.plan) return;
+      const view = state, lookalike = id => isLookalike(id, view.balances.get(id), view.meta.get(id));
+      const plan = planPriceReads(view.rows, view.balances, {priced: true, lookalike});
+      setState(previous => previous.key === key ? {...previous, plan} : previous);
+      // The answer lands only on the page it was read for (the key), whatever the price did meanwhile.
+      readPricePools(api, plan).then(pools => setState(previous => previous.key === key ? {...previous, pools} : previous),
+        () => setState(previous => previous.key === key ? {...previous, pools: new Map()} : previous));
+    }, [key, ready, fresh]);
+    // After Previous or Next, the reader is taken to the top of the section, where the new page begins.
+    React.useEffect(() => { if (moved.current && state.key === key && state.status === 'ready') { moved.current = false; attempt(() => heading.current?.focus()); } }, [state.key, state.status]);
+
+    const current = state.key === key ? state : {key, status: 'loading'};
+    if (current.status === 'ready') shown.current = {address, place, value: current};
+    const kept = current.status === 'loading' && shown.current?.address === address ? shown.current : null;
+    const view = current.status === 'ready' ? current : kept?.value ?? null;
+    const turn = to => { moved.current = true; setPages(previous => {
+      const base = previous.address === address ? previous : {address, stack: [null], index: 0};
+      if (to < base.index) return {...base, index: to};
+      if (!view?.next) return base;
+      return {...base, stack: [...base.stack.slice(0, base.index + 1), view.next], index: base.index + 1};
+    }); };
+    const titled = h('div', {className: 'history-section-heading wallet-tokens-heading'},
+      h('h2', {id: 'wallet-tokens-title', tabIndex: -1, ref: heading}, 'Tokens'), hint('wallet-tokens'));
+    // With values, the lede says in a second sentence which tokens the list cannot have yet.
+    const lede = (valuing = false) => h('p', {className: 'wallet-tokens-lede'}, h('span', null, 'Tokens this wallet has received, sent or burned.'),
+      valuing ? ' ' : null, valuing ? h('span', null, LAUNCH_LEDE) : null);
+    const frame = (...children) => framed(false, ...children);
+    const framed = (valuing, ...children) => h('section', {className: 'history-view activity-embedded wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede(valuing), ...children);
+
+    // While the archive is asked again, the counting sentence stays.
+    if (current.status === 'counting' || current.status === 'loading' && counting.current.now && counting.current.address === address) return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
+    // A later page that cannot be read (its cursor cut, or no longer valid after the chain changed) offers the first page too.
+    const restart = () => { moved.current = true; setPages({address, stack: [null], index: 0}); };
+    if (current.status === 'error') return frame(h('div', {className: 'history-state', role: 'alert'},
+      h('h3', null, 'Tokens could not be loaded'), h('p', null, 'The network could not be reached.'),
+      h('div', {className: 'history-state-actions'},
+        h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again'),
+        place.index > 0 ? h('button', {type: 'button', onClick: restart}, 'First') : null)));
+    // Nothing is said on Testnet, without the archive's token tables, before the first page, or for a wallet with no tokens.
+    if (!view || (place.index === 0 && !view.rows.length && !view.next)) return null;
+    const busy = view !== current, index = busy ? kept.place.index : place.index;
+    const shared = attempt(() => sharedSymbols([...view.meta.values()]), new Set());
+    const total = view.total;
+    // With the archive's launch-day routes and an XRS price, every row has a Value cell, drawn from the first paint so the
+    // column never comes or goes under the reader. Before those routes, a Value column only where a row of this page can
+    // have a value (wXRS or xUSDC); otherwise it would be a column of dashes.
+    const valuing = mainnet && view.launchDayOn === true && snapshot.available === true;
+    const valued = valuing || mainnet && view.launchDayOn !== true && view.rows.some(row => VALUED_TOKENS.includes(row.token_id));
+    const values = valuing ? new Map(view.rows.map(row => {
+      const balance = view.balances.get(row.token_id) ?? null;
+      return [row.token_id, walletTokenValue({tokenId: row.token_id, balance, plan: view.plan?.get(row.token_id) ?? null, pools: view.pools,
+        lookalike: balance ? isLookalike(row.token_id, balance, view.meta.get(row.token_id)) : false, priceStale: snapshot.priceStale === true,
+        xrsQuote: attempt(() => money?.xrsQuote?.()), network})];
+    })) : null;
+    const counted = total === null ? null : total > 1000 ? say(`Lifetime tokens: more than ${localCount(1000)}`) : say(`Lifetime tokens: ${localCount(total)}`);
+    const step = (text, off, to) => h('button', {type: 'button', 'aria-disabled': off ? 'true' : undefined, onClick: () => { if (!off) turn(to); }}, text);
+    const pager = index > 0 || view.next ? h('nav', {className: 'history-pagination activity-pagination wallet-tokens-pager', 'aria-label': 'Token pages'},
+      h('div', {className: 'history-pagination-controls'}, index > 0 ? step('Previous', busy, index - 1) : null),
+      index > 0 ? h('span', null, say(`Page ${localCount(index + 1)}`)) : h('span', null),
+      h('div', {className: 'history-pagination-controls is-end'}, view.next ? step('Next', busy, index + 1) : null)) : null;
+    return framed(valuing,
+      counted ? h('p', {className: 'wallet-tokens-count'}, counted) : null,
+      h('div', {className: 'history-table-wrap history-list-wrap wallet-tokens-wrap' + (busy ? ' activity-refreshing' : ''), tabIndex: 0, role: 'region', 'aria-labelledby': 'wallet-tokens-title', 'aria-busy': busy || undefined},
+        h('table', {className: 'history-table wallet-tokens-table' + (valued ? '' : ' is-unvalued')},
+          h('caption', {className: 'sr-only'}, 'Tokens of this wallet'),
+          h('thead', null, h('tr', null,
+            h('th', {scope: 'col'}, 'Token'),
+            h('th', {scope: 'col', className: 'history-number'}, 'Balance now'),
+            valued ? h('th', {scope: 'col', className: 'history-number'}, valuing ? term('token-value', 'Value') : term('fiat-value', 'Value')) : null,
+            // The bubble on "Last moved" (the last issue, send or burn that went through) comes only once the
+            // archive serves the launch-day routes; before that the heading stays plain.
+            h('th', {scope: 'col'}, view.launchDayOn === true ? term('last-moved', 'Last moved') : 'Last moved'))),
+          h('tbody', null, ...view.rows.map(row => {
+            const meta = view.meta.get(row.token_id) ?? null, balance = view.balances.get(row.token_id) ?? null;
+            return h('tr', {key: row.token_id},
+              h('td', {'data-label': 'Token', className: 'wallet-token-cell'}, h(TokenName, {row, meta, shared, balance})),
+              h('td', {'data-label': 'Balance now', className: 'history-number wallet-token-balance'}, h(BalanceCell, {row, meta, balance})),
+              valued ? h('td', {'data-label': 'Value', className: 'history-number wallet-token-value'},
+                valuing ? h(WorthCell, {value: values.get(row.token_id)}) : h(ValueCell, {row, meta, balance})) : null,
+              h('td', {'data-label': 'Last moved', className: 'wallet-token-moved'}, go('/block/' + row.last_slot, say(`Block ${localCount(row.last_slot)}`))));
+          })))),
+      valuing ? h(TotalLines, {values: [...values.values()], rows: view.rows.length, outdated: snapshot.priceStale === true}) : null,
+      pager,
+      view.through !== null ? h('p', {className: 'wallet-tokens-through'}, say(`Counted up to block ${localCount(view.through)}.`)) : null);
+  }
+
+  return Object.freeze({WalletTokens});
 }
