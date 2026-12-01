@@ -1263,8 +1263,10 @@ test('copies that may be older than a burn or a pool trade never pass an oversta
   assert.deepEqual(await run({activity: {last_slot: 10}, pools_complete: true}), {state: 'held', exact: 0, pools: 0});
   // archiveFiguresCurrent itself.
   const token = {token_id: 'tok_x', read_at_slot: 500}, pool = {pool_id: 'p1'};
-  assert.equal(archiveFiguresCurrent({token: {token_id: 'xrs_native', read_at_slot: 500}, pools: [], activity: {last_slot: 10}, pools_complete: true}), false,
-    'wrapped XRS: an unwrap changes its supply without a token move');
+  assert.equal(archiveFiguresCurrent({token: {token_id: 'xrs_native', read_at_slot: 500}, pools: [], activity: {last_slot: 10}, pools_complete: true}), true,
+    'wrapped XRS: its wraps and unwraps are counted as its issues and burns');
+  assert.equal(archiveFiguresCurrent({token: {token_id: 'xrs_native', read_at_slot: 500}, pools: [], activity: {last_slot: 500}, pools_complete: true}), false,
+    'wrapped XRS: a wrap or unwrap in the block of the copy or later');
   assert.equal(archiveFiguresCurrent({token, pools: [], activity: {last_slot: 499}, pools_complete: false}), true, 'no pool listed, nothing moved since');
   assert.equal(archiveFiguresCurrent({token, pools: [], activity: {last_slot: null}}), true);
   assert.equal(archiveFiguresCurrent({token, pools: [], activity: null, pools_complete: true}), true, 'counted moves, none of them');
@@ -1312,14 +1314,20 @@ test('a kept copy of the token record, however its figures look, never stands in
   assert.deepEqual(await run({tip: {slot: 500}}), {state: 'held', exact: 0});
 });
 
-test('wrapped XRS always makes its exact read: its supply changes by wrapping and unwrapping, which the archive does not count as moves', async () => {
-  // Copied at 1,000; then a wallet unwrapped 300, so 700 exist while the list says 900.
+test('wrapped XRS is settled on the archive\'s copy like any token, and an unwrap counted after the copy sends it to the live supply', async () => {
+  // Copied at 1,000 at block 500; the list holds 900.
   const holders = {rows: [{address: WALLET, balance: '400'}, {address: OTHER, balance: '500'}], complete: true, total: 2, next: null};
-  let exact = 0;
-  const api = {holdersPage: async () => holders, token: async id => { exact++; return {token_id: id, current_supply: '700'}; }, poolState: async () => null};
-  const record = {data: {token: {token_id: 'xrs_native', current_supply: '1000', read_at_slot: 500}, pools: [], activity: {last_slot: 400}, pools_complete: true},
-    coverage: {tip: {slot: 600}}};
-  const answer = await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xrs_native'});
-  assert.equal(answer.state, 'guard');
-  assert.equal(exact, 1);
+  const run = async lastSlot => {
+    let exact = 0;
+    // A wallet unwrapped 300 at block 550, so 700 exist now.
+    const api = {holdersPage: async () => holders, token: async id => { exact++; return {token_id: id, current_supply: '700'}; }, poolState: async () => null};
+    const record = {data: {token: {token_id: 'xrs_native', current_supply: '1000', read_at_slot: 500}, pools: [], activity: {last_slot: lastSlot}, pools_complete: true},
+      coverage: {tip: {slot: 600}}};
+    const answer = await walletTokenBalance({api, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'xrs_native'});
+    return {state: answer.state, exact};
+  };
+  // No wrap or unwrap counted since the copy: the copy decides, with no node read.
+  assert.deepEqual(await run(400), {state: 'held', exact: 0});
+  // The unwrap at block 550 is counted as a burn of wXRS: the live supply decides, and the list is too large for it.
+  assert.deepEqual(await run(550), {state: 'guard', exact: 1});
 });
