@@ -128,7 +128,8 @@ export async function checkRound(api, items, {network = 'mainnet', xrsQuote = nu
 
   const exact = async id => {
     if (rows) return (await rows).get(id) ?? null;
-    const {row, stale} = exactAnswer(await run(() => api.token(id, {optional: true, withState: true})));
+    // 'checking' is told when the read starts, not when it is queued behind others.
+    const {row, stale} = exactAnswer(await run(() => { tell(id, 'checking'); return api.token(id, {optional: true, withState: true}); }));
     if (stale) throw failed('stale');
     return row;
   };
@@ -148,7 +149,6 @@ export async function checkRound(api, items, {network = 'mainnet', xrsQuote = nu
 
   async function one(item) {
     const id = item.token_id;
-    if (!rows) tell(id, 'checking');
     const figures = rowFigures(await exact(id), id);
     // The holder count only after the token was found (the route answers 0 for an unknown ID).
     const [count, parts] = await Promise.all([testnet ? Promise.resolve(null) : holders(id), price(item, figures.supply)]);

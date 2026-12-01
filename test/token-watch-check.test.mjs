@@ -89,8 +89,14 @@ test('Mainnet: per token the exact read, its holder count and its pool, at most 
   const items = ids.map((id, index) => entry(id, T0 - (10 - index) * MIN, {pool: 'pool_' + id, quote: 'xrs_native'}));
   // The page's balance read is still in flight when the round is asked for.
   const balances = api.balances();
-  const states = [];
-  const result = await checkRound(api, items, {after: balances, now: () => T0, onToken: (id, state) => states.push([id, state])});
+  const states = [], startedWhenTold = [], doneWhenTold = [];
+  const result = await checkRound(api, items, {after: balances, now: () => T0, onToken: (id, state) => {
+    states.push([id, state]);
+    if (state === 'checking') {
+      startedWhenTold.push([id, api.reads('token')]);
+      doneWhenTold.push(api.calls.filter(call => call[0] !== 'balances').length - api.inFlight());
+    }
+  }});
   assert.ok(api.most() <= 3, `at most 3 in flight, saw ${api.most()}`);
   assert.equal(api.calls[0][0], 'balances');
   const reads = api.calls.filter(call => call[0] !== 'balances');
@@ -104,6 +110,11 @@ test('Mainnet: per token the exact read, its holder count and its pool, at most 
   assert.deepEqual(result.fresh.get('t1'), {at: T0, supply: '1000', holders: 7, rt: '100', rq: String(XRS_FLOOR * 2n), pool: 'pool_t1',
     symbol: 'St1', name: 'Name t1', decimals: 0});
   assert.deepEqual(states.filter(([id]) => id === 't1').map(([, state]) => state === 'checking' ? state : Object.keys(state)[0]), ['checking', 'fresh']);
+  // 'checking' is told as a token's own read starts, never while it waits behind three others: when
+  // each token is told, exactly the exact reads of the tokens before it have been made, and no more
+  // than three tokens are being checked before a read has finished.
+  assert.deepEqual(startedWhenTold, [['t1', 0], ['t2', 1], ['t3', 2], ['t4', 3], ['t5', 4]]);
+  assert.ok(doneWhenTold.slice(0, 3).every(done => done === 0) && doneWhenTold.slice(3).every(done => done > 0), String(doneWhenTold));
   assert.deepEqual(archiveCalls(api), [], 'no archive method is ever called');
   // A token with no pool costs two reads.
   const lean = fakeApi({tokens});
