@@ -309,6 +309,25 @@ function validateRecord(kind,row,coverage) {
   }else if(typeof row.signature!=='string'||typeof row.signer!=='string'||!Array.isArray(row.instructions)||row.instructions.some(v=>!v||typeof v!=='object'||!integer(v.index))||typeof row.wire_base64!=='string')throw new HistoryError('INVALID_ARCHIVE','Historical transaction is malformed.');
   return row;
 }
+/** How long a names read waits for the archive's token gate when the client does not know it yet. */
+export const TOKEN_GATE_WAIT_MS=400;
+/**
+ * Whether token routes may be asked now, waiting at most `waitMs` for the answer: true or false at once when
+ * `history.tokenRoutesKnown()` knows it (a client without that method counts as not knowing), otherwise
+ * `tokenRoutesAvailable()` raced against the wait, false when it is later. The read it starts goes on, so a later
+ * call knows. Never rejects.
+ */
+export async function tokenRoutesWithin(history,waitMs=TOKEN_GATE_WAIT_MS,{setTimer=globalThis.setTimeout,clearTimer=globalThis.clearTimeout}={}){
+  let known=null;
+  try{known=typeof history?.tokenRoutesKnown==='function'?history.tokenRoutesKnown():null;}catch{known=null;}
+  if(known===true||known===false)return known;
+  if(typeof history?.tokenRoutesAvailable!=='function')return false;
+  let timer;
+  const late=new Promise(resolve=>{timer=setTimer(()=>resolve(false),waitMs);});
+  const asked=Promise.resolve().then(()=>history.tokenRoutesAvailable()).then(value=>value===true,()=>false);
+  try{return await Promise.race([asked,late]);}finally{clearTimer(timer);}
+}
+
 export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,cacheStorage,now=Date.now}={}) {
   if (!['mainnet','testnet'].includes(network)) throw new Error('Unknown network');
   if(cacheStorage===undefined){try{cacheStorage=globalThis.localStorage}catch{cacheStorage=null}}

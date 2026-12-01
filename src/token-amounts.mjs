@@ -17,6 +17,7 @@
 import {fold} from './token-fold.mjs';
 import * as siteList from './verified-tokens.mjs';
 import {shownText} from './verified-tokens.mjs';
+import {tokenRoutesWithin, TOKEN_GATE_WAIT_MS} from './history-client.mjs';
 
 /** Decimals shown for a token amount in a list or sentence; the full figure goes in its title. */
 export const AMOUNT_PLACES = 4;
@@ -211,14 +212,16 @@ const META_ROW = row => row !== null && typeof row === 'object' && isId(row.toke
 /**
  * The seam for the archive's one-read meta route (/history/tokens/meta): `ids -> Promise<{data}|null>`, which
  * explorer-api's tokenMeta() asks before the node (createExplorerAPI's `archiveMeta`, and the `archive` option of
- * createTokenMetaReader). It asks only once `history.tokenRoutesAvailable()` has said the archive serves token routes,
- * so before the archive is redeployed, on Testnet, and while the archive cannot be reached nothing is asked and the node
- * answers exactly as before. One call is one read of at most 25 IDs. An answer that is not ready, missing, or later
- * than `waitMs` is null, so the node answers instead; after a not-ready answer the route is left alone for `quietMs`.
+ * createTokenMetaReader). It asks only once the history client has said the archive serves token routes, so before the
+ * archive is redeployed, on Testnet, and while the archive cannot be reached nothing is asked and the node answers
+ * exactly as before. A gate the client does not know yet is waited for at most `gateMs` (tokenRoutesWithin); when it is
+ * later, this call is null and a later one uses the archive. One call is one read of at most 25 IDs. An answer that is
+ * not ready, missing, or later than `waitMs` is null, so the node answers instead; after a not-ready answer the route is
+ * left alone for `quietMs`.
  * Rows keep the archive's `read_at_slot`, so the Xeris-list mark (markOf) is never given from them without a
  * tip slot. Null when `history` has no meta route.
  */
-export function archiveMetaRoute(history, {waitMs = ARCHIVE_META_WAIT_MS, quietMs = ARCHIVE_META_QUIET_MS, now = Date.now,
+export function archiveMetaRoute(history, {waitMs = ARCHIVE_META_WAIT_MS, gateMs = TOKEN_GATE_WAIT_MS, quietMs = ARCHIVE_META_QUIET_MS, now = Date.now,
   setTimer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout} = {}) {
   if (!history || typeof history !== 'object' || typeof history.tokenMeta !== 'function' || typeof history.tokenRoutesAvailable !== 'function') return null;
   const within = work => {
@@ -230,7 +233,7 @@ export function archiveMetaRoute(history, {waitMs = ARCHIVE_META_WAIT_MS, quietM
     const wanted = [...new Set(Array.isArray(ids) ? ids.filter(isId) : [])].slice(0, ARCHIVE_META_IDS);
     if (!wanted.length || (quietUntil.get(history) ?? 0) > now()) return null;
     try {
-      const answer = await within(async () => await history.tokenRoutesAvailable() === true ? history.tokenMeta(wanted) : null);
+      const answer = await within(async () => await tokenRoutesWithin(history, gateMs, {setTimer, clearTimer}) ? history.tokenMeta(wanted) : null);
       if (answer?.notReady) { quietUntil.set(history, now() + quietMs); return null; }
       if (!Array.isArray(answer?.data)) return null;
       return {data: answer.data.filter(row => META_ROW(row) && wanted.includes(row.token_id))};

@@ -358,18 +358,20 @@ test('every page\'s token names come from the archive first once it serves token
 });
 
 test('a slow archive hands a page\'s token names to the node 2.5 s after it asked, however the wait is shared out', async t => {
-  // The gate answers in 2.3 s; the names read then takes 2.4 s, or never answers.
-  for (const meta of ['slow', 'hangs']) {
+  // The gate is known; the names read takes 2.6 s, or never answers. Or the gate is not known yet and its read
+  // answers yes after 2.3 s and the names read then takes 0.1 s: the gate is waited for 0.4 s only.
+  for (const [known, meta, cutAt] of [[true, 'slow', 2_500], [true, 'hangs', 2_500], [null, 'quick', 400]]) {
     let clock = null;
     const later = (ms, value) => new Promise(resolve => clock.setTimeout(() => resolve(value), ms));
     const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
-    const seen = {options: null};
+    const seen = {options: null, meta: 0};
+    const named = ids => ({data: ids.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 6, read_at_slot: 7}))});
     const core = async specifier => {
       const module = await real(specifier);
       if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
       if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
-        tokenRoutesAvailable: () => later(2_300, true),
-        tokenMeta: ids => meta === 'hangs' ? new Promise(() => {}) : later(2_400, {data: ids.map(id => ({token_id: id, symbol: 'S', name: 'N', decimals: 6, read_at_slot: 7}))})})};
+        tokenRoutesKnown: () => known, tokenRoutesAvailable: () => later(2_300, true),
+        tokenMeta: ids => { seen.meta++; return meta === 'hangs' ? new Promise(() => {}) : later(meta === 'slow' ? 2_600 : 100, named(ids)); }})};
       return module;
     };
     const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
@@ -377,11 +379,40 @@ test('a slow archive hands a page\'s token names to the node 2.5 s after it aske
     await ui.started; await ui.clock.advance(400);
     let settled = false, answer;
     seen.options.archiveMeta(['tok_a']).then(value => { settled = true; answer = value; });
-    await ui.clock.advance(2_499);
+    await ui.clock.advance(cutAt - 1);
     assert.equal(settled, false, meta);
     await ui.clock.advance(1);
-    assert.equal(settled, true, `${meta}: the node is asked 2.5 s after the page asked, not later`);
+    assert.equal(settled, true, `${meta}: the node is asked ${cutAt} ms after the page asked, not later`);
     assert.equal(answer, null, meta);
+    if (known === null) assert.equal(seen.meta, 0, 'a gate not known in time asks no names read for this page');
+  }
+});
+
+test('names never wait long on a gate that is not known, and not at all on one known closed', async t => {
+  for (const known of [false, null]) {
+    let clock = null;
+    const real = specifier => import(new URL('../src/' + specifier.slice(2), import.meta.url));
+    const seen = {options: null, gate: 0};
+    const core = async specifier => {
+      const module = await real(specifier);
+      if (specifier === './explorer-api.mjs') return {...module, createExplorerAPI: (network, options) => { seen.options = options; return module.createExplorerAPI(network, options); }};
+      if (specifier === './history-client.mjs') return {...module, createHistoryClient: (network, io) => ({...module.createHistoryClient(network, io),
+        tokenRoutesKnown: () => known, tokenRoutesAvailable: () => { seen.gate++; return new Promise(resolve => clock.setTimeout(() => resolve(true), 5_000)); },
+        tokenMeta: () => assert.fail('no names read')})};
+      return module;
+    };
+    const ui = page(t, {path: '/', core, bundle: renderingBundle()}); if (!ui) return;
+    clock = ui.clock;
+    await ui.started; await ui.clock.advance(400);
+    const gate = seen.options.archiveGate;
+    assert.equal(typeof gate, 'function', 'the API is given the gate, so a page\'s own archive seam is held to it too');
+    const before = seen.gate;
+    let settled = false, open;
+    Promise.resolve(gate()).then(value => { settled = true; open = value; });
+    await ui.clock.advance(0);
+    if (known === false) { assert.equal(settled, true); assert.equal(open, false); assert.equal(seen.gate, before, 'nothing is read'); continue; }
+    await ui.clock.advance(399); assert.equal(settled, false);
+    await ui.clock.advance(1); assert.equal(settled, true); assert.equal(open, false);
   }
 });
 

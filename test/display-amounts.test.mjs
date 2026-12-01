@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {rawUnits} from '../src/network.mjs';
 import {AMOUNT_PLACES, archiveMetaRoute, chainText, createTokenMetaReader, csvTokenCells, plainTokens, rawUnitsText, sharedSymbols,
   shortTokenId, tokenAmount, tokenAmountText, tokenLabel, amountPart, unitsOf, wholeTokens} from '../src/token-amounts.mjs';
+import {tokenRoutesWithin, TOKEN_GATE_WAIT_MS} from '../src/history-client.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {describeActivity} from '../src/plain.mjs';
 import {activityFromArchive} from '../src/activity.mjs';
@@ -273,6 +274,36 @@ test('the archive seam asks only once the archive serves token routes, 25 IDs a 
   // An archive slower than the wait is not waited for.
   const slow = fakeHistory({delayMs: 200});
   assert.equal(await archiveMetaRoute(slow.client, {waitMs: 20})(['a']), null);
+});
+
+test('the archive seam waits on a gate the client does not know yet for a short while only, and not at all on a known one', async () => {
+  // Known closed: no gate read, no names read.
+  const closed = fakeHistory({available: () => assert.fail('not read')});
+  closed.client.tokenRoutesKnown = () => false;
+  assert.equal(await archiveMetaRoute(closed.client)(['a']), null);
+  assert.deepEqual(closed.calls, []);
+  // Known open: the names read is made without asking the gate.
+  const open = fakeHistory({available: () => assert.fail('not read')});
+  open.client.tokenRoutesKnown = () => true;
+  assert.deepEqual((await archiveMetaRoute(open.client)(['a'])).data.map(row => row.token_id), ['a']);
+  assert.deepEqual(open.calls, [['meta', 'a']]);
+  // Not known, and the coverage read is slow: this call hands over to the node after the short wait and reads no names;
+  // the read it started goes on, and the next call uses the archive.
+  let answerGate;
+  const pending = fakeHistory({available: () => new Promise(resolve => { answerGate = resolve; })});
+  let known = null;
+  pending.client.tokenRoutesKnown = () => known;
+  const started = Date.now();
+  assert.equal(await archiveMetaRoute(pending.client, {gateMs: 40})(['a']), null);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(metaCalls(pending.calls), 0);
+  answerGate(true); known = true;
+  assert.equal((await archiveMetaRoute(pending.client, {gateMs: 40})(['a'])).data.length, 1);
+  // The short wait is 400 ms.
+  assert.equal(TOKEN_GATE_WAIT_MS, 400);
+  // A client whose tokenRoutesKnown throws counts as not knowing.
+  assert.equal(await tokenRoutesWithin({tokenRoutesKnown: () => { throw Error('x'); }, tokenRoutesAvailable: async () => true}), true);
+  assert.equal(await tokenRoutesWithin(null), false);
 });
 
 test('while the archive is still counting its token tables, the meta route is left alone for a minute', async () => {
