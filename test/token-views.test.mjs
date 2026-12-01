@@ -1688,3 +1688,33 @@ test('a list row with the archive\'s creation time shows its date in the reader\
   }
   assert.notEqual(formatDateTime(made, {locale: 'de-DE'}), formatDateTime(made, {locale: 'en-US'}));
 });
+
+// ---- IDs that cannot be shown as they are -------------------------------------------------------
+
+const BROKEN = '\uD800abc', LONG = 'l'.repeat(257);
+
+test('an archive row whose ID is broken text or longer than 256 characters is left out of every list and of a search; the others stay', async () => {
+  const cases = [['', 'tokensByReceivers'], ['?order=newest', 'tokensNewest'], ['?maker=' + CREATOR, 'tokensByMaker'], ['?q=Moon', 'tokenSearch']];
+  for (const [search, method] of cases) {
+    forgetTrails();
+    const rows = [archiveRow({...bulkRow(5), token_id: BROKEN}), archiveRow(bulkRow(3)), archiveRow({...bulkRow(6), token_id: LONG})];
+    const history = fakeHistory({answers: {[method]: envelope({data: rows})}});
+    const {tree, unmount} = await settle('tokens', {history, search});
+    assert.ok(rowOf(tree, 'lp_n0000003'), search + ': a usual row is drawn');
+    assert.doesNotMatch(words(tree), /Moon Cat 5|Moon Cat 6/, search + ': the broken and the long one are not');
+    unmount();
+  }
+});
+
+test('a Testnet search draws a row whose ID is broken text or longer than 256 characters written out and unlinked, as All tokens does', async () => {
+  const rows = [{...bulkRow(5), token_id: BROKEN}, bulkRow(3), {...bulkRow(6), token_id: LONG}];
+  const api = fakeApi({network: 'testnet', overrides: {searchTokens: async () => ({rows, more: false, total: 64000})}});
+  const {tree, unmount} = await settle('tokens', {network: 'testnet', api, search: '?q=Moon'});
+  for (const id of [BROKEN, LONG]) {
+    const row = rowOf(tree, id);
+    assert.ok(row, id.length + ': drawn');
+    assert.deepEqual(tokenLinks(row), [], id.length + ': unlinked');
+  }
+  assert.ok(rowOf(tree, 'lp_n0000003'));
+  unmount();
+});

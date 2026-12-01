@@ -832,7 +832,9 @@ export function createTokenViews(React, tools = {}) {
       const rows = [...listed.rows];
       for (const row of Array.isArray(found?.rows) ? found.rows : []) {
         if (rows.length >= PAGE_SIZE) break;
-        if (!plain(row) || !isShownId(row.token_id) || seen.has(row.token_id)) continue;
+        // The archive's rows are kept as its own lists keep them (an ID that cannot be shown as it is is left out);
+        // the Testnet filter's are kept as the node's All tokens keeps them, any text written out.
+        if (!plain(row) || !(archived ? isShownId(row.token_id) : typeof row.token_id === 'string') || seen.has(row.token_id)) continue;
         seen.add(row.token_id); rows.push(tipSlot === undefined ? {row} : {row, tipSlot});
       }
       return {rows, searched: Boolean(found), more: found?.more === true, counted: archived ? countedThrough(archived, 'newest') : null};
