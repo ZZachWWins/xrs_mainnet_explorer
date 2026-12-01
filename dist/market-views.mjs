@@ -9,10 +9,12 @@
 // the page is complete, only without that part.
 import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
-import {formatDateTime} from './chain-time.mjs';
+import {formatDateTime, relativeAge} from './chain-time.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
 import {createTokenViews, tokensQuery, poolRow, clean, shareFraction, percentText, feeFraction, isAddress, templateParts, TOKEN_TEXT} from './token-views.mjs';
-import {ratioText} from './token-value.mjs';
+import {ratioText, changeText} from './token-value.mjs';
+import {tradeRows, tradeBase, tradesEnding} from './pool-trades.mjs';
+import {launchState} from './explorer-api.mjs';
 export {clean, shareFraction, percentText, feeFraction, ratioText};
 
 /** The pool the explorer's XRS price comes from, and the only one with a recorded price history. */
@@ -20,7 +22,13 @@ export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
 export const NATIVE_TOKEN = 'xrs_native', DOLLAR_TOKEN = 'xeris_usdc';
 const XRS_DECIMALS = 9, DOLLAR_DECIMALS = 6, U64_MAX = 18_446_744_073_709_551_615n;
 const RANGES = Object.freeze([['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['all', 'All']]);
-const EVENTS = Object.freeze({pool_created: 'Pool created', liquidity_added: 'Liquidity added', swap: 'Swap'});
+// What each change to a pool is called. A launch pool whose history is proven only from after its creation starts at
+// its earliest exact figures, which are no trade.
+const EVENTS = Object.freeze({pool_created: 'Pool created', liquidity_added: 'Liquidity added', swap: 'Trade', first_known: 'Earliest exact figures'});
+// A page of trades by its cursor (?trades=), as the archive's cursors are written.
+const TRADES_CURSOR = /^[A-Za-z0-9_-]{1,1024}$/;
+// How long Trades waits before it asks again while the archive is still counting them.
+const TRADES_RETRY_MS = 15_000;
 
 /** True when the node answered that it does not hold a record, as opposed to not answering (as the history pages tell them apart). */
 const notHeld = error => error?.retryable !== true && (['RECORD_UNAVAILABLE', 'RECORD_MISMATCH', 'INVALID_IDENTIFIER', 'NOT_FOUND'].includes(error?.code) || error?.status === 404);
@@ -30,7 +38,7 @@ const notHeld = error => error?.retryable !== true && (['RECORD_UNAVAILABLE', 'R
  * "PqKeyRegistry"); a kind not listed here is written out from that name in sentence case.
  */
 export const CONTRACT_KINDS = Object.freeze({
-  swap: 'Liquidity pool', pool: 'Liquidity pool', pqkeyregistry: 'Post-quantum key registry', pqkeys: 'Post-quantum key registry',
+  swap: 'Liquidity pool', pool: 'Liquidity pool', pqkeyregistry: 'Post-quantum key registry', pqkeys: 'Post-quantum key registry', launchpad: 'Launch contract',
   timelock: 'Time lock', escrow: 'Escrow', vesting: 'Vesting', multisig: 'Shared wallet',
 });
 
@@ -43,7 +51,7 @@ export const MARKET_TEXT = Object.freeze([
   'Tokens', 'Share of supply', 'Created in', 'At the start of the chain', 'Registered keys', 'Registered addresses',
   'Pool', 'Details', 'Price over time', 'The price of 1 XRS in this pool after each change.',
   'Price after each change, newest first', 'Pool history', 'What happened', 'Time', 'Reserves after', 'Price after', 'Transaction',
-  'Every change to what this pool holds, newest first.', 'Reserves changed', 'Pool created', 'Liquidity added', 'Swap',
+  'Every change to what this pool holds, newest first.', 'Reserves changed', 'Pool created', 'Liquidity added', 'Trade', 'Earliest exact figures',
   'Contract state as the node reports it', 'This range could not be loaded.', 'Copy contract ID',
   'Loading…', 'Try again', 'The network could not be reached.',
   'Pools could not be loaded', 'Contracts could not be loaded', 'This contract could not be loaded', 'Contract not found',
@@ -51,6 +59,14 @@ export const MARKET_TEXT = Object.freeze([
   'Vesting', 'Shared wallet', 'Range', '7 days', '30 days', '90 days', 'All',
   'Use the left and right arrow keys to move between points. Press Escape to clear.', 'Launchpad',
   'Rebuilt from every confirmed trade in this pool.', 'Rebuilt from confirmed trades in this pool.', 'Past prices for this pool are not available.',
+  // A pool's trades, the last 24 hours, and how far its history reaches; a launch contract's own page.
+  'Trades', 'Into the pool', 'Out of the pool', 'Trades, 25 per page', 'Trade pages', 'No trades yet.',
+  'No trades in the last 24 hours', 'No change in the pool in the last 24 hours', 'Trades are still being counted',
+  'Past prices and trades for this pool are not available.',
+  'Past prices and trades for this pool are being checked against the node\'s figures. They are shown here only if they match exactly.',
+  'Price after each change, newest first. The Trades table below lists each one.',
+  'The result of a newer trade is not known yet.', 'A later change to this pool cannot be worked out, so newer trades are not listed.',
+  'Newer trades are shown once the node\'s figures for this pool confirm them.', 'Launch contract',
   ...TOKEN_TEXT,
 ]);
 
@@ -280,8 +296,10 @@ export function createMarketViews(React, tools = {}) {
   // ---- Tokens and one token (token-views.mjs) -------------------------------------------
 
   // The token pages draw a pool's past prices with this module's chart (PoolChart, below).
-  const tokenViews = createTokenViews(React, {...tools, PoolChart});
-  const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, sideNames, translated} = tokenViews.parts;
+  // They write a pool's last 24 hours beside a token's price with PoolDay, below.
+  const tokenViews = createTokenViews(React, {...tools, PoolChart, PoolDay});
+  const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, sideNames, translated,
+    launchSection, moveAmount, walletLink, contractLink} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
@@ -442,14 +460,21 @@ export function createMarketViews(React, tools = {}) {
       const answer = await Promise.resolve().then(() => api.contract(id)).catch(error => { if (notHeld(error)) return null; throw error; });
       const contract = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : null;
       const swap = contract?.contract_type === 'swap' ? poolShape(contract, id) : null;
+      // A launch contract: its progress from this same answer, and the token it made by one exact read.
+      const launch = !swap && contract ? attempt(() => launchState(id, contract)) : null;
       // The pool's two tokens, each by the exact one-read lookup: their symbols, decimals and supply.
-      const tokens = swap ? await Promise.all([swap.token_a, swap.token_b].map(token => settled(exactToken(token, {optional: true})))) : [];
-      return {contract, swap: swap ? {...swap, active: typeof contract.is_active === 'boolean' ? contract.is_active : null} : null,
+      const wanted = swap ? [swap.token_a, swap.token_b] : launch?.tokenId ? [launch.tokenId] : [];
+      const tokens = await Promise.all(wanted.map(token => settled(exactToken(token, {optional: true}))));
+      return {contract, swap: swap ? {...swap, active: typeof contract.is_active === 'boolean' ? contract.is_active : null} : null, launch,
         tokens: tokenMap(tokens.filter(read => read.ok).map(read => read.value))};
     }, 'contract:' + id);
     const ready = state.status === 'ready' ? state.value : null;
     const swap = ready?.swap ?? null;
     const history = usePriceHistory(Boolean(swap) && id === PRICE_POOL && network === 'mainnet');
+    // Whether the archive serves its launch-day routes: a pool's page then lists its trades.
+    const fourth = useStage4(Boolean(swap));
+    const tradesCursor = attempt(() => new URLSearchParams(useLocation()?.search ?? '').get('trades'));
+    const cursor = typeof tradesCursor === 'string' && TRADES_CURSOR.test(tradesCursor) ? tradesCursor : null;
     // A pool came from the Pools list unless the reader came from Contracts.
     const fromPools = from === 'pools' || from !== 'contracts' && Boolean(swap);
     const back = fromPools ? {to: '/pools', label: 'Back to Pools'} : {to: '/contracts', label: 'Back to Contracts'};
@@ -475,21 +500,54 @@ export function createMarketViews(React, tools = {}) {
       fact('Status', status(contract.is_active), 'status'),
       ...registryFacts(contract),
     ];
+    const live = swap ? {reserve_a: String(swap.reserveA), reserve_b: String(swap.reserveB), ...(contract.stale === true ? {stale: true} : {})} : null;
+    const decimals = swap ? {a: decimalsOf(tokens, swap.token_a), b: decimalsOf(tokens, swap.token_b)} : null;
+    const sides = swap ? sideNames({token_a: swap.token_a, token_b: swap.token_b}, tokens) : null;
+    // A launch contract: the Launch card first, then its facts. Its figures, when they are a copy the site kept, say when
+    // the node was read for them.
+    const launch = ready.launch;
+    const launchCard = launch ? launchSection({launch, token: launch.tokenId ? tokens.get(launch.tokenId) ?? null : null,
+      decimals: launch.tokenId ? decimalsOf(tokens, launch.tokenId) : null}, {selfContract: true, tokenLine: true,
+      updated: contract.stale === true && Number.isSafeInteger(contract.observedAtMs) ? contract.observedAtMs : null}) : null;
     return page('contract',
       h(RecordHeader, {back, icon: swap ? 'pool' : 'contract', title, id, copyLabel: 'Copy contract ID'}),
       swap ? h('div', {className: 'market-cards'},
         h('section', {className: 'market-card market-lead', 'aria-label': 'Pool'}, h('div', {className: 'market-boxes is-stacked'}, ...poolFigures(swap, tokens, money, {headingLevel: 'h2'}))),
         h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)))
-        : h('div', {className: 'market-cards'}, h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)),
+        : h('div', {className: 'market-cards'}, launchCard, h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)),
           registryAddresses(contract)),
-      // The XRS / xUSDC pool keeps its recorded history; any other pool's prices are rebuilt by the archive, where it answers.
-      // Its events (up to 500 a read) are in the chart's own table view, newest first, not in a second table under it.
-      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money}) : null,
-      swap && id !== PRICE_POOL ? h(PoolChart, {key: 'chart:' + id, poolId: id, base: 'a', createdSlot: created,
-        live: {reserve_a: String(swap.reserveA), reserve_b: String(swap.reserveB), ...(contract.stale === true ? {stale: true} : {})},
-        decimals: {a: decimalsOf(tokens, swap.token_a), b: decimalsOf(tokens, swap.token_b)},
-        names: (sides => ({base: sides.a, quote: sides.b}))(sideNames({token_a: swap.token_a, token_b: swap.token_b}, tokens))}) : null,
+      // The XRS / xUSDC pool keeps its recorded history. With the archive's launch-day routes its trades take the place of
+      // the table of changes, which comes back only when the trades cannot be read. While the archive is still asked
+      // whether it lists them (`pending`), a loading line holds their place, so the table is never drawn and then taken away.
+      swap && id === PRICE_POOL ? h(PoolHistory, {history, swap, tokens, money, trades: fourth !== false && network === 'mainnet' && tools.history
+        ? {poolId: id, cursor, live, decimals, sides, pending: fourth !== true} : null}) : null,
+      // Any other pool's prices are rebuilt by the archive, where it answers. Its events (up to 500 a read) are in the
+      // chart's own table view; with the launch-day routes the chart, one line on how far they reach, the last 24 hours
+      // and the trades form one block. While the archive is still being asked, nothing is drawn.
+      swap && id !== PRICE_POOL && fourth === false ? h(PoolChart, {key: 'chart:' + id, poolId: id, base: 'a', createdSlot: created, live, decimals,
+        names: {base: sides.a, quote: sides.b}}) : null,
+      swap && id !== PRICE_POOL && fourth === true ? h(PoolBlock, {key: 'block:' + id, poolId: id, createdSlot: created, live, decimals, sides, swap, tokens, cursor}) : null,
       rawState(contract));
+  }
+
+  /**
+   * Whether the archive serves its launch-day routes and fields (the history client's stage4()): null while it is
+   * asked, then true or false. False on Testnet, without the archive, and for a client that cannot say.
+   */
+  function useStage4(enabled = true) {
+    const client = network === 'mainnet' && tools.history && typeof tools.history.stage4 === 'function' ? tools.history : null;
+    const [value, setValue] = React.useState(() => {
+      if (!client) return false;
+      const known = attempt(() => typeof client.stage4Known === 'function' ? client.stage4Known() : null);
+      return known === true || known === false ? known : null;
+    });
+    React.useEffect(() => {
+      if (!client || !enabled) return undefined;
+      let alive = true;
+      Promise.resolve().then(() => client.stage4()).then(open => open === true, () => false).then(open => { if (alive) setValue(open); });
+      return () => { alive = false; };
+    }, [enabled]);
+    return client ? value : false;
   }
 
   // The key registry: how many keys it holds and whose they are, when the node reports them.
@@ -550,8 +608,18 @@ export function createMarketViews(React, tools = {}) {
     return {...state, range, setRange, retry: () => setTurn(value => value + 1)};
   }
 
-  function PoolHistory({history, swap, tokens, money}) {
-    if (!history || history.status === 'off' || history.status === 'absent' || !history.tools && history.status !== 'loading') return null;
+  function PoolHistory({history, swap, tokens, money, trades = null}) {
+    // The pool's trades, when the archive lists them: asked at once, beside the recorded history. Until that read settles
+    // a loading line holds their place; an answer that cannot be listed brings the table of changes back in its place.
+    const pending = trades?.pending === true;
+    const tradeRead = useTrades(trades?.poolId ?? null, trades?.cursor ?? null, Boolean(trades) && !pending);
+    const listed = Boolean(trades) && tradesShown(tradeRead, null, {alone: true});
+    const withTrades = Boolean(trades) && (pending || tradeRead.status === 'loading' || tradeRead.status === 'waiting' || listed);
+    const tradesPart = !withTrades ? null : pending || tradeRead.status === 'loading' ? h('section', {className: 'market-section market-trades-section'}, loading())
+      : h(TradesSection, {read: tradeRead, poolId: trades.poolId, cursor: tradeRead.first ? null : trades.cursor, swap, tokens, decimals: trades.decimals, sides: trades.sides,
+        ending: tradeRead.status === 'ready' ? endingOf(null, trades.live, tradeRead.value, {alone: true, first: !trades.cursor || tradeRead.first}) : null});
+    if (!history || history.status === 'off' || history.status === 'absent' || !history.tools && history.status !== 'loading')
+      return tradesPart;
     if (!history.tools) return h('section', {className: 'market-section'}, loading());
     const C = history.tools.kit, value = history.value, samples = value ? [...value.samples] : [];
     const decimalsA = decimalsOf(tokens, swap.token_a), decimalsB = decimalsOf(tokens, swap.token_b);
@@ -570,7 +638,7 @@ export function createMarketViews(React, tools = {}) {
     const changes = samples.filter(sample => sample.kind === 'change').reverse();
     const frame = h(C.ChartFrame, {title: 'Price over time', level: 2, className: 'market-frame', summary: 'The price of 1 XRS in this pool after each change.',
       ranges, range: history.range, onRange: key => history.setRange(key),
-      table: value ? {caption: 'Price after each change, newest first', total: samples.length,
+      table: value ? {caption: withTrades ? 'Price after each change, newest first. The Trades table below lists each one.' : 'Price after each change, newest first', total: samples.length,
         columns: [{key: 'time', label: 'Time', format: row => formatDateTime(row.timeMs)}, {key: 'price', label: 'Price', numeric: true, format: priceText},
           {key: 'what', label: 'What happened', format: row => row.kind === 'change' ? say(what(row)) : '—'}],
         rows: [...samples].reverse().map((row, index) => ({...row, key: String(row.slot) + ':' + index}))} : null},
@@ -579,7 +647,8 @@ export function createMarketViews(React, tools = {}) {
           h('button', {type: 'button', onClick: history.retry}, 'Try again'))
         : h(PriceSteps, {value, charts: history.tools.charts, priceAt: history.tools.priceAt, priceText, tickText: tick => axisText(tick, sample => priceIn(sample, 2))}));
     return h('div', {className: 'market-history'}, frame,
-      history.status === 'ready' && changes.length ? historyTable(changes, {decimalsA, decimalsB, symbolA, symbolB, priceText, what}) : null);
+      withTrades ? tradesPart
+        : history.status === 'ready' && changes.length ? historyTable(changes, {decimalsA, decimalsB, symbolA, symbolB, priceText, what}) : null);
   }
 
   /** "Pool history": every change to what the pool holds, newest first, with the reserves and the price after it. */
@@ -611,7 +680,8 @@ export function createMarketViews(React, tools = {}) {
    * One pool's price chart rebuilt by the archive (price-history.mjs, createPriceHistory().pool()): {status, result,
    * tools, range, setRange}. 'off' while not asked, 'absent' when the archive gives nothing (no token routes, not
    * ready, an answer that fails a check): nothing is drawn and nothing said. 'none': the archive knows the pool and
-   * cannot rebuild its prices. 'ready': `result` holds the chart's samples, points, ending and start.
+   * cannot rebuild its prices. 'checking': a launch pool whose past the archive is still checking against the node's
+   * own figures. 'ready': `result` holds the chart's samples, points, ending and start.
    */
   function useArchivePrices(poolId, options, enabled) {
     const [range, setRange] = React.useState('all');
@@ -626,12 +696,17 @@ export function createMarketViews(React, tools = {}) {
         return loadHistoryTools();
       }).then(made => typeof made.store.pool === 'function' ? Promise.resolve(made.store.pool(poolId, {...options, range})).then(result => ({made, result})) : {made, result: null})
         .then(({made, result}) => { if (alive) setState({key, tools: made, result,
-          status: result?.status === 'ready' ? 'ready' : result?.status === 'not-replayable' ? 'none' : 'absent'}); },
+          status: result?.status === 'ready' ? 'ready' : result?.status === 'not-replayable' ? 'none' : result?.status === 'checking' ? 'checking' : 'absent'}); },
         () => { if (alive) setState({key, tools: null, result: null, status: 'absent'}); });
       return () => { alive = false; };
     }, [enabled, key, range]);
     return {...(enabled ? state.key === key ? state : {status: 'loading', result: null, tools: null} : {status: 'off', result: null, tools: null}), range, setRange};
   }
+
+  const CHECKING_TEXT = 'Past prices and trades for this pool are being checked against the node\'s figures. They are shown here only if they match exactly.';
+  /** "Worked out from the pool's trades and checked …": where a launch pool's proven history comes from; null for any other pool. */
+  const provenanceLine = launch => Number.isSafeInteger(launch?.checkedThroughSlot)
+    ? h('p', {key: 'proven', className: 'market-quiet-line'}, `Worked out from the pool's trades and checked against the node's own figures for this pool at block ${localCount(launch.checkedThroughSlot)}.`) : null;
 
   /**
    * A pool's price over time in its own terms (1 base token = n quote tokens), rebuilt from the confirmed trades the
@@ -639,15 +714,27 @@ export function createMarketViews(React, tools = {}) {
    * asked, and whenever it cannot answer, nothing is drawn. Its summary says once what is priced in what ("Price of 1
    * MVMNT in wXRS.", also the chart's accessible name), then where the prices come from: "every confirmed trade" only
    * when the chart holds every one from the pool's start to its live reserves. Otherwise "Prices up to block N." when
-   * the replay stops short of the live reserves, "Prices from block N on." when older trades were left out.
+   * the replay stops short of the live reserves, "Prices from block N on." when older trades were left out, and for a
+   * launch pool proven against the node's own figures the block they were checked at.
    * Props: {poolId, live, decimals: {a, b}, base: 'a'|'b', names: {base, quote} (plain text, named by the pool
    * table's rule), title, createdSlot, events}.
    */
-  function PoolChart({poolId, live = null, decimals = {}, base = 'a', names = {}, title = 'Price over time', createdSlot = null, events = false}) {
+  function PoolChart(props) {
+    const {poolId, live = null, decimals = {}, base = 'a', createdSlot = null} = props;
     const known = [decimals?.a, decimals?.b].every(goodDecimals);
     const history = useArchivePrices(poolId, {live, decimals, base, createdSlot}, Boolean(tools.history) && network === 'mainnet' && known);
-    if (history.status === 'none') return h('section', {className: 'market-section market-pool-chart'},
-      h('p', {className: 'market-quiet-line'}, 'Past prices for this pool are not available.'));
+    if (history.status === 'none' || history.status === 'checking') return h('section', {className: 'market-section market-pool-chart'},
+      h('p', {className: 'market-quiet-line'}, history.status === 'none' ? 'Past prices for this pool are not available.' : CHECKING_TEXT));
+    return chartView(history, props);
+  }
+
+  /**
+   * The chart frame of an archive answer (useArchivePrices()), with the lines under it: `upTo` ("Prices up to block N.")
+   * and `provenance` are left out where the page says them for chart and trades together; `startLine` ("Prices from
+   * block N on.") where it says a longer one; `caption` names the chart's table view.
+   */
+  function chartView(history, {decimals = {}, base = 'a', names = {}, title = 'Price over time', events = false, upTo = true, startLine = true,
+    provenance = true, caption = 'Price after each change, newest first'}) {
     // Until the first chart is drawn, nothing; a later range keeps its frame and shows its own loading line.
     if (history.status !== 'ready' && !(history.status === 'loading' && history.tools)) return null;
     const result = history.result, C = history.tools.kit;
@@ -668,7 +755,7 @@ export function createMarketViews(React, tools = {}) {
     const label = named ? templateParts('Price of 1 {base} in {quote}.', say).map(part => part.text ?? (part.slot === 'base' ? names.base : part.slot === 'quote' ? names.quote : '')).join('') : null;
     const frame = h(C.ChartFrame, {title, level: 2, className: 'market-frame', summary: h('span', null, pricedIn, pricedIn ? ' ' : null, say(source)),
       ranges: RANGES.map(([key, label]) => ({key, label})), range: history.range, onRange: key => history.setRange(key),
-      table: value ? {caption: 'Price after each change, newest first', total: samples.length,
+      table: value ? {caption, total: samples.length,
         columns: [{key: 'time', label: 'Time', format: row => formatDateTime(row.timeMs)}, {key: 'price', label: 'Price', numeric: true, format: priceText},
           {key: 'what', label: 'What happened', format: row => say(what(row))}],
         rows: [...samples].reverse().map((row, index) => ({...row, key: String(row.slot) + ':' + index}))} : null},
@@ -677,11 +764,236 @@ export function createMarketViews(React, tools = {}) {
           tipText: (sample, unknown) => `1 ${names.base ?? ''} = ${unknown ? '—' : priceText(sample)}`}));
     const changes = samples.filter(sample => sample.kind === 'change').reverse();
     return h('div', {className: 'market-history market-pool-chart'}, frame,
-      history.status === 'ready' && ending && ending.complete !== true && Number.isSafeInteger(ending.throughSlot)
+      upTo && history.status === 'ready' && ending && ending.complete !== true && Number.isSafeInteger(ending.throughSlot)
         ? h('p', {className: 'market-quiet-line'}, `Prices up to block ${localCount(ending.throughSlot)}.`) : null,
-      history.status === 'ready' && start && start.complete === false && Number.isSafeInteger(start.fromSlot)
+      startLine && history.status === 'ready' && start && start.complete === false && Number.isSafeInteger(start.fromSlot)
         ? h('p', {className: 'market-quiet-line'}, `Prices from block ${localCount(start.fromSlot)} on.`) : null,
+      provenance && history.status === 'ready' ? provenanceLine(result?.launch) : null,
       events && history.status === 'ready' && changes.length ? historyTable(changes, {decimalsA: decimals.a, decimalsB: decimals.b, symbolA, symbolB, priceText, what}) : null);
+  }
+
+  // ---- The last 24 hours -------------------------------------------------------------------
+
+  /**
+   * A pool's last 24 hours (price-history poolDay(), through createPriceHistory().day()): {trades, change} or null. It
+   * shares the chart's own read of the pool's first page of prices, so it asks nothing of its own, and it asks nothing
+   * at all until the archive says it serves its launch-day routes.
+   */
+  function useDay(poolId, {live, base}, enabled) {
+    const fourth = useStage4(enabled);
+    const key = [poolId, base, live?.reserve_a, live?.reserve_b, live?.stale === true].join('|');
+    const [state, setState] = React.useState({key: null, value: null});
+    React.useEffect(() => {
+      if (!enabled || fourth !== true) return undefined;
+      let alive = true;
+      Promise.resolve().then(() => loadHistoryTools()).then(made => typeof made.store.day === 'function'
+        ? made.store.day(poolId, {live: live ? {reserve_a: live.reserve_a, reserve_b: live.reserve_b, ...(live.stale === true ? {stale: true} : {})} : null, base}) : null)
+        .then(value => { if (alive) setState({key, value: value ?? null}); }, () => { if (alive) setState({key, value: null}); });
+      return () => { alive = false; };
+    }, [key, enabled, fourth]);
+    return enabled && fourth === true && state.key === key ? state.value : null;
+  }
+  /**
+   * The count of the last 24 hours in words: {text, title}, or null when it cannot be said. The archive counts at most
+   * 10,000; past that it is "more than 10,000". The title says the block it was counted up to, when the answer gives it.
+   */
+  const dayTrades = trades => !trades || !Number.isSafeInteger(trades.count) ? null : {
+    text: trades.more ? `Trades in the last 24 hours: more than ${localCount(trades.count)}` : trades.count === 0 ? 'No trades in the last 24 hours'
+      : `Trades in the last 24 hours: ${localCount(trades.count)}`,
+    title: Number.isSafeInteger(trades.throughSlot) ? `Counted up to block ${localCount(trades.throughSlot)}` : undefined};
+
+  /**
+   * A pool's last 24 hours beside a token's price, in the pool's own terms: how the price moved ("Up 18% in the pool in the
+   * last 24 hours"), then, quiet, how many trades it had. `children` (the rest of the price block) follow them. When
+   * either is said and nothing else in the block names the pool (`named` false), `from` ("From the pool {pool}.")
+   * closes the block. Props: {poolId, live, base, named, from, children}.
+   */
+  function PoolDay({poolId, live = null, base = 'a', named = false, from = null, children}) {
+    const day = useDay(poolId, {live, base}, network === 'mainnet' && Boolean(tools.history));
+    const change = day?.change ? attempt(() => changeText(day.change, {locale: numberLocale()})) : null;
+    const trades = dayTrades(day?.trades);
+    const rest = children === undefined || children === null ? [] : Array.isArray(children) ? children : [children];
+    return h(React.Fragment ?? 'span', null,
+      change ? h('span', {key: 'change', className: 'market-day-change'}, term('day-change', change)) : null,
+      trades ? h('span', {key: 'trades', className: 'market-quiet-inline market-day-trades', title: trades.title}, trades.text) : null,
+      ...rest,
+      (change || trades) && !named ? h(React.Fragment ?? 'span', {key: 'from'}, from) : null);
+  }
+
+  // ---- A pool's history: its chart, how far it reaches, its last 24 hours and its trades --------------
+
+  /**
+   * A pool's trades (history client poolTrades()): {status: 'off'|'loading'|'ready'|'waiting'|'absent', value, first}.
+   * 'waiting': the archive is still counting them; asked again after a while, with no button. A later page the archive
+   * refuses (a cursor from before a reorganisation) gives the first page instead, with `first` true.
+   */
+  function useTrades(poolId, cursor, enabled) {
+    const on = Boolean(enabled && poolId && typeof tools.history?.poolTrades === 'function');
+    const key = (poolId ?? '') + '|' + (cursor ?? '');
+    const [state, setState] = React.useState({key: null, status: 'loading', value: null, first: false});
+    const [turn, setTurn] = React.useState(0);
+    React.useEffect(() => {
+      if (!on) return undefined;
+      let alive = true, timer = null;
+      const ask = at => Promise.resolve().then(() => tools.history.poolTrades(poolId, at)).then(answer => answer, () => null);
+      ask(cursor).then(answer => answer === null && cursor !== null ? ask(null).then(value => ({answer: value, first: true})) : {answer, first: false})
+        .then(({answer, first}) => {
+          if (!alive) return;
+          const good = answer !== null && typeof answer === 'object' && !Array.isArray(answer);
+          const waiting = good && answer.notReady !== null && typeof answer.notReady === 'object';
+          setState({key, status: waiting ? 'waiting' : good && Array.isArray(answer.data) ? 'ready' : 'absent', value: good ? answer : null, first});
+          if (waiting) { timer = setTimeout(() => { if (alive) setTurn(value => value + 1); }, TRADES_RETRY_MS); attempt(() => timer.unref?.()); }
+        });
+      return () => { alive = false; if (timer) clearTimeout(timer); };
+    }, [key, on, turn]);
+    if (!on) return {status: 'off', value: null, first: false};
+    return state.key === key ? state : {status: 'loading', value: null, first: false};
+  }
+
+  /**
+   * Whether a trades read is drawn as a table: only an answer of a replay that runs or waits. Beside a chart's answer
+   * it follows that answer (not for a replay that stopped); with none (the chart could not be read, as when the
+   * archive is down and the site kept both first pages) only a kept copy with rows is drawn, and its ending line says
+   * how far it reaches. `alone`: a pool whose prices are not rebuilt by the archive (the XRS / xUSDC pool).
+   */
+  function tradesShown(read, prices, {alone = false} = {}) {
+    if (read.status !== 'ready' || !Array.isArray(read.value?.data)) return false;
+    const answer = read.value;
+    if (!['running', 'waiting'].includes(answer.replay?.status)) return false;
+    if (alone) return true;
+    if (prices?.status === 'ready' || prices?.status === 'loading' && prices.tools) return prices.result?.ending?.reason !== 'stopped';
+    return answer.coverage?.stale === true && answer.data.length > 0;
+  }
+
+  /**
+   * The one ending line of a pool's history (pool-trades tradesEnding()): null when it reaches the node's present. From
+   * the chart's answer; for a pool whose prices are not rebuilt (`alone`), from the trades answer itself, by the same
+   * test: a replay running, every trade worked out up to the answer's tip, a first page whose newest row holds what the
+   * node holds now.
+   */
+  function endingOf(prices, live, answer, {alone = false, first = true} = {}) {
+    const stale = answer?.coverage?.stale === true;
+    if (!alone) return attempt(() => tradesEnding(prices?.status === 'ready' ? prices.result : null, live, {stale, trades: answer}));
+    if (!answer || !Array.isArray(answer.data)) return null;
+    const replay = answer.replay ?? {}, newest = first ? answer.data[0] : null;
+    const tip = answer.snapshot_tip?.slot ?? answer.coverage?.tip?.slot, through = answer.complete_through_slot;
+    const onLive = replay.status === 'running' && Boolean(newest) && Boolean(live) && live.stale !== true && !stale &&
+      String(newest.reserve_a) === String(live.reserve_a) && String(newest.reserve_b) === String(live.reserve_b) && (through === undefined || through === null || through === tip);
+    const last = Number.isSafeInteger(through) ? through : newest?.slot;
+    if (!onLive && !Number.isSafeInteger(last)) return null;
+    const reason = onLive ? 'live' : replay.status === 'running' ? 'behind' : replay.waiting_for === 'check' ? 'check' : replay.status;
+    return attempt(() => tradesEnding({status: 'ready', ending: {complete: onLive, throughSlot: last, reason, completeThroughSlot: Number.isSafeInteger(through) ? through : null}},
+      live, {stale, trades: answer}));
+  }
+  const ENDING_WORDS = Object.freeze({waiting: 'The result of a newer trade is not known yet.', check: 'Newer trades are shown once the node\'s figures for this pool confirm them.',
+    stopped: 'A later change to this pool cannot be worked out, so newer trades are not listed.'});
+  /** "Prices and trades up to block N." and the sentence that says why, as quiet lines. */
+  const endingLines = ending => !ending || !Number.isSafeInteger(ending.throughSlot) ? [] : [
+    h('p', {key: 'upto', className: 'market-quiet-line market-ending'}, `Prices and trades up to block ${localCount(ending.throughSlot)}.`),
+    Object.hasOwn(ENDING_WORDS, ending.reason) ? h('p', {key: 'why', className: 'market-quiet-line'}, ENDING_WORDS[ending.reason]) : null].filter(Boolean);
+
+  /**
+   * A pool's history on its own page, with the archive's launch-day routes: its chart, one line on how far chart and trades
+   * reach, for a launch pool where its proven history comes from, its last 24 hours, and its trades. A pool the archive
+   * cannot rebuild says so (or that it is still being checked) and still gets its count of the last 24 hours, which
+   * comes from the calls the archive keeps: its trades are not asked for. Each pool is priced in its own terms by the
+   * side that is not wXRS or xUSDC (pool-trades tradeBase()).
+   */
+  function PoolBlock({poolId, createdSlot, live, decimals, sides, swap, tokens, cursor}) {
+    const known = [decimals?.a, decimals?.b].every(goodDecimals);
+    const base = tradeBase(swap.token_a, swap.token_b).base;
+    const prices = useArchivePrices(poolId, {live, decimals, base, createdSlot}, Boolean(tools.history) && network === 'mainnet' && known);
+    const day = useDay(poolId, {live, base}, known);
+    // The trades are asked once the chart's answer says the pool replays (or it gave none, when only a kept copy may be
+    // drawn); a later range or page keeps asking them.
+    const wanted = React.useRef(false);
+    if (known && (prices.status === 'ready' && prices.result?.ending?.reason !== 'stopped' || prices.status === 'absent')) wanted.current = true;
+    const read = useTrades(poolId, cursor, wanted.current);
+    const listed = tradesShown(read, prices);
+    const charted = prices.status === 'ready' || prices.status === 'loading' && Boolean(prices.tools);
+    const answer = read.status === 'ready' ? read.value : null;
+    const ending = charted || listed ? endingOf(prices, live, answer) : null;
+    const launch = charted ? prices.result?.launch ?? null : null;
+    const later = launch?.from === 'later' && Number.isSafeInteger(launch.fromSlot);
+    const names = {base: base === 'a' ? sides.a : sides.b, quote: base === 'a' ? sides.b : sides.a};
+    const counted = dayTrades(day?.trades);
+    const countLine = counted ? h('p', {key: 'day', className: 'market-quiet-line market-day-trades', title: counted.title}, counted.text) : null;
+    if (prices.status === 'none' || prices.status === 'checking') return h('section', {className: 'market-section market-pool-chart'},
+      h('p', {className: 'market-quiet-line'}, prices.status === 'none' ? 'Past prices and trades for this pool are not available.' : CHECKING_TEXT), countLine);
+    if (!charted && !listed && read.status !== 'waiting') return countLine ? h('section', {className: 'market-section market-pool-chart'}, countLine) : null;
+    return h('div', {className: 'market-history market-pool-block'},
+      charted ? chartView(prices, {decimals, base, names, upTo: false, startLine: !later, provenance: false,
+        caption: listed ? 'Price after each change, newest first. The Trades table below lists each one.' : 'Price after each change, newest first'}) : null,
+      ...endingLines(ending),
+      provenanceLine(launch),
+      later ? h('p', {className: 'market-quiet-line'}, `Prices and trades from block ${localCount(launch.fromSlot)} on. Earlier ones cannot be worked out exactly.`) : null,
+      countLine,
+      read.status === 'waiting' || listed ? h(TradesSection, {read, poolId, cursor: read.first ? null : cursor, swap, tokens, decimals, sides, base}) : null);
+  }
+
+  /**
+   * Trades: every change to what the pool holds that went through, newest first, 25 a page, from the archive's
+   * replay (pool-trades tradeRows()). Each row says what it was ("Bought {token}" or "Sold {token}" by the side that
+   * is not wXRS or xUSDC, "Trade" in a pool of neither, "Liquidity added", "Pool created"), what went into and out of
+   * the pool, the price after it of 1 of that side, and the wallet that signed. On a phone each row is a card of five
+   * lines. `ending` is given where the section stands alone (the XRS / xUSDC pool), so its own ending line comes first.
+   */
+  function TradesSection({read, poolId, cursor = null, swap, tokens, decimals, sides, base = tradeBase(swap.token_a, swap.token_b).base, ending = undefined}) {
+    useFocusAfter('market-trades-title', read.status === 'ready', cursor ?? '');
+    if (read.status === 'waiting') {
+      const through = read.value?.notReady?.through, tip = read.value?.notReady?.tip;
+      return h('section', {className: 'history-state market-trades-state', role: 'status'}, h('h2', null, 'Trades are still being counted'),
+        Number.isSafeInteger(through) && Number.isSafeInteger(tip) ? h('p', null, `Counted up to block ${localCount(through)} of ${localCount(tip)}.`) : null);
+    }
+    const answer = read.value;
+    const rows = attempt(() => tradeRows(answer, {meta: {token_a: swap.token_a, token_b: swap.token_b, decimals}, base}));
+    if (!rows) return null;
+    const quote = base === 'a' ? 'b' : 'a';
+    const baseName = sides[base], quoteName = sides[quote];
+    const sideOf = side => {
+      const id = side === 'a' ? swap.token_a : swap.token_b, row = tokens.get(id);
+      return {token_id: id, symbol: row?.symbol ?? null, name: row?.name ?? null, decimals: decimals[side]};
+    };
+    const paging = cursorPaging('trades:' + poolId, {after: cursor, result: {next: answer.next ?? null}, path: `/contract/${encodeURIComponent(poolId)}`, param: 'trades'});
+    const none = !answer.next && cursor === null && !rows.some(row => row.kind === 'swap');
+    const isolate = name => h('bdi', {translate: 'no'}, name);
+    const whatOf = row => row.what === 'bought' ? translated('Bought {token}', {token: isolate(baseName)})
+      : row.what === 'sold' ? translated('Sold {token}', {token: isolate(baseName)})
+        : row.what === 'trade' ? 'Trade' : row.what === 'liquidity' ? 'Liquidity added' : 'Pool created';
+    const when = row => link(row.link, row.timeMs !== null
+      ? h('time', {dateTime: attempt(() => new Date(row.timeMs).toISOString(), undefined)}, attempt(() => formatDateTime(row.timeMs), '—'))
+      : `Block ${localCount(row.slot)}`, {className: 'market-sentence-link'});
+    const amounts = list => !list.length ? figure('—') : list.length === 1 ? moveAmount(list[0].raw, sideOf(list[0].side))
+      : h('span', {className: 'market-stack'}, ...list.map(item => h('span', {key: item.side}, moveAmount(item.raw, sideOf(item.side)))));
+    const price = row => {
+      const ratio = row.price ? attempt(() => ratioText(row.price.n, row.price.d)) : null;
+      return ratio === null ? figure('—') : h('span', {className: 'market-amount', translate: 'no'}, h('span', {className: 'market-num'}, localText(ratio)),
+        h('span', {className: 'market-unit'}, ' ', h('bdi', null, quoteName)));
+    };
+    const wallet = row => row.wallet?.address ? h('span', {className: 'market-owner'}, walletLink(row.wallet.address), nameTag(row.wallet.address))
+      : row.wallet?.launch ? h('span', null, ...translated('Launch {launch}', {launch: contractLink(row.wallet.launch)})) : figure('—');
+    return h('section', {className: 'market-section market-trades-section', 'aria-labelledby': 'market-trades-title'},
+      ending !== undefined ? endingLines(ending) : null,
+      h('h2', {className: 'market-section-title', id: 'market-trades-title', tabIndex: -1}, term('pool-trades', 'Trades')),
+      h('p', {className: 'market-section-lede'}, ...translated('Newest first, with liquidity added and the pool\'s creation. Each price is for 1 {token}.', {token: isolate(baseName)})),
+      paging.pageNumber !== null && paging.pageNumber > 1 ? h('div', {className: 'market-hints', role: 'status'}, h('span', null, `Page ${localCount(paging.pageNumber)}`)) : null,
+      none ? h('p', {className: 'market-quiet-line market-no-trades'}, 'No trades yet.') : null,
+      rows.length ? h('div', {className: 'history-table-wrap market-table-wrap'},
+        h('table', {className: 'history-table market-table market-trades'},
+          h('caption', {className: 'sr-only'}, 'Trades, 25 per page'),
+          h('thead', null, h('tr', null, h('th', {scope: 'col'}, 'When'), h('th', {scope: 'col'}, 'What'),
+            h('th', {scope: 'col', className: 'is-numeric'}, 'Into the pool'), h('th', {scope: 'col', className: 'is-numeric'}, 'Out of the pool'),
+            h('th', {scope: 'col', className: 'is-numeric'}, 'Price after'), h('th', {scope: 'col'}, term('trade-wallet', 'Wallet')))),
+          h('tbody', null, ...rows.map(row => h('tr', {key: row.key},
+            // A phone shows each row as a card headed by what it was and when: "Bought MVMNT · Nov 30, 2026, 14:02".
+            h('td', {className: 'market-trade-head'}, h('span', null, whatOf(row)), ' · ', when(row)),
+            h('td', {'data-label': 'When', className: 'market-trade-when'}, when(row)),
+            h('td', {'data-label': 'What', className: 'market-trade-what'}, whatOf(row)),
+            h('td', {'data-label': 'Into the pool', className: 'is-numeric'}, amounts(row.into)),
+            h('td', {'data-label': 'Out of the pool', className: 'is-numeric'}, amounts(row.out)),
+            h('td', {'data-label': 'Price after', className: 'is-numeric'}, price(row)),
+            h('td', {'data-label': 'Wallet'}, wallet(row))))))) : null,
+      h(Pager, {label: 'Trade pages', ...paging}));
   }
 
   let plots = 0;

@@ -251,9 +251,11 @@ test('the core preloads exactly what its static imports need; token modules a pa
   const graph = staticGraph(bootCore);
   assert.deepEqual([...graph].sort(), [...core].sort(), 'CORE_MODULES in build.py must be the static import graph of bootstrap.mjs CORE');
   // The token modules: token-ids.mjs is in that graph (explorer-api.mjs and navigation.mjs import it); the others are
-  // reached only from a page module (token-views.mjs) or a dynamic import (history-views.mjs loads token-amounts.mjs).
+  // reached only from a page module (token-views.mjs, market-views.mjs imports pool-trades.mjs, wallets-views.mjs imports
+  // token-watch-check.mjs) or a dynamic import (history-views.mjs loads token-amounts.mjs).
   assert.ok(graph.has('token-ids.mjs'));
-  for (const name of ['token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs']) {
+  for (const name of ['token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs', 'pool-trades.mjs',
+    'token-watch-check.mjs']) {
     assert.ok(!graph.has(name), `${name} is not imported statically by the core`);
     assert.ok(pages.includes(name), `${name} is published as a page module`);
     assert.ok(!core.includes(name) && !optional.includes(name), `${name} is not preloaded`);
