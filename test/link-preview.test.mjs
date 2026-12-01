@@ -507,11 +507,34 @@ test('a token the owner hides is never read and never named', async () => {
   assert.equal(node.calls.length, 0);
   assert.equal(previewTarget(at('/token/hide_me'), {list: LIST}), null);
   assert.equal(tokenPreview(hidden, {list: LIST, observedAt: NOW}), null);
-  // Without a list only the network's own tokens are known; the card still never carries a name.
-  const read = async () => ({value: {success: true, data: [hidden]}, observedAt: NOW});
-  const card = await namedPreview(at('/token/hide_me'), {read, now: () => NOW});
-  assert.equal(card.title, `Token ${S('SEC')} · hide_me · Xeris Explorer`);
-  assert.doesNotMatch(card.title + card.description, /Secret/);
+  // Without a whole list nothing says which tokens are hidden: only the network's own tokens are read or named.
+  let reads = 0;
+  const read = async () => { reads++; return {value: {success: true, data: [hidden]}, observedAt: NOW}; };
+  for (const list of [undefined, null, {...LIST, idAfterSymbol: undefined}, {...LIST, hidden: 'no'}]) {
+    const why = list === undefined ? 'no list' : list === null ? 'null' : 'a list missing a part';
+    assert.equal(previewTarget(at('/token/hide_me'), {list}), null, why);
+    assert.equal(previewTarget(at('/token/lp_big_1a2b3c'), {list}), null, why);
+    assert.equal(await namedPreview(at('/token/hide_me'), {list, read, now: () => NOW}), null, why);
+    assert.equal(tokenPreview(hidden, {list, observedAt: NOW}), null, why);
+    assert.equal(tokenPreview(BIG, {list, observedAt: NOW}), null, why);
+  }
+  assert.equal(reads, 0);
+  // The network's own tokens are still read and named.
+  const usdc = await namedPreview(at('/token/xeris_usdc'), {read: async () => ({value: {success: true, data: [USDC]}, observedAt: NOW}), now: () => NOW});
+  assert.equal(usdc.title, `Token ${S('xUSDC')} (${S('Xeris USD Coin')}) · Xeris Explorer`);
+  // The Edge Function given a list missing one of its parts makes no read for any other token.
+  const node2 = fakeNode({tokens: [hidden, BIG]});
+  const broken = createLinkPreview({list: {...LIST, markOf: undefined}, fetchImpl: node2.fetchImpl, now: () => NOW});
+  for (const path of ['/token/hide_me', '/token/lp_big_1a2b3c']) assert.deepEqual(pick(await shared(broken, path)), plainCard(path), path);
+  assert.equal(node2.calls.length, 0);
+  // A pool without a whole list: a side off it is named by its ID, never read and given no reserves.
+  const pool = swap('big_pool', 'lp_big_1a2b3c', 'xrs_native');
+  const poolRead = async path => { reads++; return {value: path.startsWith('/v2/contract/') ? {success: true, contract: pool} : {success: true, data: [BIG]}, observedAt: NOW}; };
+  assert.deepEqual(await namedPreview(at('/contract/big_pool'), {read: poolRead, now: () => NOW}),
+    {title: `Pool lp_big_1a2b3c / ${S('wXRS')} · Xeris Explorer`, description: 'Pool on Xeris Mainnet Beta, ID big_pool.'});
+  assert.equal(reads, 1);
+  assert.equal(poolPreview({pool_id: 'big_pool', token_a: 'lp_big_1a2b3c', token_b: 'xrs_native', reserve_a: '1', reserve_b: '1'},
+    new Map([['lp_big_1a2b3c', {token_id: 'lp_big_1a2b3c', decimals: 9}]]), {observedAt: NOW}).description, 'Pool on Xeris Mainnet Beta, ID big_pool.');
 });
 
 test('a copy of xUSDC, wXRS or the XRS coin keeps the plain title and says what it is not', async () => {

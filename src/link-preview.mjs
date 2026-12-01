@@ -192,7 +192,7 @@ const OBSERVED_PAST_MS = 600_000, OBSERVED_AHEAD_MS = 60_000;
 const ON = 'Xeris ' + NETWORK_NAMES.mainnet;
 const NOT_LISTED = 'Not on the Xeris list.';
 const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
-// The Xeris list without the owner's entries: the network's own tokens only, for a caller that passes no list.
+// The Xeris list without the owner's entries: the network's own tokens only, for a caller that passes no usable list.
 const NETWORK_ONLY = createVerifiedTokens(null);
 const LIST_PARTS = ['listed', 'hidden', 'markOf', 'networkLookalikeOf', 'markWords', 'idAfterSymbol', 'entryOf'];
 
@@ -200,7 +200,13 @@ const plainObject = value => value !== null && typeof value === 'object' && !Arr
 const goodDecimals = value => Number.isInteger(value) && value >= 0 && value <= 18;
 // Chain text longer than this is not used at all.
 const textField = (value, max = 256) => typeof value === 'string' && value.length <= max ? value : '';
-const listOf = list => list && LIST_PARTS.every(part => typeof list[part] === 'function') ? list : NETWORK_ONLY;
+/**
+ * The list to judge by, and whether it is a whole one. Without a usable list (none, or one missing any of its
+ * functions) nothing says which tokens the owner hides, so only the network's own tokens are read or named.
+ */
+const listOf = list => list && LIST_PARTS.every(part => typeof list[part] === 'function') ? {known: list, whole: true} : {known: NETWORK_ONLY, whole: false};
+/** True when a token may be read and named by its own symbol: the list is whole, or the token is one of the network's own. */
+const nameable = ({known, whole}, network, id) => whole || known.entryOf(network, id) !== null;
 // The site's own name in a token's symbol or name would make the card read as the site speaking.
 const siteWords = text => { const folded = fold(text); return folded.includes('xerisexplorer') || folded.includes('xerisweb'); };
 
@@ -254,7 +260,10 @@ function symbolAndName(symbol, name) {
 export function previewTarget(url, {list} = {}) {
   const found = parse(url);
   if (!found || found.network !== 'mainnet' || (found.page !== 'token' && found.page !== 'contract') || !isTokenId(found.id)) return null;
-  try { if (found.page === 'token' && listOf(list).hidden(found.network, found.id)) return null; } catch { return null; }
+  try {
+    const view = listOf(list);
+    if (found.page === 'token' && (view.known.hidden(found.network, found.id) || !nameable(view, found.network, found.id))) return null;
+  } catch { return null; }
   return {key: `${found.network}|${found.page}|${found.id}`, network: found.network, page: found.page, id: found.id};
 }
 
@@ -275,7 +284,7 @@ export function listedPreview(url, {list} = {}) {
   const found = parse(url), plain = previewFor(url);
   if (!found || !plain || found.page !== 'token') return null;
   try {
-    const known = listOf(list), entry = known.entryOf(found.network, found.id);
+    const {known} = listOf(list), entry = known.entryOf(found.network, found.id);
     if (!entry || known.hidden(found.network, found.id)) return null;
     return fitted(titled(`Token ${symbolAndName(entry.symbol, entry.name)}`, found.network), plain.description);
   } catch { return null; }
@@ -305,7 +314,8 @@ function fittedWith(title, opening, endings) {
 /**
  * The card for a token, from its live Mainnet row (`observedAt`: the read time, or null when it
  * is not known, which leaves out every figure). Null when the row cannot be used, the network is
- * not Mainnet or the token is hidden: the plain card stands. In this order:
+ * not Mainnet, the token is hidden, or no whole list is given and it is not one of the network's own tokens:
+ * the plain card stands. In this order:
  * - on the Xeris list: "Token ⁨S⁩ (⁨N⁩)", and the list's mark with its day when the live row still matches its entry;
  * - a copy of xUSDC or wXRS, of the XRS coin, or a name with the words of a Xeris mark: the plain title, and a
  *   description that says what it is not, with no symbol, name or figure from the token;
@@ -316,8 +326,8 @@ function fittedWith(title, opening, endings) {
 export function tokenPreview(row, {network = 'mainnet', list, observedAt = null} = {}) {
   try {
     if (network !== 'mainnet' || !plainObject(row) || !isTokenId(row.token_id) || !goodDecimals(row.decimals)) return null;
-    const known = listOf(list), id = row.token_id, shownId = shortTokenId(id), plain = previewFor(`${SITE_ORIGIN}/token/${id}`);
-    if (!plain || known.hidden(network, id)) return null;
+    const view = listOf(list), {known} = view, id = row.token_id, shownId = shortTokenId(id), plain = previewFor(`${SITE_ORIGIN}/token/${id}`);
+    if (!plain || known.hidden(network, id) || !nameable(view, network, id)) return null;
     const date = dayOf(observedAt);
     const symbol = textField(row.symbol), name = textField(row.name), description = textField(row.description, 4096);
     const fields = {token_id: id, symbol, name, description, decimals: row.decimals};
@@ -351,21 +361,21 @@ export function tokenPreview(row, {network = 'mainnet', list, observedAt = null}
  * `sides` maps a side's ID to {token_id, decimals} from its live row, or to null (its read failed).
  * A side is named by its symbol only when it is on the Xeris list, and by its ID otherwise; its amount
  * follows the same rule. The reserves are left out when a side's decimals or the read time are not
- * known. Null when the state cannot be used.
+ * known, and for a side off the list when no whole list is given. Null when the state cannot be used.
  */
 export function poolPreview(state, sides, {network = 'mainnet', list, observedAt = null} = {}) {
   try {
     if (network !== 'mainnet' || !plainObject(state) || !isTokenId(state.pool_id) || !isTokenId(state.token_a) || !isTokenId(state.token_b)) return null;
     const reserveA = unitsOf(state.reserve_a), reserveB = unitsOf(state.reserve_b);
     if (reserveA === null || reserveB === null) return null;
-    const known = listOf(list), date = dayOf(observedAt);
+    const view = listOf(list), {known} = view, date = dayOf(observedAt);
     const entryOf = id => known.hidden(network, id) ? null : known.entryOf(network, id);
     const named = id => { const entry = entryOf(id); return entry ? isolated(chainText(entry.symbol)) : shortTokenId(id); };
     const metaOf = id => {
       const entry = entryOf(id);
       if (entry) return {token_id: id, symbol: entry.symbol, name: entry.name, decimals: entry.decimals};
       const side = sides instanceof Map ? sides.get(id) : null;
-      return !known.hidden(network, id) && plainObject(side) && side.token_id === id && goodDecimals(side.decimals)
+      return view.whole && !known.hidden(network, id) && plainObject(side) && side.token_id === id && goodDecimals(side.decimals)
         ? {token_id: id, symbol: '', decimals: side.decimals} : null;
     };
     const amountOf = (units, id) => {
@@ -410,14 +420,14 @@ function exactRow(value, id) {
 export async function namedPreviewResult(url, {list, read, signal, now = Date.now} = {}) {
   const failed = {preview: null, keep: false};
   try {
-    const known = listOf(list), target = previewTarget(url, {list: known}), paths = readPaths(target);
+    const view = listOf(list), {known} = view, target = previewTarget(url, {list}), paths = readPaths(target);
     if (!paths || typeof read !== 'function') return failed;
     const ask = path => untilAbort(read(path, {signal}), signal);
     const when = observedAt => freshObserved(observedAt, now());
     if (paths.token) {
       const answer = await ask(paths.token), row = exactRow(answer?.value, target.id);
       if (!row) return {preview: null, keep: true};
-      const preview = tokenPreview(row, {network: target.network, list: known, observedAt: when(answer.observedAt)});
+      const preview = tokenPreview(row, {network: target.network, list, observedAt: when(answer.observedAt)});
       return {preview, keep: preview !== null};
     }
     const answer = await ask(paths.contract), contract = answer?.value?.contract || answer?.value?.data;
@@ -427,8 +437,9 @@ export async function namedPreviewResult(url, {list, read, signal, now = Date.no
     if (!plainObject(swap) || !isTokenId(swap.token_a) || !isTokenId(swap.token_b)) return failed;
     const state = {pool_id: target.id, token_a: swap.token_a, token_b: swap.token_b, reserve_a: swap.reserve_a, reserve_b: swap.reserve_b,
       is_active: typeof contract.is_active === 'boolean' ? contract.is_active : null};
-    // Sides off the list are read for their decimals, both at once; a hidden side is never read.
-    const offList = [...new Set([swap.token_a, swap.token_b])].filter(id => !known.hidden(target.network, id) && !known.entryOf(target.network, id));
+    // Sides off the list are read for their decimals, both at once; a hidden side is never read, and
+    // without a whole list no side off it is read at all.
+    const offList = !view.whole ? [] : [...new Set([swap.token_a, swap.token_b])].filter(id => !known.hidden(target.network, id) && !known.entryOf(target.network, id));
     let complete = true;
     const sides = new Map(await Promise.all(offList.map(async id => {
       try {
@@ -436,7 +447,7 @@ export async function namedPreviewResult(url, {list, read, signal, now = Date.no
         return [id, row && goodDecimals(row.decimals) ? {token_id: id, decimals: row.decimals} : null];
       } catch { complete = false; return [id, null]; }
     })));
-    const preview = poolPreview(state, sides, {network: target.network, list: known, observedAt: when(answer.observedAt)});
+    const preview = poolPreview(state, sides, {network: target.network, list, observedAt: when(answer.observedAt)});
     return {preview, keep: preview !== null && complete};
   } catch { return failed; }
 }
