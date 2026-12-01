@@ -2005,7 +2005,8 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .wallet-tokens-total{margin-top:12px}
 .wallet-tokens-total p{margin:4px 0 0;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
 #root .wallet-tokens-total .wallet-tokens-value{color:var(--x-text);font-weight:600}
-.wallet-tokens-sum{font:inherit;color:inherit}
+/* The total is a sentence with a figure at its end, so it wraps on a phone like any sentence. */
+.wallet-tokens-sum{font:inherit;color:inherit;white-space:normal}
 #root .wallet-tokens-total .wallet-tokens-source,#root .wallet-tokens-total .wallet-tokens-adding,#root .wallet-tokens-total .wallet-tokens-unvalued{color:var(--x-text-dim);font-size:13px}
 .wallet-token-moved{white-space:nowrap}
 .wallet-tokens-pager{margin-top:12px}
