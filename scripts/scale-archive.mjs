@@ -148,10 +148,13 @@ let normal = 0, odd = 0;
 export const SPECIALS = Object.freeze(SPECIAL_TOKENS.map(f => Object.freeze({...f, policy: 'Standard',
   slot: f.slot ?? (TOKEN_ID.test(f.id) ? SPECIAL_FROM + normal++ : ODD_FROM + odd++)})));
 const SPECIAL_SLOT = id => SPECIALS.find(f => f.id === id).slot;
-// zdeep_pool: made at DEEP_FROM, one event every DEEP_EVERY blocks from then on, so at block
-// DEEP_TIP (the tip the tests use, and the tip the stand-in node assumes until it is told the
-// archive's) it holds 1,200 events: 48 pages of trades.
-export const DEEP_POOL = 'zdeep_pool', DEEP_EVERY = 62, DEEP_TIP = 212901, DEEP_FROM = DEEP_TIP - 1199 * DEEP_EVERY;
+// zdeep_pool: one event every DEEP_EVERY blocks on the grid that starts at DEEP_FROM, and at every
+// tip exactly its newest DEEP_EVENTS (1,200, 48 pages of trades): at block DEEP_TIP (the tip the
+// tests use, and the tip the stand-in node assumes until it is told the archive's) it was made at
+// DEEP_FROM; at a later tip it was made later, on the same grid, so its newest event stays live
+// and the count stays the plan's 1,200 however long a preview runs.
+export const DEEP_POOL = 'zdeep_pool', DEEP_EVERY = 62, DEEP_EVENTS = 1200, DEEP_TIP = 212901,
+  DEEP_FROM = DEEP_TIP - (DEEP_EVENTS - 1) * DEEP_EVERY;
 // Pool slots come after their tokens' moves (a token's moves run for up to about 1,500 blocks).
 // Pools whose ID starts with lp_ are made by a launch when it finishes (owner __launchpad_pool__,
 // no contract_deploy): the archive keeps their calls but cannot replay them.
@@ -324,7 +327,10 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
   // Every fiftieth event adds 0.2% to both sides; the others swap 0.05% of the side paid in, two
   // in three of them buying DEEP for one day (414 events) and selling it the next, so the price
   // rises and falls by day without drifting away. The node's reserves are those after the newest
-  // event at the tip it was last told of (setTip), as a live pool's are.
+  // event at the tip it was last told of (setTip), as a live pool's are. The events are worked out
+  // on the whole grid from DEEP_FROM; the pool's history at a tip is the newest DEEP_EVENTS of
+  // them, the oldest of which is its creation (with the reserves after that grid event), and the
+  // node's created slot is that event's.
   let tipHint = DEEP_TIP;
   const setTip = slot => { if (Number.isSafeInteger(slot) && slot > 0) tipHint = slot; };
   const deepEvents = [];
@@ -332,7 +338,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const start = SPECIAL_POOLS.find(p => p.id === DEEP_POOL);
     if (!Number.isSafeInteger(slot)) slot = tipHint;
     if (slot < DEEP_FROM) return [];
-    const count = Math.floor((slot - DEEP_FROM) / DEEP_EVERY) + 1;
+    const count = Math.floor((slot - DEEP_FROM) / DEEP_EVERY) + 1, first = Math.max(0, count - DEEP_EVENTS);
     if (!deepEvents.length) deepEvents.push({kind: 'pool_created', amount_in: null, side: null, ra: start.ra, rb: start.rb});
     while (deepEvents.length < count) {
       const k = deepEvents.length, last = deepEvents[k - 1];
@@ -343,7 +349,8 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
       if (side === 'a') { const out = B * net / (A + net); A += x; B -= out; } else { const out = A * net / (B + net); B += x; A -= out; }
       deepEvents.push({kind: 'swap', amount_in: x, side, ra: A, rb: B});
     }
-    return deepEvents.slice(0, count).map((e, n) => ({...e, slot: DEEP_FROM + n * DEEP_EVERY, position: 0, ix: 0, signature: signatureOf(DEEP_POOL + '#' + n)}));
+    return deepEvents.slice(first, count).map((e, n) => ({...e, ...(n === 0 ? {kind: 'pool_created', amount_in: null, side: null} : {}),
+      slot: DEEP_FROM + (first + n) * DEEP_EVERY, position: 0, ix: 0, signature: signatureOf(DEEP_POOL + '#' + (first + n))}));
   }
   const namedPools = new Map([...SPECIAL_POOLS.map(p => ({...p, kind: 'special', active: true})), ...realPoolFacts.map(p => ({...p, launchPool: false}))].map(p => [p.id, p]));
   function pool(id) {
@@ -351,8 +358,8 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const i = bulkIndex(id); if (i >= 0 && hasPool(i) && poolId(i / 7) === id) return bulkPool(i / 7);
     const p = namedPools.get(id) ?? null;
     if (!p?.periodic) return p;
-    const now = deepThrough(Math.max(tipHint, DEEP_FROM)).at(-1);
-    return {...p, ra: now.ra, rb: now.rb};
+    const history = deepThrough(Math.max(tipHint, DEEP_FROM)), now = history.at(-1);
+    return {...p, ra: now.ra, rb: now.rb, slot: history[0].slot};
   }
   const poolsByToken = new Map();
   for (const p of namedPools.values()) for (const side of [p.a, p.b]) if (typeof side === 'string') poolsByToken.set(side, [...(poolsByToken.get(side) || []), p.id]);
@@ -436,7 +443,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const poolsList = layout([...realPoolFacts.map(p => ({id: p.id, text: p.text})), ...SPECIAL_POOLS.map(p => ({id: p.id, get text() { return poolRow(pool(p.id)); }}))],
       [{count: POOLS, id: poolId, text: j => poolRow(bulkPool(j))}]);
     const contractsList = layout([...realContracts,
-      ...SPECIAL_POOLS.map(p => ({id: p.id, text: contractRow(p.id, p.slot, p.id.startsWith('lp_') ? '__launchpad_pool__' : OWNER, 'Swap')})),
+      ...SPECIAL_POOLS.map(p => ({id: p.id, get text() { return contractRow(p.id, pool(p.id).slot, p.id.startsWith('lp_') ? '__launchpad_pool__' : OWNER, 'Swap'); }})),
       ...[...SPECIAL_LAUNCHES.values()].map(l => ({id: l.contract, text: contractRow(l.contract, l.slot, l.owner ?? l.creator, 'Launchpad')}))],
     [{count: POOLS, id: poolId, text: j => contractRow(poolId(j), bulkPool(j).slot, '__launchpad_pool__', 'Swap')},
       {count: N, id: launchId, text: i => contractRow(launchId(i), createdSlot(i), makerAddress(i % MAKER_COUNT), 'Launchpad')}]);

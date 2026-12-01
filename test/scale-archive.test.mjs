@@ -634,6 +634,32 @@ test("the node's zdeep_pool follows the archive tip it was last told, so its res
   assert.throws(() => createArchiveHost({stage: 5, world: async () => world, coverage: async () => null, real: async () => null}));
 });
 
+test('zdeep_pool keeps 1,200 events (48 trade pages) at a later tip: it was made later on the same grid, and its newest event is at the tip', () => {
+  const {archive, world} = release(4);
+  const later = {slot: TIP.slot + 160 * 62 + 17, hash: 'f'.repeat(64)};
+  world.setTip(later.slot);
+  const rows = []; let body = ok(archive, `/history/pool/${DEEP_POOL}/trades`, later), pages = 1;
+  rows.push(...body.data);
+  while (body.next) { body = ok(archive, `/history/pool/${DEEP_POOL}/trades?cursor=${body.next}`, later); rows.push(...body.data); pages++; }
+  assert.equal(pages, 48); assert.equal(rows.length, 1200);
+  assert.equal(rows[0].slot, DEEP_FROM + 1359 * 62);
+  const created = rows.at(-1), n = value => BigInt(value ?? 0);
+  assert.equal(created.kind, 'pool_created'); assert.equal(created.slot, DEEP_FROM + 160 * 62);
+  assert.deepEqual([created.in_a, created.in_b], [created.reserve_a, created.reserve_b]);
+  const next = rows.at(-2);
+  assert.equal(n(created.reserve_a) + n(next.in_a) - n(next.out_a), n(next.reserve_a));
+  assert.equal(n(created.reserve_b) + n(next.in_b) - n(next.out_b), n(next.reserve_b));
+  // The node names the same creation and ends on the same reserves.
+  const node = bigNumbers(world.node(`/v2/contract/${DEEP_POOL}`, new URLSearchParams())).contract;
+  assert.equal(node.created_slot, created.slot);
+  assert.deepEqual([String(node.state.Swap.reserve_a), String(node.state.Swap.reserve_b)], [rows[0].reserve_a, rows[0].reserve_b]);
+  const listed = objects(world.node('/v2/contracts', new URLSearchParams({limit: '5', after: 'zdeep'})), 'contracts').map(bigNumbers);
+  assert.equal(listed.find(row => row.contract_id === DEEP_POOL).created_slot, created.slot);
+  // The day still has swaps to count and a price from before it.
+  const {recent} = ok(archive, `/history/pool/${DEEP_POOL}/prices`, later);
+  assert.ok(recent.swaps > 300); assert.notEqual(recent.open, null);
+});
+
 test("a record's activity says the last confirmed move, never a newer failed or unknown one", () => {
   const {archive, world} = release(4);
   for (const id of ['lp_zbig_aaaaaa', world.tokenId(7), 'zdeep_aaaaaa']) {
