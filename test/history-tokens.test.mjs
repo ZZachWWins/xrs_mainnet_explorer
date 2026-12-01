@@ -347,6 +347,36 @@ test('a coverage part about tokens that cannot be trusted is dropped, so the bro
   assert.deepEqual((await call(handle, '/api/history/coverage')).body.coverage.tokens, coverage().tokens);
 });
 
+const ANCHORS = {status: 'ready', bound: 3, derived: 2, confirmed: 2, unprovable: 0, h1_differs: 1, disagreements: 0, diverged: 0, lost: null};
+const withAnchors = anchors => ({wire: {status: 'ready', through_slot: 5000, routes: 2}, mirror: {status: 'ready', swept_through_slot: 4990},
+  search_mode: 'trigram', anchors});
+
+test('coverage with the pool anchor counts keeps its token part, and the new routes stay on', async () => {
+  assert.equal(validTokenCoverage(withAnchors(ANCHORS)), true);
+  assert.equal(validTokenCoverage(withAnchors({status: 'starting'})), true);
+  const {handle} = fn(() => reply({generation, coverage: coverage(withAnchors(ANCHORS)), data: null}));
+  assert.deepEqual((await call(handle, '/api/history/coverage')).body.coverage.tokens, withAnchors(ANCHORS));
+  const {client} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(withAnchors(ANCHORS)), data: null}) : archive4()(path));
+  assert.equal(await client.tokenRoutesAvailable(), true);
+  assert.equal(await client.stage4(), true);
+});
+
+test('anchor counts of the wrong shape are dropped on their own; the rest of the token part is kept', async () => {
+  for (const anchors of [null, 'ready', [], {bound: 3}, {status: 'Ready!'}, {...ANCHORS, bound: -1}, {...ANCHORS, lost: '2'}, {...ANCHORS, bound: 1.5},
+    {...ANCHORS, note: 1}, {...ANCHORS, status: 3}]) {
+    assert.equal(validTokenCoverage(withAnchors(anchors)), false, JSON.stringify(anchors));
+    const {handle} = fn(() => reply({generation, coverage: coverage(withAnchors(anchors)), data: null}));
+    const {anchors: dropped, ...rest} = withAnchors(anchors);
+    assert.deepEqual((await call(handle, '/api/history/coverage')).body.coverage.tokens, rest, JSON.stringify(anchors));
+    const {client} = browser(path => path === '/coverage' ? reply({generation, coverage: coverage(withAnchors(anchors)), data: null}) : archive4()(path));
+    assert.equal(await client.stage4(), true, JSON.stringify(anchors));
+  }
+  // A token part that is wrong apart from its anchors is still dropped whole.
+  const bad = {...withAnchors(ANCHORS), wire: 'Ready!'};
+  const {handle} = fn(() => reply({generation, coverage: coverage(bad), data: null}));
+  assert.equal((await call(handle, '/api/history/coverage')).body.coverage.tokens, undefined);
+});
+
 test('a token record with its registry fields at the top of data is passed on in the nested form', async () => {
   const {token, ...rest} = record();
   const table = answers(); table['/token/lp_mvmnt_764612'] = envelope({...token, ...rest});

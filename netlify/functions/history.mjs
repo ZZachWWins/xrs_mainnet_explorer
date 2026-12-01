@@ -1,6 +1,6 @@
 import {createHistoryBlobAdapter} from '../../services/history-index/blobs.mjs';
 import {createHistoryApiHandler} from '../../services/history-index/read-api.mjs';
-import {parseArchiveJSON, validateCoverage, validateDaily, validateTokenAnswer, validTokenCoverage, validTokenProgress,
+import {parseArchiveJSON, validateCoverage, validateDaily, validateTokenAnswer, validTokenCoverage, validTokenAnchors, validTokenProgress,
   tokenSearchText, tokenMetaIds, TOKEN_KINDS} from '../../src/history-client.mjs';
 import {edgeCacheOn} from '../../src/proxy.mjs';
 
@@ -150,6 +150,10 @@ function stamp(body,source,selected,now,tipTimestamp=null){
   if(!Number.isSafeInteger(now)||now<0)throw new Error('Invalid clock');
   validateCoverage(body);
   // A `tokens` part the browser could not trust is dropped: it then asks no token route.
+  // Anchor counts of the wrong shape are dropped on their own: the token routes do not depend on them.
+  const tokens=body.coverage.tokens;
+  if(tokens!==null&&typeof tokens==='object'&&!Array.isArray(tokens)&&tokens.anchors!==undefined&&!validTokenAnchors(tokens.anchors)){
+    const {anchors,...rest}=tokens;body.coverage={...body.coverage,tokens:rest};}
   if(body.coverage.tokens!==undefined&&!validTokenCoverage(body.coverage.tokens)){body.coverage={...body.coverage};delete body.coverage.tokens;}
   // The summary is checked whole here too: a wrong shape is unavailable, never passed on.
   if(selected.kind==='daily'&&body.data!==null)validateDaily(body);

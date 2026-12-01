@@ -234,12 +234,19 @@ export function tokenMetaIds(value){
   const ids=value.split(',');
   return ids.length<=25&&ids.every(tokenId)&&new Set(ids).size===ids.length?ids:null;
 }
-/** The `tokens` part of /coverage: status words and slots only. Anything else counts as absent. */
+// The pool anchor keeper's counts in /coverage (`tokens.anchors`), for the operator: a status word and
+// these counts only, each a whole number or null. Nothing on a page reads it.
+const ANCHOR_COUNTS=['bound','derived','confirmed','unprovable','h1_differs','disagreements','diverged','lost'];
+/** `coverage.tokens.anchors`: {status, bound, derived, confirmed, unprovable, h1_differs, disagreements, diverged, lost}, the counts optional. */
+export const validTokenAnchors=value=>plainObject(value)&&statusWord(value.status)
+  &&Object.entries(value).every(([key,item])=>key==='status'||ANCHOR_COUNTS.includes(key)&&(item===null||integer(item)));
+/** The `tokens` part of /coverage: status words and slots only, and the anchor counts. Anything else counts as absent. */
 export function validTokenCoverage(value){
   const part=value=>statusWord(value)||plainObject(value)&&Object.keys(value).length<=8
     &&Object.entries(value).every(([key,item])=>/^[a-z][a-z0-9_]{0,63}$/.test(key)&&(item===null||statusWord(item)||integer(item)));
-  return plainObject(value)&&Object.keys(value).every(key=>['wire','mirror','search_mode'].includes(key))
-    &&part(value.wire)&&part(value.mirror)&&(value.search_mode===undefined||statusWord(value.search_mode));
+  return plainObject(value)&&Object.keys(value).every(key=>['wire','mirror','search_mode','anchors'].includes(key))
+    &&part(value.wire)&&part(value.mirror)&&(value.search_mode===undefined||statusWord(value.search_mode))
+    &&(value.anchors===undefined||validTokenAnchors(value.anchors));
 }
 /** The progress object of a 503 not_ready answer from a token route. */
 export const validTokenProgress=value=>shaped(value,PROGRESS);
