@@ -603,14 +603,16 @@ export function createTokenViews(React, tools = {}) {
 
   /**
    * The search form: a GET form, read only when it is sent. Once the archive serves token routes (`routes`),
-   * "Order" is a choice; until then it is the sentence "In order of token ID.". Changing a choice never navigates.
+   * "Order" is a choice; until then it is the sentence "In order of token ID.". Under All tokens it is a choice only
+   * while the list in view is in an order the archive gave, or the visitor chose the order of token ID (`drawn`): a
+   * list that fell back to the node's order is said to be in it. Changing a choice never navigates.
    */
-  function TokensForm({q, show, order, routes}) {
+  function TokensForm({q, show, order, routes, drawn = 'archive'}) {
     const navigate = useNavigate();
     const chosen = order ?? 'receivers';
     const [text, setText] = React.useState(q ?? ''), [choice, setChoice] = React.useState(show), [sort, setSort] = React.useState(chosen);
     React.useEffect(() => { setText(q ?? ''); setChoice(show); setSort(chosen); }, [q, show, chosen]);
-    const orders = mainnet && routes === true;
+    const orders = mainnet && routes === true && (drawn === 'archive' || drawn === 'node' && order === 'id');
     const submit = event => {
       if (typeof navigate !== 'function') return;
       attempt(() => event.preventDefault());
@@ -646,15 +648,21 @@ export function createTokenViews(React, tools = {}) {
     // A maker's tokens (/tokens?maker=<wallet>) are one of the archive's lists; Testnet has none.
     const maker = mainnet && !query.q && !listing ? query.maker : null;
     const first = query.after === null && query.cursor === null;
+    const allKey = 'all:' + [query.order ?? '', query.after ?? '', query.cursor ?? ''].join(':');
+    // The order All tokens actually drew ('archive' or 'node'), told by it once its list is in; null until then.
+    const [drawnState, setDrawn] = React.useState(null);
+    const allTokens = !query.q && !listing && !maker;
+    const drawn = !allTokens ? 'archive' : drawnState?.key === allKey ? drawnState.mode : null;
     return page('tokens',
       h(PageHeader, {title: 'Tokens', hint: 'token', lede: 'Every token on Xeris. Look one up by name, symbol or ID.'}),
-      h(TokensForm, {q: query.q, show: query.show, order: query.order, routes}),
+      h(TokensForm, {q: query.q, show: query.show, order: query.order, routes, drawn}),
       query.q ? h(SearchResults, {key: 'q:' + query.q, q: query.q})
         : listing ? h(ListedTokens, {key: 'list:' + (query.page ?? 1), pageNumber: query.page ?? 1, all: true})
           : maker ? h(MakerTokens, {key: 'maker:' + maker + ':' + (query.cursor ?? ''), maker, cursor: query.cursor})
             : h(React.Fragment ?? 'div', null,
               first ? h(ListedTokens, {key: 'listed', pageNumber: 1, all: false}) : null,
-              h(AllTokens, {key: 'all:' + [query.order ?? '', query.after ?? '', query.cursor ?? ''].join(':'), after: query.after, cursor: query.cursor, order: query.order})));
+              h(AllTokens, {key: allKey, after: query.after, cursor: query.cursor, order: query.order,
+                onDrawn: mode => setDrawn(old => old?.key === allKey && old.mode === mode ? old : {key: allKey, mode})})));
   }
 
   /** "Tokens on the Xeris list": the first 25 with a link to the rest, or (all) the whole list, 25 per page, with the date each was added. */
@@ -685,7 +693,7 @@ export function createTokenViews(React, tools = {}) {
    * 100, no pager). The default order waits at most ROUTES_WAIT_MS past the node's answer to learn whether the
    * archive serves it, so the list is drawn as soon as before wherever the archive has no token routes.
    */
-  function AllTokens({after, cursor, order}) {
+  function AllTokens({after, cursor, order, onDrawn = null}) {
     // A node cursor without an order is a link from the order of token ID; an archive cursor names its own order.
     const archived = Boolean(history) && order !== 'id' && !(order === null && after !== null);
     const sort = order === 'newest' ? 'newest' : 'receivers';
@@ -706,6 +714,8 @@ export function createTokenViews(React, tools = {}) {
     }, ['tokens', network, archived ? sort : 'id', archived ? cursor ?? '' : after ?? ''].join(':'));
     useFocusAfter('market-all-title', state.status !== 'loading', (cursor ?? '') + (after ?? ''));
     const value = state.status === 'ready' ? state.value : null;
+    // The form above says the order only once it is known which one the list is in.
+    React.useEffect(() => { if (value && typeof onDrawn === 'function') onDrawn(value.mode); }, [value?.mode ?? null]);
     const counted = value?.mode === 'archive' ? value.total : value?.result?.total;
     const total = Number.isSafeInteger(counted) ? counted : null;
     // The node's count of every token ever made (its registry never shrinks), on every page under one label.
@@ -721,9 +731,8 @@ export function createTokenViews(React, tools = {}) {
       const from = value.fellBack ? null : after;
       const paging = mainnet && result ? cursorPaging('tokens', {after: from, result, path: '/tokens', extra: order === 'id' || value.open ? 'order=id' : ''}) : null;
       body = !rows.length && from === null ? empty('No tokens yet') : h(React.Fragment ?? 'div', null,
+        // An order the archive could not give falls back to this one, which the form above then says in its place.
         paging ? hints(
-          // An order the archive could not give falls back to this one, which the line above the table then says.
-          value.fellBack && value.open ? h('span', null, 'In order of token ID.') : null,
           paging.pageNumber !== null ? h('span', null, `Page ${count(paging.pageNumber)}`)
             : h('span', null, translated('25 tokens, starting after {id}', {id: h('code', {className: 'market-id', translate: 'no', title: from}, middleId(from))})),
           lifetime !== null && from !== null ? h('span', null, lifetime) : null) : null,

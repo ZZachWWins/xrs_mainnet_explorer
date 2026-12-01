@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createTokenViews, downText, exactText, middleId, templateParts, tokensQuery, rememberNext, trailOf, forgetTrails, poolRow,
-  amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE} from '../src/token-views.mjs';
+  amountOf, slotOf, TOKEN_TEXT, PAGE_SIZE, ROUTES_WAIT_MS} from '../src/token-views.mjs';
 import {createVerifiedTokens} from '../src/verified-tokens.mjs';
 import {shortIdentifier} from '../src/activity.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
@@ -1207,7 +1207,7 @@ test('with the archive the Tokens list opens in the order of most receiving wall
   unmount();
 });
 
-test('newest first reads its own list; an archive that is counting or cannot answer leaves the node\'s order, said above the table', async () => {
+test('newest first reads its own list; an archive that is counting or cannot answer leaves the node\'s order, said under the form', async () => {
   forgetTrails();
   let history = fakeHistory({answers: {tokensNewest: envelope({data: [archiveRow(bulkRow(9))], swept_through_slot: 212950})}});
   let made = await settle('tokens', {history, search: '?order=newest'});
@@ -1221,7 +1221,11 @@ test('newest first reads its own list; an archive that is counting or cannot ans
     const rows = all(tokenTables(made.tree)[1], node => node.type === 'tr').slice(1);
     assert.equal(rows.length, PAGE_SIZE);
     assert.match(words(rows[0]), /^T0Moon Cat 0lp_n0000000/);
-    assert.match(words(all(made.tree, cls('market-hints'))[0]), /^In order of token ID\.Page 1$/);
+    assert.equal(words(all(made.tree, cls('market-hints'))[0]), 'Page 1');
+    // The form says the order the list is in, in place of an "Order" choice that would name another one.
+    const form = all(made.tree, node => node.type === 'form')[0];
+    assert.match(words(form), /In order of token ID\./);
+    assert.equal(all(form, node => node.type === 'select').length, 1, 'only "Show"');
     assert.deepEqual(links(all(made.tree, node => node.type === 'nav')[0]), [{to: '/tokens?order=id&after=lp_n0000024&page=2', text: 'Next'}]);
     made.unmount();
   }
@@ -1371,6 +1375,29 @@ test('names of other tokens come from one archive read when it serves them, the 
   await seen[0].archive(['a_tok']);
   assert.ok(history.calls.some(call => call[0] === 'tokenMeta'));
   made.unmount();
+});
+
+test('an archive that says it has token routes only after the node\'s list is drawn leaves no "Order" naming another order', async () => {
+  forgetTrails();
+  const history = fakeHistory({answers: {tokensByReceivers: envelope({data: [archiveRow(bulkRow(3))]})}});
+  const asked = history.tokenRoutesAvailable;
+  history.tokenRoutesAvailable = () => new Promise(resolve => setTimeout(() => resolve(asked()), ROUTES_WAIT_MS + 150));
+  const made = view('tokens', {history});
+  made.render(); await flush(); made.render();
+  await new Promise(resolve => setTimeout(resolve, ROUTES_WAIT_MS + 300));
+  await flush(); made.render(); await flush(); made.render(); await flush();
+  const tree = made.render();
+  assert.match(words(all(tokenTables(tree)[1], node => node.type === 'tr')[1]), /^T0Moon Cat 0lp_n0000000/, 'the node\'s order of token ID');
+  const form = all(tree, node => node.type === 'form')[0];
+  assert.match(words(form), /In order of token ID\./);
+  assert.equal(all(form, node => node.type === 'select').length, 1, 'only "Show"');
+  // Chosen on purpose, the order of token ID is a choice the form shows as chosen.
+  made.unmount();
+  const chosen = await settle('tokens', {history: fakeHistory(), search: '?order=id'});
+  const select = all(all(chosen.tree, node => node.type === 'form')[0], node => node.type === 'select');
+  assert.equal(select.length, 2);
+  assert.equal(select[0].props.value, 'id');
+  chosen.unmount();
 });
 
 const GOOD = {token_id: 'good_tok', name: 'Good', symbol: 'GOOD', decimals: 0, current_supply: '1000', max_supply: '1000', mint_authority: OTHER, mint_policy: 'Standard', created_slot: 5};
