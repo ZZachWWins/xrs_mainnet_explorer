@@ -611,6 +611,8 @@ export const WALLET_TOKENS_PAGE = 10;
 export const HOLDER_LIST_MAX = 100;
 /** Holder reads (with the token's record after each) that run at the same time. */
 export const HOLDER_READS_AT_ONCE = 3;
+/** Pools of a token whose live reserves are read for the add-up guard on a wallet's page. */
+export const WALLET_POOL_READS = 3;
 const GUARD_SENTENCE = 'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.';
 const TOO_MANY_HOLDERS = 'Too many holders to look this up here.';
 const MARK_WORDS_SHOWN = Object.freeze({network: 'Made by the Xeris network', checked: 'Checked by Xeris'});
@@ -634,26 +636,46 @@ async function eachAtMost(items, size, work) {
  * How much of one token a wallet holds now, as far as the network's own lists allow:
  *  - {state: 'held', raw} or {state: 'zero'}: the token's holder list is complete (as many rows as
  *    its holder count, no next page, at most HOLDER_LIST_MAX rows) and adds up (holdersCheck() with
- *    the total supply and the reserves of the pools the archive knows for it);
- *  - {state: 'too-many'}: the list is not complete in one read ("Too many holders to look this up here.");
- *  - {state: 'guard'}: the list adds up to more than exists (the guard's sentence);
- *  - {state: 'unknown'}: a read failed or a figure was not readable.
- * At most one holder read and, for a complete list, one archive record read. `token` is the
- * record's registry row when it was read (for the Xeris list words), `tipSlot` the archive's tip then.
+ *    the node's own total supply now and the node's live reserves of the pools the archive's record
+ *    lists for it, the first WALLET_POOL_READS of them, as the token page counts only the pools it found);
+ *  - {state: 'too-many'}: the read shows more holders than one read of HOLDER_LIST_MAX rows holds
+ *    ("Too many holders to look this up here.");
+ *  - {state: 'guard'}: the list adds up to more than exists, on live figures only (the guard's sentence);
+ *  - {state: 'unknown'}: a read failed, a figure was not readable, or the list is short of its own
+ *    count for another reason (no count, rows missing with no next page, a read cut or stopped).
+ * The archive's record is used only for the pool IDs and the Xeris list's words: its supply and
+ * reserves are a copy read earlier and never decide the guard (design 5.1 item 2). Every read
+ * runs one after the other, so a page's HOLDER_READS_AT_ONCE workers never have more node reads
+ * in flight than that. `token` is the record's registry row when it was read (for the Xeris list
+ * words), `tipSlot` the archive's tip then.
  */
 export async function walletTokenBalance({api, history, address, tokenId}) {
   let holders;
   try { holders = await api.holdersPage(tokenId, {limit: HOLDER_LIST_MAX, optional: true}); } catch { return {state: 'unknown'}; }
   if (!holders || !Array.isArray(holders.rows)) return {state: 'unknown'};
-  if (holders.complete !== true || holders.rows.length > HOLDER_LIST_MAX) return {state: 'too-many'};
+  if (holders.complete !== true || holders.rows.length > HOLDER_LIST_MAX) {
+    // "Too many" only when the read itself shows more than one read holds: a next page, or a count past it.
+    const more = holders.next != null || holders.rows.length > HOLDER_LIST_MAX || Number.isSafeInteger(holders.total) && holders.total > HOLDER_LIST_MAX;
+    return {state: more ? 'too-many' : 'unknown'};
+  }
   let record = null;
   try { record = typeof history?.tokenRecord === 'function' ? await history.tokenRecord(tokenId) : null; } catch { record = null; }
   const token = record?.data?.token, tipSlot = record?.coverage?.tip?.slot ?? null;
   if (!token || token.token_id !== tokenId) return {state: 'unknown'};
-  const reserves = (Array.isArray(record.data.pools) ? record.data.pools : [])
-    .map(pool => pool?.token_a === tokenId ? pool.reserve_a : pool?.token_b === tokenId ? pool.reserve_b : '0')
-    .map(value => value ?? '0');
-  const check = holdersCheck(token.current_supply, holders.rows.map(row => row?.balance ?? row?.amount), reserves);
+  // The total supply now, from the node in one exact read.
+  let live = null;
+  try { live = typeof api?.token === 'function' ? await api.token(tokenId, {optional: true}) : null; } catch { live = null; }
+  if (!live || live.token_id !== tokenId) return {state: 'unknown', token, tipSlot};
+  // Each listed pool's reserves now, from the node; a pool that cannot be read live leaves the check undecided.
+  const pools = (Array.isArray(record.data.pools) ? record.data.pools : []).filter(pool => typeof pool?.pool_id === 'string').slice(0, WALLET_POOL_READS);
+  const reserves = [];
+  for (const pool of pools) {
+    let state = null;
+    try { state = typeof api?.poolState === 'function' ? await api.poolState(pool.pool_id, {optional: true}) : null; } catch { state = null; }
+    if (!state || state.stale === true) return {state: 'unknown', token, tipSlot};
+    reserves.push(state.token_a === tokenId ? state.reserve_a : state.token_b === tokenId ? state.reserve_b : '0');
+  }
+  const check = holdersCheck(live.current_supply, holders.rows.map(row => row?.balance ?? row?.amount), reserves);
   if (check === 'too-many') return {state: 'guard', token, tipSlot};
   if (check !== 'adds-up') return {state: 'unknown', token, tipSlot};
   const mine = holders.rows.find(row => row?.address === address);
@@ -664,12 +686,14 @@ export async function walletTokenBalance({api, history, address, tokenId}) {
 
 /**
  * The Tokens section of a wallet's page (Mainnet). `deps`: {kit, link(to, children, props),
- * api (tokenMeta, holdersPage), history (addressTokens, tokenMeta, tokenRecord), network}.
+ * api (tokenMeta, holdersPage, token, poolState), history (addressTokens, tokenMeta, tokenRecord), network}.
  * Returns {WalletTokens}, a component taking {address}. It draws nothing on Testnet, while the
  * archive has no token tables (history answers null), for a wallet with no tokens, and until the
  * first page has arrived; it says so in plain words while the archive is still counting.
  * Each page costs one archive page, one names read, and for each of its tokens one holder read
- * (plus the token's archive record when the holder list is complete), HOLDER_READS_AT_ONCE at a time.
+ * (plus, when the holder list is complete, the token's archive record, one exact read of the token
+ * and the live state of up to WALLET_POOL_READS of its pools). The names are read first, then the
+ * balances HOLDER_READS_AT_ONCE tokens at a time, so the page never has more node reads in flight than that.
  */
 export function createWalletTokens(React, {kit = null, link = null, api = null, history = null, network = history?.network ?? 'mainnet'} = {}) {
   const h = React.createElement, K = kit || {};
@@ -744,7 +768,10 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
           through: Number.isSafeInteger(answer.counted_through_slot) ? answer.counted_through_slot : null, meta: new Map(), balances: new Map()});
         const ids = rows.map(row => row.token_id);
         if (!ids.length) return undefined;
-        void metaRead(ids).then(found => set({meta: found instanceof Map ? found : new Map()}));
+        // The names first: their fallback is the node's exact reads, three at a time, and the balances' reads wait for it.
+        const found = await metaRead(ids);
+        if (!alive) return undefined;
+        set({meta: found instanceof Map ? found : new Map()});
         await eachAtMost(ids, HOLDER_READS_AT_ONCE, async id => {
           if (!alive) return;
           const balance = await walletTokenBalance({api, history, address, tokenId: id}).catch(() => ({state: 'unknown'}));

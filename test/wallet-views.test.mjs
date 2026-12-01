@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletViews, defaultRange, bucketDays, hangingBarPath, stepLayout, heldIndex, flowLayout, calendarLayout, calendarStep, chartRowCap, CHART_ROW_CAP, UNTIMED_ROW_CAP,
-  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT} from '../src/wallet-views.mjs';
+  WALLET_CHART_TEXT, WALLET_TOKEN_TEXT, walletTokenBalance, HOLDER_READS_AT_ONCE} from '../src/wallet-views.mjs';
 import {createHistoryViews, collectActivity} from '../src/history-views.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {walletInsights} from '../src/wallet-insights.mjs';
@@ -828,8 +828,9 @@ const TIP = 206_548;
 const touched = (id, first, last = first) => ({token_id: id, first_slot: first, last_slot: last});
 /**
  * A world of tokens: for each, the node's holder list ({rows, complete, total}) and the archive record
- * (supply and pools). Synthetic figures; the guard case has the MVMNT shape (a holder listed with all
- * of the supply while the pool also holds all of it).
+ * (supply and pools). The node's live supply and reserves are the record's unless `live` says
+ * otherwise ({supply, reserves: {pool_id: [reserve_a, reserve_b]}}). Synthetic figures; the guard
+ * case has the MVMNT shape (a holder listed with all of the supply while the pool also holds all of it).
  */
 const WORLD = {
   tok_held: {meta: {symbol: 'MVMNT', name: 'Movement', decimals: 9}, holders: {rows: [{address: WALLET, balance: '12500000000'}, {address: OTHER, balance: '7500000000'}], complete: true, total: 2},
@@ -844,8 +845,13 @@ const WORLD = {
   fake_xrs: {meta: {symbol: 'XRS', name: 'Not the coin', decimals: 0}, holders: {rows: [], complete: true, total: 0}, supply: '0', pools: []},
 };
 function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many', 800), touched('tok_none', 700), touched('tok_guard', 600), touched('xeris_usdc', 500, 950), touched('fake_xrs', 400)]],
-  total = null, answer = null, network = 'mainnet', holdersDelay = 0} = {}) {
-  const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], inFlight: 0, most: 0};
+  total = null, answer = null, network = 'mainnet', holdersDelay = 0, archiveMeta = true} = {}) {
+  const asked = {pages: [], meta: [], archiveMeta: [], holders: [], records: [], exact: [], pools: [], inFlight: 0, most: 0};
+  // Every node read counts toward the reads in flight at once.
+  const nodeRead = async work => {
+    asked.inFlight++; asked.most = Math.max(asked.most, asked.inFlight);
+    try { await new Promise(resolve => setTimeout(resolve, holdersDelay)); return work(); } finally { asked.inFlight--; }
+  };
   const coverage = {tip: {slot: TIP}};
   const history = {network,
     addressTokens: async (address, cursor = null) => {
@@ -854,26 +860,46 @@ function tokensWorld({pages = [[touched('tok_held', 900, 990), touched('tok_many
       const index = cursor === null ? 0 : Number(cursor.slice(1));
       return {data: pages[index], next: index + 1 < pages.length ? 'c' + (index + 1) : null, coverage, total: total ?? pages.flat().length, counted_through_slot: TIP};
     },
-    tokenMeta: async ids => { asked.archiveMeta.push(ids); return {data: ids.map(id => ({token_id: id, ...WORLD[id].meta, read_at_slot: TIP})), next: null, coverage}; },
+    tokenMeta: async ids => { asked.archiveMeta.push(ids); return archiveMeta ? {data: ids.map(id => ({token_id: id, ...WORLD[id].meta, read_at_slot: TIP})), next: null, coverage} : null; },
     tokenRecord: async id => {
       asked.records.push(id);
       return {data: {token: {token_id: id, ...WORLD[id].meta, current_supply: WORLD[id].supply, read_at_slot: TIP, generation: 1, ...(WORLD[id].token || {})}, pools: WORLD[id].pools}, next: null, coverage};
     },
   };
   const api = {
-    tokenMeta: async (ids, {archive} = {}) => { asked.meta.push(ids); const found = await archive(ids); return new Map(found.data.map(row => [row.token_id, row])); },
-    holdersPage: async (id, options) => {
-      asked.holders.push([id, options]); asked.inFlight++; asked.most = Math.max(asked.most, asked.inFlight);
-      await new Promise(resolve => setTimeout(resolve, holdersDelay));
-      asked.inFlight--;
-      if (!WORLD[id]?.holders) throw new Error('the node could not be reached');
-      return {next: null, stopped: false, ...WORLD[id].holders};
+    token: (id, options) => { asked.exact.push([id, options]); return nodeRead(() => WORLD[id] ? {token_id: id, ...WORLD[id].meta, current_supply: WORLD[id].live?.supply ?? WORLD[id].supply} : null); },
+    poolState: (poolId, options) => {
+      asked.pools.push([poolId, options]);
+      return nodeRead(() => {
+        const [id, pool] = Object.entries(WORLD).flatMap(([id, entry]) => (entry.pools || []).filter(row => row.pool_id === poolId).map(row => [id, row]))[0] || [];
+        if (!pool) return null;
+        const [reserveA, reserveB] = WORLD[id].live?.reserves?.[poolId] ?? [pool.reserve_a, pool.reserve_b];
+        return {token_a: pool.token_a, token_b: pool.token_b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: 30, is_active: true};
+      });
+    },
+    // As the real one: the archive's names first, else exact reads three at a time.
+    tokenMeta: async (ids, {archive} = {}) => {
+      asked.meta.push(ids);
+      const found = archive ? await archive(ids) : null;
+      if (found) return new Map(found.data.map(row => [row.token_id, row]));
+      const out = new Map();
+      let next = 0;
+      await Promise.all(Array.from({length: 3}, async () => { while (next < ids.length) { const id = ids[next++]; const row = await api.token(id, {optional: true}); if (row) out.set(id, row); } }));
+      return out;
+    },
+    holdersPage: (id, options) => {
+      asked.holders.push([id, options]);
+      return nodeRead(() => {
+        if (!WORLD[id]?.holders) throw new Error('the node could not be reached');
+        return {next: null, stopped: false, ...WORLD[id].holders};
+      });
     },
   };
   const ui = mount(React => {
     const views = createWalletViews(React, {
       kit: {t: value => value, Fiat: props => React.createElement('span', {className: 'fiat', 'data-usd': props.usdMicros ?? null, 'data-raw': props.raw ?? null}, 'value'),
-        Hint: ({id}) => React.createElement('span', {className: 'glossary-hint', 'data-id': id})},
+        Hint: ({id}) => React.createElement('span', {className: 'glossary-hint', 'data-id': id}),
+        Term: ({id, children}) => React.createElement('span', {'data-term': id}, children)},
       link: (to, label, props) => React.createElement('Link', {to, ...props}, label),
       feedFor: () => ({page: async () => ({rows: [], mode: 'archive', hasNext: false})}), collect: collectActivity, times: createBlockTimes({readers: []}),
       api, history, network});
@@ -1005,6 +1031,76 @@ test('a later page that cannot be read says so with Try again; a holder read tha
     tree = await ui.ready(12);
     assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), ['GONE']);
   } finally { ui.dispose(); delete WORLD.nowhere_token; }
+});
+
+test('the guard compares the holder list with the node\'s live supply and reserves, never the archive\'s older copy', async () => {
+  setNumberLocale('en-US');
+  const POOL = {pool_id: 'pool_bought', token_a: 'tok_bought', token_b: 'xrs_native', reserve_a: '1000', reserve_b: '5', read_at_slot: TIP, is_active: 1, generation: 1};
+  // At the archive's read the pool held all 1,000; since then the wallet bought 100 from it.
+  WORLD.tok_bought = {meta: {symbol: 'BUY', name: 'Bought', decimals: 0}, holders: {rows: [{address: WALLET, balance: '100'}], complete: true, total: 1}, supply: '1000',
+    pools: [POOL], live: {reserves: {pool_bought: ['900', '6']}}};
+  // Since the archive's read, 500 more were issued to the wallet.
+  WORLD.tok_minted = {meta: {symbol: 'MINT', name: 'Minted', decimals: 0}, holders: {rows: [{address: WALLET, balance: '500'}, {address: OTHER, balance: '1000'}], complete: true, total: 2},
+    supply: '1000', pools: [], live: {supply: '1500'}};
+  const ui = tokensWorld({pages: [[touched('tok_bought', 900), touched('tok_minted', 800), touched('tok_guard', 700)]]});
+  try {
+    const tree = await ui.ready(24);
+    const [bought, minted, guard] = tokenRowsOf(tree);
+    assert.equal(clean(cellOf(bought, 'Balance now')), '100');
+    assert.equal(clean(cellOf(minted, 'Balance now')), '500');
+    // Live figures that do not add up still say so.
+    assert.equal(find(cellOf(guard, 'Balance now'), withClass('wallet-token-missing'))[0].props.title,
+      'The network\'s list of holders for this token adds up to more than exists, so the balances are not shown.');
+    assert.ok(ui.asked.exact.some(([id]) => id === 'tok_bought'), 'the supply is read from the node');
+    assert.deepEqual(ui.asked.pools.map(([id]) => id).sort(), ['pool_bought', 'pool_lp']);
+  } finally { ui.dispose(); delete WORLD.tok_bought; delete WORLD.tok_minted; }
+});
+
+test('a pool that cannot be read live, or a kept copy of one, leaves a plain dash and no guard sentence', async () => {
+  const record = {data: {token: {token_id: 'tok_x', current_supply: '1000', read_at_slot: TIP}, pools: [{pool_id: 'p1', token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '5000', reserve_b: '1'}]}, coverage: {tip: {slot: TIP}}};
+  const holders = {rows: [{address: WALLET, balance: '100'}], complete: true, total: 1, next: null};
+  const base = {holdersPage: async () => holders, token: async id => ({token_id: id, current_supply: '1000'})};
+  for (const poolState of [async () => { throw new Error('busy'); }, async () => null,
+    async () => ({token_a: 'tok_x', token_b: 'xrs_native', reserve_a: '5000', reserve_b: '1', stale: true})]) {
+    const answer = await walletTokenBalance({api: {...base, poolState}, history: {tokenRecord: async () => record}, address: WALLET, tokenId: 'tok_x'});
+    assert.equal(answer.state, 'unknown');
+  }
+  // No live supply: undecided too.
+  const answer = await walletTokenBalance({api: {...base, token: async () => null, poolState: async () => null}, history: {tokenRecord: async () => ({...record, data: {...record.data, pools: []}})}, address: WALLET, tokenId: 'tok_x'});
+  assert.equal(answer.state, 'unknown');
+});
+
+test('"Too many holders" only when the read shows more than one read holds; any other short list is a plain dash', async () => {
+  const history = {tokenRecord: async () => null};
+  const state = async page => (await walletTokenBalance({api: {holdersPage: async () => page}, history, address: WALLET, tokenId: 'tok_x'})).state;
+  const two = [{address: OTHER, balance: '1'}, {address: WALLET, balance: '2'}];
+  assert.equal(await state({rows: two, total: 3, next: null, complete: false}), 'unknown', 'rows short of the count with no next page');
+  assert.equal(await state({rows: two, total: null, next: null, complete: false}), 'unknown', 'no count');
+  assert.equal(await state({rows: two, total: 2, next: null, complete: false, stopped: true}), 'unknown', 'a read that was stopped');
+  assert.equal(await state({rows: two, total: 5000, next: null, complete: false}), 'too-many');
+  assert.equal(await state({rows: two, total: null, next: OTHER, complete: false}), 'too-many');
+  // On the page: a plain dash with no title.
+  setNumberLocale('en-US');
+  WORLD.tok_short = {meta: {symbol: 'SHORT', name: 'Short', decimals: 0}, holders: {rows: two, complete: false, total: 3}, supply: '10', pools: []};
+  const ui = tokensWorld({pages: [[touched('tok_short', 900)]]});
+  try {
+    const cell = cellOf(tokenRowsOf(await ui.ready(16))[0], 'Balance now');
+    assert.equal(find(cell, withClass('wallet-token-missing'))[0].props.title, undefined);
+    assert.equal(clean(cell), '— Not available right now');
+  } finally { ui.dispose(); delete WORLD.tok_short; }
+});
+
+test('when the archive cannot name the tokens, the node\'s name reads and the balance reads never run more than three at once', async () => {
+  setNumberLocale('en-US');
+  for (let index = 0; index < 10; index++) WORLD['tok_q' + index] = {meta: {symbol: 'Q' + index, name: 'Q', decimals: 0}, holders: {rows: [{address: OTHER, balance: '1'}], complete: true, total: 1}, supply: '1', pools: []};
+  const ui = tokensWorld({pages: [Array.from({length: 10}, (_, index) => touched('tok_q' + index, 1000 - index))], archiveMeta: false, holdersDelay: 3});
+  try {
+    let tree = await ui.ready(40);
+    for (let turn = 0; turn < 40 && tokenRowsOf(tree).some(row => !/^0$/.test(clean(cellOf(row, 'Balance now')))); turn++) tree = await ui.ready(4);
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Token'))), Array.from({length: 10}, (_, index) => 'Q' + index), 'named by the node\'s exact reads');
+    assert.deepEqual(tokenRowsOf(tree).map(row => clean(cellOf(row, 'Balance now'))), Array(10).fill('0'));
+    assert.ok(ui.asked.most <= HOLDER_READS_AT_ONCE, 'node reads at once: ' + ui.asked.most);
+  } finally { ui.dispose(); for (let index = 0; index < 10; index++) delete WORLD['tok_q' + index]; }
 });
 
 test('every word of the Tokens section is a listed string or a phrase a pattern answers', async () => {
