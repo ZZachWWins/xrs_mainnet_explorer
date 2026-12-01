@@ -922,7 +922,7 @@ test('a wallet\'s tokens: names by the shared rules, balances only from complete
     assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'wallet-tokens-title');
     assert.equal(clean(find(section, node => node.type === 'h2')[0]), 'Tokens');
     assert.equal(find(section, withClass('glossary-hint'))[0].props['data-id'], 'wallet-tokens');
-    assert.equal(clean(find(section, withClass('wallet-tokens-lede'))[0]), 'Tokens this wallet has issued, sent, received or burned.');
+    assert.equal(clean(find(section, withClass('wallet-tokens-lede'))[0]), 'Tokens this wallet has received, sent or burned.');
     assert.equal(clean(find(section, withClass('wallet-tokens-count'))[0]), 'Lifetime tokens: 6');
     assert.equal(clean(find(section, withClass('wallet-tokens-through'))[0]), 'Counted up to block 206,548.');
     assert.deepEqual(find(section, node => node.type === 'th').map(clean), ['Token', 'Balance now', 'Value', 'Last moved']);

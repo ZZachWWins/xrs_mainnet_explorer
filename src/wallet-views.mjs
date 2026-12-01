@@ -627,7 +627,7 @@ export const VALUED_TOKENS = Object.freeze(['xrs_native', 'xeris_usdc']);
  * phrases with a number in them ("Lifetime tokens: 12", "Lifetime tokens: more than 1,000",
  * "Counted up to block 206,548.", "Page 2", "Block 206,548") are each one text a pattern answers.
  */
-export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has issued, sent, received or burned.', 'Token', 'Balance now', 'Value',
+export const WALLET_TOKEN_TEXT = Object.freeze(['Tokens', 'Tokens this wallet has received, sent or burned.', 'Token', 'Balance now', 'Value',
   'Last moved', TOO_MANY_HOLDERS, GUARD_SENTENCE, 'This wallet\'s tokens are still being counted.', 'Made by the Xeris network', 'Checked by Xeris',
   'Name hidden by Xeris', 'Tokens of this wallet', 'Token pages', 'Previous', 'Next', 'Tokens could not be loaded', 'The network could not be reached.',
   'Try again', 'Loading…', 'Not available right now']);
@@ -862,7 +862,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     }); };
     const titled = h('div', {className: 'history-section-heading wallet-tokens-heading'},
       h('h2', {id: 'wallet-tokens-title', tabIndex: -1, ref: heading}, 'Tokens'), hint('wallet-tokens'));
-    const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has issued, sent, received or burned.');
+    const lede = h('p', {className: 'wallet-tokens-lede'}, 'Tokens this wallet has received, sent or burned.');
     const frame = (...children) => h('section', {className: 'history-view activity-embedded wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede, ...children);
 
     if (current.status === 'counting') return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
