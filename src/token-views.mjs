@@ -586,14 +586,16 @@ export function createTokenViews(React, tools = {}) {
    * A search by name, symbol or ID. An ID-shaped text that names a token opens it. The Xeris list's
    * matching entries come first, then (Testnet) the network's own filter, never repeating an ID.
    * Mainnet has no name search until the archive counts tokens: it says so. On Testnet the filter
-   * itself puts an exact ID first, so no separate read of the ID is made there.
+   * itself puts an exact ID first, so no separate read of the ID is made there, unless the ID is one
+   * the filter cannot take (searchText() refuses it).
    */
   function SearchResults({q}) {
     const navigate = useNavigate();
     const text = attempt(() => searchText(q));
     const [state, retry] = useRead(async () => {
       const typed = q.trim();
-      if (mainnet && isTokenId(typed)) {
+      // Testnet's filter cannot take an ID it cannot search (past 64 characters, or no letter or digit): that one is read exactly.
+      if (isTokenId(typed) && (mainnet || text === null)) {
         const found = await settled(() => exactToken(typed, {optional: true}));
         if (found.ok && found.value?.token_id === typed) return {open: typed};
       }

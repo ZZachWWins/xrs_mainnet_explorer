@@ -1060,3 +1060,17 @@ test('the holders are read beside the token, before its record has settled, and 
   assert.match(words(all(tree, cls('market-holders-section'))[0]), /^HoldersWallets holding it: 3/);
   made.unmount();
 });
+
+test('Testnet: an ID the filter cannot take (past 64 characters, or no letter or digit) is opened by one exact read (review 2)', async () => {
+  for (const id of ['lp_' + 'a'.repeat(77), '___']) {
+    assert.equal(id === '___' || id.length === 80, true);
+    const went = [];
+    const odd = {...MVMNT, token_id: id};
+    const api = fakeApi({network: 'testnet', extra: [odd]});
+    const made = await settle('tokens', {network: 'testnet', search: '?q=' + id, api, navigate: (to, options) => went.push([to, options])});
+    assert.equal(api.count('token'), 1, 'one exact read');
+    assert.equal(api.count('searchTokens'), 0, 'the filter is not asked for text it refuses');
+    assert.deepEqual(went, [['/token/' + id, {replace: true}]]);
+    made.unmount();
+  }
+});
