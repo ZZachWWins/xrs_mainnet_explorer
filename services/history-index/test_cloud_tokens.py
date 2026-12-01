@@ -1175,6 +1175,24 @@ class MirrorTests(unittest.TestCase):
         self.assertEqual(self.answer('tokens_maker', wallet(40))['data'][0]['token_id'], 'lp_lp1')
         self.assertEqual(body['maker_count'], 1)
 
+    def test_a_launch_read_before_a_generation_change_is_kept_by_the_new_generation(self):
+        self.node.contracts['lp1'] = {'contract_id': 'lp1', 'type': 'Launchpad', 'created_slot': 1, 'is_active': True,
+                                      'owner': wallet(40), 'state': {'Launchpad': {
+                                          'creator': wallet(40), 'description': 'done', 'token_id': 'lp_lp1',
+                                          'target_liquidity_xrs': 10, 'xrs_collected': 10, 'tokens_remaining': 0,
+                                          'trade_count': 4, 'finalized': True, 'dex_pool_id': None}}}
+        self.node.token('lp_lp1', 'LP', 'Launch one', created=1, authority='lp1')
+        for _ in range(3):
+            self.refresh()
+        self.assertEqual(self.rows('SELECT contract_id,generation FROM launch'), [('lp1', 1)])
+        with patch.object(tokens, 'TOKENS_MIRROR_VERSION', 2):
+            state = self.refresh()
+            while state['serving_generation'] == 1:
+                state = self.refresh()
+        # Served from the refresh that switched generations on, never missing for a sweep.
+        self.assertEqual(self.rows('SELECT contract_id,generation FROM launch'), [('lp1', 2)])
+        self.assertEqual(self.answer('tokens_maker', wallet(40))['data'][0]['token_id'], 'lp_lp1')
+
     def test_text_is_cut_and_the_metadata_is_only_hashed(self):
         self.node.tokens['tok_a'].update(name='N' * 100, symbol='S' * 40, mint_policy='P' * 50, rwa_metadata={'doc': 'x'})
         self.refresh()

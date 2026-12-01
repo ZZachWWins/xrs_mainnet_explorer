@@ -1278,6 +1278,10 @@ class Mirror:
                 self.pool({'pool_id': contract_id, 'is_active': contract.get('is_active', swap.get('is_active')), **swap})
 
 
+LAUNCH_KEPT = ('token_id,creator,xrs_collected,target,tokens_remaining,trade_count,finalized,dex_pool_id,description,'
+               'read_at_slot,created_slot')
+
+
 def fresh_lists(started):
     return {name: {'after': None, 'started_slot': started, 'completed_start': None, 'completed_end': None}
             for name in SWEEP_READS}
@@ -1349,8 +1353,14 @@ def update_token_mirror(index, staged, reorg_slot=None):
                 else:
                     ident, kind = row.get('contract_id'), row.get('type')
                     if (type(ident) is str and TOKEN_ID.fullmatch(ident) and kind == 'Launchpad'
-                            and not db.execute('SELECT 1 FROM launch WHERE contract_id=? LIMIT 1', (ident,)).fetchone()):
-                        queue(db, 'contract', ident, tip)
+                            and not db.execute('SELECT 1 FROM launch WHERE contract_id=? AND generation=?',
+                                               (ident, state['generation'])).fetchone()):
+                        # A launch an older generation holds is carried into the one being built
+                        # (reads write every generation kept, so it is as fresh); one never read is queued.
+                        if not db.execute(f'INSERT INTO launch(contract_id,generation,{LAUNCH_KEPT}) SELECT contract_id,?,'
+                                          f'{LAUNCH_KEPT} FROM launch WHERE contract_id=? ORDER BY generation DESC LIMIT 1',
+                                          (state['generation'], ident)).rowcount:
+                            queue(db, 'contract', ident, tip)
             if item['next'] is None:
                 # This list's sweep is complete; the next one starts now.
                 status.update(after=None, completed_start=status['started_slot'], completed_end=tip, started_slot=tip)
