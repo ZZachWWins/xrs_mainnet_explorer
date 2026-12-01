@@ -82,28 +82,36 @@ test('a block-time lookup that has not answered never holds the next dashboard r
 // the decimals of the tokens on it, never the whole token or pool list.
 const NO_WHOLE_LIST = {tokens: () => assert.fail('tokens() reads the whole token list'), pools: () => assert.fail('pools() reads a list of 100'),
   contracts: () => assert.fail('contracts() reads a list')};
-test('the compiled Pools view reads one page of 25 and the decimals of its tokens only', async () => {
+test('the compiled Pools view reads one page of 25 and the decimals of its tokens only, never of the network\'s own two', async () => {
   const calls = [], seen = {};
   const api = {...NO_WHOLE_LIST,
     page: async (kind, options) => { calls.push(['page', kind, options]); return {rows: [{pool_id: 'p1', token_a: 'xrs_native', token_b: 'lp_a'}, {pool_id: 'p2', token_a: 'xrs_native', token_b: 'lp_b'}], next: 'p2'}; },
     tokenMeta: async ids => { calls.push(['meta', ids]); return new Map([['xrs_native', {decimals: 9}], ['lp_a', {decimals: 6}], ['lp_b', {decimals: 'x'}]]); }};
   loadPoolsView(api, {pools: rows => { seen.pools = rows; }, error: assert.fail, decimals: value => { seen.decimals = {...value}; }});
   for (let i = 0; i < 6; i++) await tick();
-  assert.deepEqual(calls, [['page', 'pools', {limit: 25}], ['meta', ['xrs_native', 'lp_a', 'lp_b']]]);
+  assert.deepEqual(calls, [['page', 'pools', {limit: 25}], ['meta', ['lp_a', 'lp_b']]], 'wXRS is known without a read');
   assert.equal(seen.pools.length, 2);
-  assert.deepEqual(seen.decimals, {xrs_native: 9, lp_a: 6});
+  assert.deepEqual(seen.decimals, {xeris_usdc: 6, xrs_native: 9, lp_a: 6});
 });
 test('pools stay shown when their tokens cannot be looked up, and a failed page is an error, not an empty list', async () => {
   const seen = [];
   loadPoolsView({...NO_WHOLE_LIST, page: async () => ({rows: [{pool_id: 'p1', token_a: 'a', token_b: 'b'}]}), tokenMeta: async () => { throw Error('offline'); }},
     {pools: rows => seen.push(['pools', rows.length]), error: assert.fail, decimals: value => seen.push(['decimals', Object.keys(value).length])});
   for (let i = 0; i < 6; i++) await tick();
-  assert.deepEqual(seen, [['pools', 1], ['decimals', 0]]);
+  assert.deepEqual(seen, [['pools', 1], ['decimals', 2]], 'the network\'s own two are still known');
   const errors = [];
   loadPoolsView({...NO_WHOLE_LIST, page: async () => { throw Error('offline'); }, tokenMeta: assert.fail},
     {pools: assert.fail, error: e => errors.push(e.message), decimals: value => errors.push(Object.keys(value).length)});
   for (let i = 0; i < 6; i++) await tick();
-  assert.deepEqual(errors, ['offline', 0]);
+  assert.deepEqual(errors, ['offline', 2]);
+});
+test('a page of only the network\'s own pools makes no symbol read at all', async () => {
+  let metas = 0, seen = null;
+  loadPoolsView({...NO_WHOLE_LIST, page: async () => ({rows: [{pool_id: 'p1', token_a: 'xrs_native', token_b: 'xeris_usdc'}]}), tokenMeta: async () => { metas++; return new Map(); }},
+    {pools: () => {}, error: assert.fail, decimals: value => { seen = {...value}; }});
+  for (let i = 0; i < 6; i++) await tick();
+  assert.equal(metas, 0);
+  assert.deepEqual(seen, {xeris_usdc: 6, xrs_native: 9});
 });
 test('a pools page that arrives after the view has gone emits nothing', async () => {
   const pending = deferred(), seen = [];
