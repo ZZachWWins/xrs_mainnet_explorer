@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer} from '../src/history-client.mjs';
-import {CHAIN, SPECIALS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, timeOf, tokenRoute} from '../scripts/scale-archive.mjs';
+import {CHAIN, DEEP_FROM, DEEP_POOL, SPECIALS, WHALE, archiveResponse, createArchiveHost, createScaleArchive, createScaleWorld, makerAddress, objects, timeOf, tokenRoute} from '../scripts/scale-archive.mjs';
 
 // The stand-in archive of scripts/scale-preview.mjs, checked through the real history Function and
 // the browser's history client. Synthetic data only: the "real" rows below are made up in the
@@ -25,9 +25,11 @@ const HEADERS = {'content-type': 'application/json', 'x-xeris-network': 'mainnet
 const ORIGIN = 'https://mainnetrpc.xerisweb.com';
 
 // The stand-in behind the real Function, with the real browser client in front: as scale-preview.mjs serves it.
-function stack({tokens = 5000, pools = 300, state = 'ready', tip = TIP, tailScan, oddIds} = {}) {
+// Answers that go through the client are release 3's, the keys the client checks for; release 4's
+// answers are checked further down against the archive's own shapes and against release 3's.
+function stack({tokens = 5000, pools = 300, state = 'ready', tip = TIP, tailScan, oddIds, stage = 3} = {}) {
   const world = createScaleWorld({tokens, pools, realTokens: REAL_TOKENS, realPools: REAL_POOLS, realContracts: REAL_CONTRACTS, tailScan, oddIds});
-  const archive = createScaleArchive(world, {state});
+  const archive = createScaleArchive(world, {state, stage});
   const upstream = [];
   const handle = createHistoryFunction({adapter: {readCurrent: async () => null, readGeneration: async () => null, readJSON: async () => null},
     clock: () => NOW, edgeCache: false, fetchImpl: async url => {
@@ -70,11 +72,11 @@ test('every token route, first page and a later page, passes the real Function a
   const [made] = await paged('maker', cursor => client.tokensByMaker(makerAddress(1), cursor), 25, newestOrder);
   assert.deepEqual(ids(made).slice(0, 3), ['lp_zopen_bbbbbb', 'lp_zmvmnt_764612', 'lp_zbig_aaaaaa']);
   await paged('moves', cursor => client.tokenMoves('lp_zbig_aaaaaa', cursor), 25, positionOrder);
-  const [prices] = await paged('prices', cursor => client.poolPrices('lp_zbig_aaaaaa_xrs_pool', cursor), 500, positionOrder);
+  const [prices] = await paged('prices', cursor => client.poolPrices(DEEP_POOL, cursor), 500, positionOrder);
   assert.deepEqual(prices.replay, {status: 'running', through_slot: prices.data[0].slot, waiting_signature: null, stopped_reason: null});
   const [wallet] = await paged('wallet', cursor => client.addressTokens(WHALE, cursor), 10,
     (a, b, label) => assert.ok(a.first_slot > b.first_slot || (a.first_slot === b.first_slot && a.token_id < b.token_id), label));
-  assert.equal(wallet.total, 505); // 500 launch tokens and five trouble tokens
+  assert.equal(wallet.total, 510); // 500 launch tokens and ten trouble tokens
   assert.deepEqual(ids(wallet).slice(0, 5), ['lp_zbig_aaaaaa', 'verified_by', 'fake_xrs', 'cyr_xusdc', 'copy_xusdc']);
   // Search, names and records are one answer each; a second one is asked the same way.
   const search = await client.tokenSearch('xUSDC'); answerShape(search);
@@ -145,10 +147,12 @@ test("the archive's answers agree with the stand-in node: supplies, holders, lau
   for (;;) { made.push(...ids(page)); if (!page.next) break; page = await client.tokensByMaker(launch.creator, page.next); }
   assert.equal(made.length, 50); assert.equal(made.at(-1), world.tokenId(7), 'the maker list holds the token its launch made, oldest last');
   assert.equal(seven.maker_count, made.length, "the record's maker count is the length of the maker list it links to");
-  // Every pool's last event ends on the node's reserves.
+  // Every replayed pool's last event ends on the node's reserves; a pool a launch made has no events
+  // (no contract_deploy made it, so the archive cannot replay it).
   const poolRows = objects(world.node('/v2/pools', new URLSearchParams('limit=100')), 'pools');
-  for (const row of [...poolRows.slice(0, 6), ...poolRows.filter(r => /zbig|fake|copy|xusdc-mainnet/.test(r))]) {
+  for (const row of [...poolRows.slice(0, 6), ...poolRows.filter(r => /zbig|fake|copy|xusdc-mainnet|zdeep|ztwin/.test(r))]) {
     const id = JSON.parse(row).pool_id, prices = await client.poolPrices(id);
+    if (id.startsWith('lp_')) { assert.deepEqual(prices.data, [], id); assert.equal(prices.replay, null, id); continue; }
     assert.equal(prices.data[0].reserve_a, /"reserve_a":(\d+)/.exec(row)[1], id); assert.equal(prices.data[0].reserve_b, /"reserve_b":(\d+)/.exec(row)[1], id);
     let last = prices; while (last.next) last = await client.poolPrices(id, last.next);
     assert.equal(last.data.at(-1).kind, 'pool_created', id);
@@ -160,10 +164,10 @@ test("the archive's answers agree with the stand-in node: supplies, holders, lau
 
 test('swaps in the made-up pool history follow the archive\'s constant-product rule, the fee rounded down on its own', async () => {
   const {client} = stack();
-  let page = await client.poolPrices('lp_zbig_aaaaaa_xrs_pool'); const rows = [...page.data];
-  while (page.next) { page = await client.poolPrices('lp_zbig_aaaaaa_xrs_pool', page.next); rows.push(...page.data); }
+  let page = await client.poolPrices(DEEP_POOL); const rows = [...page.data];
+  while (page.next) { page = await client.poolPrices(DEEP_POOL, page.next); rows.push(...page.data); }
   rows.reverse();
-  assert.equal(rows.length, 1201);
+  assert.equal(rows.length, 1200);
   for (let n = 1; n < rows.length; n++) {
     const before = [BigInt(rows[n - 1].reserve_a), BigInt(rows[n - 1].reserve_b)], after = [BigInt(rows[n].reserve_a), BigInt(rows[n].reserve_b)];
     if (rows[n].kind === 'liquidity_added') { assert.ok(after[0] > before[0] && after[1] > before[1]); continue; }
@@ -469,4 +473,266 @@ test("a maker's tokens carry the same block time as each token's record", async 
     assert.equal(row.created_time_ms, timeOf(row.created_slot), row.token_id);
     assert.equal((await client.tokenRecord(row.token_id)).data.created_time_ms, row.created_time_ms, row.token_id);
   }
+});
+
+// ---- Release 4: the trades and symbol routes, launch outcomes, starters, the last 24 hours ----
+const ask = (archive, path, tip = TIP) => archive.answer(path, envelope(tip));
+const ok = (archive, path, tip) => { const answer = ask(archive, path, tip); assert.equal(answer.status, 200, path); return answer.body; };
+function release(stage, options = {}) {
+  const world = createScaleWorld({tokens: 5000, pools: 300, realTokens: REAL_TOKENS, realPools: REAL_POOLS, realContracts: REAL_CONTRACTS, ...options});
+  return {world, archive: createScaleArchive(world, {stage})};
+}
+const bigNumbers = text => JSON.parse(text.replace(/:(\d{16,})/g, ':"$1"'));
+// Every key release 4 adds, by where it sits.
+const NEW_ENVELOPE = ['recent', 'complete_through_slot', 'same_symbol_count', 'equal_order'];
+const NEW_ROW = ['launch_creator', 'last_confirmed_slot', 'last_confirmed_time_ms', 'last_confirmed_signature'];
+const keysIn = value => !value || typeof value !== 'object' ? [] : Array.isArray(value) ? value.flatMap(keysIn)
+  : Object.entries(value).flatMap(([key, item]) => [key, ...keysIn(item)]);
+const RELEASE_PATHS = ['/history/tokens/newest', '/history/tokens/receivers', `/history/tokens/maker/${makerAddress(1)}`, '/history/tokens/search?q=PEPE',
+  '/history/tokens/search?q=BIG', '/history/token/lp_zbig_aaaaaa', '/history/token/zdeep_aaaaaa', '/history/token/lp_zbig_aaaaaa/moves',
+  `/history/pool/${DEEP_POOL}/prices`, '/history/pool/pool_fake_xrs_usdc/prices', '/history/pool/lp_zbig_aaaaaa_xrs_pool/prices', `/history/address/${WHALE}/tokens`,
+  '/history/tokens/meta?ids=lp_zbig_aaaaaa,zdeep_aaaaaa'];
+
+test('release 3 answers carry none of the keys or routes release 4 adds, and release 4 differs from it only by them', () => {
+  const three = release(3), four = release(4);
+  assert.deepEqual(three.archive.coverage(envelope()).coverage.tokens.wire, {status: 'ready', through_slot: TIP.slot, tip_slot: TIP.slot});
+  assert.deepEqual(four.archive.coverage(envelope()).coverage.tokens.wire, {status: 'ready', through_slot: TIP.slot, tip_slot: TIP.slot, routes: 2});
+  const counting = createScaleArchive(four.world, {state: 'counting'}).coverage(envelope()).coverage.tokens.wire;
+  assert.equal(counting.routes, 2, 'the release says so while it counts too');
+  // Release 4's keys taken out: the envelope's at the top, the rows' wherever they sit in data, and routes from coverage.
+  const strip = value => {
+    const out = JSON.parse(JSON.stringify({...value, data: undefined}));
+    for (const key of NEW_ENVELOPE) delete out[key];
+    delete out.coverage.tokens.wire.routes;
+    out.data = JSON.parse(JSON.stringify(value.data, (key, item) => NEW_ROW.includes(key) ? undefined : item));
+    return out;
+  };
+  const byId = (a, b) => a.token_id < b.token_id ? -1 : 1;
+  for (const path of RELEASE_PATHS) {
+    const old = ok(three.archive, path), now = ok(four.archive, path);
+    for (const key of NEW_ENVELOPE) assert.ok(!Object.hasOwn(old, key), `${path}: ${key}`);
+    for (const key of NEW_ROW) assert.ok(!keysIn(old.data).includes(key), `${path}: ${key}`);
+    assert.ok(!Object.hasOwn(old.coverage.tokens.wire, 'routes'), path);
+    if (path.includes('/maker/')) assert.ok(old.data.every(row => !Object.hasOwn(row, 'launch')), path);
+    // Release 4 without its own keys is release 3, apart from the search order, which it changes
+    // on purpose, and a launch's pool, whose replay it now has.
+    const bare = strip(now);
+    if (path.includes('/maker/')) for (const row of bare.data) delete row.launch;
+    if (path.startsWith('/history/tokens/search')) {
+      // A cut answer holds the oldest 25 instead of the newest 25; a whole one the same rows.
+      if (old.more) { assert.equal(bare.data.length, old.data.length, path); bare.data = old.data = []; }
+      bare.data.sort(byId); old.data.sort(byId);
+    }
+    if (path.includes('lp_zbig_aaaaaa_xrs_pool')) { assert.equal(old.replay, null); bare.replay = null; }
+    assert.deepEqual(bare, old, path);
+  }
+  // The two new routes are not routes of release 3: it refuses them as it refuses any unknown token path.
+  for (const path of [`/history/pool/${DEEP_POOL}/trades`, '/history/tokens/symbol?q=PEPE']) {
+    assert.equal(ask(three.archive, path).status, 503, path);
+    assert.equal(ask(four.archive, path).status, 200, path);
+  }
+});
+
+test("a launch's pool is kept as calls: no prices or trades, replay stopped (no_deploy), and its last 24 hours counted from the calls", () => {
+  const {archive, world} = release(4);
+  const prices = ok(archive, '/history/pool/lp_zbig_aaaaaa_xrs_pool/prices');
+  assert.deepEqual(prices.data, []); assert.equal(prices.next, null);
+  assert.deepEqual(prices.replay, {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'no_deploy'});
+  assert.equal(prices.complete_through_slot, null);
+  const {recent} = prices;
+  assert.deepEqual(Object.keys(recent).sort(), ['open', 'since_slot', 'swaps', 'through_ms', 'through_slot', 'unknown']);
+  assert.equal(recent.through_slot, TIP.slot); assert.equal(recent.through_ms, NOW - 5000, "the tip's time is the archive's verified time");
+  assert.ok(recent.since_slot < recent.through_slot);
+  assert.ok(timeOf(recent.since_slot) >= recent.through_ms - 86400000 && timeOf(recent.since_slot - 1) < recent.through_ms - 86400000);
+  // One swap every 62 blocks from the block after the pool was made: about 412 a day (the pool is
+  // younger than the day at this tip, so fewer).
+  const made = SPECIALS.find(f => f.id === 'lp_zbig_aaaaaa').slot + 1600 + 1;
+  let calls = 0; for (let slot = made; slot <= TIP.slot; slot += 62) if (slot >= recent.since_slot) calls++;
+  assert.equal(recent.swaps, calls); assert.ok(recent.swaps > 150 && recent.swaps < 415, String(recent.swaps));
+  assert.equal(recent.unknown, 0); assert.equal(recent.open, null, 'nothing replayed, so no price a day ago');
+  const trades = ok(archive, '/history/pool/lp_zbig_aaaaaa_xrs_pool/trades');
+  assert.deepEqual(trades.data, []); assert.equal(trades.replay.stopped_reason, 'no_deploy');
+  assert.equal(trades.complete_through_slot, null); assert.ok(!Object.hasOwn(trades, 'recent'), 'the trades route never carries recent');
+  // Every launch's pool, bulk ones too; every tenth bulk pool has a call whose outcome is not known yet.
+  for (const j of [0, 9]) {
+    const bulk = ok(archive, `/history/pool/${world.poolId(j)}/prices`);
+    assert.equal(bulk.replay.stopped_reason, 'no_deploy'); assert.equal(bulk.recent.unknown, j === 9 ? 1 : 0);
+  }
+  // An unknown pool: no replay, nothing counted.
+  const none = ok(archive, '/history/pool/no_such_pool/prices');
+  assert.equal(none.replay, null); assert.equal(none.complete_through_slot, null); assert.equal(none.recent.swaps, 0);
+});
+
+test('zdeep_pool, made by a contract_deploy, replays to the tip: 48 trade pages that balance pair by pair, and a day with a price to compare', () => {
+  const {archive, world} = release(4);
+  const rows = []; let body = ok(archive, `/history/pool/${DEEP_POOL}/trades`), pages = 1;
+  assert.equal(body.complete_through_slot, TIP.slot); assert.equal(body.replay.status, 'running');
+  for (;;) {
+    assert.ok(body.data.length <= 25); assert.ok(!Object.hasOwn(body, 'recent'));
+    rows.push(...body.data);
+    if (!body.next) break;
+    body = ok(archive, `/history/pool/${DEEP_POOL}/trades?cursor=${body.next}`); pages++;
+  }
+  assert.equal(pages, 48); assert.equal(rows.length, 1200);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['block_time_ms', 'in_a', 'in_b', 'ix', 'kind', 'out_a', 'out_b', 'position', 'reserve_a', 'reserve_b', 'side',
+    'signature', 'signer', 'slot']);
+  const created = rows.at(-1);
+  assert.equal(created.kind, 'pool_created');
+  assert.deepEqual([created.in_a, created.in_b, created.out_a, created.out_b], [created.reserve_a, created.reserve_b, null, null]);
+  const n = value => BigInt(value ?? 0);
+  for (let k = 0; k < rows.length - 1; k++) {
+    const newer = rows[k], older = rows[k + 1];
+    assert.ok(newer.slot > older.slot);
+    // Each pair balances: what the pool held before, plus what went in, less what came out.
+    assert.equal(n(older.reserve_a) + n(newer.in_a) - n(newer.out_a), n(newer.reserve_a), String(newer.slot));
+    assert.equal(n(older.reserve_b) + n(newer.in_b) - n(newer.out_b), n(newer.reserve_b), String(newer.slot));
+    if (newer.kind === 'swap') {
+      const paid = newer.side === 'a' ? 'in_a' : 'in_b', other = newer.side === 'a' ? 'in_b' : 'in_a';
+      assert.ok(n(newer[paid]) > 0n); assert.equal(newer[other], null);
+      assert.equal(newer[newer.side === 'a' ? 'out_a' : 'out_b'], null); assert.notEqual(newer[newer.side === 'a' ? 'out_b' : 'out_a'], null);
+    } else {
+      assert.equal(newer.kind, 'liquidity_added'); assert.equal(newer.out_a, null); assert.equal(newer.out_b, null);
+    }
+    assert.ok(newer.signer === null || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(newer.signer));
+  }
+  assert.equal(rows.filter(row => row.signer === null).length, 120, 'one signer in ten is not an address');
+  // The newest row holds what the node says the pool holds.
+  const live = bigNumbers(world.node(`/v2/contract/${DEEP_POOL}`, new URLSearchParams())).contract.state.Swap;
+  assert.deepEqual([rows[0].reserve_a, rows[0].reserve_b], [String(live.reserve_a), String(live.reserve_b)]);
+  // The first prices page: the day's swaps counted from the events, and the reserves just before it.
+  const prices = ok(archive, `/history/pool/${DEEP_POOL}/prices`);
+  const {recent} = prices;
+  assert.equal(prices.complete_through_slot, TIP.slot);
+  assert.equal(recent.swaps, rows.filter(row => row.kind === 'swap' && row.slot >= recent.since_slot).length);
+  assert.ok(recent.swaps > 300);
+  const before = rows.find(row => row.slot < recent.since_slot);
+  assert.deepEqual(recent.open, {slot: before.slot, reserve_a: before.reserve_a, reserve_b: before.reserve_b});
+  assert.notDeepEqual([recent.open.reserve_a, recent.open.reserve_b], [rows[0].reserve_a, rows[0].reserve_b], 'the price moved in the day');
+  // Later pages carry no recent.
+  assert.ok(!Object.hasOwn(ok(archive, `/history/pool/${DEEP_POOL}/prices?cursor=${prices.next}`), 'recent'));
+  // A pool made after the window began has no price from before it (at that tip the archive's
+  // verified time is days later, so the tip's own block time is used).
+  const young = ok(archive, `/history/pool/${DEEP_POOL}/prices`, {slot: DEEP_FROM + 620, hash: 'e'.repeat(64)});
+  assert.equal(young.recent.open, null); assert.equal(young.data.length, 11);
+});
+
+test("the node's zdeep_pool follows the archive tip it was last told, so its reserves are the newest event's", async () => {
+  const world = createScaleWorld({tokens: 1000, realTokens: REAL_TOKENS});
+  const reserves = () => bigNumbers(world.node(`/v2/contract/${DEEP_POOL}`, new URLSearchParams())).contract.state.Swap;
+  const first = reserves();
+  assert.equal(String(first.reserve_a), String(world.events(world.pool(DEEP_POOL), TIP.slot).at(-1).ra));
+  const later = TIP.slot + 6200;
+  const host = createArchiveHost({world: async () => world, coverage: async () => ({status: 200, body: envelope({slot: later, hash: 'f'.repeat(64)}), headers: {}}),
+    real: async () => new Response('{}')});
+  const answer = await (await host(`${ORIGIN}/history/pool/${DEEP_POOL}/prices`)).json();
+  assert.equal(answer.data[0].slot, DEEP_FROM + Math.floor((later - DEEP_FROM) / 62) * 62);
+  assert.equal(String(reserves().reserve_a), answer.data[0].reserve_a, 'the node now ends where the archive does');
+  assert.notEqual(String(reserves().reserve_a), String(first.reserve_a));
+  // The pools list names the same reserves.
+  const listed = objects(world.node('/v2/pools', new URLSearchParams({limit: '5', after: 'zdeep'})), 'pools').map(bigNumbers);
+  assert.equal(String(listed.find(row => row.pool_id === DEEP_POOL).reserve_a), answer.data[0].reserve_a);
+  assert.throws(() => createArchiveHost({stage: 5, world: async () => world, coverage: async () => null, real: async () => null}));
+});
+
+test("a record's activity says the last confirmed move, never a newer failed or unknown one", () => {
+  const {archive, world} = release(4);
+  for (const id of ['lp_zbig_aaaaaa', world.tokenId(7), 'zdeep_aaaaaa']) {
+    const {activity} = ok(archive, '/history/token/' + id).data;
+    const confirmed = world.moves(world.token(id)).filter(m => m.outcome === 'confirmed').at(-1);
+    assert.equal(activity.last_confirmed_slot, confirmed.slot, id);
+    assert.equal(activity.last_confirmed_signature, confirmed.signature, id);
+    assert.equal(activity.last_confirmed_time_ms, timeOf(confirmed.slot), id);
+    assert.ok(activity.first_seen_slot <= activity.last_confirmed_slot && activity.last_confirmed_slot <= activity.last_slot, id);
+    if (id === 'lp_zbig_aaaaaa') assert.ok(activity.last_confirmed_slot < activity.last_slot, 'its newest send has no known outcome');
+  }
+  // A token that never moved has no activity at all.
+  assert.equal(ok(archive, '/history/token/pepe_jp').data.activity, null);
+});
+
+test("a maker's tokens carry each launch's outcome, only for a launch the token's own authority names", () => {
+  const {archive, world} = release(4);
+  const rows = []; let body = ok(archive, `/history/tokens/maker/${makerAddress(1)}`);
+  for (;;) { rows.push(...body.data); if (!body.next) break; body = ok(archive, `/history/tokens/maker/${makerAddress(1)}?cursor=${body.next}`); }
+  const by = id => rows.find(row => row.token_id === id);
+  assert.deepEqual(by('lp_zbig_aaaaaa').launch, {contract_id: 'zbig_aaaaaa', finalized: true, dex_pool_id: 'lp_zbig_aaaaaa_xrs_pool', read_at_slot: TIP.slot - 2});
+  assert.deepEqual(by('lp_zdone_jjjjjj').launch, {contract_id: 'zdone_jjjjjj', finalized: true, dex_pool_id: null, read_at_slot: TIP.slot - 2});
+  assert.deepEqual(by('lp_zopen_bbbbbb').launch, {contract_id: 'zopen_bbbbbb', finalized: false, dex_pool_id: null, read_at_slot: TIP.slot - 2});
+  for (const row of rows) {
+    assert.equal(row.launch.contract_id, row.mint_authority, row.token_id);
+    assert.deepEqual(Object.keys(row.launch).sort(), ['contract_id', 'dex_pool_id', 'finalized', 'read_at_slot']);
+    assert.ok(!Object.hasOwn(row, 'last_moved_slot'));
+  }
+  assert.ok(rows.some(row => row.launch.finalized === true && row.launch.dex_pool_id) && rows.some(row => row.launch.finalized === false));
+  assert.equal(ok(archive, '/history/token/lp_zbig_aaaaaa').data.maker_count, rows.length, 'the count is the list');
+  // A token its maker issued from a wallet has no launch.
+  const deep = ok(archive, `/history/tokens/maker/${world.token('zdeep_aaaaaa').authority}`).data;
+  assert.deepEqual(deep.map(row => [row.token_id, row.launch]), [['zdeep_aaaaaa', null]]);
+});
+
+test('search puts equal matches oldest first, counts the symbol, and names a launch starter only when the creator is the owner', () => {
+  const {archive, world} = release(4);
+  const pepe = ok(archive, '/history/tokens/search?q=PEPE');
+  assert.equal(pepe.equal_order, 'oldest'); assert.equal(pepe.same_symbol_count, 31); assert.equal(pepe.more, true);
+  assert.equal(pepe.data.length, 25);
+  const slots = pepe.data.map(row => row.created_slot);
+  assert.deepEqual(slots, [...slots].sort((a, b) => a - b), 'oldest first');
+  assert.equal(pepe.data[0].token_id, world.tokenId(3));
+  for (const row of pepe.data) assert.equal(row.launch_creator, world.launch(world.launchId(Number(row.token_id.slice(4, 11)))).creator, row.token_id);
+  // The copy whose launch contract is owned by another wallet than the creator it names: no starter.
+  const again = ok(archive, '/history/tokens/search?q=Pepe+Again').data;
+  assert.deepEqual(again.map(row => [row.token_id, row.launch_creator]), [['lp_zpepe_iiiiii', null]]);
+  // Tokens not made by a launch have none; a search with no symbol match counts none.
+  const xusdc = ok(archive, '/history/tokens/search?q=xUSDC');
+  assert.ok(xusdc.data.every(row => row.launch_creator === null));
+  assert.equal(xusdc.same_symbol_count, 3);
+  assert.equal(ok(archive, '/history/tokens/search?q=Moon+Cat').same_symbol_count, 0);
+});
+
+test('the symbol list pages every token with a symbol, oldest first, its cursors bound to the symbol', () => {
+  const {archive} = release(4);
+  const first = ok(archive, '/history/tokens/symbol?q=PEPE');
+  assert.equal(first.total, 31); assert.equal(first.data.length, 25); assert.equal(first.truncated, true);
+  const second = ok(archive, '/history/tokens/symbol?q=PEPE&cursor=' + first.next);
+  assert.equal(second.data.length, 6); assert.equal(second.next, null);
+  const rows = [...first.data, ...second.data];
+  assert.equal(new Set(rows.map(row => row.token_id)).size, 31);
+  for (let k = 1; k < rows.length; k++) {
+    assert.ok(rows[k - 1].created_slot < rows[k].created_slot || (rows[k - 1].created_slot === rows[k].created_slot && rows[k - 1].token_id > rows[k].token_id));
+  }
+  assert.equal(rows.at(-1).token_id, 'lp_zpepe_iiiiii'); assert.equal(rows.at(-1).launch_creator, null);
+  assert.ok(rows.every(row => row.created_time_ms === timeOf(row.created_slot) && Number.isInteger(row.receivers_confirmed)));
+  // The text is folded as the search folds it, and a cursor holds to it.
+  assert.equal(ok(archive, '/history/tokens/symbol?q=%24pepe').total, 31);
+  assert.equal(ask(archive, '/history/tokens/symbol?q=BIG&cursor=' + first.next).status, 400);
+  for (const bad of ['/history/tokens/symbol', '/history/tokens/symbol?q=%3Cb%3E', '/history/tokens/symbol?q=PEPE&ids=a', '/history/tokens/symbol?cursor=' + first.next])
+    assert.equal(ask(archive, bad).status, 503, bad);
+  const later = envelope(); later.coverage.revision = 1;
+  assert.equal(archive.answer('/history/tokens/symbol?q=PEPE&cursor=' + first.next, later).status, 410);
+});
+
+test('WHALE holds launch tokens priced by a pool against wXRS, one against xUSDC, two pools, a pool too small, and one whose holders add up to more than its supply', () => {
+  const {archive, world} = release(4);
+  const held = []; let body = ok(archive, `/history/address/${WHALE}/tokens`);
+  for (;;) { held.push(...body.data.map(row => row.token_id)); if (!body.next) break; body = ok(archive, `/history/address/${WHALE}/tokens?cursor=${body.next}`); }
+  const holdersOf = id => bigNumbers(world.node(`/v2/token/${id}/holders`, new URLSearchParams('limit=100')));
+  const XRS_RAW = 10n ** 9n, USDC_RAW = 10n ** 6n;
+  const want = {lp_zsnack_cccccc: [['lp_zsnack_cccccc_xrs_pool', 'xrs_native', 5000n * XRS_RAW]], lp_zdollar_dddddd: [['lp_zdollar_dddddd_usdc_pool', 'xeris_usdc', 2000n * USDC_RAW]],
+    lp_ztwin_eeeeee: [['lp_ztwin_eeeeee_xrs_pool', 'xrs_native', 3000n * XRS_RAW], ['pool_ztwin_usdc', 'xeris_usdc', 1500n * USDC_RAW]],
+    lp_zsmall_gggggg: [['lp_zsmall_gggggg_xrs_pool', 'xrs_native', 40n * XRS_RAW]], lp_zodd_ffffff: [['lp_zodd_ffffff_xrs_pool', 'xrs_native', 5000n * XRS_RAW]]};
+  for (const [id, pools] of Object.entries(want)) {
+    assert.ok(held.includes(id), id);
+    const holders = holdersOf(id), supply = BigInt(world.token(id).supply);
+    assert.equal(holders.holder_count, 12, id); assert.equal(holders.holders[0].address, WHALE, id);
+    const sum = holders.holders.reduce((total, row) => total + BigInt(row.balance), 0n);
+    if (id === 'lp_zodd_ffffff') assert.ok(sum * 10n >= supply * 18n && sum * 10n <= supply * 19n, 'holders add up to about 1.9 times the supply');
+    else assert.equal(sum, supply, id);
+    const record = ok(archive, '/history/token/' + id).data;
+    assert.equal(record.launch.dex_pool_id, pools[0][0], id); assert.equal(record.launch.finalized, true, id);
+    assert.deepEqual(record.pools.map(p => p.pool_id).sort(), pools.map(([pool]) => pool).sort(), id);
+    for (const [pool, quote, side] of pools) {
+      const row = record.pools.find(p => p.pool_id === pool);
+      assert.equal(row.quote_token, quote, pool); assert.equal(BigInt(row.token_a === quote ? row.reserve_a : row.reserve_b), side, pool);
+    }
+  }
+  assert.equal(body.total, 510);
 });

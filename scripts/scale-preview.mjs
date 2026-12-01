@@ -14,13 +14,21 @@
 // The archive's state, chosen by SCALE_ARCHIVE:
 //   ready     (the default) /history/coverage carries a `tokens` part saying the token tables are
 //             ready, and every token route (/history/tokens/receivers, newest, maker/<address>,
-//             search?q=, meta?ids=, /history/token/<id>[/moves], /history/pool/<id>/prices and
-//             /history/address/<address>/tokens) is answered here for the made-up registry.
+//             search?q=, symbol?q=, meta?ids=, /history/token/<id>[/moves],
+//             /history/pool/<id>/prices and trades, and /history/address/<address>/tokens) is
+//             answered here for the made-up registry.
 //   counting  coverage carries a `tokens` part with the tables still being counted (the wire part
 //             at 62% of the tip, the mirror on its first pass), and every token route answers
 //             503 not_ready with the archive's progress object.
 //   old       today's real archive: coverage has no `tokens` part and token routes are passed to
 //             the real archive (which has none), as the site sees it before the redeploy.
+// The archive's release, chosen by --stage (or SCALE_STAGE):
+//   4         (the default) the release with the trades list, the symbol list, the last confirmed
+//             move, launch outcomes, starters and the last 24 hours of each pool; coverage's wire
+//             part says routes 2.
+//   3         the release before it: the same answers without any of those keys or routes, so a
+//             site can be looked at as it is before the archive is redeployed with them.
+//   SCALE_TOKENS=1000000 node scripts/scale-preview.mjs --stage 3
 // SCALE_ODD_IDS=off leaves the tokens whose IDs hold a space or another unusual printable
 // character out of the archive's answers. By default they are in them, marked odd_id, as the
 // real archive keeps them, and the pages show them written out with no link.
@@ -30,7 +38,7 @@
 import {appendFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {ARCHIVE_STATES, OWNER, SPECIALS, SPECIAL_POOLS, address, createArchiveHost, createScaleWorld, objects, tokenRow} from './scale-archive.mjs';
+import {ARCHIVE_STAGES, ARCHIVE_STATES, OWNER, SPECIALS, SPECIAL_POOLS, address, createArchiveHost, createScaleWorld, objects, tokenRow} from './scale-archive.mjs';
 
 const REPO = process.env.REPO || fileURLToPath(new URL('..', import.meta.url));
 const N = Math.max(0, Number(process.env.SCALE_TOKENS || 5000));
@@ -40,6 +48,9 @@ const LOG = process.env.SCALE_LOG || '';
 const IGNORE_LIMIT = process.env.SCALE_IGNORE_LIMIT === '1'; // a node that sends 100 rows whatever limit says
 const STATE = process.env.SCALE_ARCHIVE || 'ready';
 if (!ARCHIVE_STATES.includes(STATE)) throw new Error(`SCALE_ARCHIVE must be one of: ${ARCHIVE_STATES.join(', ')}`);
+const stageAt = process.argv.indexOf('--stage');
+const STAGE = Number(stageAt >= 0 ? process.argv[stageAt + 1] : process.env.SCALE_STAGE || 4);
+if (!ARCHIVE_STAGES.includes(STAGE)) throw new Error(`--stage must be one of: ${ARCHIVE_STAGES.join(', ')}`);
 const ORIGIN = 'https://mainnetrpc.xerisweb.com';
 const real = globalThis.fetch;
 if (LOG) writeFileSync(LOG, '');
@@ -74,7 +85,7 @@ async function realCoverage() {
 // Only /history/coverage and the token routes are the stand-in's; every other archive path goes
 // straight to the real archive, without reading the coverage or the registry.
 let reads = 0;
-const archiveHost = createArchiveHost({state: STATE, world: registry, coverage: realCoverage, real,
+const archiveHost = createArchiveHost({state: STATE, stage: STAGE, world: registry, coverage: realCoverage, real,
   onRead: (status, target) => { reads++; if (LOG) appendFileSync(LOG, `${Date.now()} archive ${status} ${target}\n`); }});
 
 // ---- Testnet. Its node answers over plain HTTP, which many networks and build machines cannot
@@ -124,13 +135,16 @@ globalThis.fetch = async function standIn(input, init) {
   if (href.startsWith(ORIGIN + '/history/')) return archiveHost(href, input, init);
   if (!href.startsWith(ORIGIN + '/v2/')) return real(input, init);
   const url = new URL(href), route = decodeURIComponent(url.pathname);
-  const current = await registry(), text = current.node(route, url.searchParams);
+  const current = await registry();
+  // The node's pool zdeep_pool holds what the archive's history of it ends on at the archive's tip.
+  try { const known = await realCoverage(); current.setTip(known?.body?.coverage?.tip?.slot); } catch { /* the last tip known stays */ }
+  const text = current.node(route, url.searchParams);
   if (text === null) return real(input, init);
   reads++; if (LOG) appendFileSync(LOG, `${Date.now()} ${current.kindOf(route)} ${url.pathname}${url.search}\n`);
   return json(text);
 };
 const {server} = await import(pathToFileURL(path.join(REPO, 'preview.mjs')).href);
 server.listen(PORT, '127.0.0.1', () => console.log(`Scale preview: http://127.0.0.1:${PORT}  tokens ${N} (+${SPECIALS.length} special, + the real ones), ` +
-  `pools ${POOLS} (+${SPECIAL_POOLS.length}); archive ${STATE}; Testnet stand-in registry ${NT} tokens`));
+  `pools ${POOLS} (+${SPECIAL_POOLS.length}); archive ${STATE}, stage ${STAGE}; Testnet stand-in registry ${NT} tokens`));
 void testnetRegistry().then(text => console.log(`Testnet stand-in registry ready: ${(text.length / 1048576).toFixed(1)} MB`));
 process.on('SIGTERM', () => { console.log('upstream stand-in reads: ' + reads); process.exit(0); });

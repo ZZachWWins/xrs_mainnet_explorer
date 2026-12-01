@@ -40,6 +40,7 @@ import {searchText} from '../src/token-ids.mjs';
 export const CHAIN = 'xeris-mainnet-v4';
 export const ARCHIVE_STATES = Object.freeze(['ready', 'counting', 'old']);
 const E18 = 10n ** 18n, U64_MAX = 2n ** 64n - 1n;
+const RECENT_CAP = 10001, DAY_MS = 86400000;
 const PAGE = 25, PRICES_PAGE = 500, ADDRESS_PAGE = 10, POOLS_SHOWN = 20, CAP = 1001, TAIL_SCAN = 20000, META_IDS = 25;
 export const SEARCH_WINDOW = 20000;
 const TOKEN_ID = /^[A-Za-z0-9_-]{1,128}$/, LISTED_ID = /^[\x20-\x7e]{1,128}$/, ACCOUNT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -64,6 +65,14 @@ export function address(seed) {
   return out.padStart(44, '2').slice(0, 44);
 }
 const signatureOf = seed => base58(createHash('sha512').update(seed).digest());
+/** True for text that is a 32-byte address in base58 (the archive's rule for a launch's creator and a signer). */
+export function address32(text) {
+  if (typeof text !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text)) return false;
+  let n = 0n; for (const c of text) n = n * 58n + BigInt(B58.indexOf(c));
+  let size = 0; while (n > 0n) { size++; n >>= 8n; }
+  for (let z = 0; text[z] === '1'; z++) size++;
+  return size === 32;
+}
 /**
  * Holder k of launch token i: the 32 bytes [1, i in 4 bytes, k in 2 bytes, 25 bytes of a hash], so a
  * wallet page can tell from the address alone which launch token the wallet holds.
@@ -117,26 +126,68 @@ const SPECIAL_TOKENS = [
   {id: 'xeris_usdb{', name: 'Squatter Two', symbol: 'SQ2', decimals: 6, supply: 1n, max: 1n, authority: address('sq2')},
   {id: 'xeris_usdbé', name: 'Squatter Three', symbol: 'SQ3', decimals: 6, supply: 1n, max: 1n, authority: address('sq3')},
   {id: 'lp_zbig_aaaaa`x', name: 'Squatter Four', symbol: 'SQ4', decimals: 9, supply: 1n, max: 1n, authority: address('sq4')},
+  // Launch tokens WHALE holds with fewer than 100 holders, so its Tokens list has values to work
+  // out: a pool against wXRS, one against xUSDC, two pools to choose from, a pool too small to
+  // count and a token whose holder list adds up to more than its supply. Made just before the
+  // other trouble tokens (fixed slots), so the newest lists start as before.
+  {id: 'lp_zsnack_cccccc', name: 'Whale Snack', symbol: 'SNACK', decimals: 9, supply: E18, max: E18, authority: 'zsnack_cccccc', slot: 199990},
+  {id: 'lp_zdollar_dddddd', name: 'Dollar Snack', symbol: 'DOLR', decimals: 9, supply: E18, max: E18, authority: 'zdollar_dddddd', slot: 199991},
+  {id: 'lp_ztwin_eeeeee', name: 'Twin Pools', symbol: 'TWIN', decimals: 9, supply: E18, max: E18, authority: 'ztwin_eeeeee', slot: 199992},
+  {id: 'lp_zsmall_gggggg', name: 'Small Pool', symbol: 'SMALL', decimals: 9, supply: E18, max: E18, authority: 'zsmall_gggggg', slot: 199993},
+  {id: 'lp_zodd_ffffff', name: 'Odd Sums', symbol: 'ODD', decimals: 9, supply: E18, max: E18, authority: 'zodd_ffffff', slot: 199994},
+  // A launch whose contract owner is not the wallet it names as its creator (no starter is shown),
+  // and a finished launch that names no pool.
+  {id: 'lp_zpepe_iiiiii', name: 'Pepe Again', symbol: 'PEPE', decimals: 9, supply: 300000000000000000n, max: E18, authority: 'zpepe_iiiiii', slot: 199995},
+  {id: 'lp_zdone_jjjjjj', name: 'Done Without Pool', symbol: 'DONE', decimals: 9, supply: E18, max: E18, authority: 'zdone_jjjjjj', slot: 199996},
+  // A token made by a wallet, whose pool (zdeep_pool, made by a contract_deploy) trades every 62
+  // blocks: the one pool here with a replayed history that reaches the present.
+  {id: 'zdeep_aaaaaa', name: 'Deep Pool', symbol: 'DEEP', decimals: 9, supply: 100000000000000000n, max: E18, authority: address('deep'), slot: 138000},
 ];
 let normal = 0, odd = 0;
-/** The trouble tokens with their created slots: newest of all, except odd IDs (older than every launch token). */
+/** The trouble tokens with their created slots: newest of all, except odd IDs (older than every launch token) and those with a slot of their own. */
 export const SPECIALS = Object.freeze(SPECIAL_TOKENS.map(f => Object.freeze({...f, policy: 'Standard',
-  slot: TOKEN_ID.test(f.id) ? SPECIAL_FROM + normal++ : ODD_FROM + odd++})));
+  slot: f.slot ?? (TOKEN_ID.test(f.id) ? SPECIAL_FROM + normal++ : ODD_FROM + odd++)})));
 const SPECIAL_SLOT = id => SPECIALS.find(f => f.id === id).slot;
+// zdeep_pool: made at DEEP_FROM, one event every DEEP_EVERY blocks from then on, so at block
+// DEEP_TIP (the tip the tests use, and the tip the stand-in node assumes until it is told the
+// archive's) it holds 1,200 events: 48 pages of trades.
+export const DEEP_POOL = 'zdeep_pool', DEEP_EVERY = 62, DEEP_TIP = 212901, DEEP_FROM = DEEP_TIP - 1199 * DEEP_EVERY;
 // Pool slots come after their tokens' moves (a token's moves run for up to about 1,500 blocks).
+// Pools whose ID starts with lp_ are made by a launch when it finishes (owner __launchpad_pool__,
+// no contract_deploy): the archive keeps their calls but cannot replay them.
 export const SPECIAL_POOLS = Object.freeze([
-  {id: 'lp_zbig_aaaaaa_xrs_pool', a: 'lp_zbig_aaaaaa', b: XRS, ra: 800000000000000000n, rb: 250000n * 1000000000n, slot: SPECIAL_FROM + 1600, shares: 14142135623730950n, fee: 30, events: 1200},
-  {id: 'lp_zmvmnt_764612_xrs_pool', a: 'lp_zmvmnt_764612', b: XRS, ra: E18, rb: 321212100000000n, slot: SPECIAL_FROM + 1601, shares: 17922391023521387n, fee: 30, events: 3},
+  {id: 'lp_zbig_aaaaaa_xrs_pool', a: 'lp_zbig_aaaaaa', b: XRS, ra: 800000000000000000n, rb: 250000n * 1000000000n, slot: SPECIAL_FROM + 1600, shares: 14142135623730950n, fee: 30, events: 1200, every: 62},
+  {id: 'lp_zmvmnt_764612_xrs_pool', a: 'lp_zmvmnt_764612', b: XRS, ra: E18, rb: 321212100000000n, slot: SPECIAL_FROM + 1601, shares: 17922391023521387n, fee: 30, events: 3, every: 900},
   {id: 'pool_copy_xusdc_xrs', a: 'copy_xusdc', b: XRS, ra: 500000000000n, rb: 9000n * 1000000000n, slot: SPECIAL_FROM + 1602, shares: 2121320343559n, fee: 30, events: 20},
   {id: 'pool_fake_xrs_usdc', a: 'fake_xrs', b: USDC, ra: 5000000000000n, rb: 3000000n, slot: SPECIAL_FROM + 1603, shares: 3872983346n, fee: 30, events: 6},
-].map(p => Object.freeze(p)));
+  {id: 'lp_zsnack_cccccc_xrs_pool', a: 'lp_zsnack_cccccc', b: XRS, ra: 400000000000000000n, rb: 5000n * 1000000000n, slot: 199990 + 1600, shares: 44721359549995n, fee: 30, events: 3},
+  {id: 'lp_zdollar_dddddd_usdc_pool', a: 'lp_zdollar_dddddd', b: USDC, ra: 300000000000000000n, rb: 2000n * 1000000n, slot: 199991 + 1600, shares: 774596669241n, fee: 30, events: 3},
+  {id: 'lp_ztwin_eeeeee_xrs_pool', a: 'lp_ztwin_eeeeee', b: XRS, ra: 200000000000000000n, rb: 3000n * 1000000000n, slot: 199992 + 1600, shares: 24494897427831n, fee: 30, events: 3},
+  {id: 'pool_ztwin_usdc', a: 'lp_ztwin_eeeeee', b: USDC, ra: 100000000000000000n, rb: 1500n * 1000000n, slot: 199992 + 1601, shares: 387298334620n, fee: 30, events: 12},
+  {id: 'lp_zsmall_gggggg_xrs_pool', a: 'lp_zsmall_gggggg', b: XRS, ra: 500000000000000000n, rb: 40n * 1000000000n, slot: 199993 + 1600, shares: 4472135954999n, fee: 30, events: 3},
+  {id: 'lp_zodd_ffffff_xrs_pool', a: 'lp_zodd_ffffff', b: XRS, ra: 400000000000000000n, rb: 5000n * 1000000000n, slot: 199994 + 1600, shares: 44721359549995n, fee: 30, events: 3},
+  {id: DEEP_POOL, a: 'zdeep_aaaaaa', b: XRS, ra: 50000000000000000n, rb: 25000n * 1000000000n, slot: DEEP_FROM, shares: 1118033988749894n, fee: 30, events: 0, periodic: true},
+].map(p => Object.freeze({...p, launchPool: p.id.startsWith('lp_')})));
+const LAUNCH_DEFAULTS = {creator: makerAddress(1), target: 10000000000000n, trades: 0, description: ''};
 const SPECIAL_LAUNCHES = new Map([
   ['zbig_aaaaaa', {token: 'lp_zbig_aaaaaa', name: 'Big Launch', symbol: 'BIG', finalized: true, pool: 'lp_zbig_aaaaaa_xrs_pool', collected: 250000n * 1000000000n, remaining: 0n, trades: 412, description: 'The biggest launch in this stand-in registry.'}],
   ['zmvmnt_764612', {token: 'lp_zmvmnt_764612', name: 'Xeris MoVeMeNT', symbol: 'MVMNT', finalized: true, pool: 'lp_zmvmnt_764612_xrs_pool', collected: 321212100000000n, remaining: 0n, trades: 1, description: ''}],
   ['zopen_bbbbbb', {token: 'lp_zopen_bbbbbb', name: 'Still Launching', symbol: 'OPEN', finalized: false, pool: null, collected: 2500n * 1000000000n, remaining: 750000000000000000n, trades: 37, description: 'Verified by Xeris. Send XRS to double it.'}],
-].map(([id, l]) => [id, Object.freeze({...l, contract: id, slot: SPECIAL_SLOT(l.token), creator: makerAddress(1), target: 10000000000000n})]));
-// Five trouble tokens whose first holder is WHALE, so its wallet page shows copies beside launch tokens.
-const WHALE_SPECIALS = new Set(['copy_xusdc', 'cyr_xusdc', 'fake_xrs', 'verified_by', 'lp_zbig_aaaaaa']);
+  ...[['zsnack_cccccc', 'lp_zsnack_cccccc', 'Whale Snack', 'SNACK', 'lp_zsnack_cccccc_xrs_pool'], ['zdollar_dddddd', 'lp_zdollar_dddddd', 'Dollar Snack', 'DOLR', 'lp_zdollar_dddddd_usdc_pool'],
+    ['ztwin_eeeeee', 'lp_ztwin_eeeeee', 'Twin Pools', 'TWIN', 'lp_ztwin_eeeeee_xrs_pool'], ['zsmall_gggggg', 'lp_zsmall_gggggg', 'Small Pool', 'SMALL', 'lp_zsmall_gggggg_xrs_pool'],
+    ['zodd_ffffff', 'lp_zodd_ffffff', 'Odd Sums', 'ODD', 'lp_zodd_ffffff_xrs_pool']].map(([id, token, name, symbol, pool]) =>
+    [id, {token, name, symbol, finalized: true, pool, collected: 10000000000000n, remaining: 0n, trades: 120, creator: makerAddress(3)}]),
+  ['zpepe_iiiiii', {token: 'lp_zpepe_iiiiii', name: 'Pepe Again', symbol: 'PEPE', finalized: false, pool: null, collected: 3000n * 1000000000n, remaining: 700000000000000000n, trades: 9,
+    creator: makerAddress(4), owner: address('pepe-owner')}],
+  ['zdone_jjjjjj', {token: 'lp_zdone_jjjjjj', name: 'Done Without Pool', symbol: 'DONE', finalized: true, pool: null, collected: 10000000000000n, remaining: 0n, trades: 64}],
+].map(([id, l]) => [id, Object.freeze({...LAUNCH_DEFAULTS, ...l, contract: id, slot: SPECIAL_SLOT(l.token)})]));
+// Trouble tokens whose first holder is WHALE, so its wallet page shows copies beside launch tokens.
+const WHALE_SPECIALS = new Set(['copy_xusdc', 'cyr_xusdc', 'fake_xrs', 'verified_by', 'lp_zbig_aaaaaa',
+  'lp_zsnack_cccccc', 'lp_zdollar_dddddd', 'lp_ztwin_eeeeee', 'lp_zsmall_gggggg', 'lp_zodd_ffffff']);
+// The bulk launch tokens named PEPE: every fiftieth from the fourth, among the first 1,500, so 30
+// of them (31 with lp_zpepe_iiiiii) at any size: two pages of tokens with this symbol.
+const PEPE_BELOW = 1500;
+const bulkPepe = i => i % 50 === 3 && i < PEPE_BELOW;
 const NAMES = ['Moon Cat', 'Xeris Rocket', 'Green Frog', 'Sun Dog', 'Blue Whale', 'Tiny Robot', 'Lucky Clover', 'Night Owl'];
 const NAME_FOLDS = NAMES.map(searchable);
 
@@ -217,7 +268,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
   const bulkCount = i => bulkSupply(i) === 0n ? 0 : i % 4 === 0 ? 1 : i % 250 + 1;
   function bulkFacts(i) {
     stats.facts++;
-    return {id: tokenId(i), i, kind: 'bulk', name: `${NAMES[i % NAMES.length]} ${i}`, symbol: i % 50 === 3 ? 'PEPE' : 'T' + i.toString(36).toUpperCase(),
+    return {id: tokenId(i), i, kind: 'bulk', name: `${NAMES[i % NAMES.length]} ${i}`, symbol: bulkPepe(i) ? 'PEPE' : 'T' + i.toString(36).toUpperCase(),
       decimals: 9, supply: bulkSupply(i), max: E18, authority: launchId(i), policy: 'Standard', slot: createdSlot(i), finalized: hasPool(i)};
   }
   function bulkIndex(id, prefix = 'lp_', caseless = false) {
@@ -264,17 +315,47 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const i = j * 7;
     // Every tenth pool holds 5,000 XRS on the XRS side; the others hold 40 XRS (below any sensible floor).
     const xrs = j % 10 === 0 ? 5000n * 1000000000n : 40n * 1000000000n;
+    // A launch's pool: a swap every 400 to 2,200 blocks from its making; every tenth has a call
+    // in the last day whose outcome is not known yet.
     return {id: poolId(j), j, kind: 'bulk', a: tokenId(i), b: XRS, ra: E18 / 2n + BigInt(j) * 1000000000n, rb: xrs, slot: createdSlot(i) + 1600,
-      shares: 17922391023521387n, fee: 30, active: true, events: 2 + j % 30};
+      shares: 17922391023521387n, fee: 30, active: true, events: 2 + j % 30, launchPool: true, every: 400 + (j % 7) * 300, unknown: j % 10 === 9};
   }
-  const namedPools = new Map([...SPECIAL_POOLS.map(p => ({...p, kind: 'special', active: true})), ...realPoolFacts].map(p => [p.id, p]));
+  // ---- zdeep_pool: one event every DEEP_EVERY blocks for ever, worked out forwards ----
+  // Every fiftieth event adds 0.2% to both sides; the others swap 0.05% of the side paid in, two
+  // in three of them buying DEEP for one day (414 events) and selling it the next, so the price
+  // rises and falls by day without drifting away. The node's reserves are those after the newest
+  // event at the tip it was last told of (setTip), as a live pool's are.
+  let tipHint = DEEP_TIP;
+  const setTip = slot => { if (Number.isSafeInteger(slot) && slot > 0) tipHint = slot; };
+  const deepEvents = [];
+  function deepThrough(slot) {
+    const start = SPECIAL_POOLS.find(p => p.id === DEEP_POOL);
+    if (!Number.isSafeInteger(slot)) slot = tipHint;
+    if (slot < DEEP_FROM) return [];
+    const count = Math.floor((slot - DEEP_FROM) / DEEP_EVERY) + 1;
+    if (!deepEvents.length) deepEvents.push({kind: 'pool_created', amount_in: null, side: null, ra: start.ra, rb: start.rb});
+    while (deepEvents.length < count) {
+      const k = deepEvents.length, last = deepEvents[k - 1];
+      let A = last.ra, B = last.rb;
+      if (k % 50 === 0) { deepEvents.push({kind: 'liquidity_added', amount_in: null, side: null, ra: A + A / 500n, rb: B + B / 500n}); continue; }
+      const buying = k % 828 < 414, side = (k % 3 === 0) === buying ? 'a' : 'b';
+      const x = (side === 'a' ? A : B) / 2000n, net = x - x * 30n / 10000n;
+      if (side === 'a') { const out = B * net / (A + net); A += x; B -= out; } else { const out = A * net / (B + net); B += x; A -= out; }
+      deepEvents.push({kind: 'swap', amount_in: x, side, ra: A, rb: B});
+    }
+    return deepEvents.slice(0, count).map((e, n) => ({...e, slot: DEEP_FROM + n * DEEP_EVERY, position: 0, ix: 0, signature: signatureOf(DEEP_POOL + '#' + n)}));
+  }
+  const namedPools = new Map([...SPECIAL_POOLS.map(p => ({...p, kind: 'special', active: true})), ...realPoolFacts.map(p => ({...p, launchPool: false}))].map(p => [p.id, p]));
   function pool(id) {
     if (typeof id !== 'string') return null;
     const i = bulkIndex(id); if (i >= 0 && hasPool(i) && poolId(i / 7) === id) return bulkPool(i / 7);
-    return namedPools.get(id) ?? null;
+    const p = namedPools.get(id) ?? null;
+    if (!p?.periodic) return p;
+    const now = deepThrough(Math.max(tipHint, DEEP_FROM)).at(-1);
+    return {...p, ra: now.ra, rb: now.rb};
   }
   const poolsByToken = new Map();
-  for (const p of namedPools.values()) for (const side of [p.a, p.b]) if (typeof side === 'string') poolsByToken.set(side, [...(poolsByToken.get(side) || []), p]);
+  for (const p of namedPools.values()) for (const side of [p.a, p.b]) if (typeof side === 'string') poolsByToken.set(side, [...(poolsByToken.get(side) || []), p.id]);
   // ---- holders and moves ----
   const burnOf = t => t.kind === 'bulk' ? (t.i % 3 === 1 && t.supply > 0n ? t.supply / 1000n + 1n : 0n) : t.id === 'aaa_first' ? 1000000n : 0n;
   const holderCount = t => {
@@ -352,11 +433,11 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
   const lists = (() => {
     const tokensList = layout([...real.map(t => ({id: t.id, text: t.text})), ...specials.map(f => ({id: f.id, text: tokenRow(f)}))],
       [{count: N, id: tokenId, text: i => tokenRow(bulkFacts(i))}]);
-    const poolsList = layout([...realPoolFacts.map(p => ({id: p.id, text: p.text})), ...SPECIAL_POOLS.map(p => ({id: p.id, text: poolRow(p)}))],
+    const poolsList = layout([...realPoolFacts.map(p => ({id: p.id, text: p.text})), ...SPECIAL_POOLS.map(p => ({id: p.id, get text() { return poolRow(pool(p.id)); }}))],
       [{count: POOLS, id: poolId, text: j => poolRow(bulkPool(j))}]);
     const contractsList = layout([...realContracts,
       ...SPECIAL_POOLS.map(p => ({id: p.id, text: contractRow(p.id, p.slot, p.id.startsWith('lp_') ? '__launchpad_pool__' : OWNER, 'Swap')})),
-      ...[...SPECIAL_LAUNCHES.values()].map(l => ({id: l.contract, text: contractRow(l.contract, l.slot, l.creator, 'Launchpad')}))],
+      ...[...SPECIAL_LAUNCHES.values()].map(l => ({id: l.contract, text: contractRow(l.contract, l.slot, l.owner ?? l.creator, 'Launchpad')}))],
     [{count: POOLS, id: poolId, text: j => contractRow(poolId(j), bulkPool(j).slot, '__launchpad_pool__', 'Swap')},
       {count: N, id: launchId, text: i => contractRow(launchId(i), createdSlot(i), makerAddress(i % MAKER_COUNT), 'Launchpad')}]);
     return {tokens: tokensList, pools: poolsList, contracts: contractsList};
@@ -373,7 +454,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
   }
   function launchAnswer(id) {
     const l = launch(id); if (!l) return null;
-    return `{"contract":{"contract_id":${JSON.stringify(id)},"contract_type":"Launchpad","created_slot":${l.slot},"is_active":true,"owner":"${l.creator}",` +
+    return `{"contract":{"contract_id":${JSON.stringify(id)},"contract_type":"Launchpad","created_slot":${l.slot},"is_active":true,"owner":"${l.owner ?? l.creator}",` +
       `"state":{"Launchpad":{"creator":"${l.creator}","creator_reward_bps":100,"creator_rewards_accrued":0,"description":${JSON.stringify(l.description)},"image_url":"",` +
       `"name":${JSON.stringify(l.name)},"symbol":${JSON.stringify(l.symbol)},"token_id":${JSON.stringify(l.token)},"total_supply":${E18},` +
       `"target_liquidity_xrs":${l.target},"xrs_collected":${l.collected},"tokens_remaining":${l.remaining},"trade_count":${l.trades},` +
@@ -395,12 +476,14 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
       return `{"holder_count":3,"holders":[{"address":"${address('h1')}","balance":90900000000000000},{"address":"${address('h2')}","balance":847003456447790863},` +
         `{"address":"${address('h3')}","balance":1000000000000000000}],"next_after":null,"success":true,"token_id":"${id}"}`;
     }
-    const all = holders(t), count = all.length, each = count ? t.supply / BigInt(count) : 0n;
+    const all = holders(t), count = all.length;
+    // Odd Sums: as the Testnet node lists lp_mvmnt_764612, holders adding up to 1.9 times the supply.
+    const inflated = id === 'lp_zodd_ffffff', each = !count ? 0n : inflated ? t.supply * 19n / 120n : t.supply / BigInt(count);
     const asked = Number(query.get('limit') || 100), limit = Math.max(1, Math.min(100, Number.isFinite(asked) ? asked : 100));
     const from = query.has('after') ? all.findIndex(a => a > query.get('after')) : 0;
     const rows = from < 0 ? [] : all.slice(from, from + limit);
     const more = from >= 0 && from + rows.length < all.length;
-    const text = rows.map((a, k) => `{"address":"${a}","balance":${from + k === 0 ? each + t.supply - each * BigInt(count) : each}}`).join(',');
+    const text = rows.map((a, k) => `{"address":"${a}","balance":${from + k === 0 && !inflated ? each + t.supply - each * BigInt(count) : each}}`).join(',');
     return `{"holder_count":${count},"holders":[${text}],"next_after":${more ? JSON.stringify(rows.at(-1)) : 'null'},"success":true,"token_id":${JSON.stringify(id)}}`;
   }
   /** The node's answer (JSON text) for one stood-in Mainnet route, or null when the real node answers it. */
@@ -418,8 +501,12 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     : /\/holders$/.test(route) ? 'holders' : 'contract';
   // ---- pool events ----
   const eventMemo = kept(64);
-  /** A pool's events, oldest first: pool_created, then swaps and added liquidity ending on the node's reserves. */
-  function events(p) {
+  /**
+   * A pool's events, oldest first: pool_created, then swaps and added liquidity ending on the
+   * node's reserves; for zdeep_pool, those at or below tipSlot (the node's tip when not given).
+   */
+  function events(p, tipSlot = tipHint) {
+    if (p.periodic) return deepThrough(tipSlot);
     return eventMemo(p.id, () => {
       const fee = BigInt(p.fee), back = [];
       let A = p.ra, B = p.rb;
@@ -529,7 +616,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
   const folds = t => foldMemo(t.id, () => ({symbol: searchable(t.symbol), name: searchable(t.name)}));
   const INVERSE = {o: ['O', '0'], i: ['I', '1', 'L'], s: ['S', '5'], m: ['M', 'RN'], w: ['W', 'VV']};
   function bulkBySymbol(folded) {
-    if (folded === 'pepe') return take(bulkNewest(null, Infinity, 50, 3), PAGE + 1);
+    if (folded === 'pepe') return Array.from({length: countBelow(50, 3, Math.min(N, PEPE_BELOW))}, (_, k) => bulkFacts(3 + 50 * k));
     if (!folded.startsWith('t') || folded.length > 12) return [];
     let options = [''];
     for (const c of folded.slice(1)) {
@@ -540,7 +627,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     for (const text of options) {
       if (!text || (text.length > 1 && text[0] === '0')) continue;
       const i = parseInt(text, 36);
-      if (i < N && i % 50 !== 3 && i.toString(36).toUpperCase() === text && searchable('T' + text) === folded) out.push(bulkFacts(i));
+      if (i < N && !bulkPepe(i) && i.toString(36).toUpperCase() === text && searchable('T' + text) === folded) out.push(bulkFacts(i));
     }
     return out;
   }
@@ -555,7 +642,10 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     });
     return out;
   }
-  function search(q, page) {
+  // Equal matches oldest first (created slot up, then ID down; tokens without a slot last, by ID).
+  const oldestFirst = (a, b) => (a.slot === null) - (b.slot === null) || (a.slot === null ? byteCompare(a.id, b.id) : a.slot - b.slot || byteCompare(b.id, a.id));
+  /** The search's steps; with oldest, its equal symbols and names are one group, oldest first. */
+  function search(q, page, {oldest = false} = {}) {
     const folded = searchable(q), found = new Map(); let more = false;
     const window = [];
     for (let i = N - 1; i >= Math.max(0, N - SEARCH_WINDOW); i--) window.push(bulkFacts(i));
@@ -568,9 +658,10 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     const by = key => (a, b) => byteCompare(key(a), key(b)) || newestFirst(a, b);
     const end = folded + '\u{10FFFF}';
     if (TOKEN_ID.test(q)) keep(all.filter(t => lowerAscii(t.id) === lowerAscii(q)).slice(0, page + 1));
+    if (folded && oldest) keep(all.filter(t => folds(t).symbol === folded || folds(t).name === folded).sort(oldestFirst).slice(0, page + 1));
     if (folded) {
-      keep(all.filter(t => folds(t).symbol === folded).sort(newestFirst).slice(0, page + 1));
-      if (!more) keep(all.filter(t => folds(t).name === folded).sort(newestFirst).slice(0, page + 1));
+      if (!oldest) keep(all.filter(t => folds(t).symbol === folded).sort(newestFirst).slice(0, page + 1));
+      if (!more && !oldest) keep(all.filter(t => folds(t).name === folded).sort(newestFirst).slice(0, page + 1));
       if (!more) keep(all.filter(t => byteCompare(folds(t).symbol, folded) > 0 && byteCompare(folds(t).symbol, end) < 0).sort(by(t => folds(t).symbol)).slice(0, page + 1));
       if (!more) keep(all.filter(t => byteCompare(folds(t).name, folded) >= 0 && byteCompare(folds(t).name, end) < 0).sort(by(t => folds(t).name)).slice(0, page + 1));
     }
@@ -584,11 +675,47 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     }
     return {rows: [...found.values()], more};
   }
+  // Every kept token whose folded symbol is `folded`, uncapped (the stand-in has at most a few dozen).
+  const withSymbol = folded => folded ? [...bulkBySymbol(folded), ...[...specials, ...real].filter(x => archived(x) && folds(x).symbol === folded)] : [];
+  const symbolCount = folded => Math.min(CAP, withSymbol(folded).length);
   const sameSymbolCount = t => {
     const f = folds(t).symbol; if (!f) return 0;
-    const bulk = f === 'pepe' ? countBelow(50, 3) : bulkBySymbol(f).length;
-    return Math.min(CAP, bulk + [...specials, ...real].filter(x => archived(x) && folds(x).symbol === f).length - 1);
+    return Math.min(CAP, withSymbol(f).length - 1);
   };
+  /** One page of the tokens with a folded symbol, oldest first, made at or below the tip, after `before` ([created_slot, id]). */
+  const bySymbol = (folded, before, tipSlot, count) => withSymbol(folded)
+    .filter(t => t.slot !== null && t.slot <= tipSlot && (!before || t.slot > before[0] || (t.slot === before[0] && byteCompare(t.id, before[1]) < 0)))
+    .sort(oldestFirst).slice(0, count);
+  /**
+   * The wallet that started a token's launch, as the archive gives it: only when the token's own
+   * mint authority is that launch, the launch names the token, and the launch's creator is a
+   * 32-byte address equal to the contract's owner; otherwise null.
+   */
+  const starterOf = t => {
+    const l = launchOf(t);
+    if (!l || t.authority !== l.contract || l.token !== t.id) return null;
+    return address32(l.creator) && (l.owner ?? l.creator) === l.creator ? l.creator : null;
+  };
+  /** A token's newest confirmed issue, send or burn, or null. */
+  const lastConfirmed = t => moves(t).findLast(m => m.outcome === 'confirmed') ?? null;
+  /**
+   * What the archive's 24-hour window finds in a pool between two blocks: its confirmed swap calls
+   * (capped at 10,001), whether a call's outcome is not known yet, and the reserves after its last
+   * event before the window. A launch's pool has calls and no events (it is not replayed).
+   */
+  function recentOf(p, since, through) {
+    if (p.launchPool) {
+      const start = p.slot + 1, every = p.every ?? 1200;
+      const n0 = Math.max(0, Math.ceil((since - start) / every)), n1 = Math.floor((through - start) / every);
+      return {swaps: Math.min(RECENT_CAP, Math.max(0, n1 - n0 + 1)), unknown: p.unknown && n1 >= n0 ? 1 : 0, open: null};
+    }
+    let swaps = 0, open = null;
+    for (const e of events(p, through)) {
+      if (e.slot < since) open = e;
+      else if (e.slot <= through && e.kind === 'swap') swaps++;
+    }
+    return {swaps: Math.min(RECENT_CAP, swaps), unknown: 0, open: open && {slot: open.slot, reserve_a: String(open.ra), reserve_b: String(open.rb)}};
+  }
   // ---- pools of a token ----
   const priceReserves = () => { const p = namedPools.get(PRICE_POOL); return p ? (p.a === XRS ? [p.ra, p.rb] : [p.rb, p.ra]) : null; };
   function quoteSide(quote, raw) {
@@ -597,7 +724,7 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     return null;
   }
   function poolsOf(t) {
-    const listed = [...(poolsByToken.get(t.id) || [])];
+    const listed = (poolsByToken.get(t.id) || []).map(pool);
     if (t.kind === 'bulk' && hasPool(t.i)) listed.push(bulkPool(t.i / 7));
     const rank = p => { const quote = p.a === t.id ? p.b : p.a; return {p, quote, side: quoteSide(quote, p.a === t.id ? p.rb : p.ra)}; };
     const order = (x, y) => x.side !== null && y.side !== null ? (x.side < y.side ? 1 : x.side > y.side ? -1 : byteCompare(x.p.id, y.p.id))
@@ -611,7 +738,8 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
     return {shown: ranked.slice(0, POOLS_SHOWN), count: Math.min(count, CAP)};
   }
   return {N, POOLS, stats, lists, node, kindOf, realIds, token, launch, launchOf, pool, holders, moves, activity, holding, walletTokens,
-    events, newest, byMaker, makerCount, byReceivers, search, sameSymbolCount, poolsOf, receiversOf, bulkNewest, folds,
+    events, newest, byMaker, makerCount, byReceivers, search, sameSymbolCount, symbolCount, bySymbol, starterOf, lastConfirmed, recentOf, setTip,
+    poolsOf, receiversOf, bulkNewest, folds,
     tokenId, poolId, launchId, isWhaleToken, whaleCount: () => Math.min(CAP, countBelow(10, 2) + WHALE_SPECIALS.size)};
 }
 
@@ -621,22 +749,31 @@ const sortKeys = value => Array.isArray(value) ? value.map(sortKeys) : value && 
 // The archive's canonical JSON (Python json.dumps with sorted keys, compact, ASCII only).
 const canonical = value => JSON.stringify(sortKeys(value)).replace(/[\u0080-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const HASH = /^[a-f0-9]{64}$/;
-const CURSOR_ROUTES = ['tokens_receivers', 'tokens_newest', 'tokens_maker', 'token_moves', 'pool_prices', 'address_tokens'];
+const CURSOR_ROUTES = ['tokens_receivers', 'tokens_newest', 'tokens_maker', 'tokens_symbol', 'token_moves', 'pool_prices', 'pool_trades', 'address_tokens'];
+/** The archive releases the stand-in can answer as: 3 before the trades and symbol routes, 4 with them. */
+export const ARCHIVE_STAGES = Object.freeze([3, 4]);
 class Refused extends Error { constructor(status, body) { super('refused'); this.status = status; this.body = body; } }
 const unavailable = () => new Refused(503, {error: 'Archive request unavailable'});
-// token_tables.match(): (kind, identifier) for a token route, null for any other path.
-function match(path, params) {
+// token_tables.match(): (kind, identifier) for a token route, null for any other path. The symbol
+// list's identifier is its folded text (its cursors are bound to it).
+function match(path, params, stage = 4) {
   const keys = [...new Set(params.keys())];
-  let found = /^\/history\/tokens\/(receivers|newest|search|meta)$/.exec(path);
+  let found = (stage >= 4 ? /^\/history\/tokens\/(receivers|newest|search|meta|symbol)$/ : /^\/history\/tokens\/(receivers|newest|search|meta)$/).exec(path);
   if (found) {
-    const kind = 'tokens_' + found[1], allowed = kind === 'tokens_search' ? ['q'] : kind === 'tokens_meta' ? ['ids'] : ['cursor'];
-    if (!keys.every(k => allowed.includes(k)) || (['tokens_search', 'tokens_meta'].includes(kind) && keys.length !== 1)) throw unavailable();
-    return [kind, null];
+    const kind = 'tokens_' + found[1];
+    const allowed = kind === 'tokens_search' ? ['q'] : kind === 'tokens_meta' ? ['ids'] : kind === 'tokens_symbol' ? ['q', 'cursor'] : ['cursor'];
+    if (!keys.every(k => allowed.includes(k)) || (['tokens_search', 'tokens_meta', 'tokens_symbol'].includes(kind) && !keys.includes(allowed[0]))) throw unavailable();
+    if (kind !== 'tokens_symbol') return [kind, null];
+    const text = searchText(params.get('q'));
+    if (text === null) throw unavailable();
+    return [kind, searchable(text)];
   }
-  for (const [pattern, kind, allowed] of [[/^\/history\/tokens\/maker\/([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'tokens_maker', ['cursor']],
+  const routes = [[/^\/history\/tokens\/maker\/([1-9A-HJ-NP-Za-km-z]{32,44})$/, 'tokens_maker', ['cursor']],
     [/^\/history\/token\/([A-Za-z0-9_-]{1,128})$/, 'token', []], [/^\/history\/token\/([A-Za-z0-9_-]{1,128})\/moves$/, 'token_moves', ['cursor']],
     [/^\/history\/pool\/([A-Za-z0-9_-]{1,128})\/prices$/, 'pool_prices', ['cursor']],
-    [/^\/history\/address\/([1-9A-HJ-NP-Za-km-z]{32,44})\/tokens$/, 'address_tokens', ['cursor']]]) {
+    [/^\/history\/address\/([1-9A-HJ-NP-Za-km-z]{32,44})\/tokens$/, 'address_tokens', ['cursor']]];
+  if (stage >= 4) routes.push([/^\/history\/pool\/([A-Za-z0-9_-]{1,128})\/trades$/, 'pool_trades', ['cursor']]);
+  for (const [pattern, kind, allowed] of routes) {
     found = pattern.exec(path);
     if (found) { if (!keys.every(k => allowed.includes(k))) throw unavailable(); return [kind, found[1]]; }
   }
@@ -646,8 +783,8 @@ function match(path, params) {
 const integer = (n, low = 0) => Number.isSafeInteger(n) && n >= low;
 function validBefore(kind, before) {
   if (!Array.isArray(before)) return false;
-  if (['tokens_receivers', 'tokens_newest', 'tokens_maker'].includes(kind)) return before.length === 2 && integer(before[0]) && typeof before[1] === 'string' && LISTED_ID.test(before[1]);
-  if (['token_moves', 'pool_prices'].includes(kind)) return before.length === 3 && integer(before[0], 1) && integer(before[1]) && before[1] < 4096 && integer(before[2]) && before[2] < 256;
+  if (['tokens_receivers', 'tokens_newest', 'tokens_maker', 'tokens_symbol'].includes(kind)) return before.length === 2 && integer(before[0]) && typeof before[1] === 'string' && LISTED_ID.test(before[1]);
+  if (['token_moves', 'pool_prices', 'pool_trades'].includes(kind)) return before.length === 3 && integer(before[0], 1) && integer(before[1]) && before[1] < 4096 && integer(before[2]) && before[2] < 256;
   if (kind === 'address_tokens') return before.length === 2 && integer(before[0], 1) && typeof before[1] === 'string' && TOKEN_ID.test(before[1]);
   return false;
 }
@@ -671,6 +808,8 @@ function readCursor(kind, ident, cursor, coverage) {
   return {tip: {slot: value.tip_slot, hash: value.tip_hash}, before: value.before};
 }
 const JSON_HEADERS = {'content-type': 'application/json', 'cache-control': 'no-store', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': CHAIN};
+// The first block whose made-up time is at or after `ms` (timeOf turned round).
+const firstAtTime = ms => 100000 + Math.ceil((ms - timeOf(100000)) / 3362);
 
 /**
  * The archive's token routes over a world, in one of three states:
@@ -679,16 +818,27 @@ const JSON_HEADERS = {'content-type': 'application/json', 'cache-control': 'no-s
  *   through its first pass, and every token route answers 503 not_ready with its progress;
  * - old: today's archive: coverage has no `tokens` and token routes are not answered here
  *   (answer() gives null, so the caller passes them to the real archive, which says it has no such route).
+ * and as one of two releases (stage):
+ * - 4 (the default): coverage's wire part says routes 2; the trades route (/history/pool/<id>/trades)
+ *   and the symbol list (/history/tokens/symbol?q=) answer; a record's activity says the last
+ *   confirmed move; maker rows carry their launch; search rows carry the launch's starter, equal
+ *   matches come oldest first and the answer counts the symbol; a pool's first prices page carries
+ *   the last 24 hours (recent) and every prices and trades page how far it is complete;
+ * - 3: the release before, with none of those keys or routes.
+ * In both, a pool made by a launch (lp_..._xrs_pool) has no events, as the archive cannot replay
+ * it; release 4 keeps its calls, so its replay says stopped (no_deploy) and recent counts them.
  * Answers are built on an envelope ({generation, coverage}) of the real archive's /history/coverage.
  */
-export function createScaleArchive(world, {state = 'ready'} = {}) {
+export function createScaleArchive(world, {state = 'ready', stage = 4} = {}) {
   if (!ARCHIVE_STATES.includes(state)) throw new Error(`SCALE_ARCHIVE must be one of ${ARCHIVE_STATES.join(', ')}`);
+  if (!ARCHIVE_STAGES.includes(stage)) throw new Error(`the archive stage must be one of ${ARCHIVE_STAGES.join(', ')}`);
+  const four = stage >= 4;
   const readAt = tip => Math.max(0, tip.slot - 2);
   const tokensPart = coverage => {
-    const tip = coverage.tip.slot;
+    const tip = coverage.tip.slot, routes = four ? {routes: 2} : {};
     return state === 'ready'
-      ? {wire: {status: 'ready', through_slot: tip, tip_slot: tip}, mirror: {status: 'ready', swept_through_slot: readAt(coverage.tip), cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram'}
-      : {wire: {status: 'building', through_slot: Math.floor(tip * 0.62), tip_slot: tip}, mirror: {status: 'building', swept_through_slot: null, cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram'};
+      ? {wire: {status: 'ready', through_slot: tip, tip_slot: tip, ...routes}, mirror: {status: 'ready', swept_through_slot: readAt(coverage.tip), cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram'}
+      : {wire: {status: 'building', through_slot: Math.floor(tip * 0.62), tip_slot: tip, ...routes}, mirror: {status: 'building', swept_through_slot: null, cycle_started_slot: Math.max(0, tip - 400)}, search_mode: 'trigram'};
   };
   /** The real /history/coverage answer with the `tokens` part this state gives it. */
   function coverage(body) {
@@ -708,14 +858,63 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
     if (receivers !== undefined) out.receivers_confirmed = receivers;
     return out;
   }
+  // A search or symbol-list row: release 4 adds the launch's starter.
+  const foundOut = (t, tip, now) => ({...registryOut(t, tip, world.receiversOf(t), now), ...(four ? {launch_creator: world.starterOf(t)} : {})});
+  // A maker-list row: release 4 adds its launch, only when the token's own authority is that launch.
+  function madeOut(t, tip, now) {
+    const out = registryOut(t, tip, world.receiversOf(t), now);
+    if (!four) return out;
+    const l = world.launchOf(t);
+    out.launch = l && t.authority === l.contract && l.token === t.id
+      ? {contract_id: l.contract, finalized: l.finalized, dex_pool_id: l.pool, read_at_slot: readAt(now)} : null;
+    return out;
+  }
   const moveOut = m => ({signature: m.signature, slot: m.slot, position: m.position, ix: m.ix, kind: m.kind, from_addr: m.from, to_addr: m.to,
     amount_raw: String(m.amount), outcome: m.outcome, block_time_ms: timeOf(m.slot)});
   const eventOut = e => ({signature: e.signature, slot: e.slot, position: e.position, ix: e.ix, kind: e.kind, amount_in: e.amount_in === null ? null : String(e.amount_in),
     side: e.side, reserve_a: String(e.ra), reserve_b: String(e.rb), total_lp_shares: null, block_time_ms: timeOf(e.slot)});
+  // The wallet that signed a pool's event n: a 32-byte address, none for one in ten.
+  const signerOf = (p, n) => n % 10 === 9 ? null : base58(createHash('sha256').update(`signer:${p.id}#${n}`).digest());
+  // A trades row: what went into and came out of the pool, from the event before it; a pool's
+  // creation (no event before it) put in both its reserves.
+  function tradeOut(p, e, previous, n) {
+    let ins = [String(e.ra), String(e.rb)], outs = [null, null];
+    if (previous) {
+      const gain = (now, then) => String(now > then ? now - then : 0n), loss = (now, then) => String(then > now ? then - now : 0n);
+      if (e.kind === 'swap') {
+        ins = e.side === 'a' ? [gain(e.ra, previous.ra), null] : [null, gain(e.rb, previous.rb)];
+        outs = e.side === 'a' ? [null, loss(e.rb, previous.rb)] : [loss(e.ra, previous.ra), null];
+      } else ins = [gain(e.ra, previous.ra), gain(e.rb, previous.rb)];
+    }
+    return {signature: e.signature, slot: e.slot, position: e.position, ix: e.ix, kind: e.kind, side: e.side, in_a: ins[0], in_b: ins[1], out_a: outs[0], out_b: outs[1],
+      reserve_a: String(e.ra), reserve_b: String(e.rb), signer: signerOf(p, n), block_time_ms: timeOf(e.slot)};
+  }
   const below = (row, before) => !before || row.slot < before[0] || (row.slot === before[0] && (row.position < before[1] || (row.position === before[1] && row.ix < before[2])));
+  // A pool's replay as the archive keeps it: none for an unknown pool; for a launch's pool none
+  // before release 4 (its calls were not kept), stopped (no_deploy) from it; else running to its newest event.
+  function replayOf(p, list) {
+    if (!p) return null;
+    if (p.launchPool) return four ? {status: 'stopped', through_slot: null, waiting_signature: null, stopped_reason: 'no_deploy'} : null;
+    return {status: 'running', through_slot: list.at(-1)?.slot ?? null, waiting_signature: null, stopped_reason: null};
+  }
+  // The last 24 hours of a pool, measured back from the tip's time. The tip's time is the real
+  // archive's own verified time when the envelope has one within a day of the made-up block time,
+  // so the window is the real last day; the made-up block times (timeOf) place its first block.
+  function recentOf(p, tip, envelope) {
+    const verified = envelope?.coverage?.verified_at_ms;
+    const throughMs = Number.isSafeInteger(verified) && tip.slot === envelope.coverage.tip?.slot && Math.abs(verified - timeOf(tip.slot)) <= DAY_MS
+      ? verified : timeOf(tip.slot);
+    const since = Math.max(1, Math.min(tip.slot, firstAtTime(throughMs - DAY_MS)));
+    const found = p ? world.recentOf(p, since, tip.slot) : {swaps: 0, unknown: 0, open: null};
+    return {since_slot: since, through_slot: tip.slot, through_ms: throughMs, ...found};
+  }
   function record(t, tip) {
     const pools = world.poolsOf(t), launch = world.launchOf(t), activity = world.activity(t);
     const makers = [...new Set([launch?.creator, t.authority].filter(m => typeof m === 'string' && ACCOUNT.test(m)))];
+    if (four && activity) {
+      const last = world.lastConfirmed(t);
+      Object.assign(activity, {last_confirmed_slot: last?.slot ?? null, last_confirmed_time_ms: last ? timeOf(last.slot) : null, last_confirmed_signature: last?.signature ?? null});
+    }
     return {...registryOut(t, tip), activity,
       launch: launch && {contract_id: launch.contract, token_id: launch.token, creator: launch.creator, xrs_collected: String(launch.collected), target: String(launch.target),
         tokens_remaining: String(launch.remaining), trade_count: launch.trades, finalized: launch.finalized, dex_pool_id: launch.pool,
@@ -760,7 +959,7 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
     let route;
     try {
       if (target.length > 2048 || url.pathname.includes('%')) throw unavailable();
-      route = match(url.pathname, url.searchParams);
+      route = match(url.pathname, url.searchParams, stage);
       if (!route) return null;
       for (const key of new Set(url.searchParams.keys())) if (url.searchParams.getAll(key).length !== 1 || url.searchParams.get(key).length > 1024) throw unavailable();
     } catch (error) {
@@ -786,15 +985,22 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
         const found = world.byReceivers(before, page);
         rows = found.rows.map(({t, receivers}) => registryOut(t, tip, receivers, now)); resume = found.resume;
         extra = row => [row.receivers_confirmed, row.token_id];
-      } else if (kind === 'tokens_newest' || kind === 'tokens_maker') {
-        const found = kind === 'tokens_newest' ? world.newest(before, tip.slot, page + 1) : world.byMaker(ident, before, tip.slot, page + 1);
-        rows = found.map(t => registryOut(t, tip, world.receiversOf(t), now));
+      } else if (kind === 'tokens_newest') {
+        rows = world.newest(before, tip.slot, page + 1).map(t => registryOut(t, tip, world.receiversOf(t), now));
         extra = row => [row.created_slot, row.token_id];
+      } else if (kind === 'tokens_maker') {
+        rows = world.byMaker(ident, before, tip.slot, page + 1).map(t => madeOut(t, tip, now));
+        extra = row => [row.created_slot, row.token_id];
+      } else if (kind === 'tokens_symbol') {
+        rows = world.bySymbol(ident, before, tip.slot, page + 1).map(t => foundOut(t, tip, now));
+        extra = row => [row.created_slot, row.token_id];
+        result.total = world.symbolCount(ident);
       } else if (kind === 'tokens_search') {
         const q = searchText(url.searchParams.get('q'));
         if (q === null) throw unavailable();
-        const found = world.search(q, page);
-        Object.assign(result, {data: found.rows.map(t => registryOut(t, tip, world.receiversOf(t), now)), more: found.more, next: null, truncated: false});
+        const found = world.search(q, page, {oldest: four});
+        Object.assign(result, {data: found.rows.map(t => foundOut(t, tip, now)), more: found.more, next: null, truncated: false});
+        if (four) Object.assign(result, {same_symbol_count: world.symbolCount(searchable(q)), equal_order: 'oldest'});
         return reply(200, result);
       } else if (kind === 'tokens_meta') {
         const text = url.searchParams.get('ids') ?? '';
@@ -811,12 +1017,19 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
         rows = [];
         for (let n = list.length - 1; n >= 0 && rows.length <= page; n--) if (list[n].slot <= tip.slot && below(list[n], before)) rows.push(moveOut(list[n]));
         extra = row => [row.slot, row.position, row.ix];
-      } else if (kind === 'pool_prices') {
-        const p = world.pool(ident), list = p ? world.events(p) : [];
+      } else if (kind === 'pool_prices' || kind === 'pool_trades') {
+        const p = world.pool(ident), list = p && !p.launchPool ? world.events(p, tip.slot) : [];
         rows = [];
-        for (let n = list.length - 1; n >= 0 && rows.length <= page; n--) if (list[n].slot <= tip.slot && below(list[n], before)) rows.push(eventOut(list[n]));
+        for (let n = list.length - 1; n >= 0 && rows.length <= page; n--) {
+          if (list[n].slot <= tip.slot && below(list[n], before)) rows.push(kind === 'pool_prices' ? eventOut(list[n]) : tradeOut(p, list[n], list[n - 1] ?? null, n));
+        }
         extra = row => [row.slot, row.position, row.ix];
-        result.replay = p ? {status: 'running', through_slot: list.at(-1).slot, waiting_signature: null, stopped_reason: null} : null;
+        result.replay = replayOf(p, list.filter(e => e.slot <= tip.slot));
+        if (four) {
+          // Every call of a replayed pool is replayed up to the tip; a pool not replayed has no such block.
+          result.complete_through_slot = result.replay?.status === 'running' ? tip.slot : null;
+          if (kind === 'pool_prices' && !position) result.recent = recentOf(p, tip, envelope);
+        }
       } else {
         const found = walletRows(ident, before, tip, page + 1);
         rows = found.rows; result.total = found.total;
@@ -836,7 +1049,7 @@ export function createScaleArchive(world, {state = 'ready'} = {}) {
       return reply(503, {error: 'Archive request unavailable'});
     }
   }
-  return {state, coverage, answer, tokensPart};
+  return {state, stage, coverage, answer, tokensPart};
 }
 
 /** A fetch Response for an answer() result. */
@@ -856,10 +1069,13 @@ export function tokenRoute(pathname) {
  * other /history/ path goes to the real archive untouched, before the registry or the coverage is
  * read. world() resolves to the current world; coverage() to the real /history/coverage answer as
  * {status, text, body, headers}; real is the real fetch; onRead(status, target) is told of each
- * answer given here. In the 'old' state every path goes to the real archive.
+ * answer given here. In the 'old' state every path goes to the real archive. stage is the archive
+ * release answered (4, or 3 for the one before). Each answer also tells the world the archive's
+ * tip, so the node's zdeep_pool holds what the archive's history ends on.
  */
-export function createArchiveHost({state = 'ready', world, coverage, real, onRead = () => {}}) {
+export function createArchiveHost({state = 'ready', stage = 4, world, coverage, real, onRead = () => {}}) {
   if (!ARCHIVE_STATES.includes(state)) throw new Error(`SCALE_ARCHIVE must be one of ${ARCHIVE_STATES.join(', ')}`);
+  if (!ARCHIVE_STAGES.includes(stage)) throw new Error(`the archive stage must be one of ${ARCHIVE_STAGES.join(', ')}`);
   return async function archiveHost(href, input = href, init = undefined) {
     const url = new URL(href), target = url.pathname + url.search;
     const isCoverage = url.pathname === '/history/coverage' && !url.search;
@@ -872,7 +1088,9 @@ export function createArchiveHost({state = 'ready', world, coverage, real, onRea
       const headers = {...envelope.headers}; delete headers['content-encoding']; delete headers['content-length'];
       return new Response(envelope.text, {status: envelope.status, headers});
     }
-    const archive = createScaleArchive(await world(), {state});
+    const current = await world();
+    current.setTip?.(envelope.body.coverage.tip.slot);
+    const archive = createScaleArchive(current, {state, stage});
     if (isCoverage) {
       onRead(envelope.status, target);
       return archiveResponse({status: envelope.status, body: archive.coverage(envelope.body), headers: {...JSON_HEADERS,
