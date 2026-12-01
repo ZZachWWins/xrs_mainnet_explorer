@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHistoryFunction} from '../netlify/functions/history.mjs';
 import {createHistoryClient, validateTokenAnswer, validTokenCoverage, tokenSearchText, HistoryError} from '../src/history-client.mjs';
 
-// Stand-in answers shaped as the archive's token routes are specified (design 3.3), with
+// Stand-in answers shaped as the archive's token routes answer (services/history-index/README.md), with
 // synthetic public-looking data only.
 const chain = 'xeris-mainnet-v4', generation = 'a'.repeat(64), now = 1_800_000_000_000;
 const tip = {slot: 5000, hash: 'b'.repeat(64)};

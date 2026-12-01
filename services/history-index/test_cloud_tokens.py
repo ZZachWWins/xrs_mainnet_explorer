@@ -320,7 +320,7 @@ class WireKeeperTests(TokenService):
         self.assertFalse(self.query("SELECT 1 FROM token_move WHERE token_id='bad token'"))
         sent = next(r for r in self.get('/history/token/tok_a/moves')['data'] if r['slot'] == 6)
         self.assertEqual((sent['ix'], sent['to_addr']), (1, wallet(14)))
-        # The row keys are the table's own names (design 3.2), the ones the site checks for.
+        # The row keys are the table's own names, the ones the site checks for.
         self.assertEqual(set(sent), {'signature', 'slot', 'position', 'ix', 'kind', 'from_addr', 'to_addr', 'amount_raw',
                                      'outcome', 'block_time_ms'})
 

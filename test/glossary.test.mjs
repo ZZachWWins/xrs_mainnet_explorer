@@ -216,7 +216,7 @@ test('money and status entries say where figures come from, in plain words', () 
 });
 
 test('the token pages\' words each have an entry, and every id those pages ask for exists', () => {
-  // Design 1.9: new, reused and changed entries.
+  // The token pages' entries: new, reused and changed.
   for (const id of ['lifetime-tokens', 'token-order', 'xeris-list', 'network-token', 'lookalike-token', 'lifetime-issued', 'supply-limit',
     'mint-authority', 'launchpad', 'launch-goal', 'pool-price', 'price-floor', 'token-value', 'holders-count', 'in-pools', 'token-movements',
     'wallet-tokens', 'receiving-wallets', 'total-supply', 'token-id', 'decimals']) assert.ok(Object.hasOwn(GLOSSARY, id), `missing glossary entry: ${id}`);
@@ -257,7 +257,7 @@ test('token amounts are explained in whole tokens, with raw units only as the fa
   assert.match(GLOSSARY['raw-units'].long, /only when its decimals cannot be read/);
   // The Pools page has no "fee tier" any more.
   assert.doesNotMatch(words(GLOSSARY['pool-fee']), /fee tier/i);
-  // Nothing on a token says verified, scam, safe, risk, locked, audit, freeze, trending or market cap (design 0.2, 2.4).
+  // Nothing on a token says verified, scam, safe, risk, locked, audit, freeze, trending or market cap.
   for (const id of ['xeris-list', 'network-token', 'lookalike-token', 'supply-limit', 'mint-authority', 'launchpad', 'launch-goal', 'pool-price',
     'price-floor', 'token-value', 'holders-count', 'in-pools', 'token-movements', 'wallet-tokens', 'receiving-wallets', 'lifetime-tokens', 'token-order']) {
     assert.doesNotMatch(words(GLOSSARY[id]), /\b(?:verified|unverified|scam|spam|suspicious|safe|risk\w*|locked|audit\w*|freeze|renounced|trending|hot|market cap)\b/i, id);

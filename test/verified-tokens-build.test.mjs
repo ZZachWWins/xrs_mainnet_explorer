@@ -254,8 +254,8 @@ test('the README promises Mainnet name search, orders and dates from the archive
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   const pages = ['token-views.mjs', 'market-views.mjs'].map(file => readFileSync(join(ROOT, 'src', file), 'utf8')).join('\n');
   const asksArchive = /\b(?:tokenSearch|tokensNewest|tokenRecord|tokenMoves|poolPrices|tokenRoutesAvailable)\b/.test(pages);
-  if (asksArchive) return; // stage 3: the pages use the archive's token routes, and the README may say so.
-  // Stage 1: redeploying the archive changes nothing on the token pages, so the README must not say it does.
+  if (asksArchive) return; // once the pages use the archive's token routes, the README may say so.
+  // Until then, redeploying the archive changes nothing on the token pages, so the README must not say it does.
   assert.doesNotMatch(readme, /it asks for token routes only when/);
   assert.doesNotMatch(readme, /Until the archive serves its token routes/);
   assert.match(readme, /This version of the site does not ask for the token routes yet, so the redeploy alone changes nothing on the token pages/);
@@ -267,10 +267,9 @@ test('the QA matrix says where its --stand-in node comes from and which records 
   const guide = readFileSync(join(ROOT, 'scripts/qa-matrix.md'), 'utf8');
   const extra = source.match(/const STAND_IN_PAGES = \[\.\.\.MAINNET_PAGES, ([^\]]+)\]/)[1].match(/'[^']+'/g).map(text => text.slice(1, -1));
   assert.ok(extra.length >= 5, 'the scan finds the stand-in-only pages');
-  if (existsSync(join(ROOT, 'scripts/scale-preview.mjs'))) return; // the stand-in is in the repository and qa-matrix.md may just name it.
-  assert.match(guide, /The stand-in node is not part of this repository/);
-  assert.match(source, /The stand-in is not in this repository/);
-  const records = guide.slice(guide.indexOf('Any stand-in will do if it has these records'));
+  assert.ok(existsSync(join(ROOT, 'scripts/scale-preview.mjs')), 'the stand-in node is kept with the scripts');
+  assert.match(guide, /scripts\/scale-preview\.mjs/); assert.match(source, /scripts\/scale-preview\.mjs/);
+  const records = guide.slice(guide.indexOf('The pages rely on these records of the stand-in'));
   // Every record a stand-in-only page opens is on the list, and so is the launch contract the launch token's page reads.
   for (const page of extra) {
     const record = page.match(/^\/(?:token|contract)\/(.+)$|[?&](?:after|q)=(.+)$/);

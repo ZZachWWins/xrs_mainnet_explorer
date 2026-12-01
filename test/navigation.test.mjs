@@ -673,7 +673,7 @@ test('the search hint is the longest wording that fits the field, whatever the l
   assert.deepEqual(copies.children.map(text), ['Search by wallet address, transaction or block number', 'Search the network', 'Search']);
 });
 
-// ---- Token names in the header search (design 1.1). Every name below is made up. ----
+// ---- Token names in the header search. Every name below is made up. ----
 const NAME_HINT='Press Enter to look for tokens with this name.',NAME_TIP='Or press Enter to look for tokens with this name.';
 test('names, names with spaces, a leading $ and any script go to the Tokens name search',()=>{
   for(const [value,q] of [['Wrapped XRS','Wrapped XRS'],['  Pepe Coin ','Pepe Coin'],['$MVMNT','MVMNT'],['$PEPE','PEPE'],['$ pepe','pepe'],['ペペ','ペペ'],
@@ -757,7 +757,7 @@ test('full-width block numbers, addresses, signatures and token IDs open their o
   assert.equal(searchDestination(fullWidth('PEPE')),'/tokens?q=PEPE');assert.equal(searchDestination(fullWidth('Wrapped XRS')),'/tokens?q=Wrapped%20XRS');
 });
 
-// The name-search rule's shared cases (design 1.1), written down once for the site and the archive.
+// The name-search rule's shared cases (services/history-index/token_search.json), written down once for the site and the archive.
 const SHARED_CASES=new URL('../services/history-index/token_search.json',import.meta.url);
 test('the header follows every shared case of the name-search rule',async t=>{
   let vectors;try{({vectors}=JSON.parse(readFileSync(SHARED_CASES,'utf8')));}catch{t.skip('services/history-index/token_search.json is not on this branch yet');return;}

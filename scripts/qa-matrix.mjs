@@ -31,8 +31,8 @@ const TESTNET_PAGES = ['/', '/transactions', '/balances', '/watchlist', '/tokens
   '/tokens?show=list', '/tokens?q=MVMNT', '/token/lp_mvmnt_764612', '/contract/lp_mvmnt_764612_xrs_pool'];
 // --stand-in: the Mainnet pages again, plus records that exist only in a stand-in node with a large token registry
 // (its MVMNT launch, a copy of xUSDC, a pool that is not the price pool, and Pools with more than 25 pools, so /pools has
-// a pager). The stand-in is not in this repository: it is the lead's scale-preview.mjs, a separate preview server;
-// qa-matrix.md lists the records any stand-in must hold. On the real Mainnet, or behind the plain preview.mjs, these
+// a pager). The stand-in is scripts/scale-preview.mjs, a separate preview server; qa-matrix.md lists the records
+// these pages rely on. On the real Mainnet, or behind the plain preview.mjs, these
 // pages answer "not found", so they are never loaded by default.
 const STAND_IN_PAGES = [...MAINNET_PAGES, '/token/lp_zmvmnt_764612', '/contract/lp_zmvmnt_764612_xrs_pool', '/token/copy_xusdc',
   '/tokens?q=xUSDC', '/tokens?after=aaa_first'];

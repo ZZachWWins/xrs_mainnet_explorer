@@ -113,7 +113,7 @@ test('every case with no price names its reason, and an incomplete list never sa
   const tiny = pool('tiny', MVMNT, 'xrs_native', 10n, 5n * XRS);
   assert.equal(pickPricePool([{...MVMNT_POOL, id: 'shut', is_active: false}, tiny], {complete: true}).none, 'too-small');
   // An incomplete list says neither "too small" nor "closed": a larger open pool may be on a page
-  // that was not read (stage 1 and Testnet).
+  // that was not read (the node's first page of pools, and Testnet).
   for (const found of [[tiny], [{...MVMNT_POOL, is_active: false}], [{...MVMNT_POOL, reserve_a: '0'}], [{...MVMNT_POOL, id: 'shut', is_active: false}, tiny]])
     assert.deepEqual(pickPricePool(found, {tokenId: MVMNT}), {none: 'not-found', complete: false});
   // A priced pool on page 2 gives "No price found." even when page 1 holds a small one of the same token.

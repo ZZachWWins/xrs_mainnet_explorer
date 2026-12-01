@@ -58,12 +58,18 @@ there never fails a run against the live network.
   search that finds it beside the real one (`/tokens?q=xUSDC`) and a later Tokens page
   (`/tokens?after=aaa_first`). Its 300 pools also give `/pools` a pager.
 
-The stand-in node is not part of this repository. It is a separate preview server
-(`scale-preview.mjs`, kept by the lead) that answers the Mainnet node's token, pool,
-contract and holder lists from a made-up registry and passes everything else to the real
-network; ask the lead for it, start it on a port of its own and point `--base` at it.
-Run against the plain `node preview.mjs` or the real site, `--stand-in` only reports the
-five extra pages as "not found". Any stand-in will do if it has these records:
+The stand-in node is `scripts/scale-preview.mjs`: the explorer's own preview server in front
+of a made-up registry. It answers the Mainnet node's token, pool, contract and holder lists
+with as many tokens as you ask for and passes everything else to the real network. Start it
+on a port of its own and point `--base` at it:
+
+    SCALE_TOKENS=1000000 SCALE_POOLS=300 PORT=8780 node scripts/scale-preview.mjs
+    node scripts/qa-matrix.mjs --stand-in --base http://127.0.0.1:8780
+
+`node scripts/scale-check.mjs` opens the token pages against it and prints what each page
+asked the network for; it fails when a page walks a whole list. Run against the plain
+`node preview.mjs` or the real site, `--stand-in` only reports the five extra pages as
+"not found". The pages rely on these records of the stand-in:
 
 - a token `aaa_first`, so `/tokens?after=aaa_first` is a later page of the Tokens list;
 - a token `copy_xusdc` with the symbol `xUSDC` and the name `Xeris USD Coin`, so its page
