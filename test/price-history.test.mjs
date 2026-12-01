@@ -256,14 +256,14 @@ function events(start, steps, {from = T1, every = DAY} = {}) {
 }
 /** A stand-in history client: the events newest first, `size` to a page, with a replay state. */
 function archive(rows, {replay = {status: 'running', through_slot: rows.at(-1)?.slot ?? null, waiting_signature: null, stopped_reason: null},
-  size = 500, available = true, answer = null} = {}) {
+  size = 500, available = true, answer = null, tip = null} = {}) {
   const asked = [], newest = [...rows].reverse();
   return {asked, tokenRoutesAvailable: async () => available,
     poolPrices: async (pool, cursor = null) => {
       asked.push([pool, cursor]);
       if (answer) return answer(cursor);
       const start = cursor === null ? 0 : Number(cursor.slice(1)), data = newest.slice(start, start + size);
-      return {data, next: start + size < newest.length ? 'p' + (start + size) : null, coverage: {}, replay};
+      return {data, next: start + size < newest.length ? 'p' + (start + size) : null, coverage: tip === null ? {} : {tip: {slot: tip}}, replay};
     }};
 }
 const live = rows => ({reserve_a: BigInt(rows.at(-1).reserve_a), reserve_b: BigInt(rows.at(-1).reserve_b), fee_bps: 30, is_active: true});
@@ -334,7 +334,10 @@ test('a replay that waits for an outcome or has stopped ends the chart at its la
   assert.equal(await empty({status: 'waiting', through_slot: null}), null);
   assert.equal(await empty({status: 'running', through_slot: null}), null);
   assert.deepEqual(await empty({status: 'stopped', through_slot: null, stopped_reason: 'not_created'}), {status: 'not-replayable'});
-  assert.deepEqual(await empty(null), {status: 'not-replayable'});
+  // No replay at all is "not available" only once the archive has read the block the pool was made in.
+  const none = (tip, createdSlot) => loadPoolPriceHistory(archive([], {replay: null, tip}), POOL, {decimals: {a: 6, b: 6}, now: NOW, createdSlot});
+  assert.deepEqual(await none(500, 400), {status: 'not-replayable'});
+  assert.deepEqual(await none(400, 400), {status: 'not-replayable'});
   // Events with no replay state, or one of another kind, are not believed.
   assert.equal(await loadPoolPriceHistory(archive(rows, {replay: null}), POOL, {decimals: {a: 6, b: 6}, now: NOW}), null);
   assert.equal(await loadPoolPriceHistory(archive(rows, {replay: {status: 'paused'}}), POOL, {decimals: {a: 6, b: 6}, now: NOW}), null);
@@ -392,32 +395,36 @@ test('events that do not follow one another are refused whole, never drawn', asy
   }
 });
 
-test('a pool chart reads at most four pages of 500, one after the other, and says that older events were left out', async () => {
+test('a pool chart reads one prices page of 500 by default (design 4.1), at most four when a page asks, and says that older events were left out', async () => {
   const steps = Array.from({length: 2600}, (_, index) => index % 2 ? ['swap', 'b', '1000', '990'] : ['swap', 'a', '1000', '990']);
   const rows = events(['10000000000', '10000000000'], steps, {every: 60_000});
-  const client = archive(rows), options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
-  const result = await loadPoolPriceHistory(client, POOL, options);
+  const options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
+  const one = archive(rows), single = await loadPoolPriceHistory(one, POOL, options);
+  assert.deepEqual(one.asked.map(([, cursor]) => cursor), [null]);
+  assert.deepEqual([single.olderLeftOut, single.pagesRead, single.points.length], [true, 1, 500]);
+  const client = archive(rows);
+  const result = await loadPoolPriceHistory(client, POOL, {...options, maxPages: 4});
   assert.deepEqual(client.asked.map(([, cursor]) => cursor), [null, 'p500', 'p1000', 'p1500']);
   assert.deepEqual([result.olderLeftOut, result.pagesRead, result.points.length], [true, 4, 2000]);
   assert.equal(result.value.samples[0].slot, rows.at(-2000).slot);
   assert.equal(result.ending.complete, true);
-  // Fewer pages when asked, never more.
-  const one = archive(rows);
-  assert.equal((await loadPoolPriceHistory(one, POOL, {...options, maxPages: 1})).points.length, 500);
-  assert.equal(one.asked.length, 1);
+  // Never more than four, whatever is asked; a read on its own reads one page too.
   const many = archive(rows);
   await loadPoolPriceHistory(many, POOL, {...options, maxPages: 50});
   assert.equal(many.asked.length, 4);
+  const plain = archive(rows);
+  assert.equal((await readPoolEvents(plain, POOL)).pagesRead, 1);
+  assert.equal(plain.asked.length, 1);
   // A whole short history reads one page and leaves nothing out.
   const short = await loadPoolPriceHistory(archive(rows.slice(0, 300)), POOL, {...options, live: live(rows.slice(0, 300))});
   assert.deepEqual([short.olderLeftOut, short.pagesRead, short.points.length], [false, 1, 300]);
   // A later page that does not answer, or does not continue the one before it, keeps what was read.
   const firstPage = () => ({data: [...rows].reverse().slice(0, 500), next: 'p500', coverage: {}, replay: {status: 'running'}});
   const failing = archive(rows, {answer: cursor => cursor === null ? firstPage() : null});
-  const kept = await loadPoolPriceHistory(failing, POOL, options);
+  const kept = await loadPoolPriceHistory(failing, POOL, {...options, maxPages: 4});
   assert.deepEqual([kept.points.length, kept.olderLeftOut], [500, true]);
   const repeating = archive(rows, {answer: firstPage});
-  const again = await loadPoolPriceHistory(repeating, POOL, options);
+  const again = await loadPoolPriceHistory(repeating, POOL, {...options, maxPages: 4});
   assert.deepEqual([again.points.length, again.olderLeftOut, repeating.asked.length], [500, true, 2]);
   // The pool's creation can never have anything older than it.
   const created = archive(rows, {answer: () => ({data: [...rows.slice(0, 500)].reverse(), next: 'p500', coverage: {}, replay: {status: 'running'}})});
@@ -483,4 +490,58 @@ test('createPriceHistory keeps each pool\'s archive read for a minute, so anothe
   assert.equal(wide.asked.length, 10);
   await kept.pool('pool_8', options);
   assert.equal(wide.asked.length, 10);
+});
+
+test('a pool the archive has not reached yet is never called "not available": nothing is said until its creation is read', async () => {
+  const options = {decimals: {a: 6, b: 6}, now: NOW};
+  const none = (tip, createdSlot) => loadPoolPriceHistory(archive([], {replay: null, tip}), POOL, {...options, createdSlot});
+  // Made at block 900, the archive at block 850: a launchpad pool opened seconds after it was made.
+  assert.equal(await none(850, 900), null);
+  // The block it was made in is not known, or the archive did not say where its tip is.
+  for (const createdSlot of [null, undefined, -1, 1.5, '900']) assert.equal(await none(1000, createdSlot), null, String(createdSlot));
+  assert.equal(await none(null, 900), null);
+  // Once the archive has read that block, a pool it knows no replay of has no past prices.
+  assert.deepEqual(await none(900, 900), {status: 'not-replayable'});
+  // A replay stopped before its first event needs no block: the archive has read the pool's creation.
+  assert.deepEqual(await loadPoolPriceHistory(archive([], {replay: {status: 'stopped', through_slot: null}}), POOL, options), {status: 'not-replayable'});
+  // The tip is the first page's: a later page cannot move it.
+  const read = await readPoolEvents(archive([], {replay: null, tip: 1234}), POOL);
+  assert.equal(read.tipSlot, 1234);
+});
+
+test('a chart that starts after the pool\'s creation says from which block, for "All" and for any range that reaches back past it', async () => {
+  const steps = Array.from({length: 700}, (_, index) => index % 2 ? ['swap', 'b', '1000', '990'] : ['swap', 'a', '1000', '990']);
+  const rows = events(['10000000000', '10000000000'], steps, {from: NOW - 701 * 600_000, every: 600_000});
+  const options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
+  const cut = await loadPoolPriceHistory(archive(rows), POOL, options);
+  assert.equal(cut.olderLeftOut, true);
+  assert.deepEqual(cut.start, {complete: false, fromSlot: rows.at(-500).slot});
+  assert.equal(cut.value.samples[0].slot, cut.start.fromSlot);
+  assert.ok(Object.isFrozen(cut.start));
+  // The 500 newest events span about 3.5 days, up to now: a 7-day range reaches back past them, too.
+  assert.equal((await loadPoolPriceHistory(archive(rows), POOL, {...options, range: '7d'})).start.complete, false);
+  // A whole history starts at the pool's creation.
+  const whole = await loadPoolPriceHistory(archive(rows), POOL, {...options, maxPages: 2});
+  assert.deepEqual(whole.start, {complete: true, fromSlot: 100});
+  // A range that the events read cover in full needs no words, even when older ones were left out.
+  const recent = events(['10000000000', '10000000000'], steps, {from: NOW - 700 * 3_600_000, every: 3_600_000});
+  const week = await loadPoolPriceHistory(archive(recent), POOL, {...options, live: live(recent), range: '7d'});
+  assert.deepEqual([week.olderLeftOut, week.start.complete], [true, true]);
+});
+
+test('createPriceHistory keeps a read under the pool and the pages it was asked for, so a longer ask is never given a shorter read', async () => {
+  const steps = Array.from({length: 700}, (_, index) => index % 2 ? ['swap', 'b', '1000', '990'] : ['swap', 'a', '1000', '990']);
+  const rows = events(['10000000000', '10000000000'], steps, {every: 60_000}), client = archive(rows);
+  const store = createPriceHistory({now: () => NOW, historyClient: client});
+  const options = {decimals: {a: 6, b: 6}, live: live(rows)};
+  const tokenPage = await store.pool(POOL, {...options, maxPages: 1});
+  assert.deepEqual([tokenPage.pagesRead, tokenPage.olderLeftOut], [1, true]);
+  const poolPage = await store.pool(POOL, {...options, maxPages: 4});
+  assert.deepEqual([poolPage.pagesRead, poolPage.olderLeftOut, poolPage.points.length], [2, false, 701]);
+  assert.equal(client.asked.length, 3);
+  // Each ask is still kept for a minute; an ask over four pages is the four-page read.
+  await store.pool(POOL, {...options, maxPages: 1});
+  await store.pool(POOL, options);
+  await store.pool(POOL, {...options, maxPages: 50});
+  assert.equal(client.asked.length, 3);
 });
