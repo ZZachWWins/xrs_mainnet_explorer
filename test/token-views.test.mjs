@@ -1159,10 +1159,16 @@ test('First from page 2 of All tokens moves focus to All tokens only, never to t
 // answer given (or null). tokenRoutesAvailable() says whether the archive serves token routes.
 
 const TIP = 213000;
-function fakeHistory({open = true, answers = {}} = {}) {
+function fakeHistory({open = true, answers = {}, coverage = 'fresh'} = {}) {
   const calls = [];
-  const made = {calls, asked: () => calls.filter(call => call[0] !== 'routes'),
-    async tokenRoutesAvailable() { calls.push(['routes']); return open; }};
+  // readiness(): the archive's coverage read, as the client's: 'fresh' (the archive answered), 'kept' (a stored copy) or
+  // 'failed' (it could not be read).
+  const made = {calls, asked: () => calls.filter(call => call[0] !== 'routes' && call[0] !== 'readiness'),
+    async tokenRoutesAvailable() { calls.push(['routes']); return open; },
+    async readiness() {
+      calls.push(['readiness']);
+      return coverage === 'failed' ? {ready: false, reason: 'UNAVAILABLE'} : {ready: true, coverage: {tip: {slot: TIP}, ...(coverage === 'kept' ? {stale: true} : {})}};
+    }};
   for (const name of ['tokensByReceivers', 'tokensNewest', 'tokensByMaker', 'tokenSearch', 'tokenMeta', 'tokenRecord', 'tokenMoves', 'poolPrices', 'addressTokens'])
     made[name] = async (...args) => { calls.push([name, ...args]); const answer = answers[name]; return typeof answer === 'function' ? answer(...args) : answer ?? null; };
   return made;
@@ -1818,6 +1824,34 @@ test('a browser that has seen the archive\'s token routes waits for them as long
   const closed = await settle('tokens', {history: fakeHistory({open: false}), storage});
   assert.equal(storage.map.has(ROUTES_KEY), false);
   closed.unmount();
+});
+
+test('only the archive\'s own "no" forgets that it serves token routes: a coverage read that fails, or a kept copy, does not', async () => {
+  for (const coverage of ['failed', 'kept']) {
+    forgetTrails();
+    const at = Date.now() - 2 * 86_400_000;
+    const storage = memoryStorage({[ROUTES_KEY]: seenRecord(at)});
+    const made = await settle('tokens', {history: fakeHistory({open: false, coverage}), storage});
+    assert.equal(routesSeenAt(storage, 'mainnet', Date.now()), at, coverage + ': kept');
+    made.unmount();
+  }
+  // A failed read first, then the archive answers yes later in the same visit (the same page tools): the record is written.
+  forgetTrails();
+  const storage = memoryStorage();
+  const history = fakeHistory({open: false, coverage: 'failed', answers: {tokenSearch: envelope({data: []})}});
+  const harness = createReact(), h = harness.React.createElement;
+  let search = '';
+  const views = createTokenViews(harness.React, {Link: 'Link', api: fakeApi(), kit: fakeKit(h, {price: true}), network: 'mainnet', history, storage,
+    useParams: () => ({}), useLocation: () => ({search}), useNavigate: () => () => {}});
+  const draw = async () => { const element = h(views.TokensView, {}); for (let i = 0; i < 4; i++) { harness.render(element); await flush(); } };
+  await draw();
+  assert.equal(storage.map.has(ROUTES_KEY), false);
+  harness.unmount();
+  history.tokenRoutesAvailable = async () => true;
+  search = '?q=Moon';
+  await draw();
+  assert.ok(routesSeenAt(storage, 'mainnet', Date.now()) !== null, 'a later yes is kept');
+  harness.unmount();
 });
 
 test('storage that throws, or none, leaves the Tokens list as today: a gate slower than ROUTES_WAIT_MS gives the node\'s order', async () => {

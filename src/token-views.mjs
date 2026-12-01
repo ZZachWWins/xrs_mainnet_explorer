@@ -321,7 +321,7 @@ export function createTokenViews(React, tools = {}) {
   // Where this browser keeps having seen the archive's token routes (routesSeenAt), and the clock it is kept by.
   const storage = tools.storage ?? null;
   const clock = () => attempt(() => typeof tools.now === 'function' ? tools.now() : Date.now(), Date.now());
-  let routesNoted = false;
+  let routesNoted = false, routesChecking = null, routesCheckedAt = -Infinity;
   // A component that draws one pool's past prices from the archive (market-views.mjs gives it); none, no chart.
   const PoolChart = typeof tools.PoolChart === 'function' ? tools.PoolChart : null;
   // The Watch / Watching toggle of a token's page lives in wallets-views.mjs, a page module of its own: it is fetched
@@ -389,12 +389,30 @@ export function createTokenViews(React, tools = {}) {
     if (!history) return Promise.resolve(false);
     const asked = Promise.resolve().then(() => history.tokenRoutesAvailable()).then(value => {
       const open = value === true;
-      // What the archive said is kept for this browser's next visit, once a visit: a "no" forgets it.
-      if (!routesNoted) { routesNoted = true; noteRoutes(storage, network, open, clock()); }
+      noteAnswer(open);
       return open;
     }, () => false);
     if (!Number.isFinite(wait)) return asked;
     return Promise.race([asked, new Promise(resolve => { const timer = setTimeout(() => resolve(false), wait); attempt(() => timer.unref?.()); })]);
+  }
+  /**
+   * Keeps what the archive said for this browser's next visit, once a visit. A "yes" is kept at once. A "no" forgets it
+   * only when the archive itself said so: the gate also answers no when /history/coverage cannot be read (a failure or a
+   * timeout), and that must not send the next visit back to the node's order. So a "no" is checked with readiness(): a
+   * fresh coverage answer (not a kept copy) settles the gate, which is then asked again and its answer kept. A read that
+   * fails, or a kept copy, notes nothing, and a later answer in the same visit may still note.
+   */
+  function noteAnswer(open) {
+    if (routesNoted) return;
+    if (open) { routesNoted = true; noteRoutes(storage, network, true, clock()); return; }
+    // At most one check a minute, as the client's gate asks again after a failure no sooner.
+    if (routesChecking || typeof history.readiness !== 'function' || clock() - routesCheckedAt < 60_000) return;
+    routesCheckedAt = clock();
+    routesChecking = Promise.resolve().then(() => history.readiness()).then(async ready => {
+      if (routesNoted || ready?.ready !== true || ready?.coverage?.stale === true) return;
+      const again = await history.tokenRoutesAvailable();
+      if (!routesNoted) { routesNoted = true; noteRoutes(storage, network, again === true, clock()); }
+    }).catch(() => {}).finally(() => { routesChecking = null; });
   }
   /** One archive read, asked only once the routes are open: its answer, or null. Never rejects. */
   const fromArchive = read => routesOpen().then(open => open ? read() : null).then(answer => plain(answer) ? answer : null, () => null);
