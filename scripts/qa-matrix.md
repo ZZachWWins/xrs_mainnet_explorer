@@ -21,7 +21,7 @@ Exit code `0` clean, `1` failures found, `2` the run could not be carried out
 | `--themes light,dark` | both | Themes to force |
 | `--widths 1360,820,390` | all three | Viewport widths in CSS px (480 and below is treated as a phone) |
 | `--network mainnet\|testnet` | `mainnet` | Added to every address as `?network=` |
-| `--stand-in` | off | The site runs against a stand-in Mainnet node (a large stand-in token registry): also load the pages whose records exist only there |
+| `--stand-in` | off | The site runs against a stand-in Mainnet node (a large stand-in token registry, not in this repository; see [Pages](#pages)): also load the pages whose records exist only there |
 | `--currency EUR` | reader's default | Saved currency choice |
 | `--lang es` | reader's default | Saved language choice |
 | `--shots` | off | Full-page screenshot per load: `<out>/shots/<page>__<theme>__<width>.png` |
@@ -57,6 +57,20 @@ there never fails a run against the live network.
   (`/contract/lp_zmvmnt_764612_xrs_pool`), a copy of xUSDC (`/token/copy_xusdc`), a
   search that finds it beside the real one (`/tokens?q=xUSDC`) and a later Tokens page
   (`/tokens?after=aaa_first`). Its 300 pools also give `/pools` a pager.
+
+The stand-in node is not part of this repository. It is a separate preview server
+(`scale-preview.mjs`, kept by the lead) that answers the Mainnet node's token, pool,
+contract and holder lists from a made-up registry and passes everything else to the real
+network; ask the lead for it, start it on a port of its own and point `--base` at it.
+Run against the plain `node preview.mjs` or the real site, `--stand-in` only reports the
+five extra pages as "not found". Any stand-in will do if it has these records:
+
+- a token `aaa_first`, so `/tokens?after=aaa_first` is a later page of the Tokens list;
+- a token `copy_xusdc` with the symbol `xUSDC` and the name `Xeris USD Coin`, so its page
+  and `/tokens?q=xUSDC` show a copy beside the real xUSDC;
+- a finished launch token `lp_zmvmnt_764612` (MVMNT), with its launch contract
+  `zmvmnt_764612` and its pool `lp_zmvmnt_764612_xrs_pool` (MVMNT and XRS);
+- more than 25 pools, so `/pools` has a pager.
 
 Once the real Mainnet lists more than 25 pools, add a later page of Pools with
 `--pages` (`/pools?after=<the 25th pool's ID>`), or move it into the Mainnet list.

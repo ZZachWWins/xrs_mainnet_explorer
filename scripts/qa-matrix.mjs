@@ -29,9 +29,11 @@ const TESTNET_PAGES = ['/', '/transactions', '/balances', '/watchlist', '/tokens
   // A launch token with its page, a token search and a pool that is not the XRS / xUSDC price pool: these exist on
   // Testnet (the MVMNT launch) and not on Mainnet, so they are loaded only in a Testnet run. Testnet has no pager.
   '/tokens?show=list', '/tokens?q=MVMNT', '/token/lp_mvmnt_764612', '/contract/lp_mvmnt_764612_xrs_pool'];
-// --stand-in: the Mainnet pages again, plus records that exist only in the stand-in node with a large token registry
-// (scale-preview.mjs: its MVMNT launch, a copy of xUSDC, a pool that is not the price pool, and Pools with more than 25
-// pools, so /pools has a pager). On the real Mainnet these would answer "not found", so they are never loaded by default.
+// --stand-in: the Mainnet pages again, plus records that exist only in a stand-in node with a large token registry
+// (its MVMNT launch, a copy of xUSDC, a pool that is not the price pool, and Pools with more than 25 pools, so /pools has
+// a pager). The stand-in is not in this repository: it is the lead's scale-preview.mjs, a separate preview server;
+// qa-matrix.md lists the records any stand-in must hold. On the real Mainnet, or behind the plain preview.mjs, these
+// pages answer "not found", so they are never loaded by default.
 const STAND_IN_PAGES = [...MAINNET_PAGES, '/token/lp_zmvmnt_764612', '/contract/lp_zmvmnt_764612_xrs_pool', '/token/copy_xusdc',
   '/tokens?q=xUSDC', '/tokens?after=aaa_first'];
 const THEMES = ['light', 'dark'], NETWORKS = ['mainnet', 'testnet'];
@@ -49,7 +51,8 @@ const HELP = `Usage: NODE_PATH=$(npm root -g) node scripts/qa-matrix.mjs [option
 
   --out <dir>          where report.json and shots/ go (default $QA_MATRIX_OUT or <tmp>/xeris-qa-matrix)
   --pages a,b          paths to load (default: ${MAINNET_PAGES.length} Mainnet pages; ${TESTNET_PAGES.length} on Testnet)
-  --stand-in           Mainnet against a stand-in node: also loads ${STAND_IN_PAGES.length - MAINNET_PAGES.length} pages whose records exist only there
+  --stand-in           Mainnet against a stand-in node (not in this repository; see qa-matrix.md):
+                       also loads ${STAND_IN_PAGES.length - MAINNET_PAGES.length} pages whose records exist only there
   --themes light,dark  themes to force (default both)
   --widths 1360,820,390  viewport widths in CSS px (default all three)
   --network mainnet|testnet  (default mainnet)

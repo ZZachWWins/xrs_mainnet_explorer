@@ -261,3 +261,23 @@ test('the README promises Mainnet name search, orders and dates from the archive
   assert.match(readme, /This version of the site does not ask for the token routes yet, so the redeploy alone changes nothing on the token pages/);
   assert.match(readme, /need both the redeployed archive \(see Operations\) and a later site update/);
 });
+
+test('the QA matrix says where its --stand-in node comes from and which records it must hold', () => {
+  const source = readFileSync(join(ROOT, 'scripts/qa-matrix.mjs'), 'utf8');
+  const guide = readFileSync(join(ROOT, 'scripts/qa-matrix.md'), 'utf8');
+  const extra = source.match(/const STAND_IN_PAGES = \[\.\.\.MAINNET_PAGES, ([^\]]+)\]/)[1].match(/'[^']+'/g).map(text => text.slice(1, -1));
+  assert.ok(extra.length >= 5, 'the scan finds the stand-in-only pages');
+  if (existsSync(join(ROOT, 'scripts/scale-preview.mjs'))) return; // the stand-in is in the repository and qa-matrix.md may just name it.
+  assert.match(guide, /The stand-in node is not part of this repository/);
+  assert.match(source, /The stand-in is not in this repository/);
+  const records = guide.slice(guide.indexOf('Any stand-in will do if it has these records'));
+  // Every record a stand-in-only page opens is on the list, and so is the launch contract the launch token's page reads.
+  for (const page of extra) {
+    const record = page.match(/^\/(?:token|contract)\/(.+)$|[?&](?:after|q)=(.+)$/);
+    assert.ok(record, page);
+    const id = record[1] ?? record[2];
+    assert.ok(records.includes('`' + id + '`'), `qa-matrix.md does not list the stand-in record ${id}`);
+  }
+  assert.ok(records.includes('`zmvmnt_764612`'));
+  assert.match(records, /more than 25 pools/);
+});
