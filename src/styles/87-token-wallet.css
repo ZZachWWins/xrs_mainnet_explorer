@@ -47,9 +47,21 @@
 .token-follow{margin-top:40px}
 .wallets-section-lede{margin:-4px 0 16px;color:var(--x-text-body);font:400 15px/1.6 Inter,system-ui,sans-serif}
 .token-follow-table th.history-number,.token-follow-table td.history-number{text-align:right}
-.token-follow-supply{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px}
-.token-follow-change{color:var(--x-text-body);font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:end}
-.token-follow-delta{color:var(--x-text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* "Your last visit: 3 days ago" under the lede, quiet, with its explanation mark beside it. */
+.token-follow-visit{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:-8px 0 16px;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+/* A figure with what changed under it: each line is one sentence that wraps inside its cell. */
+.token-follow-figure{display:inline-flex;flex-direction:column;align-items:flex-end;gap:2px;max-width:100%}
+.token-follow-change{color:var(--x-text-body);font:400 13px/1.5 Inter,system-ui,sans-serif;text-align:end;overflow-wrap:anywhere}
+.history-view a.token-follow-pool{color:var(--x-text-dim);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.token-follow-cell-checked{white-space:nowrap}
+.token-follow-checked{align-items:flex-start}
+.token-follow-note{color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif;white-space:normal}
+.token-follow-checking{display:inline-flex;align-items:center;gap:6px;color:var(--x-text-body)}
+.token-follow-checking .loading-circle{width:14px;height:14px;border-width:2px}
+/* Under the table: what the check is doing, and the button that checks more. */
+.token-follow-round{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px}
+.token-follow-status{margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.token-follow-status:focus{outline:none}
 
 @media(max-width:767px){
   .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -60,17 +72,21 @@
   .wallet-tokens-table th.history-number,.wallet-tokens-table td.history-number{text-align:start}
   .wallet-token-waiting{justify-content:flex-start}
   .token-follow-table td.token-follow-cell-token,.token-follow-table td.wallets-cell-action{grid-column:1/-1}
-  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders{grid-column:auto}
+  /* Total supply and Holders share a line, then Price in the pool and Checked. */
+  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
+  #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:auto}
   .token-follow-table th.history-number,.token-follow-table td.history-number{text-align:start}
-  .token-follow-supply{align-items:flex-start}
+  .token-follow-figure{align-items:flex-start}
+  .token-follow-cell-checked{white-space:normal}
   .token-follow-change{text-align:start}
   .token-follow{margin-top:32px}
   /* Two figures share a line here, and a supply of twenty digits is legal: a long figure breaks inside its own
      cell rather than running over the one beside it. */
-  .token-follow-table .wallets-amount,.token-follow-table .token-follow-delta,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
+  .token-follow-table .wallets-amount,.token-follow-table .token-follow-change,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
 }
 @media(max-width:380px){
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,
-  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders{grid-column:1/-1}
+  #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
+  #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:1/-1}
 }
 @media print{.wallet-tokens-pager{display:none}}

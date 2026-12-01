@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createWalletsViews, createWatchButton, balanceParts, walletRows, sortRows, rawDigits, WALLETS_TEXT, PAGE_SIZE} from '../src/wallets-views.mjs';
 import {createWatchlist, watchKey, createTokenWatchlist, tokenWatchKey, recordTokenSeen} from '../src/watchlist.mjs';
-import {createTokenWatchButton, signedTokens, TOKEN_WATCH_TEXT, TOKEN_CHANGE_TEMPLATE} from '../src/wallets-views.mjs';
+import {createTokenWatchButton, signedTokens, TOKEN_WATCH_TEXT, CHANGE_LEADS} from '../src/wallets-views.mjs';
+import {CHECK_ROUND} from '../src/token-watch-check.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {fallbackKit} from '../src/experience.mjs';
 
@@ -85,12 +86,12 @@ function balances(extra = 0) {
   for (let index = 0; index < extra; index++) map[made(10 + index)] = 1000000000 * (index + 1);
   return map;
 }
-function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet', storage = memory(), watchlist} = {}) {
+function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet', storage = memory(), watchlist, now = () => T0} = {}) {
   const {React, render, unmount} = createReact();
   let reads = 0;
   const live = {balances: async () => { reads++; return balances(); }, accountAges: async () => { throw new Error('archive unavailable'); }, ...api};
   const store = watchlist || createWatchlist({storage, now: () => T0, network});
-  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now: () => T0, events: null, watchlist: store});
+  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now, events: null, watchlist: store});
   return {React, store, reads: () => reads, draw: () => render(React.createElement(Route, {view, Fallback: () => 'compiled list'})),
     async settled() { this.draw(); await tick(); await tick(); this.draw(); await tick(); return this.draw(); }, unmount};
 }
@@ -389,7 +390,7 @@ test('the watchlist shows no tokens part, and makes no change, until the reader 
   ui.unmount();
 });
 
-test('Tokens you watch: under the wallets, each with its symbol, supply as last seen, holders and the change since the last visit', async () => {
+test('Tokens you watch: under the wallets, each with its symbol, figures as last read, and what changed since the reader started watching', async () => {
   setNumberLocale('en-US');
   let clock = T0;
   const storage = memory(), tokens = followed(storage, () => clock);
@@ -407,12 +408,14 @@ test('Tokens you watch: under the wallets, each with its symbol, supply as last 
     ui = page({view: 'watchlist', storage});
     let tree = await ui.settled();
     assert.deepEqual(all(tree, cls('wallets-section-title')).map(words), ['Wallets you watch', 'Tokens you watch']);
-    assert.equal(ui.reads(), 1, 'the tokens part reads nothing: only the wallets\' one balance read');
+    assert.equal(ui.reads(), 1, 'without a node client that reads tokens, the tokens part reads nothing: only the wallets\' one balance read');
     const section = tokenSection(tree);
     assert.equal(section.type, 'section'); assert.equal(section.props['aria-labelledby'], 'token-follow-title');
-    assert.equal(words(all(section, cls('wallets-section-lede'))[0]), 'What each token\'s own page showed when you last opened it, kept in this browser only.');
-    assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Token', 'Total supply', 'Holders', 'Stop watching']);
-    assert.deepEqual(all(section, node => node.props?.['data-term']).map(node => node.props['data-term']), ['total-supply', 'holders-count']);
+    assert.equal(words(all(section, cls('wallets-section-lede'))[0]),
+      'Kept in this browser only. Each time you open this page, a few tokens are checked again, the ones checked longest ago first.');
+    assert.equal(all(section, cls('token-follow-visit')).length, 0, 'a first visit has no last visit to name');
+    assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Token', 'Total supply', 'Holders', 'Price in the pool', 'Checked', 'Stop watching']);
+    assert.deepEqual(all(section, node => node.props?.['data-term']).map(node => node.props['data-term']), ['total-supply', 'holders-count', 'pool-price']);
     const rows = tokenRows(tree);
     assert.deepEqual(rows.map(row => all(row, node => node.type === 'Link')[0].props.to), ['/token/odd_token', '/token/fake_xrs_1', '/token/lp_mvmnt_764612']);
     const [odd, fake, mvmnt] = rows;
@@ -420,12 +423,15 @@ test('Tokens you watch: under the wallets, each with its symbol, supply as last 
     assert.equal(words(cell(mvmnt, 'Token')), 'MVMNT');
     assert.equal(all(cell(mvmnt, 'Token'), node => node.type === 'bdi')[0].props.translate, 'no');
     assert.equal(words(all(cell(mvmnt, 'Total supply'), cls('wallets-amount'))[0]), '999,500');
-    assert.equal(words(all(cell(mvmnt, 'Total supply'), cls('token-follow-change'))[0]), 'Total supply changed since your last visit: −500');
-    assert.equal(all(cell(mvmnt, 'Total supply'), cls('token-follow-delta'))[0].props.translate, 'no', 'the figure is its own part');
-    assert.equal(words(cell(mvmnt, 'Holders')), '4');
+    const line = all(cell(mvmnt, 'Total supply'), cls('token-follow-change'))[0];
+    assert.equal(words(line), 'Since you started watching it: −500');
+    assert.equal(line.props.translate, undefined, 'the line is one text, the figure inside it written the reader\'s way');
+    assert.equal(words(all(cell(mvmnt, 'Holders'), cls('wallets-amount'))[0]), '4');
+    assert.equal(words(all(cell(mvmnt, 'Holders'), cls('token-follow-change'))[0]), 'Since you started watching it: +1');
     // A user token calling itself "XRS" is followed by its ID, so it never passes for the coin.
     assert.equal(words(cell(fake, 'Token')), 'XRSfake_xrs_1');
-    assert.equal(words(all(cell(fake, 'Total supply'), cls('token-follow-change'))[0]), 'Total supply changed since your last visit: +1,000');
+    assert.equal(words(all(cell(fake, 'Total supply'), cls('token-follow-change'))[0]), 'Since you started watching it: +1,000');
+    assert.equal(all(cell(fake, 'Holders'), cls('token-follow-change')).length, 0, 'no line where nothing changed');
     // A token whose figures were never read: its ID, and a dash for each figure.
     assert.equal(words(cell(odd, 'Token')), 'odd_token');
     assert.match(words(cell(odd, 'Total supply')), /Not available right now/); assert.match(words(cell(odd, 'Holders')), /Not available right now/);
@@ -433,7 +439,7 @@ test('Tokens you watch: under the wallets, each with its symbol, supply as last 
     // The visit is remembered at once, and the lines stay while the page is open.
     assert.equal(followed(storage).list().find(item => item.token_id === 'lp_mvmnt_764612').shown.supply, '999500000000000');
     tree = ui.draw();
-    assert.equal(all(tokenSection(tree), cls('token-follow-change')).length, 2);
+    assert.equal(all(tokenSection(tree), cls('token-follow-change')).length, 3);
     // Stop watching takes the token off, and focus goes to the next row's button.
     const focused = [];
     tokenRows(tree).forEach(row => all(row, cls('wallets-stop'))[0].props.ref({focus: () => focused.push(all(row, node => node.type === 'Link')[0].props.to)}));
@@ -447,9 +453,15 @@ test('Tokens you watch: under the wallets, each with its symbol, supply as last 
     ui.unmount();
   } finally { globalThis.fetch = saved; }
   assert.deepEqual(fetches, []);
-  // The next visit: nothing has changed since, so no line.
-  const again = page({view: 'watchlist', storage});
-  assert.equal(all(tokenSection(await again.settled()), cls('token-follow-change')).length, 0);
+  // A reload within the same visit keeps the lines.
+  const reload = page({view: 'watchlist', storage, now: () => T0 + 60_000});
+  assert.equal(all(tokenSection(await reload.settled()), cls('token-follow-change')).length, 2);
+  reload.unmount();
+  // The next visit, more than half an hour later: nothing has changed since, so no line, and the last visit is named.
+  const again = page({view: 'watchlist', storage, now: () => T0 + 60_000 + 3 * 3_600_000});
+  const next = tokenSection(await again.settled());
+  assert.equal(all(next, cls('token-follow-change')).length, 0);
+  assert.equal(words(all(next, cls('token-follow-visit'))[0]), 'Your last visit: 3 hrs ago');
   again.unmount();
 });
 
@@ -555,8 +567,11 @@ test('the Watch button on a token\'s page: a toggle that keeps what the page rea
 
 test('the tokens part\'s words are listed, and its styles keep to the design rules', () => {
   const source = readFileSync(new URL('../src/wallets-views.mjs', import.meta.url), 'utf8');
-  for (const phrase of TOKEN_WATCH_TEXT) assert.ok(source.includes(`'${phrase.replaceAll('\'', '\\\'')}'`) || phrase === TOKEN_CHANGE_TEMPLATE, phrase);
-  assert.ok(TOKEN_WATCH_TEXT.includes('Total supply changed since your last visit: {amount}'));
+  for (const phrase of TOKEN_WATCH_TEXT) assert.ok(source.includes(`'${phrase.replaceAll('\'', '\\\'')}'`), phrase);
+  // Words the list no longer says.
+  for (const gone of ['Total supply changed since your last visit', 'Tokens checked now', 'Could not check now', 'What each token\'s own page showed']) {
+    assert.ok(!TOKEN_WATCH_TEXT.some(phrase => phrase.includes(gone)), gone); assert.ok(!source.includes(gone), gone);
+  }
   for (const banned of [/verified/i, /scam/i, /safe/i, /disclaimer/i, /\d/]) assert.doesNotMatch(TOKEN_WATCH_TEXT.join(' '), banned);
   // One word for one act: the button says Watch, so the list and every line about it do too.
   assert.doesNotMatch([...TOKEN_WATCH_TEXT, ...WALLETS_TEXT].join(' '), /follow/i);
@@ -566,9 +581,12 @@ test('the tokens part\'s words are listed, and its styles keep to the design rul
   assert.doesNotMatch(css, /border-(?:left|right|inline-start|inline-end)\s*:/, 'no stripe down a side');
   assert.doesNotMatch(css, /text-transform\s*:\s*uppercase/);
   assert.match(css, /@media\(max-width:767px\)\{[\s\S]*token-follow-table[\s\S]*wallet-tokens-table/);
+  // Below 380 px each of the watchlist's figures takes the whole card.
+  const narrow = css.slice(css.indexOf('@media(max-width:380px)'));
+  for (const name of ['token-follow-cell-supply', 'token-follow-cell-holders', 'token-follow-cell-price', 'token-follow-cell-checked']) assert.ok(narrow.includes(name), name);
   // On a phone two figures share a line: a long one (a supply of twenty digits) breaks inside its cell instead of running over the next.
   const phone = css.slice(css.indexOf('@media(max-width:767px)'));
-  for (const figure of ['.token-follow-table .wallets-amount', '.token-follow-table .token-follow-delta', '.wallet-tokens-table .wallet-token-num']) {
+  for (const figure of ['.token-follow-table .wallets-amount', '.token-follow-table .token-follow-change', '.wallet-tokens-table .wallet-token-num']) {
     const rule = [...phone.matchAll(/([^{}]*)\{([^}]*)\}/g)].find(found => found[1].split(',').map(part => part.trim()).includes(figure));
     assert.ok(rule, figure);
     assert.match(rule[2], /white-space:normal/, figure); assert.match(rule[2], /overflow-wrap:anywhere/, figure);
@@ -590,4 +608,190 @@ test('the page wording is listed, plain and calm, and the styles keep to the des
   // A phone card's labels stay alike: the figure style is on the figure inside a cell, never on the cell.
   for (const rule of css.matchAll(/([^{}]*)\{([^}]*)\}/g))
     if (/wallets-cell-(?:value|balance)(?![\w-])(?:\s*[,{]|$)/.test(rule[1].trim())) assert.doesNotMatch(rule[2], /(?:^|;)\s*(?:font|color)\s*:/, rule[0]);
+});
+
+/* ---- Checking watched tokens again ------------------------------------------------------- */
+
+const HOUR = 3_600_000;
+const XRS_UNITS = n => String(BigInt(n) * 1_000_000_000n);
+/**
+ * A node that answers token reads as the explorer's client does: the exact read as {row, stale}, the first page of
+ * holders with its count, a pool's live state, and on Testnet the rows of several tokens in one read. `gate` holds
+ * every token read until it is opened; `fail(id)` makes a token's reads fail. Counts reads and reads in flight.
+ */
+function tokenNode({rows, pools = {}, fail = () => false} = {}) {
+  const asked = {exact: [], holders: [], pools: [], rows: [], inFlight: 0, most: 0, balances: 0};
+  let open = null;
+  const gate = {promise: Promise.resolve(), hold() { this.promise = new Promise(resolve => { open = resolve; }); }, open: () => open?.()};
+  const read = async work => {
+    asked.inFlight++; asked.most = Math.max(asked.most, asked.inFlight);
+    try { await gate.promise; await tick(); return work(); } finally { asked.inFlight--; }
+  };
+  let release = null;
+  const balancesRead = new Promise(resolve => { release = () => resolve(balances()); });
+  const api = {
+    balances: () => { asked.balances++; return balancesRead; },
+    token: (id, options) => { asked.exact.push([id, options]); return read(() => { if (fail(id)) throw new Error('down'); return {row: rows[id] ? {token_id: id, ...rows[id]} : null, stale: false}; }); },
+    holdersPage: (id, options) => { asked.holders.push([id, options]); return read(() => { if (fail(id)) throw new Error('down'); return {rows: [], total: rows[id].holders, complete: false, next: null}; }); },
+    poolState: id => { asked.pools.push(id); return read(() => pools[id] ?? null); },
+    tokenRows: ids => { asked.rows.push(ids); return read(() => ({rows: new Map(ids.filter(id => rows[id]).map(id => [id, {token_id: id, ...rows[id]}])), stale: false})); },
+  };
+  return {asked, api, gate, releaseBalances: () => release()};
+}
+async function until(ui, done, turns = 80) {
+  let tree = ui.draw();
+  for (let turn = 0; turn < turns && !done(tree); turn++) { await tick(); tree = ui.draw(); }
+  return tree;
+}
+// Seven watched tokens, watched an hour apart, the oldest first; the newest one priced in its pool.
+function sevenWatched(storage, {network = 'mainnet'} = {}) {
+  let clock = T0 - 10 * HOUR;
+  const tokens = createTokenWatchlist({storage, now: () => clock, network});
+  const rows = {};
+  for (let index = 0; index < 7; index++) {
+    const id = 'tok_w' + index;
+    rows[id] = {symbol: 'W' + index, name: 'Watched ' + index, decimals: 0, current_supply: String(1000 + index), holders: 10 + index};
+    const price = index === 6 ? {pool: 'pool_w6', quote: 'xrs_native', rt: '1000', rq: XRS_UNITS(2000)} : null;
+    tokens.add({token_id: id, symbol: 'W' + index, name: 'Watched ' + index, decimals: 0, current_supply: '1000', holder_count: 10, price});
+    clock += HOUR;
+  }
+  return rows;
+}
+const rowOf = (tree, symbol) => tokenRows(tree).find(row => words(cell(row, 'Token')) === symbol);
+const statusOf = tree => words(all(tokenSection(tree), cls('token-follow-status'))[0]);
+const moreButton = tree => all(tokenSection(tree), cls('token-follow-more'))[0];
+
+test('each visit checks the five tokens checked longest ago, after the wallets\' balance read, three reads at a time; a button checks the rest', async () => {
+  setNumberLocale('en-US');
+  const storage = memory(), rows = sevenWatched(storage);
+  // Since the reader watched them: the supply of each went up by its index, its holders too, and the newest one's
+  // price rose by 24% in its pool.
+  const pools = {pool_w6: {token_a: 'tok_w6', token_b: 'xrs_native', reserve_a: '1000', reserve_b: XRS_UNITS(2480), fee_bps: 30, is_active: true}};
+  const node = tokenNode({rows, pools});
+  node.gate.hold();
+  const ui = page({view: 'watchlist', storage, api: node.api});
+  try {
+    let tree = await ui.settled();
+    const order = () => tokenRows(ui.draw()).map(row => words(cell(row, 'Token')));
+    const before = order();
+    assert.deepEqual(before, ['W6', 'W5', 'W4', 'W3', 'W2', 'W1', 'W0'], 'newest watched first');
+    // Nothing is read for the tokens while the wallets' balance read is still out.
+    assert.deepEqual([node.asked.exact.length, node.asked.holders.length, node.asked.pools.length], [0, 0, 0]);
+    assert.equal(statusOf(tree), 'Checking tokens…');
+    node.releaseBalances();
+    tree = await until(ui, drawn => all(tokenSection(drawn), cls('token-follow-checking')).length > 0);
+    // Each token says it is being checked only while its own read runs.
+    const checking = all(tokenSection(tree), cls('token-follow-checking'));
+    assert.ok(checking.length >= 1 && checking.length <= 3, String(checking.length));
+    assert.equal(words(checking[0]), 'Checking…');
+    assert.equal(all(tokenSection(tree), node => node.props?.['aria-busy'] === 'true').length, checking.length);
+    node.gate.open();
+    tree = await until(ui, drawn => statusOf(drawn) === '' && Boolean(moreButton(drawn)));
+    // The five checked longest ago: W0 to W4. Three reads at most at once.
+    assert.deepEqual(node.asked.exact.map(([id]) => id).sort(), ['tok_w0', 'tok_w1', 'tok_w2', 'tok_w3', 'tok_w4']);
+    assert.equal(CHECK_ROUND, 5);
+    assert.ok(node.asked.exact.every(([, options]) => options.withState === true && options.optional === true));
+    assert.ok(node.asked.most <= 3, 'reads at once: ' + node.asked.most);
+    assert.deepEqual(order(), before, 'rows keep their places after a round');
+    // A checked token's new figures, each with its line; the age it was read.
+    const w3 = rowOf(tree, 'W3');
+    assert.equal(words(all(cell(w3, 'Total supply'), cls('wallets-amount'))[0]), '1,003');
+    assert.equal(words(all(cell(w3, 'Total supply'), cls('token-follow-change'))[0]), 'Since you started watching it: +3');
+    assert.equal(words(all(cell(w3, 'Holders'), cls('token-follow-change'))[0]), 'Since you started watching it: +3');
+    assert.equal(words(cell(w3, 'Checked')), 'just now');
+    assert.equal(all(cell(rowOf(tree, 'W6'), 'Checked'), node => node.type === 'time')[0].props.title !== undefined, true);
+    // The second round, by the button: the two left, then no button.
+    const button = moreButton(tree);
+    assert.equal(words(button), 'Check more tokens'); assert.equal(button.type, 'button');
+    button.props.onClick();
+    tree = await until(ui, drawn => statusOf(drawn) === '' && !moreButton(drawn) && node.asked.exact.length === 7);
+    assert.deepEqual(node.asked.exact.map(([id]) => id).slice(5).sort(), ['tok_w5', 'tok_w6']);
+    assert.equal(node.asked.exact.length, 7, 'no token is checked twice in one page view');
+    assert.deepEqual(node.asked.pools, ['pool_w6'], 'only the pool its own page priced it in');
+    // The price in the pool, in the pool's terms, with the pool linked and the change since watching.
+    const price = cell(rowOf(tree, 'W6'), 'Price in the pool');
+    assert.equal(words(all(price, cls('wallets-amount'))[0]), '2.48 wXRS');
+    assert.equal(all(price, cls('wallets-amount'))[0].props.translate, 'no');
+    const pool = all(price, node => node.type === 'Link')[0];
+    assert.deepEqual([pool.props.to, words(pool)], ['/contract/pool_w6', 'pool_w6']);
+    assert.equal(words(all(price, cls('token-follow-change'))[0]), 'Since you started watching it: up 24%');
+    // A token with no pool: a dash that says the figure is not available.
+    assert.equal(words(cell(rowOf(tree, 'W2'), 'Price in the pool')), '—Not available right now');
+    // No money anywhere in the tokens part, and no count of checks.
+    assert.equal(all(tokenSection(tree), cls('fiat')).length, 0);
+    assert.doesNotMatch(words(tokenSection(tree)), /Tokens checked now|\$/);
+    assert.equal(node.asked.balances, 1);
+  } finally { ui.unmount(); }
+});
+
+test('when every check of a round fails the page says the network could not be reached and offers Try again for those tokens', async () => {
+  setNumberLocale('en-US');
+  const storage = memory(), rows = sevenWatched(storage);
+  let down = true;
+  const node = tokenNode({rows, fail: () => down});
+  const ui = page({view: 'watchlist', storage, api: node.api});
+  try {
+    await ui.settled();
+    node.releaseBalances();
+    let tree = await until(ui, drawn => statusOf(drawn) === 'The network could not be reached.');
+    const w0 = rowOf(tree, 'W0');
+    // The figures stay as they were, with the age they were read and a quiet note.
+    assert.equal(words(all(cell(w0, 'Total supply'), cls('wallets-amount'))[0]), '1,000');
+    assert.equal(words(all(cell(w0, 'Checked'), cls('token-follow-note'))[0]), 'Could not be read right now');
+    assert.match(words(cell(w0, 'Checked')), /^10 hrs ago/);
+    assert.equal(all(tokenSection(tree), cls('token-follow-status'))[0].props.role, 'status');
+    const button = moreButton(tree);
+    assert.equal(words(button), 'Try again');
+    down = false;
+    button.props.onClick();
+    tree = await until(ui, drawn => statusOf(drawn) === '' && words(moreButton(drawn) ?? '') === 'Check more tokens');
+    assert.deepEqual(node.asked.exact.map(([id]) => id).slice(5).sort(), ['tok_w0', 'tok_w1', 'tok_w2', 'tok_w3', 'tok_w4'], 'the same five, read again');
+    assert.equal(all(cell(rowOf(tree, 'W0'), 'Checked'), cls('token-follow-note')).length, 0);
+  } finally { ui.unmount(); }
+});
+
+test('on Testnet the list has no Holders column and a round is one read of the tokens\' rows', async () => {
+  setNumberLocale('en-US');
+  const storage = memory(), rows = sevenWatched(storage, {network: 'testnet'});
+  const node = tokenNode({rows});
+  const ui = page({view: 'watchlist', storage, api: node.api, network: 'testnet'});
+  try {
+    await ui.settled();
+    node.releaseBalances();
+    const tree = await until(ui, drawn => statusOf(drawn) === '' && Boolean(moreButton(drawn)));
+    const section = tokenSection(tree);
+    assert.deepEqual(all(section, node => node.type === 'th').map(words), ['Token', 'Total supply', 'Price in the pool', 'Checked', 'Stop watching']);
+    assert.deepEqual(tokenRows(tree)[0].children.map(node => node.props['data-label'] ?? null), ['Token', 'Total supply', 'Price in the pool', 'Checked', null]);
+    assert.deepEqual(node.asked.rows, [['tok_w0', 'tok_w1', 'tok_w2', 'tok_w3', 'tok_w4']]);
+    assert.deepEqual([node.asked.exact.length, node.asked.holders.length], [0, 0]);
+  } finally { ui.unmount(); }
+});
+
+test('every word of the tokens part is a listed string or one of its patterns, and a symbol never sits inside one', async () => {
+  setNumberLocale('en-US');
+  const storage = memory(), rows = sevenWatched(storage);
+  const pools = {pool_w6: {token_a: 'tok_w6', token_b: 'xrs_native', reserve_a: '1000', reserve_b: XRS_UNITS(1900), fee_bps: 30, is_active: true}};
+  const node = tokenNode({rows, pools});
+  const ui = page({view: 'watchlist', storage, api: node.api});
+  try {
+    await ui.settled();
+    node.releaseBalances();
+    let tree = await until(ui, drawn => Boolean(moreButton(drawn)));
+    moreButton(tree).props.onClick();
+    tree = await until(ui, drawn => statusOf(drawn) === '' && !moreButton(drawn));
+    const shown = [];
+    (function walk(node) {
+      if (!node || typeof node !== 'object' || node.props?.translate === 'no' || node.type === 'bdi') return;
+      for (const child of node.children || []) if (typeof child === 'string' && /\p{L}{2}/u.test(child)) shown.push(child);
+      (node.children || []).forEach(walk);
+    })(tokenSection(tree));
+    const N = '\\d[\\d,]*', P = '%?\\d[\\d.,]*%?';
+    const leads = Object.values(CHANGE_LEADS).map(lead => lead.replace(/ /g, ' '));
+    const patterns = [new RegExp(`^(?:${leads.join('|')}): [+−]${N}$`),
+      new RegExp(`^(?:${leads.join('|')}): (?:up|down) (?:less than |more than )?${P}$`), /^Your last visit: .+$/, /^(?:just now|\d.* ago)$/];
+    const unknown = [...new Set(shown)].filter(text => !TOKEN_WATCH_TEXT.includes(text) && !patterns.some(rule => rule.test(text)));
+    assert.deepEqual(unknown, []);
+    assert.ok(shown.includes('Since you started watching it: down 5%'), shown.join(' | '));
+    assert.deepEqual(CHANGE_LEADS, {visit: 'Since your last visit', watching: 'Since you started watching it'});
+  } finally { ui.unmount(); }
 });
