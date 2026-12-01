@@ -896,6 +896,24 @@ export function createTokenViews(React, tools = {}) {
         if (!plain(row) || !(archived ? isShownId(row.token_id) : typeof row.token_id === 'string') || seen.has(row.token_id)) continue;
         seen.add(row.token_id); rows.push(tipSlot === undefined ? {row} : {row, tipSlot});
       }
+      // A stranger's row that copies a network token's words names the token it copies: on Mainnet, when the archive's
+      // answer does not hold that token, it is read exactly (at most the network's own two) so the real one is shown.
+      if (archived) {
+        const copied = new Map();
+        for (const item of rows) {
+          const entry = attempt(() => trust.networkLookalikeOf(item.row, network));
+          if (entry && isTokenId(entry.token_id) && !seen.has(entry.token_id) && isListed(entry.token_id)) copied.set(entry.token_id, entry);
+        }
+        if (copied.size) {
+          const real = await readListed([...copied.values()]);
+          for (const item of real.rows) seen.add(item.entry.token_id);
+          rows.unshift(...real.rows);
+        }
+      }
+      // The tokens on the Xeris list come first, whatever the archive's or the filter's ranking; the rest keep it.
+      const onList = item => isListed(item.row?.token_id ?? item.entry?.token_id);
+      const ordered = [...rows.filter(onList), ...rows.filter(item => !onList(item))].slice(0, PAGE_SIZE);
+      rows.length = 0; rows.push(...ordered);
       return {rows, searched: Boolean(found), more: found?.more === true, counted: archived ? countedThrough(archived, 'newest') : null};
     }, 'search:' + network + ':' + q);
     React.useEffect(() => {

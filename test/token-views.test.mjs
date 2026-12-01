@@ -1828,3 +1828,43 @@ test('"Order" is offered only above All tokens: never above search results, the 
   assert.equal(all(all(tree, node => node.type === 'form')[0], node => node.type === 'select').length, 2);
   unmount();
 });
+
+// ---- Search results: the Xeris list's tokens first -------------------------------------------
+
+test('a Mainnet search for a reserved word lists the network\'s own token above every copy, in the archive\'s order otherwise', async () => {
+  const fake = archiveRow({token_id: 'fake_xrs', name: 'XRS', symbol: 'XRS', decimals: 9, current_supply: '700000000000000000', max_supply: '700000000000000000',
+    mint_authority: OTHER, created_slot: 900});
+  const cyrillic = archiveRow({token_id: 'cyr_xusdc', name: 'Xeris USD Coin', symbol: 'хUSDC', decimals: 6, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 901});
+  const copy = archiveRow({token_id: 'copy_xusdc', name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6, current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 902});
+  const other = archiveRow(bulkRow(7));
+  for (const [q, data, first] of [['XRS', [fake, other, archiveRow(NETWORK[1])], 'xrs_native'], ['usdc', [cyrillic, other, archiveRow(NETWORK[0]), copy], 'xeris_usdc'],
+    ['xeris usd', [copy, archiveRow(NETWORK[0])], 'xeris_usdc']]) {
+    const history = fakeHistory({answers: {tokenSearch: envelope({data, cycle_started_slot: TIP})}});
+    const {tree, api, unmount} = await settle('tokens', {history, search: '?q=' + encodeURIComponent(q)});
+    const ids = all(tokenTables(tree)[0], node => node.type === 'tr').slice(1).map(row => all(row, node => node.type === 'code')[0]?.props.title);
+    assert.equal(ids[0], first, q);
+    assert.equal(ids.length, data.length, q + ': every row once');
+    // The rest keep the archive's order.
+    assert.deepEqual(ids.slice(1), data.map(row => row.token_id).filter(id => id !== first), q);
+    // An ID-shaped text is tried as an ID first, as before; the network token in the answer is not read again.
+    assert.deepEqual(api.calls.filter(call => call[0] === 'token' && call[1] !== q), [], q);
+    unmount();
+  }
+});
+
+test('a Mainnet search whose answer holds only copies of a network token reads that token once and lists it first', async () => {
+  const copies = Array.from({length: 25}, (_, index) => archiveRow({token_id: 'usdc_copy_' + index, name: 'USDC ' + index, symbol: 'USDC', decimals: 6,
+    current_supply: 1, max_supply: 1, mint_authority: OTHER, created_slot: 900 + index}));
+  const history = fakeHistory({answers: {tokenSearch: envelope({data: copies, more: true, cycle_started_slot: TIP})}});
+  const {tree, api, unmount} = await settle('tokens', {history, search: '?q=usdc'});
+  const rows = all(tokenTables(tree)[0], node => node.type === 'tr').slice(1).map(words);
+  assert.equal(rows.length, PAGE_SIZE);
+  assert.match(rows[0], /^xUSDCXeris USD CoinMade by the Xeris networkxeris_usdc/);
+  assert.match(rows[1], /usdc_copy_0/);
+  assert.deepEqual(api.calls.filter(call => call[0] === 'token'), [['token', 'usdc'], ['token', 'xeris_usdc']], 'the text tried as an ID, then the one token it copies');
+  unmount();
+  // Without the archive's search nothing more is read than before.
+  const closed = await settle('tokens', {history: fakeHistory({open: false}), search: '?q=usdc'});
+  assert.deepEqual(closed.api.calls.filter(call => call[0] === 'token'), [['token', 'usdc']]);
+  closed.unmount();
+});
