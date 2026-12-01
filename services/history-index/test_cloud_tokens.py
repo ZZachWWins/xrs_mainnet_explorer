@@ -2334,6 +2334,22 @@ class LaunchDayRouteTests(unittest.TestCase):
         self.day([4] + [None] * 8 + [40])
         self.assertIsNone(self.recent(), 'eight blocks in a row without a time')
 
+    def test_no_last_24_hours_when_the_block_before_the_window_is_inside_the_day(self):
+        # On one read of the blocks the halving cannot land past a block inside the day (the
+        # block before its find was itself probed and found older); the check guards the
+        # answer if a later read ever disagrees, as here, where the block before slot 4 is
+        # read back as dated inside the day.
+        self.day([4 * k for k in range(1, 11)])
+        self.pool([(2, 'pool_created', '1000', '500')], [(5, 'swap_a_to_b', 'confirmed')])
+        self.assertEqual(self.recent()['since_slot'], 4)
+        real = tokens.dated_block
+
+        def disagreeing(db, slot, later):
+            found, any_block = real(db, slot, later)
+            return ((found[0], 20 * 3_600_000), any_block) if not later and found is not None else (found, any_block)
+        with patch.object(tokens, 'dated_block', disagreeing):
+            self.assertIsNone(self.recent())
+
     def test_the_day_counts_up_to_10001_swaps_by_its_own_index_within_a_small_budget(self):
         with history.atomic(self.index.db):
             self.index.db.executemany('INSERT INTO pool_call VALUES(?,1,?,0,?,?,NULL,?)', (
