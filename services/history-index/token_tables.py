@@ -1598,7 +1598,12 @@ def read_maker(db, serving, wired, address, _query, tip, before, page):
 
 
 def read_search(db, serving, wired, _ident, query, _tip, _before, page):
-    """Exact ID, exact folded symbol, prefixes, then substrings; never a sort over everything."""
+    """Exact ID, then folded symbol equal, then folded name equal, then prefixes, then substrings.
+
+    Each step reads at most page + 1 rows by its index, never a sort over everything. The
+    whole matches come before every prefix, so a token whose name is the whole text is never
+    pushed out by 25 longer symbols or names that start with it.
+    """
     q = search_text(query.get('q'))
     if q is None:
         raise ValueError('invalid search text')
@@ -1619,6 +1624,11 @@ def read_search(db, serving, wired, _ident, query, _tip, _before, page):
     if folded:
         take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_symbol WHERE generation=? AND fold_symbol=? '
                         'ORDER BY created_slot DESC,token_id LIMIT ?', (serving, folded, page + 1)))
+        if not more:
+            # The name index holds no creation slot, so equal names come newest mirrored
+            # first, in the index's own rowid order.
+            take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_name WHERE generation=? AND fold_name=? '
+                            'ORDER BY rowid DESC LIMIT ?', (serving, folded, page + 1)))
         end = folded + '\U0010ffff'
         if not more:
             take(db.execute('SELECT * FROM token_registry INDEXED BY token_registry_symbol WHERE generation=? AND fold_symbol>? '

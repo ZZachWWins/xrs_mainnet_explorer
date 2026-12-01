@@ -1098,6 +1098,25 @@ class RouteTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.answer('tokens_search', query={'q': bad})
 
+    def test_a_whole_name_comes_before_every_prefix(self):
+        # 30 newer tokens whose symbols start with the text, and 30 longer names that do.
+        self.put([('sym%02d' % n, 'WILDFLUX12%d' % n, 'Other %d' % n, 100 + n) for n in range(30)]
+                 + [('long%02d' % n, 'L%d' % n, 'Wild Flux 12%d' % n, 200 + n) for n in range(30)]
+                 + [('wild_flux_12', 'WFX', 'Wild Flux 12', 1), ('wf_symbol', 'wild-flux 12', 'Something', 0)])
+        for mode in ('trigram', 'prefix'):
+            with patch.object(tokens, 'has_search', wraps=tokens.has_search if mode == 'trigram' else lambda db: False):
+                body = self.answer('tokens_search', query={'q': 'Wild Flux 12'})
+            ids = [r['token_id'] for r in body['data']]
+            # Symbol equal first, then name equal, then the prefixes.
+            self.assertEqual(ids[:2], ['wf_symbol', 'wild_flux_12'], mode)
+            self.assertEqual(len(ids), 25)
+            self.assertTrue(body['more'])
+        # The exact ID still comes before a symbol or name that equals the text.
+        self.put([('wildflux12', 'X', 'Y', 2)])
+        self.assertEqual([r['token_id'] for r in self.answer('tokens_search', query={'q': 'Wild Flux 12'})['data'][:2]],
+                         ['wf_symbol', 'wild_flux_12'])
+        self.assertEqual(self.answer('tokens_search', query={'q': 'wildflux12'})['data'][0]['token_id'], 'wildflux12')
+
     def test_a_name_or_symbol_that_draws_as_nothing_is_never_found_as_a_blank(self):
         blanks = ('ㅤ', '⠀⠀⠀', 'ᅟᅠ', 'ﾠ', '​᠎', 'ㅤ ⠀')
         for value in blanks:
@@ -1218,6 +1237,29 @@ class RouteTests(unittest.TestCase):
             # Tokens made after the answer's tip are left out, by the index's own order.
             newest = self.answer('tokens_newest')
             self.assertEqual([r['token_id'] for r in newest['data']], ['k0000001', 'k0000000'])
+        # 30 newer symbols that start with 'nm42' do not push out the token named 'nm42'
+        # (k0000042): the whole matches come first, the symbol equal before the name.
+        insert = ('INSERT INTO token_registry(token_id,generation,name,symbol,created_slot,fold_symbol,fold_name,odd_id,'
+                  'read_at_slot) VALUES(?,1,?,?,?,?,?,0,1)')
+        with history.atomic(db):
+            db.executemany(insert, [('sx%02d' % n, 'other', 'nm42x%d' % n, 2_000_000 + n, tokens.searchable('nm42x%d' % n),
+                                     'other') for n in range(30)] + [('sym_nm42', 'other', 'NM42', 3, 'nm42', 'other')])
+        with patch.object(tokens, 'QUERY_VM_STEPS', 200_000):
+            body = self.answer('tokens_search', query={'q': 'NM42'})
+        self.assertEqual([r['token_id'] for r in body['data'][:2]], ['sym_nm42', 'k0000042'])
+        self.assertTrue(body['more'])
+        # 2,000 more tokens named exactly 'nm42': 25 read by the name index in its own order,
+        # newest mirrored first, with no sort over all of them.
+        with history.atomic(db):
+            db.executemany(insert, [('nx%04d' % n, 'nm42', 'q', 2_000_100 + n, 'q', 'nm42') for n in range(2000)])
+        plan = ' '.join(r[3] for r in db.execute(
+            'EXPLAIN QUERY PLAN SELECT * FROM token_registry INDEXED BY token_registry_name WHERE generation=1 AND '
+            "fold_name='nm42' ORDER BY rowid DESC LIMIT 26"))
+        self.assertNotIn('TEMP B-TREE', plan)
+        with patch.object(tokens, 'QUERY_VM_STEPS', 200_000):
+            body = self.answer('tokens_search', query={'q': 'NM42'})
+        self.assertEqual([r['token_id'] for r in body['data']], ['sym_nm42'] + ['nx%04d' % n for n in range(1999, 1975, -1)])
+        self.assertTrue(body['more'])
 
 
     def cursor(self, kind, before, ident=None):

@@ -275,7 +275,11 @@ Without it the service opens all the same, coverage says search_mode
 "prefix", and search finds whole and starting words only. SQLite keeps five
 tables of its own beside token_search; they come and go with it.
 
-Characters that draw as nothing
+Search answers in this order, each step read by an index and cut at 26 rows:
+the exact ID, then symbols equal to the text, then names equal to it, then
+symbols, names and IDs that start with it, then (trigram only) names and
+symbols that hold it. A token named exactly as searched is therefore never
+pushed out by many longer symbols or names. Characters that draw as nothing
 (the Default_Ignorable_Code_Point set, the Hangul fillers and U+2800) are left
 out of the compared form, so a name or symbol made only of them is never found;
 rows mirrored before this rule get the new form when the sweep next reads them.
