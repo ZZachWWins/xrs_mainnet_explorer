@@ -279,7 +279,7 @@ test("a later page answers as of its cursor's tip while its rows carry the mirro
   }
 });
 
-test('SCALE_ARCHIVE=counting:coverage says how far the tables are counted and every token route is not ready yet', async () => {
+test('SCALE_ARCHIVE=counting: coverage says how far the tables are counted and every token route is not ready yet', async () => {
   const {client, upstream, handle} = stack({state: 'counting'});
   assert.equal(await client.tokenRoutesAvailable(), true);
   for (const read of [() => client.tokensNewest(), () => client.tokensByReceivers(), () => client.tokenSearch('BIG'), () => client.tokenRecord('lp_zbig_aaaaaa'),
