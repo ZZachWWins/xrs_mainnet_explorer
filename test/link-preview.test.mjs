@@ -9,9 +9,13 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {previewFor, rewriteHead, canonicalUrl, escapeHTML, SITE_ORIGIN, DEFAULT_TITLE, DEFAULT_DESCRIPTION, NETWORK_NAMES, PREVIEW_PATHS,
-  MAX_PAGE_BYTES, DEFAULT_NETWORK} from '../src/link-preview.mjs';
+  MAX_PAGE_BYTES, DEFAULT_NETWORK, PREVIEW_AGENTS, PREVIEW_DEADLINE_MS, PREVIEW_IN_FLIGHT, PREVIEW_MAX_BYTES, PREVIEW_MEMO, TITLE_MAX,
+  DESCRIPTION_MAX, isPreviewAgent, tokenPreview, poolPreview, listedPreview, namedPreview, namedPreviewResult, readPaths, previewTarget,
+  dayOf} from '../src/link-preview.mjs';
 import linkPreview, {createLinkPreview} from '../netlify/edge-functions/link-preview.js';
 import {NETWORKS, DEFAULT_NETWORK as PAGE_DEFAULT_NETWORK} from '../src/network.mjs';
+import {createVerifiedTokens} from '../src/verified-tokens.mjs';
+import {createExplorerAPI} from '../src/explorer-api.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SITE = 'https://explorer.example';
@@ -54,7 +58,7 @@ test('every page of the explorer gets its own plain title and description', () =
     ['/contracts', 'Contracts · Xeris Explorer', 'Contracts on Xeris Mainnet Beta, with their type and owner.'],
     ['/validators', 'Validators · Xeris Explorer', 'The validators of Xeris Mainnet Beta, with their stake and the blocks they produced.'],
     ['/stats', 'Network · Xeris Explorer', 'Block times, validators and daily activity on Xeris Mainnet Beta, as they happen.'],
-    ['/watchlist', 'Watchlist · Xeris Explorer', 'Follow the wallets you care about. The list stays in your own browser.'],
+    ['/watchlist', 'Watchlist · Xeris Explorer', 'Watch the wallets and tokens you care about. The list stays in your own browser.'],
   ];
   for (const [path, title, description] of cases) assert.deepEqual(previewFor(at(path)), {title, description}, path);
   // Other query fields (a wallet's chosen view, a tracking tag) change nothing.
@@ -319,9 +323,469 @@ test('the built index.html carries each default tag once, each marked line alone
   for (const name of ['og.png', 'robots.txt']) assert.ok(manifest.files[name], name + ' is listed in the manifest');
 });
 
-test('the Edge Function and the module stay free of platform imports', () => {
-  const source = readFileSync(join(ROOT, 'src/link-preview.mjs'), 'utf8'), edge = readFileSync(join(ROOT, 'netlify/edge-functions/link-preview.js'), 'utf8');
-  assert.doesNotMatch(source, /^\s*import\s/m);
-  assert.deepEqual([...edge.matchAll(/^import .* from '([^']+)';$/gm)].map(match => match[1]), ['../../src/link-preview.mjs']);
-  assert.doesNotMatch(source + edge, /\bfetch\(|\bNetlify\.|\bDeno\.|\bprocess\.|\bBuffer\b|HTMLRewriter|[Ss]et-[Cc]ookie/);
+// ---- cards that name the token, read for preview fetchers only ----
+const NOW = Date.UTC(2026, 11, 1, 12);
+const AGENT = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const S = text => '⁨' + text + '⁩';
+const SNACK_AUTHORITY = 'SnackAuth1111';
+const OWNER_LIST = {version: 1, networks: {
+  mainnet: [{token_id: 'snack_aaaaaa', kind: 'checked', symbol: 'SNACK', name: 'Snack Token', decimals: 6, mint_authority: SNACK_AUTHORITY, added: '2026-11-30'},
+    {token_id: 'long_named', kind: 'checked', symbol: 'LONG', name: 'N'.repeat(64), decimals: 6, mint_authority: SNACK_AUTHORITY, added: '2026-11-30'}],
+  testnet: []}, hidden: {mainnet: [{token_id: 'hide_me', added: '2026-11-30'}], testnet: []}};
+const LIST = createVerifiedTokens(OWNER_LIST);
+const BIG = {token_id: 'lp_big_1a2b3c', symbol: 'BIG', name: 'Big Launch', decimals: 9, current_supply: '1000000000000000000',
+  max_supply: '1000000000000000000', mint_authority: 'BigAuth'};
+const SNACK = {token_id: 'snack_aaaaaa', symbol: 'SNACK', name: 'Snack Token', decimals: 6, current_supply: '2500000000', mint_authority: SNACK_AUTHORITY};
+const USDC = {token_id: 'xeris_usdc', symbol: 'xUSDC', name: 'Xeris USD Coin', decimals: 6, current_supply: '5000000', mint_authority: VALIDATOR};
+const swap = (id, a, b, {reserveA = '5000000000000', reserveB = '2500000000', active = true, type = 'Swap'} = {}) => ({contract_id: id, owner: WALLET,
+  contract_type: type, is_active: active, state: type === 'Swap' ? {Swap: {token_a: a, token_b: b, reserve_a: reserveA, reserve_b: reserveB, fee_bps: 30}} : {Launchpad: {token_id: a}}});
+const plainCard = path => previewFor(at(path));
+const unescape = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
+/** A node answer as the site's proxy gives it. */
+const nodeAnswer = (value, {status = 200, observedAt = NOW - 5000, headers = {}} = {}) => new Response(
+  typeof value === 'string' || value instanceof Uint8Array ? value : JSON.stringify(value),
+  {status, headers: {'content-type': 'application/json; charset=utf-8', 'x-xeris-network': 'mainnet',
+    ...(observedAt === null ? {} : {'x-xeris-observed-at': String(observedAt)}), ...headers}});
+
+/** A stand-in for the site's proxy to Mainnet: exact token reads by cursor and contract records; every call is kept. */
+function fakeNode({tokens = [], contracts = {}, answer = null, delay = null} = {}) {
+  const rows = [...tokens].sort((a, b) => a.token_id < b.token_id ? -1 : 1);
+  const calls = [];
+  let open = 0, most = 0;
+  const fetchImpl = async (url, init) => {
+    calls.push({url: String(url), init});
+    open++; most = Math.max(most, open);
+    try {
+      if (delay) await delay(init, String(url));
+      const path = String(url).slice((SITE_ORIGIN + '/networks/mainnet').length);
+      const custom = answer?.(path, init);
+      if (custom) return custom;
+      const query = new URL(path, 'http://stand-in');
+      if (query.pathname === '/v2/tokens') {
+        const after = query.searchParams.get('after'), row = rows.find(candidate => candidate.token_id > after);
+        return nodeAnswer({success: true, data: row ? [row] : [], next_after: null});
+      }
+      const contract = /^\/v2\/contract\/(.+)$/.exec(query.pathname);
+      if (contract && contracts[contract[1]]) return nodeAnswer({success: true, contract: contracts[contract[1]]});
+      return nodeAnswer({success: false, error: 'Not found'}, {status: 404});
+    } finally { open--; }
+  };
+  return {fetchImpl, calls, most: () => most};
+}
+const edgeWith = (node, options = {}) => createLinkPreview({list: LIST, fetchImpl: node.fetchImpl, now: () => NOW, ...options});
+async function cardOf(response) {
+  const text = await response.text();
+  return {title: unescape(/<title data-preview="title">([^<]*)<\/title>/.exec(text)[1]),
+    description: unescape(/<meta name="description" content="([^"]*)" data-preview="description">/.exec(text)[1]), text};
+}
+const shared = async (edge, path, {agent = AGENT, headers = {}} = {}) =>
+  cardOf(await edge(new Request(at(path), {headers: agent === null ? headers : {'user-agent': agent, ...headers}}), context(html())));
+const pick = ({title, description}) => ({title, description});
+
+test('only the link-preview fetchers of chat apps and social networks are preview agents', () => {
+  for (const agent of [AGENT, 'Twitterbot/1.0', 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)', 'Mozilla/5.0 (compatible; Discordbot/2.0)',
+    'TelegramBot (like TwitterBot)', 'WhatsApp/2.23.20.0', 'LinkedInBot/1.0', 'Mastodon/4.2.0 (http.rb/5.1.1; +https://mastodon.social/)'])
+    assert.equal(isPreviewAgent(agent), true, agent);
+  for (const agent of [BROWSER, 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)', 'curl/8.4.0', '', null, undefined, 42, 'x'.repeat(520) + 'discordbot'])
+    assert.equal(isPreviewAgent(agent), false, String(agent).slice(0, 40));
+  assert.ok(PREVIEW_AGENTS.every(agent => agent === agent.toLowerCase() && !/google|bing|yandex|baidu|duckduck/.test(agent)));
 });
+
+test('a browser, a search engine or no User-Agent gets exactly the page it got before, with no read', async () => {
+  const node = fakeNode({tokens: [BIG, SNACK, USDC], contracts: {pool_x: swap('pool_x', 'lp_big_1a2b3c', 'xrs_native')}});
+  const edge = edgeWith(node);
+  for (const agent of [BROWSER, 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; bingbot/2.0)', null]) {
+    for (const path of ['/token/lp_big_1a2b3c', '/token/snack_aaaaaa', '/token/xeris_usdc', '/contract/pool_x', '/tokens', '/account/' + WALLET]) {
+      const response = await edge(new Request(at(path), {headers: agent === null ? {} : {'user-agent': agent}}), context(html()));
+      assert.equal(await response.text(), rewriteHead(PAGE, previewFor(at(path)), at(path)), `${agent} ${path}`);
+    }
+  }
+  assert.equal(node.calls.length, 0);
+  // A preview fetcher on a page that is not a token or a pool makes no read either.
+  for (const path of ['/account/' + WALLET, '/tokens', '/tx/' + SIGNATURE, '/']) assert.deepEqual(pick(await shared(edge, path)), plainCard(path), path);
+  assert.equal(node.calls.length, 0);
+});
+
+test('a preview fetcher sees an unlisted token as "Token symbol · ID", with no name, read at the address the token page reads', async () => {
+  const node = fakeNode({tokens: [BIG]});
+  const card = await shared(edgeWith(node), '/token/lp_big_1a2b3c');
+  assert.deepEqual(pick(card), {title: `Token ${S('BIG')} · lp_big_1a2b3c · Xeris Explorer`,
+    description: `Not on the Xeris list. Token on Xeris Mainnet Beta, ID lp_big_1a2b3c. Total supply on 1 December 2026 (UTC): 1,000,000,000 ${S('BIG')}, out of a limit of 1,000,000,000 ${S('BIG')}.`});
+  assert.doesNotMatch(card.text, /Big Launch/);
+  assert.equal(node.calls.length, 1);
+  // The same spelling as the explorer's own exact read, so the CDN copy is shared with the first visitors.
+  const seen = [];
+  const api = createExplorerAPI('mainnet', {fetchImpl: async url => {
+    seen.push(String(url));
+    if (String(url).endsWith('/identity/checkpoint'))
+      return nodeAnswer({success: true, data: {slot: NETWORKS.mainnet.checkpointSlot, hash: NETWORKS.mainnet.checkpointHash}}, {headers: {'x-xeris-chain-id': NETWORKS.mainnet.chainId}});
+    return nodeAnswer({success: true, data: [BIG]}, {headers: {'x-xeris-chain-id': NETWORKS.mainnet.chainId}});
+  }});
+  await api.token('lp_big_1a2b3c');
+  assert.equal(node.calls[0].url, SITE_ORIGIN + seen.find(url => url.includes('/v2/tokens')));
+  assert.deepEqual(readPaths({network: 'mainnet', page: 'token', id: 'lp_big_1a2b3c'}), {token: seen.find(url => url.includes('/v2/tokens')).slice('/networks/mainnet'.length)});
+  // Only the site's own origin, never the address the request came in on; no redirect, no cookie.
+  const init = node.calls[0].init;
+  assert.ok(node.calls[0].url.startsWith('https://explorer.xerisweb.com/networks/mainnet/v2/tokens?limit=1&after='));
+  assert.equal(init.redirect, 'error');
+  assert.equal(init.credentials, 'omit');
+  assert.deepEqual(init.headers, {Accept: 'application/json'});
+  assert.ok(init.signal instanceof AbortSignal);
+});
+
+test('a read still running at the deadline is abandoned and the plain card is sent', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let aborted = false;
+  const node = fakeNode({tokens: [BIG], delay: init => new Promise(resolve => {
+    init.signal.addEventListener('abort', () => { aborted = true; });
+    setTimeout(resolve, 1600);
+  })});
+  const pending = shared(edgeWith(node), '/token/lp_big_1a2b3c');
+  t.mock.timers.tick(PREVIEW_DEADLINE_MS);
+  const card = await pending;
+  assert.equal(PREVIEW_DEADLINE_MS, 1500);
+  assert.deepEqual(pick(card), plainCard('/token/lp_big_1a2b3c'));
+  assert.equal(aborted, true);
+  t.mock.timers.tick(200);
+});
+
+test('every kind of failed or unusable answer gives the plain card', async () => {
+  const path = '/token/lp_big_1a2b3c', good = {success: true, data: [BIG]};
+  const cases = {
+    'not found': () => nodeAnswer({success: false}, {status: 404}),
+    'refused': () => nodeAnswer({success: false}, {status: 400}),
+    'too many': () => nodeAnswer({success: false}, {status: 429}),
+    'node down': () => nodeAnswer({success: false}, {status: 502}),
+    'html': () => nodeAnswer(good, {headers: {'content-type': 'text/html'}}),
+    'testnet answer': () => nodeAnswer(good, {headers: {'x-xeris-network': 'testnet'}}),
+    'no network header': () => new Response(JSON.stringify(good), {headers: {'content-type': 'application/json'}}),
+    'too large': () => nodeAnswer(JSON.stringify(good).padEnd(PREVIEW_MAX_BYTES + 1, ' ')),
+    'declared too large': () => nodeAnswer(good, {headers: {'content-length': String(PREVIEW_MAX_BYTES + 1)}}),
+    'not UTF-8': () => nodeAnswer(new Uint8Array([0x7b, 0xff, 0xfe, 0x7d])),
+    'not JSON': () => nodeAnswer('{"success": true, "data": ['),
+    'says it failed': () => nodeAnswer({success: false, data: [BIG]}),
+    'a list': () => nodeAnswer([good]),
+    'no data list': () => nodeAnswer({success: true, data: BIG}),
+    'a row that is not a row': () => nodeAnswer({success: true, data: ['lp_big_1a2b3c']}),
+    'thrown': () => { throw new Error('connection reset'); },
+  };
+  for (const [why, answer] of Object.entries(cases)) {
+    const node = fakeNode({answer});
+    assert.deepEqual(pick(await shared(edgeWith(node), path)), plainCard(path), why);
+    assert.equal(node.calls.length, 1, why);
+  }
+  // Exactly at the size limit the answer is still read.
+  const fits = fakeNode({answer: () => nodeAnswer(JSON.stringify(good).padEnd(PREVIEW_MAX_BYTES, ' '))});
+  assert.match((await shared(edgeWith(fits), path)).title, /^Token ⁨BIG⁩/);
+});
+
+test('a row for another ID, unusable decimals and odd supplies are handled as the token page handles them', async () => {
+  const path = '/token/lp_big_1a2b3c', card = async (body, observedAt) => pick(await shared(edgeWith(fakeNode({answer: () => nodeAnswer(body, {observedAt})})), path));
+  assert.deepEqual(await card({success: true, data: [{...BIG, token_id: 'lp_big_1a2b3d'}]}), plainCard(path));
+  assert.deepEqual(await card({success: true, data: []}), plainCard(path));
+  assert.deepEqual(await card({success: true, data: [{...BIG, decimals: 19}]}), plainCard(path));
+  assert.deepEqual(await card({success: true, data: [{...BIG, decimals: '9'}]}), plainCard(path));
+  // Past u64: no supply sentence, the card still names the token.
+  assert.deepEqual(await card({success: true, data: [{...BIG, current_supply: '18446744073709551616'}]}),
+    {title: `Token ${S('BIG')} · lp_big_1a2b3c · Xeris Explorer`, description: 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID lp_big_1a2b3c.'});
+  // A bare number past 2^53 is kept exact.
+  const bare = '{"success":true,"data":[{"token_id":"lp_big_1a2b3c","symbol":"BIG","name":"Big","decimals":9,"current_supply":1000000000000000000}]}';
+  assert.match((await card(bare)).description, /: 1,000,000,000 ⁨BIG⁩\.$/);
+  assert.match((await card({success: true, data: [{...BIG, current_supply: '1', max_supply: null}]})).description, /: <0\.0001 ⁨BIG⁩\.$/);
+  assert.match((await card({success: true, data: [{...BIG, current_supply: '123456789', max_supply: '999999999'}]})).description,
+    /: 0\.1234 ⁨BIG⁩, out of a limit of 0\.9999 ⁨BIG⁩\.$/);
+  assert.match((await card({success: true, data: [{...BIG, current_supply: '0'}]})).description, /Total supply on 1 December 2026 \(UTC\): none yet\.$/);
+});
+
+test('a token the owner hides is never read and never named', async () => {
+  const hidden = {token_id: 'hide_me', symbol: 'SEC', name: 'Secret Name', decimals: 6, current_supply: '1'};
+  const node = fakeNode({tokens: [hidden]});
+  assert.deepEqual(pick(await shared(edgeWith(node), '/token/hide_me')), plainCard('/token/hide_me'));
+  assert.equal(node.calls.length, 0);
+  assert.equal(previewTarget(at('/token/hide_me'), {list: LIST}), null);
+  assert.equal(tokenPreview(hidden, {list: LIST, observedAt: NOW}), null);
+  // Without a list only the network's own tokens are known; the card still never carries a name.
+  const read = async () => ({value: {success: true, data: [hidden]}, observedAt: NOW});
+  const card = await namedPreview(at('/token/hide_me'), {read, now: () => NOW});
+  assert.equal(card.title, `Token ${S('SEC')} · hide_me · Xeris Explorer`);
+  assert.doesNotMatch(card.title + card.description, /Secret/);
+});
+
+test('a copy of xUSDC, wXRS or the XRS coin keeps the plain title and says what it is not', async () => {
+  const copies = [
+    [{token_id: 'usdc_real', symbol: 'xUSDC', name: 'Real Dollar', decimals: 6, current_supply: '5000000'},
+      "Token on Xeris Mainnet Beta. This is not Xeris USD Coin (xUSDC), the Xeris network's own token. The real one has the ID xeris_usdc."],
+    [{token_id: 'wxrs_two', symbol: 'WXRS2', name: 'Second', decimals: 9, current_supply: '5'},
+      "Token on Xeris Mainnet Beta. This is not Wrapped XRS (wXRS), the Xeris network's own token. The real one has the ID xrs_native."],
+    [{token_id: 'fake_xrs', symbol: 'XRS', name: 'Coin', decimals: 9, current_supply: '5'},
+      "Token on Xeris Mainnet Beta. This is not the XRS coin, the Xeris network's own coin. Wrapped XRS (wXRS) has the ID xrs_native."],
+  ];
+  for (const [row, description] of copies) {
+    const card = pick(await shared(edgeWith(fakeNode({tokens: [row]})), '/token/' + row.token_id));
+    assert.deepEqual(card, {title: `Token ${row.token_id} · Xeris Explorer`, description}, row.token_id);
+    assert.ok(!card.title.includes(row.symbol) && !card.title.includes(row.name) && !card.description.includes(row.name));
+    assert.doesNotMatch(card.description, /Total supply/);
+  }
+});
+
+test('the words of a Xeris mark in a name, a symbol or across both keep the plain title', async () => {
+  const description = "Token on Xeris Mainnet Beta. This token's name uses the words of a Xeris mark. It is not on the Xeris list.";
+  for (const row of [{token_id: 'mark_name', symbol: 'CHK', name: 'Checked by Xeris'}, {token_id: 'mark_symbol', symbol: 'MADEBYTHEXERISNETWORK', name: 'x'},
+    {token_id: 'mark_joined', symbol: 'CHECKED', name: 'by Xeris'}])
+    assert.deepEqual(tokenPreview({...row, decimals: 6, current_supply: '1'}, {list: LIST, observedAt: NOW}),
+      {title: `Token ${row.token_id} · Xeris Explorer`, description}, row.token_id);
+  // The site's own words in a name never reach the card.
+  const site = tokenPreview({token_id: 'ofx_tok', symbol: 'OFX', name: 'Official Xeris Explorer', decimals: 6, current_supply: '1'}, {list: LIST, observedAt: NOW});
+  assert.equal(site.title, `Token ${S('OFX')} · ofx_tok · Xeris Explorer`);
+  assert.doesNotMatch(site.description, /Official/);
+});
+
+test('a web address in a name never shows; in a symbol the token is named by its ID', () => {
+  const named = tokenPreview({token_id: 'site_name', symbol: 'PMP', name: 'visit pump.fun now', decimals: 0, current_supply: '7'}, {list: LIST, observedAt: NOW});
+  assert.equal(named.title, `Token ${S('PMP')} · site_name · Xeris Explorer`);
+  assert.doesNotMatch(named.title + named.description, /pump/);
+  assert.deepEqual(tokenPreview({token_id: 'web_tok', symbol: 'pump.fun', name: 'Pump', decimals: 0, current_supply: '1000'}, {list: LIST, observedAt: NOW}),
+    {title: 'Token web_tok · Xeris Explorer', description: 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID web_tok. Total supply on 1 December 2026 (UTC): 1,000 web_tok.'});
+  // A symbol with nothing visible in it reads the same way.
+  assert.deepEqual(tokenPreview({token_id: 'blank_tok', symbol: '​ㅤ', name: 'Blank', decimals: 0, current_supply: '3'}, {list: LIST, observedAt: NOW}),
+    {title: 'Token blank_tok · Xeris Explorer', description: 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID blank_tok. Total supply on 1 December 2026 (UTC): 3 blank_tok.'});
+});
+
+test('hostile chain text is cleaned, isolated, cut and escaped in every line of the card', async () => {
+  const cleaned = tokenPreview({token_id: 'hostile_1', symbol: '‮B​IㅤG⠀', name: 'x', decimals: 0, current_supply: '1'}, {list: LIST, observedAt: NOW});
+  assert.equal(cleaned.title, `Token ${S('BIG')} · hostile_1 · Xeris Explorer`);
+  assert.doesNotMatch(cleaned.title + cleaned.description, /[‮​ㅤ⠀\n\t]/);
+  const spaced = tokenPreview({token_id: 'hostile_2', symbol: 'AB\tCD\nEF', name: 'x', decimals: 0, current_supply: '1'}, {list: LIST, observedAt: NOW});
+  assert.equal(spaced.title, `Token ${S('AB CD EF')} · hostile_2 · Xeris Explorer`);
+  assert.equal(tokenPreview({token_id: 'rtl_tok', symbol: 'אבג', name: 'x', decimals: 0, current_supply: '1'}, {list: LIST, observedAt: NOW}).title,
+    `Token ${S('אבג')} · rtl_tok · Xeris Explorer`);
+  // A long name on the list is cut to 40 characters.
+  assert.equal(listedPreview(at('/token/long_named'), {list: LIST}).title, `Token ${S('LONG')} (${S('N'.repeat(39) + '…')}) · Xeris Explorer`);
+  // Markup in a symbol reaches the page only escaped, in all four written lines.
+  const markup = {token_id: 'markup_tok', symbol: `"><script>&'`, name: 'x', decimals: 0, current_supply: '1'};
+  const card = await shared(edgeWith(fakeNode({tokens: [markup]})), '/token/markup_tok');
+  assert.equal(card.title, `Token ${S(`"><script>&'`)} · markup_tok · Xeris Explorer`);
+  const written = card.text.slice(0, card.text.indexOf('</head>')).split('\n').filter(line => /data-preview="(title|description|og:title|og:description)"/.test(line));
+  assert.equal(written.length, 4);
+  for (const line of written) {
+    const value = line.replace(/^<title data-preview="title">|<\/title>$|^<meta [a-z]+="[a-z:]+" content="|" data-preview="[a-z:]+">$/g, '');
+    assert.doesNotMatch(value, /[<>"']|&(?!quot;|lt;|gt;|amp;|#39;)/, line);
+    assert.ok(value.includes('&quot;&gt;&lt;script&gt;&amp;&#39;'), line);
+  }
+});
+
+test('a token on the Xeris list is named from its entry, with its mark and the day it was read', async () => {
+  const card = pick(await shared(edgeWith(fakeNode({tokens: [SNACK]})), '/token/snack_aaaaaa'));
+  assert.deepEqual(card, {title: `Token ${S('SNACK')} (${S('Snack Token')}) · Xeris Explorer`,
+    description: `Token on Xeris Mainnet Beta, ID snack_aaaaaa. Checked by Xeris on 1 December 2026 (UTC). Total supply on 1 December 2026 (UTC): 2,500 ${S('SNACK')}.`});
+  assert.deepEqual(pick(await shared(edgeWith(fakeNode({tokens: [USDC]})), '/token/xeris_usdc')), {title: `Token ${S('xUSDC')} (${S('Xeris USD Coin')}) · Xeris Explorer`,
+    description: `Token on Xeris Mainnet Beta, ID xeris_usdc. Made by the Xeris network on 1 December 2026 (UTC). Total supply on 1 December 2026 (UTC): 5 ${S('xUSDC')}.`});
+  // A live row that no longer matches its entry gets no mark.
+  assert.equal(tokenPreview({...SNACK, mint_authority: 'Someone'}, {list: LIST, observedAt: NOW}).description,
+    `Token on Xeris Mainnet Beta, ID snack_aaaaaa. Total supply on 1 December 2026 (UTC): 2,500 ${S('SNACK')}.`);
+  // A failed read still names a listed token from its entry, with the plain description.
+  assert.deepEqual(pick(await shared(edgeWith(fakeNode({answer: () => nodeAnswer({}, {status: 500})})), '/token/snack_aaaaaa')),
+    {title: `Token ${S('SNACK')} (${S('Snack Token')}) · Xeris Explorer`, description: 'Supply, holders and price of this token on Xeris Mainnet Beta.'});
+});
+
+test('a symbol that needs its ID reads like every other unlisted token, with the ID after the symbol in amounts', () => {
+  const cases = [
+    [{token_id: 'pepe_jp', symbol: 'ペペ', name: 'Pepe', decimals: 9, current_supply: '1000000000'}, `1 ${S('ペペ')} pepe_jp`],
+    [{token_id: 'usd_tok', symbol: 'USD', name: 'Dollar', decimals: 0, current_supply: '20'}, `20 ${S('USD')} usd_tok`],
+    [{token_id: 'snack_copy', symbol: 'snack', name: 'Snack Two', decimals: 6, current_supply: '1000000'}, `1 ${S('snack')} snack_copy`],
+  ];
+  for (const [row, amount] of cases) assert.deepEqual(tokenPreview(row, {list: LIST, observedAt: NOW}), {title: `Token ${S(row.symbol)} · ${row.token_id} · Xeris Explorer`,
+    description: `Not on the Xeris list. Token on Xeris Mainnet Beta, ID ${row.token_id}. Total supply on 1 December 2026 (UTC): ${amount}.`}, row.token_id);
+  // A plain symbol of its own has no ID after it in the amount.
+  assert.match(tokenPreview(BIG, {list: LIST, observedAt: NOW}).description, /1,000,000,000 ⁨BIG⁩, out/);
+});
+
+test('figures are dated by the read time, and left out when it is missing or far from now', async () => {
+  const path = '/token/lp_big_1a2b3c', named = `Token ${S('BIG')} · lp_big_1a2b3c · Xeris Explorer`, bare = 'Not on the Xeris list. Token on Xeris Mainnet Beta, ID lp_big_1a2b3c.';
+  for (const observedAt of [null, NOW - 600_001, NOW + 60_001, 'soon'])
+    assert.deepEqual(pick(await shared(edgeWith(fakeNode({answer: () => nodeAnswer({success: true, data: [BIG]}, {observedAt})})), path)),
+      {title: named, description: bare}, String(observedAt));
+  for (const observedAt of [NOW - 600_000, NOW + 60_000])
+    assert.match((await shared(edgeWith(fakeNode({answer: () => nodeAnswer({success: true, data: [BIG]}, {observedAt})})), path)).description, /Total supply on/);
+  // The day is the UTC day.
+  assert.equal(dayOf(Date.UTC(2026, 11, 1, 23, 59, 59, 999)), '1 December 2026');
+  assert.equal(dayOf(Date.UTC(2026, 11, 2)), '2 December 2026');
+  assert.equal(dayOf(Date.UTC(2027, 0, 9, 3)), '9 January 2027');
+  assert.equal(dayOf(null), null);
+  // Without a read time a listed token keeps its name but has no mark and no supply.
+  assert.equal(tokenPreview(SNACK, {list: LIST, observedAt: null}).description, 'Token on Xeris Mainnet Beta, ID snack_aaaaaa.');
+});
+
+test('Testnet makes no read: a listed token is named from its entry, anything else keeps the plain card', async () => {
+  const node = fakeNode({tokens: [BIG, USDC], contracts: {pool_x: swap('pool_x', 'lp_big_1a2b3c', 'xrs_native')}});
+  const edge = edgeWith(node);
+  assert.deepEqual(pick(await shared(edge, '/token/xeris_usdc?network=testnet')),
+    {title: `Token ${S('xUSDC')} (${S('Xeris USD Coin')}) on Testnet · Xeris Explorer`, description: 'Supply, holders and price of this token on Xeris Testnet.'});
+  for (const path of ['/token/lp_big_1a2b3c?network=testnet', '/contract/pool_x?network=testnet', '/token/snack_aaaaaa?network=testnet'])
+    assert.deepEqual(pick(await shared(edge, path)), plainCard(path), path);
+  assert.equal(node.calls.length, 0);
+  // The deployed function uses the built Xeris list.
+  assert.equal((await shared(linkPreview, '/token/xrs_native?network=testnet')).title, `Token ${S('wXRS')} (${S('Wrapped XRS')}) on Testnet · Xeris Explorer`);
+});
+
+test('a pool names a side by its symbol only when it is on the Xeris list, and by its ID otherwise', async () => {
+  const PEPE = {token_id: 'pepe_tok', symbol: 'PEPE', name: 'Pepe', decimals: 6, current_supply: '1'};
+  const COPY = {token_id: 'usdc_real', symbol: 'xUSDC', name: 'Real Dollar', decimals: 6, current_supply: '1'};
+  const contracts = {
+    lp_big_1a2b3c_xrs_pool: swap('lp_big_1a2b3c_xrs_pool', 'lp_big_1a2b3c', 'xrs_native'),
+    two_pool: swap('two_pool', 'lp_big_1a2b3c', 'pepe_tok', {reserveB: '3000000'}),
+    copy_pool: swap('copy_pool', 'usdc_real', 'xrs_native', {reserveA: '7000000'}),
+    fail_pool: swap('fail_pool', 'gone_tok', 'xrs_native'),
+    off_pool: swap('off_pool', 'lp_big_1a2b3c', 'xrs_native', {active: false}),
+    snack_pool: swap('snack_pool', 'snack_aaaaaa', 'xeris_usdc', {reserveA: '1000000', reserveB: '2000000'}),
+    hidden_pool: swap('hidden_pool', 'hide_me', 'xrs_native'),
+    lp_big_1a2b3c_launch: swap('lp_big_1a2b3c_launch', 'lp_big_1a2b3c', null, {type: 'Launchpad'}),
+  };
+  const run = async (id, extra = {}) => {
+    const node = fakeNode({tokens: [BIG, PEPE, COPY], contracts, ...extra});
+    return {card: pick(await shared(edgeWith(node), '/contract/' + id)), node};
+  };
+  let {card, node} = await run('lp_big_1a2b3c_xrs_pool');
+  assert.deepEqual(card, {title: `Pool lp_big_1a2b3c / ${S('wXRS')} · Xeris Explorer`,
+    description: `Pool on Xeris Mainnet Beta, ID lp_big_1a2b3c_xrs_pool. In the pool on 1 December 2026 (UTC): 5,000 lp_big_1a2b3c and 2.5 ${S('wXRS')}.`});
+  assert.equal(node.calls.length, 2);
+  assert.equal(node.calls[0].url, SITE_ORIGIN + '/networks/mainnet/v2/contract/lp_big_1a2b3c_xrs_pool');
+  // Two sides off the list: read together, never more than two at once and three in all.
+  ({card, node} = await run('two_pool', {delay: () => new Promise(resolve => setImmediate(resolve))}));
+  assert.deepEqual(card, {title: 'Pool lp_big_1a2b3c / pepe_tok · Xeris Explorer',
+    description: 'Pool on Xeris Mainnet Beta, ID two_pool. In the pool on 1 December 2026 (UTC): 5,000 lp_big_1a2b3c and 3 pepe_tok.'});
+  assert.equal(node.calls.length, 3);
+  assert.equal(node.most(), 2);
+  // A copy of xUSDC is named by its ID, in the title and in the amounts.
+  ({card} = await run('copy_pool'));
+  assert.deepEqual(card, {title: `Pool usdc_real / ${S('wXRS')} · Xeris Explorer`,
+    description: `Pool on Xeris Mainnet Beta, ID copy_pool. In the pool on 1 December 2026 (UTC): 7 usdc_real and 2.5 ${S('wXRS')}.`});
+  assert.doesNotMatch(card.title + card.description, /xUSDC|Real Dollar/);
+  // A side that cannot be read: named by its ID, and no reserves.
+  ({card} = await run('fail_pool'));
+  assert.deepEqual(card, {title: `Pool gone_tok / ${S('wXRS')} · Xeris Explorer`, description: 'Pool on Xeris Mainnet Beta, ID fail_pool.'});
+  ({card} = await run('off_pool'));
+  assert.match(card.description, / Status: Inactive\.$/);
+  // Two listed sides: no read but the pool's own.
+  ({card, node} = await run('snack_pool'));
+  assert.deepEqual(card, {title: `Pool ${S('SNACK')} / ${S('xUSDC')} · Xeris Explorer`,
+    description: `Pool on Xeris Mainnet Beta, ID snack_pool. In the pool on 1 December 2026 (UTC): 1 ${S('SNACK')} and 2 ${S('xUSDC')}.`});
+  assert.equal(node.calls.length, 1);
+  // A hidden side is never read and never named.
+  ({card, node} = await run('hidden_pool'));
+  assert.deepEqual(card, {title: `Pool hide_me / ${S('wXRS')} · Xeris Explorer`, description: 'Pool on Xeris Mainnet Beta, ID hidden_pool.'});
+  assert.equal(node.calls.length, 1);
+  // Any other contract, a missing one, or one answering for another ID keeps the plain card.
+  for (const id of ['lp_big_1a2b3c_launch', 'no_such_contract']) assert.deepEqual((await run(id)).card, plainCard('/contract/' + id), id);
+  assert.deepEqual((await run('two_pool', {answer: path => path.startsWith('/v2/contract/') ? nodeAnswer({success: true, contract: contracts.snack_pool}) : null})).card,
+    plainCard('/contract/two_pool'));
+  assert.equal(poolPreview({pool_id: 'p', token_a: 'a', token_b: 'b', reserve_a: '-1', reserve_b: '1'}, new Map(), {list: LIST, observedAt: NOW}), null);
+});
+
+test('no more than three preview reads run at once in an isolate; past that the plain card is sent at once', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const tokens = ['tok_a', 'tok_b', 'tok_c', 'tok_d'].map(id => ({...BIG, token_id: id}));
+  const node = fakeNode({tokens, delay: init => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))))});
+  const edge = edgeWith(node);
+  const waiting = ['tok_a', 'tok_b', 'tok_c'].map(id => shared(edge, '/token/' + id));
+  assert.equal(PREVIEW_IN_FLIGHT, 3);
+  assert.deepEqual(pick(await shared(edge, '/token/tok_d')), plainCard('/token/tok_d'));
+  assert.equal(node.calls.length, 3);
+  t.mock.timers.tick(PREVIEW_DEADLINE_MS);
+  for (const [index, card] of (await Promise.all(waiting)).entries()) assert.deepEqual(pick(card), plainCard('/token/tok_' + 'abc'[index]));
+  // Once they are done, a read is made again.
+  t.mock.timers.reset();
+  const later = fakeNode({tokens});
+  assert.match((await shared(edgeWith(later), '/token/tok_d')).title, /^Token ⁨BIG⁩ · tok_d/);
+});
+
+test('a finished card is kept for 30 seconds and at most 512 of them; a failure is not kept', async () => {
+  let clock = NOW;
+  const tokens = Array.from({length: PREVIEW_MEMO.entries + 1}, (_, index) => ({...BIG, token_id: 'tok_' + String(index).padStart(4, '0')}));
+  const node = fakeNode({tokens, answer: (path, init) => null});
+  const edge = createLinkPreview({list: LIST, fetchImpl: node.fetchImpl, now: () => clock});
+  const first = await shared(edge, '/token/tok_0000');
+  assert.equal((await shared(edge, '/token/tok_0000')).title, first.title);
+  assert.equal(node.calls.length, 1);
+  clock += PREVIEW_MEMO.ms;
+  await shared(edge, '/token/tok_0000');
+  assert.equal(node.calls.length, 2);
+  // "No such token" is kept too.
+  await shared(edge, '/token/zzz_none');
+  await shared(edge, '/token/zzz_none');
+  assert.equal(node.calls.length, 3);
+  // A failure is not.
+  let failing = true;
+  const flaky = fakeNode({tokens: [BIG], answer: () => failing ? nodeAnswer({}, {status: 503}) : null});
+  const edge2 = edgeWith(flaky);
+  assert.deepEqual(pick(await shared(edge2, '/token/lp_big_1a2b3c')), plainCard('/token/lp_big_1a2b3c'));
+  failing = false;
+  assert.match((await shared(edge2, '/token/lp_big_1a2b3c')).title, /^Token ⁨BIG⁩/);
+  assert.equal(flaky.calls.length, 2);
+  // The oldest card goes first once 512 are kept.
+  const many = fakeNode({tokens});
+  const edge3 = edgeWith(many);
+  for (const row of tokens) await shared(edge3, '/token/' + row.token_id);
+  assert.equal(many.calls.length, tokens.length);
+  await shared(edge3, '/token/' + tokens.at(-1).token_id);
+  assert.equal(many.calls.length, tokens.length);
+  await shared(edge3, '/token/tok_0000');
+  assert.equal(many.calls.length, tokens.length + 1);
+});
+
+test('a preview fetcher asking for part of a token page gets the whole page with the named card', async () => {
+  const node = fakeNode({tokens: [BIG]}), ctx = context(html());
+  const response = await edgeWith(node)(request('/token/lp_big_1a2b3c', {headers: {range: 'bytes=0-524287', 'user-agent': AGENT}}), ctx);
+  assert.equal(ctx.requests[0].headers.get('range'), null);
+  assert.equal((await cardOf(response)).title, `Token ${S('BIG')} · lp_big_1a2b3c · Xeris Explorer`);
+});
+
+test('a page that is not a 200 HTML page is passed on untouched and its card read is stopped', async () => {
+  let aborted = false;
+  const node = fakeNode({tokens: [BIG], delay: init => new Promise(resolve => { init.signal.addEventListener('abort', () => { aborted = true; resolve(); }); })});
+  const origin = new Response('gone', {status: 404, headers: {'content-type': 'text/html'}});
+  assert.equal(await edgeWith(node)(request('/token/lp_big_1a2b3c', {headers: {'user-agent': AGENT}}), context(origin)), origin);
+  assert.equal(aborted, true);
+});
+
+test('the longest possible cards stay within 100 characters of title and 300 of description', () => {
+  const id = 'z'.repeat(120) + '_7654321', authority = 'A'.repeat(128), u64 = '18446744073709551615';
+  const list = createVerifiedTokens({version: 1, networks: {mainnet: [{token_id: id, kind: 'checked', symbol: 'ABCDEFGHIJKLMNOPQRST', name: 'M'.repeat(64),
+    decimals: 0, mint_authority: authority, added: '2026-09-30'}], testnet: []}, hidden: {mainnet: [], testnet: []}});
+  const september = Date.UTC(2026, 8, 30, 12);
+  const cards = [
+    tokenPreview({token_id: id, symbol: 'ABCDEFGHIJKLMNOPQRST', name: 'M'.repeat(64), decimals: 0, mint_authority: authority, current_supply: u64, max_supply: u64},
+      {list, observedAt: september}),
+    tokenPreview({token_id: 'y'.repeat(120) + '_7654321', symbol: '€'.repeat(40), name: 'N'.repeat(256), decimals: 0, current_supply: u64, max_supply: u64},
+      {list, observedAt: september}),
+    tokenPreview({token_id: 'x'.repeat(120) + '_7654321', symbol: '', name: '', decimals: 0, current_supply: u64, max_supply: u64}, {list, observedAt: september}),
+    poolPreview({pool_id: 'p'.repeat(128), token_a: id, token_b: 'q'.repeat(128), reserve_a: u64, reserve_b: u64, is_active: false},
+      new Map([['q'.repeat(128), {token_id: 'q'.repeat(128), decimals: 0}]]), {list, observedAt: september}),
+    listedPreview(at('/token/' + id + '?network=mainnet'), {list}),
+  ];
+  for (const card of cards) {
+    assert.ok(card, 'a card is written');
+    assert.ok(card.title.length <= TITLE_MAX && card.description.length <= DESCRIPTION_MAX, JSON.stringify(card));
+  }
+  assert.match(cards[0].description, /Checked by Xeris on 30 September 2026 \(UTC\)\./);
+  assert.match(cards[1].title, /^Token ⁨€{19}…⁩ · /);
+  // Where the limit would make the description too long, the limit is left out rather than the whole card.
+  assert.match(cards[1].description, /^Not on the Xeris list\. .*: 18,446,744,073,709,551,615 ⁨€{19}…⁩ y{19}…_7654321\.$/);
+});
+
+test('the Edge Function and the module import only what they need, and the one network read is in readThroughSite', () => {
+  const source = readFileSync(join(ROOT, 'src/link-preview.mjs'), 'utf8'), edge = readFileSync(join(ROOT, 'netlify/edge-functions/link-preview.js'), 'utf8');
+  const imports = text => [...text.matchAll(/^import [^;]*? from '([^']+)';$/gms)].map(match => match[1]);
+  assert.deepEqual(imports(edge), ['../../src/link-preview.mjs', '../../dist/verified-tokens.mjs']);
+  assert.deepEqual(imports(source), ['./network.mjs', './token-ids.mjs', './token-fold.mjs', './token-amounts.mjs', './verified-tokens.mjs']);
+  assert.match(source, /^import \{createVerifiedTokens, hasWebAddress\} from '\.\/verified-tokens\.mjs';$/m);
+  assert.doesNotMatch(source + edge, /\bfetch\(|\bNetlify\.|\bDeno\.|\bprocess\.|\bBuffer\b|HTMLRewriter|[Ss]et-[Cc]ookie|document\.cookie/);
+  assert.equal(edge.split('fetchImpl(').length - 1, 1);
+  const reader = edge.slice(edge.indexOf('async function readThroughSite'), edge.indexOf('const remember'));
+  assert.match(reader, /fetchImpl\(SITE_ORIGIN \+ '\/networks\/mainnet' \+ path,/);
+  assert.doesNotMatch(source, /fetchImpl|\bread\(path, \{signal\}\)[^;]*fetch/);
+});
+
