@@ -558,7 +558,7 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
   // The archive's tip, learnt when it is not known from the /coverage read the page shares (joined while one is on
   // its way, never a second at once, and at most one a minute of its own). Null when it is still not known (the
   // archive is down and nothing was kept): a caller then leaves the block to the live node.
-  // An answer marked stale (the Function's stored snapshot, or a copy kept from an earlier visit) does not change
+  // An answer marked stale (the Function's stored snapshot, or a copy the site kept) does not change
   // archiveTip(), but it still says the archive holds every block up to the tip it reports, as the snapshot does:
   // for a minute it is the floor below which a block's time is asked of the archive, so older blocks keep their
   // dates while the node's window has aged past them.

@@ -18,7 +18,7 @@
 //   null                          no chart and no sentence: the archive has no token routes
 //                                 (tokenRoutesAvailable() false: nothing is asked), is not
 //                                 ready, not deployed, answers null or a wrong shape, or
-//                                 answers only with a page kept from an earlier visit;
+//                                 answers only with a page the site kept;
 //   {status: 'checking'}          the archive is still checking this pool's past against the node's own
 //                                 figures (a launch pool, stopped_reason 'not_proven'): "Past prices and
 //                                 trades for this pool are being checked against the node's figures. They
@@ -253,7 +253,7 @@ export async function readPoolEvents(historyClient, poolId, {maxPages = POOL_PAG
     let replay = null, cursor = null, pagesRead = 0, olderLeftOut = false, tipSlot = null, first = null;
     while (true) {
       const answer = await historyClient.poolPrices(poolId, cursor);
-      // A page kept from an earlier visit (coverage.stale) is not a chart of the pool now: as if the archive had not answered.
+      // A page the site kept (coverage.stale) is not a chart of the pool now: as if the archive had not answered.
       const good = answer && !answer.notReady && answer.coverage?.stale !== true && Array.isArray(answer.data) &&
         (answer.next === null || typeof answer.next === 'string' && answer.next.length > 0);
       if (!good) { if (pagesRead === 0) return null; olderLeftOut = true; break; }
