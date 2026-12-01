@@ -74,6 +74,14 @@ test('a token whose ID the routes cannot carry is found by its name, symbol or w
   // They are still never answered by an exact read: the routes cannot carry their IDs.
   assert.throws(() => projectLegacyTokens(registry(rows), {tokenId: 'spaced id 0'}));
 });
+test('a token whose ID no page could show as it is is left out and counted, never found by name', () => {
+  // Before, an over-long spaced ID was answered to a search, and the explorer refused the whole answer.
+  const rows = [named('pepe a' + 'x'.repeat(300), 'PEPE', 'Pepe', 9), named('pepe \uD800', 'PEPE', 'Pepe', 8),
+    named('pepe b', 'PEPE', 'Pepe', 7), named('pepe_real', 'PEPE', 'Pepe', 5), named('y '.repeat(128), 'PEPE', 'Pepe', 4)];
+  const found = projectLegacyTokens(registry(rows), {q: 'pepe'});
+  assert.deepEqual(found.data.map(row => row.token_id), ['pepe b', 'pepe_real', 'y '.repeat(128)]);
+  assert.equal(found.invalid_count, 2); assert.equal(found.omitted_count, 4);
+});
 test('up to 25 tokens are answered from one read of the registry, each only by its exact ID', () => {
   const rows = Array.from({length: 60}, (_, i) => token('t' + String(i).padStart(2, '0'), i));
   const result = projectLegacyTokens(registry(rows), {ids: ['t03', 't10', 't59', 'zz_missing']});

@@ -1,5 +1,5 @@
 import {fold} from './token-fold.mjs';
-import {searchText} from './token-ids.mjs';
+import {isShownId, searchText} from './token-ids.mjs';
 // The legacy Testnet ignores pagination. Project its public registry server-side
 // so Netlify and browsers receive a bounded, explicitly partial listing.
 export const LEGACY_REGISTRY_MAX_BYTES = 24 * 1024 * 1024;
@@ -96,8 +96,12 @@ export function prepareLegacyRegistry(text) {
   }
   const rows = [], odd = [], core = [];
   for (const row of byKey.values()) {
-    if (!ID.test(row.token_id)) odd.push(row);
-    else { rows.push(row); if (CORE.has(row.token_id)) core.push(row); }
+    if (!ID.test(row.token_id)) {
+      // An ID no page could show as it is (too long, or broken text) is left out and counted:
+      // a search that found it would otherwise be an answer no page can read.
+      if (isShownId(row.token_id)) odd.push(row);
+      else { byKey.delete(row.token_id); unreadable.add(row.token_id); invalid++; }
+    } else { rows.push(row); if (CORE.has(row.token_id)) core.push(row); }
   }
   rows.sort(newestFirst); odd.sort(newestFirst);
   return {rows, odd, core, byId: byKey, unreadable, total: response.data.length, invalid,
