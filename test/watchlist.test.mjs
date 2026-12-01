@@ -3,7 +3,8 @@
 // storage does.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createWatchlist, readRecord, isWalletAddress, watchKey, WATCH_LIMIT, WATCH_RECORD_LIMIT} from '../src/watchlist.mjs';
+import {createWatchlist, readRecord, isWalletAddress, watchKey, WATCH_LIMIT, WATCH_RECORD_LIMIT,
+  createTokenWatchlist, readTokenRecord, tokenReading, supplyChange, recordTokenSeen, tokenWatchKey, TOKEN_WATCH_LIMIT, TOKEN_RECORD_LIMIT} from '../src/watchlist.mjs';
 
 const A = '8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj', B = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', C = '86TZWQYSiRkccYEAWfU2zbTvwcDouRFFWJ4TLkuYmkB1';
 const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
@@ -109,4 +110,127 @@ test('a change made in another tab reaches the listeners, and only while someone
   for (const handler of handlers) { handler({key: watchKey('testnet')}); handler({key: watchKey('mainnet')}); handler({key: null}); }
   assert.deepEqual(heard, [1, 1]);
   stop(); assert.equal(handlers.size, 0);
+});
+
+/* ---- Tokens you follow --------------------------------------------------------------- */
+
+// What a token's page reads, shaped like the node's token row (synthetic figures).
+const reading = (id, supply, extra = {}) => ({token_id: id, symbol: 'MVMNT', name: 'Movement test', decimals: 9, current_supply: supply, holder_count: 3, ...extra});
+const tokenRecordText = items => JSON.stringify({version: 1, items});
+const entry = (id, extra = {}) => ({token_id: id, symbol: 'T', name: null, decimals: 0, supply: '10', holders: 1, seen: T0, shown: '10', added: T0, ...extra});
+
+test('tokens are followed in a list of their own, per network, newest first, beside the wallets', () => {
+  let clock = T0;
+  const storage = memory(), tokens = createTokenWatchlist({storage, now: () => clock, network: 'mainnet'});
+  const wallets = createWatchlist({storage, now: () => clock, network: 'mainnet'});
+  wallets.add(A);
+  const heard = []; tokens.subscribe(() => heard.push(tokens.list().length));
+  assert.equal(tokens.available(), true); assert.deepEqual(tokens.list(), []);
+  assert.equal(tokens.add(reading('lp_mvmnt_764612', '1000000000000000000')), 'added'); clock += 1000;
+  assert.equal(tokens.add(reading('xeris_usdc', '35101886', {symbol: 'xUSDC', decimals: 6})), 'added');
+  assert.equal(tokens.add(reading('xeris_usdc', '1')), 'present');
+  for (const bad of [null, {}, {token_id: 'has space'}, {token_id: 'x'.repeat(129)}, reading('a/b', '1')]) assert.equal(tokens.add(bad), 'invalid');
+  assert.deepEqual(tokens.list().map(item => item.token_id), ['xeris_usdc', 'lp_mvmnt_764612']);
+  assert.equal(tokens.has('xeris_usdc'), true); assert.equal(tokens.has('other'), false);
+  // Its own key; the wallets are untouched, and Testnet keeps its own tokens.
+  assert.equal(tokenWatchKey('mainnet'), 'xeris:explorer:tokenwatch:v1:mainnet');
+  assert.equal(storage.data.has('xeris:explorer:tokenwatch:v1:mainnet'), true);
+  assert.deepEqual(wallets.list().map(item => item.address), [A]);
+  assert.deepEqual(createTokenWatchlist({storage, network: 'testnet', now: () => clock}).list(), []);
+  // What was read when Watch was pressed is kept, and its supply is what the reader has seen.
+  assert.deepEqual({...tokens.list()[0]}, {token_id: 'xeris_usdc', symbol: 'xUSDC', name: 'Movement test', decimals: 6, supply: '35101886', holders: 3,
+    seen: T0 + 1000, shown: '35101886', added: T0 + 1000});
+  assert.equal(tokens.remove('xeris_usdc'), true); assert.deepEqual(tokens.list().map(item => item.token_id), ['lp_mvmnt_764612']);
+  assert.deepEqual(heard, [1, 2, 1]);
+  tokens.remove('lp_mvmnt_764612'); assert.equal(storage.data.has(tokenWatchKey('mainnet')), false);
+});
+
+test('a hundred tokens at most, and a full list of the longest entries still fits the record limit', () => {
+  let clock = T0;
+  const tokens = createTokenWatchlist({storage: memory(), now: () => clock++});
+  const long = index => ('t' + index + '_').padEnd(128, 'x');
+  for (let index = 0; index < TOKEN_WATCH_LIMIT; index++)
+    assert.equal(tokens.add(reading(long(index), '18446744073709551615', {symbol: 'S'.repeat(20), name: 'N'.repeat(64)})), 'added');
+  assert.equal(tokens.add(reading('one_more', '1')), 'full'); assert.equal(tokens.list().length, TOKEN_WATCH_LIMIT);
+  assert.ok(tokenRecordText(tokens.list()).length < TOKEN_RECORD_LIMIT);
+  tokens.remove(long(0)); assert.equal(tokens.add(reading('one_more', '1')), 'added');
+});
+
+test('the token page hands over what it read; only a followed token is written, and a figure not read keeps the one before', () => {
+  let clock = T0;
+  const storage = memory(), tokens = createTokenWatchlist({storage, now: () => clock});
+  tokens.add(reading('lp_mvmnt_764612', '1000', {decimals: 0}));
+  const writes = () => storage.log.filter(([kind]) => kind === 'set').length, before = writes();
+  // Another token's page: nothing is written at all.
+  assert.equal(recordTokenSeen({storage, now: () => clock}, reading('other_token', '5')), false);
+  assert.equal(writes(), before);
+  // A burn of 500 seen on a later visit: the newest supply is kept, and so is the one the reader saw.
+  clock += 60_000;
+  assert.equal(recordTokenSeen({storage, now: () => clock}, {token_id: 'lp_mvmnt_764612', current_supply: '500'}), true);
+  const [item] = tokens.list();
+  assert.equal(item.supply, '500'); assert.equal(item.shown, '1000'); assert.equal(item.seen, T0 + 60_000);
+  assert.equal(item.symbol, 'MVMNT', 'a symbol not read this time keeps the one before'); assert.equal(item.holders, 3);
+  assert.equal(supplyChange(item), '-500');
+  // The watchlist is visited: from then on the change is measured from 500.
+  assert.equal(tokens.markShown(), true); assert.equal(supplyChange(tokens.list()[0]), null);
+  recordTokenSeen({storage, now: () => clock}, reading('lp_mvmnt_764612', '1500', {decimals: 0}));
+  assert.equal(supplyChange(tokens.list()[0]), '+1000');
+  // Testnet's page writes to Testnet's list only.
+  assert.equal(recordTokenSeen({storage, network: 'testnet', now: () => clock}, reading('lp_mvmnt_764612', '1')), false);
+  assert.equal(tokens.list()[0].supply, '1500');
+});
+
+test('a supply that was never read says nothing, and the first one read becomes the one seen', () => {
+  const tokens = createTokenWatchlist({storage: memory(), now: () => T0});
+  tokens.add({token_id: 'quiet_token'});
+  assert.equal(tokens.list()[0].supply, null); assert.equal(supplyChange(tokens.list()[0]), null);
+  tokens.seen({token_id: 'quiet_token', current_supply: '77'});
+  assert.equal(tokens.list()[0].shown, '77'); assert.equal(supplyChange(tokens.list()[0]), null);
+  assert.equal(supplyChange({supply: '5', shown: 'x'}), null); assert.equal(supplyChange(null), null);
+  assert.equal(supplyChange({supply: '18446744073709551615', shown: '0'}), '+18446744073709551615');
+});
+
+test('what is kept of a reading: cut chain text, whole figures only', () => {
+  const kept = tokenReading({token_id: 'a_1', symbol: '  ' + 'S'.repeat(30) + '\u0000', name: 'line\nbreak', decimals: 19, current_supply: 12.5, holder_count: -1});
+  assert.deepEqual(kept, {token_id: 'a_1', symbol: 'S'.repeat(20), name: 'linebreak', decimals: null, supply: null, holders: null});
+  assert.deepEqual(tokenReading({token_id: 'a_2', supply: '18446744073709551616', holders: 4, decimals: 0}),
+    {token_id: 'a_2', symbol: null, name: null, decimals: 0, supply: null, holders: 4});
+  assert.equal(tokenReading({token_id: ''}), null);
+});
+
+test('a token record that is off in any way is dropped whole, never repaired', () => {
+  const good = entry('good_one');
+  const broken = ['nope', JSON.stringify({version: 1, items: [good], extra: 1}), tokenRecordText([good, good]), tokenRecordText([{...good, token_id: 'bad id'}]),
+    tokenRecordText([{...good, supply: '-1'}]), tokenRecordText([{...good, supply: 10}]), tokenRecordText([{...good, shown: '01'}]),
+    tokenRecordText([{...good, decimals: 19}]), tokenRecordText([{...good, holders: 1.5}]), tokenRecordText([{...good, symbol: 'S'.repeat(21)}]),
+    tokenRecordText([{...good, symbol: ''}]), tokenRecordText([{...good, name: 'a\u0007b'}]), tokenRecordText([{...good, added: T0 + 3 * 86_400_000}]),
+    tokenRecordText([{...good, seen: null}]), tokenRecordText([{...good, note: 'x'}]),
+    tokenRecordText(Array.from({length: TOKEN_WATCH_LIMIT + 1}, (_, index) => entry('t' + index))), tokenRecordText([good]) + ' '.repeat(TOKEN_RECORD_LIMIT)];
+  for (const text of broken) {
+    assert.equal(readTokenRecord(text, T0), null, text.slice(0, 80));
+    const storage = memory({[tokenWatchKey('mainnet')]: text});
+    assert.deepEqual(createTokenWatchlist({storage, now: () => T0}).list(), []);
+    assert.equal(storage.data.has(tokenWatchKey('mainnet')), false);
+  }
+  assert.deepEqual(readTokenRecord(tokenRecordText([entry('a', {added: T0 - 5}), entry('b')]), T0).map(item => item.token_id), ['b', 'a']);
+});
+
+test('the token list survives a reload, makes no request, and storage that fails still answers', () => {
+  const storage = memory(), fetches = [], saved = globalThis.fetch;
+  globalThis.fetch = (...args) => { fetches.push(args); throw new Error('no network here'); };
+  try {
+    createTokenWatchlist({storage, now: () => T0}).add(reading('lp_mvmnt_764612', '1000'));
+    // A new page load: a new store over the same storage.
+    const again = createTokenWatchlist({storage, now: () => T0 + 1});
+    assert.deepEqual(again.list().map(item => [item.token_id, item.supply]), [['lp_mvmnt_764612', '1000']]);
+    again.seen(reading('lp_mvmnt_764612', '900')); again.markShown(); again.remove('none');
+  } finally { globalThis.fetch = saved; }
+  assert.deepEqual(fetches, []);
+  const throwing = {getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() { throw new Error('denied'); }};
+  for (const store of [null, {}, throwing]) {
+    const tokens = createTokenWatchlist({storage: store, now: () => T0});
+    assert.equal(tokens.available(), false); assert.equal(tokens.add(reading('x', '1')), 'unavailable');
+    assert.equal(tokens.seen(reading('x', '1')), false); assert.deepEqual(tokens.list(), []); assert.equal(typeof tokens.markShown(), 'boolean');
+    assert.equal(recordTokenSeen({storage: store}, reading('x', '1')), false);
+  }
 });
