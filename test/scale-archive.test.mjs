@@ -25,11 +25,11 @@ const HEADERS = {'content-type': 'application/json', 'x-xeris-network': 'mainnet
 const ORIGIN = 'https://mainnetrpc.xerisweb.com';
 
 // The stand-in behind the real Function, with the real browser client in front: as scale-preview.mjs serves it.
-// Answers that go through the client are release 3's, the keys the client checks for; release 4's
-// answers are checked further down against the archive's own shapes and against release 3's.
-function stack({tokens = 5000, pools = 300, state = 'ready', tip = TIP, tailScan, oddIds, stage = 3} = {}) {
+// Answers that go through the client are release 4's, anchors included, the keys the client checks for;
+// release 3's are checked further down against the archive's own shapes.
+function stack({tokens = 5000, pools = 300, state = 'ready', tip = TIP, tailScan, oddIds, stage = 4, anchors = true} = {}) {
   const world = createScaleWorld({tokens, pools, realTokens: REAL_TOKENS, realPools: REAL_POOLS, realContracts: REAL_CONTRACTS, tailScan, oddIds});
-  const archive = createScaleArchive(world, {state, stage});
+  const archive = createScaleArchive(world, {state, stage, anchors});
   const upstream = [];
   const handle = createHistoryFunction({adapter: {readCurrent: async () => null, readGeneration: async () => null, readJSON: async () => null},
     clock: () => NOW, edgeCache: false, fetchImpl: async url => {
@@ -73,7 +73,7 @@ test('every token route, first page and a later page, passes the real Function a
   assert.deepEqual(ids(made).slice(0, 3), ['lp_zopen_bbbbbb', 'lp_zmvmnt_764612', 'lp_zbig_aaaaaa']);
   await paged('moves', cursor => client.tokenMoves('lp_zbig_aaaaaa', cursor), 25, positionOrder);
   const [prices] = await paged('prices', cursor => client.poolPrices(DEEP_POOL, cursor), 500, positionOrder);
-  assert.deepEqual(prices.replay, {status: 'running', through_slot: prices.data[0].slot, waiting_signature: null, stopped_reason: null});
+  assert.deepEqual(prices.replay, {status: 'running', through_slot: prices.data[0].slot, waiting_signature: null, stopped_reason: null, start: null, waiting_for: null});
   const [wallet] = await paged('wallet', cursor => client.addressTokens(WHALE, cursor), 10,
     (a, b, label) => assert.ok(a.first_slot > b.first_slot || (a.first_slot === b.first_slot && a.token_id < b.token_id), label));
   assert.equal(wallet.total, 510); // 500 launch tokens and ten trouble tokens
@@ -147,12 +147,14 @@ test("the archive's answers agree with the stand-in node: supplies, holders, lau
   for (;;) { made.push(...ids(page)); if (!page.next) break; page = await client.tokensByMaker(launch.creator, page.next); }
   assert.equal(made.length, 50); assert.equal(made.at(-1), world.tokenId(7), 'the maker list holds the token its launch made, oldest last');
   assert.equal(seven.maker_count, made.length, "the record's maker count is the length of the maker list it links to");
-  // Every replayed pool's last event ends on the node's reserves; a pool a launch made has no events
-  // (no contract_deploy made it, so the archive cannot replay it).
+  // Every replayed pool's last event ends on the node's reserves. A pool a launch made has no events
+  // (no contract_deploy made it) unless its history is proven from the launch, as lp_zbig_aaaaaa_xrs_pool's is.
   const poolRows = objects(world.node('/v2/pools', new URLSearchParams('limit=100')), 'pools');
   for (const row of [...poolRows.slice(0, 6), ...poolRows.filter(r => /zbig|fake|copy|xusdc-mainnet|zdeep|ztwin/.test(r))]) {
     const id = JSON.parse(row).pool_id, prices = await client.poolPrices(id);
-    if (id.startsWith('lp_')) { assert.deepEqual(prices.data, [], id); assert.equal(prices.replay, null, id); continue; }
+    if (id.startsWith('lp_') && prices.replay.status === 'stopped') {
+      assert.deepEqual(prices.data, [], id); assert.ok(['no_deploy', 'not_proven', 'node_disagrees'].includes(prices.replay.stopped_reason), id); continue;
+    }
     assert.equal(prices.data[0].reserve_a, /"reserve_a":(\d+)/.exec(row)[1], id); assert.equal(prices.data[0].reserve_b, /"reserve_b":(\d+)/.exec(row)[1], id);
     let last = prices; while (last.next) last = await client.poolPrices(id, last.next);
     assert.equal(last.data.at(-1).kind, 'pool_created', id);
@@ -291,7 +293,7 @@ test('SCALE_ARCHIVE=counting: coverage says how far the tables are counted and e
     () => client.tokensByMaker(makerAddress(1))])
     assert.deepEqual(await read(), {notReady: {through: Math.floor(TIP.slot * 0.62), tip: TIP.slot}});
   const coverage = await (await handle(new Request('https://explorer.example/.netlify/functions/history/coverage'))).json();
-  assert.deepEqual(coverage.coverage.tokens.wire, {status: 'building', through_slot: Math.floor(TIP.slot * 0.62), tip_slot: TIP.slot});
+  assert.deepEqual(coverage.coverage.tokens.wire, {status: 'building', through_slot: Math.floor(TIP.slot * 0.62), tip_slot: TIP.slot, routes: 2});
   assert.equal(coverage.coverage.tokens.mirror.status, 'building');
   const raw = await handle(new Request('https://explorer.example/.netlify/functions/history/tokens/newest'));
   assert.equal(raw.status, 503); assert.ok(raw.headers.get('retry-after'));
@@ -822,9 +824,11 @@ test('WHALE holds launch tokens priced by a pool against wXRS, one against xUSDC
     const holders = holdersOf(id), supply = BigInt(world.token(id).supply);
     assert.equal(holders.holder_count, 12, id); assert.equal(holders.holders[0].address, WHALE, id);
     const sum = holders.holders.reduce((total, row) => total + BigInt(row.balance), 0n);
-    if (id === 'lp_zodd_ffffff') assert.ok(sum * 10n >= supply * 18n && sum * 10n <= supply * 19n, 'holders add up to about 1.9 times the supply');
-    else assert.equal(sum, supply, id);
     const record = ok(archive, '/history/token/' + id).data;
+    // What the holders hold and what the pools hold add up to the supply, so a balance and a value can be worked out.
+    const pooled = record.pools.reduce((total, row) => total + BigInt(row.token_a === id ? row.reserve_a : row.reserve_b), 0n);
+    if (id === 'lp_zodd_ffffff') assert.ok(sum * 10n >= supply * 18n && sum * 10n <= supply * 19n, 'holders add up to about 1.9 times the supply');
+    else assert.equal(sum + pooled, supply, id);
     assert.equal(record.launch.dex_pool_id, pools[0][0], id); assert.equal(record.launch.finalized, true, id);
     assert.deepEqual(record.pools.map(p => p.pool_id).sort(), pools.map(([pool]) => pool).sort(), id);
     for (const [pool, quote, side] of pools) {

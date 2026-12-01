@@ -508,6 +508,10 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
       `"state":{"Swap":{"fee_bps":${p.fee},"lp_shares":{"BURNED_LIQUIDITY_000000000000000000000":1000,"${owner}":${p.shares - 1000n}},"price_observations":[],` +
       `"reserve_a":${p.ra},"reserve_b":${p.rb},"token_a":${JSON.stringify(p.a)},"token_b":${JSON.stringify(p.b)},"total_shares":${p.shares}}}},"success":true}`;
   }
+  /** The launch tokens WHALE holds so its Tokens list shows values (not Odd Sums, whose holders add up to too much). */
+  const VALUE_TOKENS = new Set(['lp_zsnack_cccccc', 'lp_zdollar_dddddd', 'lp_ztwin_eeeeee', 'lp_zsmall_gggggg']);
+  /** What the stood-in pools hold of one token, from their fixed reserves. */
+  const pooledOf = id => SPECIAL_POOLS.reduce((sum, p) => sum + (p.a === id ? p.ra : 0n) + (p.b === id ? p.rb : 0n), 0n);
   function holdersAnswer(id, query) {
     const t = token(id) ?? null;
     const empty = `{"holder_count":0,"holders":[],"next_after":null,"success":true,"token_id":${JSON.stringify(id)}}`;
@@ -518,13 +522,15 @@ export function createScaleWorld({tokens = 5000, pools = 300, realTokens = [], r
         `{"address":"${address('h3')}","balance":1000000000000000000}],"next_after":null,"success":true,"token_id":"${id}"}`;
     }
     const all = holders(t), count = all.length;
-    // Odd Sums: as the Testnet node lists lp_mvmnt_764612, holders adding up to 1.9 times the supply.
-    const inflated = id === 'lp_zodd_ffffff', each = !count ? 0n : inflated ? t.supply * 19n / 120n : t.supply / BigInt(count);
+    // Odd Sums: as the Testnet node lists lp_mvmnt_764612, holders adding up to 1.9 times the supply. The other
+    // tokens WHALE holds for values share what their pools do not hold, so holders and pools add up to the supply.
+    const inflated = id === 'lp_zodd_ffffff', held = VALUE_TOKENS.has(id) ? t.supply - pooledOf(id) : t.supply;
+    const each = !count ? 0n : inflated ? t.supply * 19n / 120n : held / BigInt(count);
     const asked = Number(query.get('limit') || 100), limit = Math.max(1, Math.min(100, Number.isFinite(asked) ? asked : 100));
     const from = query.has('after') ? all.findIndex(a => a > query.get('after')) : 0;
     const rows = from < 0 ? [] : all.slice(from, from + limit);
     const more = from >= 0 && from + rows.length < all.length;
-    const text = rows.map((a, k) => `{"address":"${a}","balance":${from + k === 0 && !inflated ? each + t.supply - each * BigInt(count) : each}}`).join(',');
+    const text = rows.map((a, k) => `{"address":"${a}","balance":${from + k === 0 && !inflated ? each + held - each * BigInt(count) : each}}`).join(',');
     return `{"holder_count":${count},"holders":[${text}],"next_after":${more ? JSON.stringify(rows.at(-1)) : 'null'},"success":true,"token_id":${JSON.stringify(id)}}`;
   }
   /** The node's answer (JSON text) for one stood-in Mainnet route, or null when the real node answers it. */
