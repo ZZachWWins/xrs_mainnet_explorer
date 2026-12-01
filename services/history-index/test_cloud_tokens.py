@@ -1680,6 +1680,26 @@ class SupplyRereadTests(TokenService):
                                  10: [tx(82, 12, burn('tok_b', wallet(12), 1))]})
         self.assertEqual(self.query('SELECT kind,id FROM token_queue'), [('supply', 'tok_b')])
 
+    def test_an_issue_whose_outcome_turns_confirmed_later_queues_a_supply_read(self):
+        late = tx(88, 10, mint('tok_a', wallet(11), 5))
+        self.outcomes[signature_of(late)] = None
+        self.grow(range(9, 11), {10: [late]})
+        self.settle(1)
+        self.assertEqual(self.query("SELECT outcome FROM token_move WHERE signature=?", (signature_of(late),)), [('unknown',)])
+        self.assertFalse(self.query('SELECT 1 FROM token_queue'))
+        # The list sweep has read the copy again since; make it one read before the issue.
+        db = sqlite3.connect(self.fixture.index_path)
+        with db:
+            db.execute("UPDATE token_registry SET read_at_slot=9 WHERE token_id='tok_a'")
+        db.close()
+        del self.outcomes[signature_of(late)]
+        for _ in range(3):
+            if self.query("SELECT outcome FROM token_move WHERE signature=?", (signature_of(late),)) == [('confirmed',)]:
+                break
+            self.service.refresh()
+        self.assertEqual(self.query("SELECT outcome FROM token_move WHERE signature=?", (signature_of(late),)), [('confirmed',)])
+        self.assertEqual(self.query('SELECT kind,id FROM token_queue'), [('supply', 'tok_a')])
+
     def test_a_failed_issue_queues_nothing(self):
         failed = tx(83, 10, mint('tok_a', wallet(11), 5))
         self.outcomes[signature_of(failed)] = [False]
