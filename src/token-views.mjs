@@ -281,6 +281,15 @@ export function createTokenViews(React, tools = {}) {
   const history = mainnet && tools.history && typeof tools.history.tokenRoutesAvailable === 'function' ? tools.history : null;
   // A component that draws one pool's past prices from the archive (market-views.mjs gives it); none, no chart.
   const PoolChart = typeof tools.PoolChart === 'function' ? tools.PoolChart : null;
+  // The Watch / Watching toggle of a token's page lives in wallets-views.mjs, a page module of its own: it is fetched
+  // with the page tools' importModule once a token page has drawn, at most once, and nothing stands in its place
+  // until it lands, or if it never does. Without importModule (or storage) there is no button.
+  const importModule = typeof tools.importModule === 'function' ? tools.importModule : null;
+  let watchMade = null, watchLoad = null;
+  const loadWatch = () => watchLoad ??= Promise.resolve().then(() => importModule('./wallets-views.mjs')).then(module => {
+    if (typeof module?.createTokenWatchButton !== 'function') return null;
+    return watchMade = module.createTokenWatchButton(React, {storage: tools.storage ?? null, network, events: tools.events ?? globalThis.window ?? null});
+  }).catch(() => null);
 
   /**
    * One slot template as React children: its words, and each place filled by its part. The
@@ -946,6 +955,7 @@ export function createTokenViews(React, tools = {}) {
     // The archive's record of the token, read beside the node's: what it adds is drawn when it lands, never waited for.
     const record = useArchive(() => history.tokenRecord(id), 'record:' + id, readable);
     const ready = state.status === 'ready' ? state.value : null;
+    const WatchButton = useWatchButton(Boolean(ready?.token));
     const archived = record.status === 'ready' && plain(record.value?.data) && plain(record.value.data.token) ? record.value : null;
     const data = archived && ready?.token ? archived.data : null;
     // Pools of the token the archive lists whose live reserves the node's reads did not give: at most LIVE_POOL_READS
@@ -983,7 +993,7 @@ export function createTokenViews(React, tools = {}) {
       attempt(() => { if (globalThis.document) globalThis.document.title = `Token · ⁨${who.hidden ? middleId(id) : shortName(who)}⁩ · ${site}`; });
     }, [who ? shortName(who) + (who.hidden ? '#' : '') : null, id]);
     const back = {to: '/tokens', label: 'Back to Tokens'};
-    const header = title => h(RecordHeader, {back, icon: 'token', title, id: readable ? id : null, copyLabel: 'Copy token ID'});
+    const header = (title, tag = null) => h(RecordHeader, {back, icon: 'token', title, id: readable ? id : null, copyLabel: 'Copy token ID', tag});
     if (!readable) return page('token', header('Token'), empty('This token\'s ID cannot be opened on its own page.',
       h('p', null, h('code', {className: 'market-id is-odd', translate: 'no'}, id))));
     if (!ready) return page('token', header('Token'), state.status === 'loading' ? loading() : failed('This token could not be loaded', retry, state.error));
@@ -1016,8 +1026,12 @@ export function createTokenViews(React, tools = {}) {
       ...sharedSymbolNotes({data, who, id, token}),
     ].filter(Boolean);
     const chartPool = priced.pool ? live.get(priced.pool.id) ?? priced.pool : null;
+    // Watch / Watching beside the token's ID, as on a wallet's page. It is handed what this page read, with the real
+    // symbol and name (the watchlist cuts them and its page cleans them); the holder count once the holders are in.
+    const watched = {token_id: id, symbol: token.symbol, name: token.name, decimals, current_supply: token.current_supply,
+      holder_count: Number.isSafeInteger(holders?.total) ? holders.total : null};
     return page('token',
-      header(title),
+      header(title, WatchButton ? h(WatchButton, {token: watched}) : null),
       who.hidden ? h('p', {className: 'market-token-subtitle market-quiet'}, 'Name hidden by Xeris')
         : who.name && who.name !== symbol ? h('p', {className: 'market-token-subtitle', translate: 'no', dir: 'auto'}, who.name) : null,
       notes.length ? h('div', {className: 'market-notes'}, ...notes) : null,
@@ -1047,6 +1061,17 @@ export function createTokenViews(React, tools = {}) {
         inPools !== null ? quiet(term('in-pools', `In pools: ${percentText(inPools)} of the total supply.`)) : null) : null,
       h(Holders, {id, after: holdersAfter, read: holdersRead, token, decimals, units, supply, launch: ready.launch, reserves, pooledAll: inPools !== null ? pooled : null}),
       history ? h(Movements, {id, cursor: query.moves, token, decimals, units}) : null);
+  }
+  /** The token page's Watch button component once its module has landed (`wanted`: the token was read); null until then and if it fails. */
+  function useWatchButton(wanted) {
+    const [Button, setButton] = React.useState(() => watchMade);
+    React.useEffect(() => {
+      if (!wanted || Button || !importModule) return undefined;
+      let alive = true;
+      loadWatch().then(made => { if (alive && typeof made === 'function') setButton(() => made); });
+      return () => { alive = false; };
+    }, [wanted]);
+    return typeof Button === 'function' ? Button : null;
   }
   /** True when a pool's other side is wXRS or xUSDC: a pool that may price the token. */
   const quotes = (pool, tokenId) => [XRS_TOKEN, USDC_TOKEN].includes(pool.token_a === tokenId ? pool.token_b : pool.token_a);

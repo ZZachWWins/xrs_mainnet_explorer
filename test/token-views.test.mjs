@@ -146,12 +146,12 @@ function fakeKit(h, {price = true} = {}) {
   };
 }
 
-function view(name, {api = fakeApi(), params = {}, search = '', network = 'mainnet', price = true, verified, navigate = () => {}, history, PoolChart} = {}) {
+function view(name, {api = fakeApi(), params = {}, search = '', network = 'mainnet', price = true, verified, navigate = () => {}, history, PoolChart, importModule, storage} = {}) {
   const harness = createReact(), h = harness.React.createElement;
   const views = createTokenViews(harness.React, {Link: 'Link', api, kit: fakeKit(h, {price}), network, verified, history, PoolChart,
-    useParams: () => params, useLocation: () => ({search}), useNavigate: () => navigate});
+    useParams: () => params, useLocation: () => ({search}), useNavigate: () => navigate, ...(importModule ? {importModule} : {}), ...(storage ? {storage} : {})});
   const element = h(name === 'tokens' ? views.TokensView : views.TokenView, {});
-  return {api, element, render: () => harness.render(element), unmount: harness.unmount};
+  return {api, element, React: harness.React, render: () => harness.render(element), unmount: harness.unmount};
 }
 async function settle(name, options) {
   const made = view(name, options);
@@ -1492,6 +1492,96 @@ test('the line to a maker\'s tokens needs one maker wallet: a token no wallet ma
   const one = await settle('token', {params: {id: 'good_tok'}, api: fakeApi({extra: [GOOD]}), history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(GOOD), maker_count: 4}})}})});
   assert.ok(links(one.tree).some(item => item.to === '/tokens?maker=' + OTHER && item.text === 'Tokens made by this wallet: 4'));
   one.unmount();
+});
+
+// ---- The Watch button on a token's page -----------------------------------------------------
+// wallets-views.mjs is a page module of its own: the token page fetches it with the page tools'
+// importModule once the page has drawn, never statically, and draws nothing in its place.
+
+const memoryStorage = () => { const map = new Map(); return {map, getItem: key => map.has(key) ? map.get(key) : null,
+  setItem: (key, value) => { map.set(key, String(value)); }, removeItem: key => { map.delete(key); }}; };
+function stubWatch() {
+  const asked = [], made = [];
+  const importModule = async specifier => {
+    asked.push(specifier);
+    return {createTokenWatchButton: (React, tools) => { made.push(tools); return function TokenWatchButton({token}) { return React.createElement('watch-button', {token}); }; }};
+  };
+  return {asked, made, importModule};
+}
+
+test('a token page fetches the Watch button once it has drawn and mounts it beside the ID, handed what the page read with the real symbol and name', async () => {
+  const stub = stubWatch(), storage = memoryStorage();
+  const strange = {...MVMNT, symbol: ' MV​MNT ', name: 'Movement\u0007 of a very long name that goes on and on and on past what any list keeps of it'};
+  const api = mvmntApi({extra: [strange]});
+  const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api, importModule: stub.importModule, storage});
+  made.render();
+  assert.deepEqual(stub.asked, [], 'nothing is fetched before the page has drawn the token');
+  await flush(); made.render(); await flush(); made.render(); await flush(); made.render(); await flush();
+  const tree = made.render();
+  assert.deepEqual(stub.asked, ['./wallets-views.mjs']);
+  assert.equal(stub.made.length, 1);
+  assert.equal(stub.made[0].storage, storage);
+  assert.equal(stub.made[0].network, 'mainnet');
+  const buttons = all(tree, node => node.type === 'watch-button');
+  assert.equal(buttons.length, 1);
+  // Beside the token's ID and its copy button, in the record header, as on a wallet's page.
+  const identity = all(all(tree, node => node.type === 'header')[0], cls('record-identity'))[0];
+  assert.equal(all(identity, node => node.type === 'watch-button').length, 1);
+  assert.deepEqual(buttons[0].props.token, {token_id: 'lp_mvmnt_764612', symbol: strange.symbol, name: strange.name, decimals: 9,
+    current_supply: String(E18), holder_count: 3});
+  // Drawing again never fetches it again.
+  for (let round = 0; round < 3; round++) { made.render(); await flush(); }
+  assert.deepEqual(stub.asked, ['./wallets-views.mjs']);
+  made.unmount();
+});
+
+test('the Watch button is drawn on Testnet too, and not at all for a token the page could not read, or when its module fails', async () => {
+  const testnet = stubWatch();
+  let made = await settle('token', {params: {id: 'xeris_usdc'}, network: 'testnet', api: fakeApi({network: 'testnet'}), importModule: testnet.importModule, storage: memoryStorage()});
+  assert.equal(all(made.tree, node => node.type === 'watch-button').length, 1);
+  assert.equal(testnet.made[0].network, 'testnet');
+  made.unmount();
+  for (const id of ['no_such_token', 'spaced id 0']) {
+    const stub = stubWatch();
+    made = await settle('token', {params: {id}, importModule: stub.importModule, storage: memoryStorage()});
+    assert.deepEqual(stub.asked, [], id);
+    assert.equal(all(made.tree, node => node.type === 'watch-button').length, 0);
+    made.unmount();
+  }
+  const failing = [];
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), storage: memoryStorage(),
+    importModule: async specifier => { failing.push(specifier); throw new Error('offline'); }});
+  for (let round = 0; round < 3; round++) { made.render(); await flush(); }
+  const tree = made.render();
+  assert.deepEqual(failing, ['./wallets-views.mjs'], 'asked once, never again in a loop');
+  assert.equal(words(all(tree, node => node.type === 'h1')[0]), 'Token MVMNT');
+  assert.equal(all(all(tree, cls('record-identity'))[0], node => node.type === 'button').length, 1, 'only the copy button');
+  made.unmount();
+  // Without importModule (a page made without the page tools) there is no button and nothing is fetched.
+  made = await settle('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi()});
+  assert.equal(all(made.tree, node => node.type === 'watch-button').length, 0);
+  made.unmount();
+});
+
+test('the real Watch button on a token page keeps the token in this browser, for "Tokens you follow"', async () => {
+  const storage = memoryStorage();
+  const importModule = specifier => import(new URL('../src/' + specifier.replace(/^\.\//, ''), import.meta.url).href);
+  const made = view('token', {params: {id: 'lp_mvmnt_764612'}, api: mvmntApi(), importModule, storage});
+  const settleAll = async () => { for (let round = 0; round < 6; round++) { made.render(); await flush(); } return made.render(); };
+  let tree = await settleAll();
+  let button = all(tree, cls('watch-toggle'))[0];
+  assert.ok(button, 'the toggle is drawn');
+  assert.equal(button.props['aria-pressed'], false);
+  assert.equal(words(button), 'Watch');
+  button.props.onClick();
+  tree = await settleAll();
+  button = all(tree, cls('watch-toggle'))[0];
+  assert.equal(button.props['aria-pressed'], true);
+  assert.equal(words(button), 'Watching');
+  const kept = JSON.parse(storage.map.get('xeris:explorer:tokenwatch:v1:mainnet'));
+  assert.deepEqual(kept.items.map(item => [item.token_id, item.symbol, item.name, item.decimals, item.supply, item.holders]),
+    [['lp_mvmnt_764612', 'MVMNT', 'Movement', 9, String(E18), 3]]);
+  made.unmount();
 });
 
 // ---- Counts the archive stops at 1,000, in the reader's digits --------------------------------
