@@ -257,9 +257,13 @@ FOLD_RULES = ROOT / 'services/history-index/token_fold.json'
 OWNER_LIST_LINE = 'const OWNER_LIST = null; // owner-list'
 TOKEN_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
 NETWORK_TOKEN_IDS = ('xeris_usdc', 'xrs_native')
-# The module's WEB_ADDRESS, as written there. The build refuses exactly what it matches; if the
-# module's rule changes, the build stops until WEB_ADDRESS below is changed to match it again.
-WEB_ADDRESS_JS = r'/:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu'
+# The module's web-address rule, as written there: WEB_ADDRESS_RULE, tested on webForm(text), which is
+# shownText(text), then NFKC, then the other spellings of a dot (WEB_DOTS) read as '.'. The build refuses
+# exactly what it matches; if any of these lines of the module changes, the build stops until the copies
+# below are changed to match it again.
+WEB_ADDRESS_JS = r'/:\/\/|\bwww\.|[\p{L}\p{N}-]\.(?:[a-z]{2,24})(?:[/:?#]|\b)/iu'
+WEB_DOTS_JS = r'/\u3002| ?[[({] *(?:\.|dot) *[\])}] ?/giu'
+BLANKS_JS = r"'\u2800\u{1d159}\u{16fe4}'"
 # The same rule in Python's terms. JavaScript's \b (with the i and u flags) knows only A-Z, a-z,
 # 0-9, _ and the two letters that fold to s and k (U+017F, U+212A); [\p{L}\p{N}-] is a letter or
 # digit of any script, or -; [a-z] under i and u matches A-Z, a-z and those same two letters.
@@ -268,7 +272,39 @@ WEB_ADDRESS_JS = r'/:\/\/|\bwww\.|\b[\p{L}\p{N}-]+\.(?:[a-z]{2,24})(?:[/:?#]|\b)
 _JS_WORD = '(?-i:[A-Za-z0-9_\u017f\u212a])'
 _JS_EDGE = f'(?:(?<={_JS_WORD})(?!{_JS_WORD})|(?<!{_JS_WORD})(?={_JS_WORD}))'
 WEB_ADDRESS = re.compile(
-    f'://|{_JS_EDGE}www\\.|{_JS_EDGE}(?:[^\\W_]|-)+\\.(?:(?!(?-i:[\u0130\u0131]))[a-z]){{2,24}}(?:[/:?#]|{_JS_EDGE})', re.I)
+    f'://|{_JS_EDGE}www\\.|(?:[^\\W_]|-)\\.(?:(?!(?-i:[\u0130\u0131]))[a-z]){{2,24}}(?:[/:?#]|{_JS_EDGE})', re.I)
+WEB_DOTS = re.compile('\u3002| ?[\\[({] *(?:\\.|dot) *[\\])}] ?', re.I)
+# The module's shownText removes control characters (category C), Unicode's default-ignorable code points
+# (JavaScript's \p{Default_Ignorable_Code_Point}, written out here; a test holds the two equal on every code
+# point) and BLANKS, after making line breaks, tabs and other spaces one space.
+DEFAULT_IGNORABLE = re.compile('[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e'
+                               '\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3'
+                               '\U0001d173-\U0001d17a\U000e0000-\U000e0fff]')
+BLANKS = '\u2800\U0001d159\U00016fe4'
+
+
+def draws_nothing(c):
+    """True for a character the module's shownText removes."""
+    import unicodedata
+    return unicodedata.category(c).startswith('C') or DEFAULT_IGNORABLE.match(c) is not None or c in BLANKS
+
+
+def shown_text(text):
+    """The module's shownText: chain text as it may be shown, '' when nothing visible is left."""
+    import unicodedata
+    if not isinstance(text, str):
+        return ''
+    text = ''.join(' ' if c in '\t\n\v\f\r\x85' or unicodedata.category(c) in ('Zs', 'Zl', 'Zp') else c for c in text)
+    text = ''.join(c for c in text if not draws_nothing(c))
+    return re.sub(' {2,}', ' ', text).strip(' ')
+
+
+def has_web_address(text):
+    """The module's hasWebAddress (WEB_ADDRESS.test): the rule tested on the text's web form."""
+    import unicodedata
+    if not isinstance(text, str):
+        return False
+    return WEB_ADDRESS.search(WEB_DOTS.sub('.', unicodedata.normalize('NFKC', shown_text(text)))) is not None
 
 
 def verified_rules(module_text):
@@ -278,9 +314,16 @@ def verified_rules(module_text):
         if not found:
             raise ValueError(f'src/verified-tokens.mjs no longer has {name} in the form the build reads')
         return tuple(re.findall(r"'([^']*)'", found.group(1)))
-    web = re.search(r'^export const WEB_ADDRESS = (.+);$', module_text, re.M)
-    if not web or web.group(1) != WEB_ADDRESS_JS:
+    web = re.search(r'^export const WEB_ADDRESS_RULE = (.+);$', module_text, re.M)
+    dots = re.search(r'^const WEB_DOTS = (.+);$', module_text, re.M)
+    form = "export const webForm = text => shownText(text).normalize('NFKC').replace(WEB_DOTS, '.');"
+    test = 'export const WEB_ADDRESS = Object.freeze({test: hasWebAddress});'
+    if (not web or web.group(1) != WEB_ADDRESS_JS or not dots or dots.group(1) != WEB_DOTS_JS
+            or form not in module_text or test not in module_text):
         raise ValueError('the web-address rule in src/verified-tokens.mjs changed; change WEB_ADDRESS in build.py to refuse exactly the same')
+    blanks = re.search(r'^const BLANKS = (.+);$', module_text, re.M)
+    if not blanks or blanks.group(1) != BLANKS_JS:
+        raise ValueError('the blank characters in src/verified-tokens.mjs changed; change BLANKS in build.py to match')
     limits = re.search(r'^const MAX_LISTED = (\d+), MAX_HIDDEN = (\d+), MAX_NOTE = (\d+);$', module_text, re.M)
     authority = re.search(r"^const AUTHORITY = Object\.freeze\(\{mainnet: '([^']+)',\s*testnet: '([^']+)'\}\);", module_text, re.M)
     entries = re.findall(r"^\s*\{(token_id: '[^']+', kind: 'network', [^}]*)\},?$", module_text, re.M)
@@ -379,21 +422,25 @@ def check_verified_tokens(text, module_text=None, today=None):
     def check_words(value, label, low, high, where):
         if not isinstance(value, str):
             raise ValueError(f'{where}: "{label}" must be text')
-        if any(unicodedata.category(c).startswith('C') for c in value):
+        if any(draws_nothing(c) for c in value):
             raise ValueError(f'{where}: the {label} {value!r} holds a line break, tab or hidden character')
         if value != value.strip() or re.search(r'\s\s', value):
             raise ValueError(f'{where}: the {label} {value!r} has a space at one end or two spaces together')
-        if WEB_ADDRESS.search(value):
+        if has_web_address(value):
             raise ValueError(f'{where}: the {label} {value!r} looks like a web address')
         if not low <= len(value) <= high:
             raise ValueError(f'{where}: the {label} {value!r} is {len(value)} characters; it must be {low} to {high}')
 
-    def copies_symbol(folded):
-        return any(folded == word or folded.startswith(word) or folded.endswith(word) for word in reserved)
+    # As the module's copyFolds: the fold, and the fold with '$' read as 's' ("xU$DC" copies xUSDC).
+    def copy_folds(value):
+        return {fold(value), fold(unicodedata.normalize('NFKC', value).replace('$', 's'))}
 
-    def copies_name(folded):
-        return (folded in reserved or any(folded.startswith(word) or folded.endswith(word) for word in name_edges)
-                or any(folded.startswith(word) for word in name_prefixes))
+    def copies_symbol(value):
+        return any(folded == word or folded.startswith(word) or folded.endswith(word) for folded in copy_folds(value) for word in reserved)
+
+    def copies_name(value):
+        return any(folded in reserved or any(folded.startswith(word) or folded.endswith(word) for word in name_edges)
+                   or any(folded.startswith(word) for word in name_prefixes) for folded in copy_folds(value))
 
     keys = {'token_id', 'kind', 'symbol', 'name', 'decimals', 'mint_authority', 'added'}
     for network in ('mainnet', 'testnet'):
@@ -448,9 +495,9 @@ def check_verified_tokens(text, module_text=None, today=None):
                 continue
             if token_id in NETWORK_TOKEN_IDS:
                 raise ValueError(f'{where}: this is a network token, so its "kind" must be "network"')
-            if copies_symbol(symbol):
+            if copies_symbol(entry['symbol']):
                 raise ValueError(f'{where}: the symbol {entry["symbol"]!r} would make it a copy of a network token (a word kept for them)')
-            if copies_name(name):
+            if copies_name(entry['name']):
                 raise ValueError(f'{where}: the name {entry["name"]!r} would make it a copy of a network token (a word kept for them)')
         expected = rules['network_tokens'][network]
         if sorted(network_entries, key=lambda e: e['token_id']) != sorted(expected, key=lambda e: e['token_id']):

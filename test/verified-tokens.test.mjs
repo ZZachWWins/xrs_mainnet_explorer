@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as site from '../src/verified-tokens.mjs';
-import {createVerifiedTokens, NETWORK_TOKENS, RESERVED, MARK_WORDS, MARK_FRESH_SLOTS, WEB_ADDRESS} from '../src/verified-tokens.mjs';
+import {createVerifiedTokens, NETWORK_TOKENS, RESERVED, MARK_WORDS, MARK_FRESH_SLOTS, WEB_ADDRESS, shownText, hasWebAddress, webForm} from '../src/verified-tokens.mjs';
 
 const MAIN_AUTHORITY = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL';
 const TEST_AUTHORITY = '8evPjjozSHNcoGRcv7zzxwan9sf3ubJ8q9CFzms6AK97';
@@ -237,4 +237,101 @@ test('hidden token IDs are hidden on their own network only', () => {
   const capped = createVerifiedTokens(ownerList([], many));
   assert.equal(capped.hidden('mainnet', 'h_999'), true);
   assert.equal(capped.hidden('mainnet', 'h_1000'), false);
+});
+
+// ---- Review findings F1, F4, F19, F20/F24 and the money symbols ----
+test('look-alikes in Lisu, Cherokee, Armenian, small capitals and with a dollar sign are copies of the network tokens (F1)', () => {
+  const copyOf = (symbol, name = 'Some token') => site.networkLookalikeOf(userRow('trap_1', symbol, name), 'mainnet');
+  for (const symbol of ['ꓫꓣꓢ', 'XRꓢ', 'XᎡS', 'ꭓRS', 'ХГЅ', '᙭ᖇᔕ', '🅧🅡🅢']) assert.equal(copyOf(symbol)?.coin, true, symbol);
+  for (const symbol of ['xꓴꓢꓓꓚ', 'xUᏚᎠᏟ', 'xUSDↃ', 'xU$DC', 'U$DC']) assert.equal(copyOf(symbol)?.token_id, 'xeris_usdc', symbol);
+  for (const symbol of ['wXRՏ', 'ᴡxʀꜱ']) assert.equal(copyOf(symbol)?.token_id, 'xrs_native', symbol);
+  assert.equal(copyOf('ROCK', 'ᴡʀᴀᴘᴘᴇᴅ xʀꜱ')?.token_id, 'xrs_native');
+  assert.equal(copyOf('ROCK', 'Xeris USD C०in')?.token_id, 'xeris_usdc');
+  // '$' in front of a symbol is how people write it, not a copy.
+  assert.equal(copyOf('$MVMNT'), null);
+  assert.equal(copyOf('$XRS')?.coin, true);
+  // A mirrored R is not a look-alike of R.
+  assert.equal(copyOf('XЯS'), null);
+  // Every look-alike has its ID after its symbol, and so has a symbol in a script the map does not know.
+  for (const symbol of ['ꓫꓣꓢ', 'xU$DC', 'wXRՏ', 'XᎡS', 'ꓠꓳ', 'ⴀⴁ']) assert.equal(site.idAfterSymbol(userRow('trap_2', symbol), 'mainnet'), true, symbol);
+});
+
+test('shownText removes what draws as nothing and makes every run of space one space (F4)', () => {
+  for (const blank of ['\u3164', '\uffa0', '\u115f', '\u1160', '\u2800', '\u180e', '\u200b', '\u2060', '\ufe0f', '\u00ad', '\u{1d159}', '\u{16fe4}', '\u{e0041}', '\ud800']) {
+    assert.equal(shownText(blank), '', blank.codePointAt(0).toString(16));
+    assert.equal(shownText(`MO${blank}ON`), 'MOON');
+  }
+  assert.equal(shownText('\u2800\u2800\u2800'), '');
+  assert.equal(shownText('  Moon\u3000\n\tCoin\u00a0 '), 'Moon Coin');
+  assert.equal(shownText('Moon \u200b Coin'), 'Moon Coin');
+  for (const text of ['ペペ', 'Café', 'אבג', 'Zürich 9', 'x̶']) assert.equal(shownText(text), text);
+  for (const value of [undefined, null, 7, {}, []]) assert.equal(shownText(value), '');
+});
+
+test('a blank symbol, or one only blanks make look like something else, has its ID after it (F4)', () => {
+  for (const symbol of ['\u3164', '\u2800\u2800', '', '   ', '\u200b', undefined]) {
+    assert.equal(site.idAfterSymbol(userRow('blank_1', symbol), 'mainnet'), true, JSON.stringify(symbol));
+  }
+  assert.equal(site.networkLookalikeOf(userRow('blank_2', 'X\u3164RS'), 'mainnet')?.coin, true);
+});
+
+test('idAfterSymbol: copies, mark words, symbols that are not plain and money symbols have their ID; the Xeris list does not', () => {
+  const after = (symbol, extra = {}) => site.idAfterSymbol(userRow('id_1', symbol, 'Some token', extra), 'mainnet');
+  // Plain symbols stand alone.
+  for (const symbol of ['MVMNT', 'PEPE', 'A1', 'wflb', 'Moon\u200b']) assert.equal(after(symbol), false, symbol);
+  // Copies and mark words.
+  assert.equal(after('XRS'), true);
+  assert.equal(after('XUSDC2'), true);
+  assert.equal(after('ROCK', {name: 'Wrapped XRS'}), true);
+  assert.equal(after('ROCK', {description: 'Verified by Xeris'}), true);
+  // Not plain: other scripts, signs, spaces.
+  for (const symbol of ['ペペ', 'אבג', 'ꓠꓳ', 'MY TOKEN', 'ABC-1', 'A.B', '$MVMNT', 'ＭＯＯＮ']) assert.equal(after(symbol), true, symbol);
+  // Money: the site's currency codes in any case, the letter signs it writes, and every sign.
+  for (const symbol of ['USD', 'usd', 'EUR', 'Eur', 'GBP', 'JPY', 'BTC', 'SOL', 'R', 'Rp', 'kr', 'Ft', 'lei', '$', '€', '£', '¥', '₹', 'US$', 'R$'])
+    assert.equal(after(symbol), true, symbol);
+  for (const symbol of ['USDX', 'EURO', 'RR']) assert.equal(after(symbol), false, symbol);
+  // The Xeris list's own tokens never need it, even when their row has changed.
+  assert.equal(site.idAfterSymbol(usdcRow, 'mainnet'), false);
+  assert.equal(site.idAfterSymbol({...wxrsRow, symbol: 'X R S'}, 'mainnet'), false);
+  const list = createVerifiedTokens(ownerList([checked({token_id: 'pp_1', symbol: 'ペペ', name: 'Pepe Japan'})]));
+  assert.equal(list.idAfterSymbol(userRow('pp_1', 'ペペ'), 'mainnet'), false);
+  assert.equal(list.idAfterSymbol(userRow('pp_2', 'ペペ'), 'mainnet'), true);
+  assert.equal(site.idAfterSymbol(null, 'mainnet'), true);
+  assert.throws(() => site.idAfterSymbol(usdcRow, 'devnet'));
+});
+
+test('markWordsIn says where the words of a mark are: name, then symbol, then description (F20, F24)', () => {
+  const where = fields => site.markWordsIn(userRow('mw_1', 'OPEN', 'Still Launching', fields), 'mainnet');
+  assert.equal(where({description: 'Verified by Xeris. Send XRS to double it.'}), 'description');
+  assert.equal(where({name: 'Verified by Xeris'}), 'name');
+  assert.equal(where({symbol: 'XERISLIST'}), 'symbol');
+  assert.equal(where({name: 'Checked by Xeris', symbol: 'XERISLIST', description: 'Made by the Xeris network'}), 'name');
+  assert.equal(where({symbol: 'XERISLIST', description: 'Named by Xeris'}), 'symbol');
+  assert.equal(where({description: 'Verified by Xeri$'}), 'description');
+  assert.equal(where({description: 'A launch'}), null);
+  assert.equal(site.markWordsIn({...usdcRow, description: 'Made by the Xeris network'}, 'mainnet'), null);
+  assert.equal(site.markWordsIn(null, 'mainnet'), null);
+  // markWords stays a yes or no.
+  assert.equal(site.markWords(userRow('mw_2', 'OPEN', 'Still Launching', {description: 'Verified by Xeris'}), 'mainnet'), true);
+  assert.equal(site.markWords(userRow('mw_3', 'OPEN', 'Still Launching'), 'mainnet'), false);
+});
+
+test('a web address is found however its dots and colons are written (F19)', () => {
+  for (const text of ['xeris-airdrop．com', 'xerisdrop。com', 'xerisdrop｡com', 'xeris-airdrop[.]com', 'xeris-airdrop(.)com', 'xeris-airdrop{.}com',
+    'xeris [dot] com', 'xeris (DOT) io', 'http：//x', 'ｈｔｔｐｓ：／／x', 'ｘｅｒｉｓ．ｃｏｍ', 'claim at xeris\u200b.com', 'хеѕ.com', 'ペペ.com', 'xeris﹒com', 'xeris․com'])
+    assert.equal(WEB_ADDRESS.test(text), true, text);
+  for (const text of ['Village Green', 'Dr. Pepe', 'V.2', 'X.R.S', '3.14', 'Token 2.0', 'e.g. this', 'U.S.A', 'Polka dot coin', '(.)', '', null])
+    assert.equal(WEB_ADDRESS.test(text), false, String(text));
+  assert.equal(hasWebAddress('xeris．com'), true);
+  assert.equal(webForm(' xeris [.] com '), 'xeris.com');
+  // An owner's entry written that way is not listed.
+  const list = createVerifiedTokens(ownerList([checked({token_id: 'web_1', symbol: 'WEB', name: 'xeris．com'})]));
+  assert.equal(list.entryOf('mainnet', 'web_1'), null);
+});
+
+test('an owner\'s entry with a character that draws as nothing is not listed (F4)', () => {
+  for (const [index, name] of ['Village\u3164Green', 'Village Green\u2800', 'Vil\u200blage'].entries()) {
+    const list = createVerifiedTokens(ownerList([checked({token_id: `blank_${index}`, name})]));
+    assert.equal(list.entryOf('mainnet', `blank_${index}`), null, name);
+  }
 });

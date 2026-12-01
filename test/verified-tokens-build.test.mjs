@@ -9,7 +9,7 @@ import {mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSy
 import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {NETWORK_TOKENS, WEB_ADDRESS, createVerifiedTokens} from '../src/verified-tokens.mjs';
+import {NETWORK_TOKENS, WEB_ADDRESS, createVerifiedTokens, shownText} from '../src/verified-tokens.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHIPPED = readFileSync(join(ROOT, 'data/verified-tokens.json'), 'utf8');
@@ -247,6 +247,66 @@ test('the build publishes the checked list inside the module and as /verified-to
   assert.equal(readFileSync(join(scratch, 'none/verified-tokens.mjs'), 'utf8'), MODULE);
   // The tree's own file is unchanged.
   assert.equal(readFileSync(join(ROOT, 'data/verified-tokens.json'), 'utf8'), SHIPPED);
+});
+
+// ---- Review findings F1, F4 and F19 at build time ----
+test('the build refuses a blank-drawing character, a web address written with other dots, and a dollar-sign copy', () => {
+  refuses([
+    [file({mainnet: [checked({name: 'Village\u3164Green'})]}), /the name .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({symbol: 'VG\u2800'})]}), /the symbol .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({note: 'Checked\ufe0f.'})]}), /the note .* holds a line break, tab or hidden character/],
+    [file({mainnet: [checked({name: 'xeris．com'})]}), /the name 'xeris．com' looks like a web address/],
+    [file({mainnet: [checked({note: 'See xerisdrop。com'})]}), /the note .* looks like a web address/],
+    [file({mainnet: [checked({note: 'See xeris[.]com'})]}), /the note .* looks like a web address/],
+    [file({mainnet: [checked({symbol: 'xU$DC'})]}), /the symbol 'xU\$DC' would make it a copy of a network token/],
+    [file({mainnet: [checked({symbol: 'ꓫꓣꓢ'})]}), /the symbol 'ꓫꓣꓢ' would make it a copy of a network token/],
+    [file({mainnet: [checked({name: 'ᴡʀᴀᴘᴘᴇᴅ xʀꜱ Gold'})]}), /the name .* would make it a copy of a network token/],
+  ]);
+  // "$" in front of an ordinary symbol is not a copy.
+  const [cashtag] = check([file({mainnet: [checked({symbol: '$VG'})]})]);
+  assert.equal(cashtag.ok, true, cashtag.error);
+});
+
+test('the build stops if the module\'s dot spellings or blank characters change', () => {
+  const [dots] = check([SHIPPED], {module: MODULE.replace('*(?:\\.|dot) *', '*(?:\\.|dots) *')});
+  assert.equal(dots.ok, false);
+  assert.match(dots.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
+  const [form] = check([SHIPPED], {module: MODULE.replace(".normalize('NFKC').replace(WEB_DOTS, '.')", ".replace(WEB_DOTS, '.')")});
+  assert.equal(form.ok, false);
+  assert.match(form.error, /the web-address rule in src\/verified-tokens\.mjs changed/);
+  const [blanks] = check([SHIPPED], {module: MODULE.replace("const BLANKS = '\\u2800", "const BLANKS = '\\u2801")});
+  assert.equal(blanks.ok, false);
+  assert.match(blanks.error, /the blank characters in src\/verified-tokens\.mjs changed/);
+});
+
+test('the build\'s web-address test and shownText give the module\'s answers on other spellings and blanks', () => {
+  const web = ['xeris-airdrop．com', 'xerisdrop。com', 'xerisdrop｡com', 'xeris-airdrop[.]com', 'xeris-airdrop(.)com', 'xeris {.} com', 'xeris [dot] com',
+    'xeris (DOT) io', 'http：//x', 'ｈｔｔｐｓ：／／x', 'ｘｅｒｉｓ．ｃｏｍ', 'claim at xeris\u200b.com', 'хеѕ.com', 'ペペ.com', 'xeris﹒com', 'xeris․com', 'x\u3164.com',
+    'Polka dot coin', '(.)', 'e.g. this', 'U.S.A', 'Dr. Pepe', 'mail me at a@b.cz', 'x_y.com', '_.com', 'Ünï.de', 'v1.0', '', 7];
+  const shown = ['  Moon\u3000\n\tCoin\u00a0 ', 'Moon \u200b Coin', '\u2800\u3164', 'MO\u{1d159}ON', 'ペペ', 'x̶', '\u0085a\u001cb', 'a\u2028b', '\u{e0041}x', 'a\ufeffb', null];
+  const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport build\nask = json.load(sys.stdin)\n'
+    + 'print(json.dumps({"web": [build.has_web_address(t) for t in ask["web"]], "shown": [build.shown_text(t) for t in ask["shown"]]}))\n';
+  const run = spawnSync('python3', ['-B', '-c', program, ROOT], {input: JSON.stringify({web, shown}), encoding: 'utf8'});
+  assert.equal(run.status, 0, run.stderr);
+  const python = JSON.parse(run.stdout);
+  web.forEach((text, index) => assert.equal(python.web[index], WEB_ADDRESS.test(text), JSON.stringify(text)));
+  shown.forEach((text, index) => assert.equal(python.shown[index], shownText(text), JSON.stringify(text)));
+  assert.ok(python.web.filter(Boolean).length >= 15);
+});
+
+test('the build\'s list of characters that draw as nothing is JavaScript\'s Default_Ignorable_Code_Point, code point for code point', () => {
+  const ranges = [];
+  for (let code = 0; code <= 0x110000; code += 1) {
+    const inside = code < 0x110000 && /\p{Default_Ignorable_Code_Point}/u.test(String.fromCodePoint(code));
+    if (inside && (!ranges.length || ranges.at(-1)[1] !== code - 1)) ranges.push([code, code]);
+    else if (inside) ranges.at(-1)[1] = code;
+  }
+  const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport build\nout = []\n'
+    + 'for code in range(0x110000):\n    if build.DEFAULT_IGNORABLE.match(chr(code)):\n'
+    + '        if out and out[-1][1] == code - 1: out[-1][1] = code\n        else: out.append([code, code])\nprint(json.dumps(out))\n';
+  const run = spawnSync('python3', ['-B', '-c', program, ROOT], {encoding: 'utf8'});
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), ranges);
 });
 
 // ---- The documents around the token pages say what this version of the site does ----
