@@ -766,3 +766,16 @@ test('a launch pool waiting for the node\'s figures ends at its last checked tra
   for (const bad of [{...waiting, waiting_for: 'node'}, {...waiting, start: {...START, from: 'middle'}}, {...waiting, start: {...START, launch_id: 'a b'}}])
     assert.equal(await readPoolEvents(archive(rows, {replay: bad}), POOL), null);
 });
+
+test('the history reaches the present only when every trade up to the answer\'s tip has been worked out', async () => {
+  const rows = events(['1000', '500'], [['swap', 'b', '95', '0']]);
+  const options = {decimals: {a: 6, b: 6}, live: live(rows), now: NOW};
+  const whole = await loadPoolPriceHistory(dayArchive(rows), POOL, options);
+  assert.deepEqual([whole.ending.complete, whole.ending.reason], [true, 'live']);
+  // A trade at the tip is not worked out yet, though the node's reserves still equal the newest event.
+  const short = await loadPoolPriceHistory(dayArchive(rows, {complete: TIP - 1}), POOL, options);
+  assert.deepEqual([short.ending.complete, short.ending.reason, short.ending.completeThroughSlot], [false, 'behind', TIP - 1]);
+  // An answer without the figure is judged on the live reserves alone.
+  const without = await loadPoolPriceHistory(dayArchive(rows, {complete: null}), POOL, options);
+  assert.equal(without.ending.complete, true);
+});

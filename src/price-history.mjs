@@ -40,8 +40,9 @@
 // price of one whole base token in whole quote tokens in the pair's own decimals (for drawing
 // only: priceOf(sample) gives the exact {n, d} that ratioText() writes). `base` is the pool side
 // priced, 'a' (default) or 'b'. `ending` = {complete, throughSlot, reason}: complete only when the
-// replay is running and its last reserves equal `live` (the node's reserves now, as poolState()
-// gives them, not stale); then the chart runs to now. Otherwise the chart ends at its last event
+// replay is running, its last reserves equal `live` (the node's reserves now, as poolState()
+// gives them, not stale) and, when the archive gives complete_through_slot, that is the answer's
+// own tip; then the chart runs to now. Otherwise the chart ends at its last event
 // and the page says "Prices up to block N." with N = throughSlot; reason is 'waiting' (an
 // instruction's outcome is not known yet), 'check' (a launch pool waiting until the node's own figures
 // confirm its newer trades), 'stopped' (a method the replay cannot follow, such as remove_liquidity) or
@@ -335,7 +336,9 @@ export function poolPriceHistory(read, {live = null, decimals = null, base = 'a'
     const last = samples.at(-1), newest = events.at(-1);
     const liveA = rawOf(live?.reserve_a ?? live?.reserveA), liveB = rawOf(live?.reserve_b ?? live?.reserveB);
     const onLive = replay.status === 'running' && live?.stale !== true && liveA !== null && liveB !== null &&
-      last.slot === newest.slot && newest.timeMs !== null && newest.a === liveA && newest.b === liveB;
+      last.slot === newest.slot && newest.timeMs !== null && newest.a === liveA && newest.b === liveB &&
+      // Every trade up to the answer's own tip has been worked out (an answer without the figure: as before).
+      (read.completeThroughSlot === null || read.completeThroughSlot === undefined || read.completeThroughSlot === read.snapshotSlot);
     const ending = Object.freeze({complete: onLive, throughSlot: last.slot,
       reason: onLive ? 'live' : replay.status === 'running' ? 'behind' : replay.status === 'waiting' && replay.waitingFor === 'check' ? 'check' : replay.status,
       completeThroughSlot: count(read.completeThroughSlot) ? read.completeThroughSlot : null});
