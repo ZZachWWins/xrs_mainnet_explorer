@@ -10,8 +10,8 @@ archive under `/history/`, the market feed under `/market/`, and the reviewed
 immutable archive export under `/archive-export/`. The internal services stay
 on loopback:
 
-- native explorer API: `127.0.0.1:50008`
-- native control API: `127.0.0.1:56001` (only GET `/balances` and `/contract/:id` are published)
+- native explorer API: `127.0.0.1:50008` (including GET `/balances`)
+- native control API: `127.0.0.1:56001` (only GET `/contract/:id` is published)
 - history archive: `127.0.0.1:56003`
 - market feed: `127.0.0.1:56100`
 
@@ -59,3 +59,26 @@ curl -fsS https://explorer.xerisweb.com/networks/testnet/v2/stats
 Keep the former origin available only as a deliberate rollback during the
 cutover. Do not publish multiple A records without an active health-checked
 load balancer: ordinary DNS round-robin is not a failover mechanism.
+
+## Production recovery notes · 2026-12-02
+
+The deployed NYC archive baseline was copied without a schema upgrade. Three
+bounded compatibility/performance changes were reviewed against a private copy:
+
+- The accounts query permits 10 million SQLite VM steps, retaining its two-second wall limit.
+- Up to 5,000 exact raw-record hashes cache successful work-hash checks; canonicality is never cached.
+- A verified SHA-256 prefix state avoids redundant scans. Each publication still finishes with a full-prefix hash and source-identity check inside the atomic database transaction. Restarts begin cold.
+
+The deployed `cloud_archive.py` SHA-256 is
+`54e254829003fda08d3d844985dc542615a99473f071f254cd3df2e4b5df1eac`.
+The original and intermediate runtime files remain backed up on Sydney. The
+archive's service limits are two CPUs, a 6 GiB memory high threshold, and a 7 GiB
+maximum on the 16 GiB host; the validator service was not changed.
+
+The former NYC history URLs temporarily relay GET requests to Sydney using
+verified TLS, preserving clients that still have an older explorer deployment.
+New Netlify deployments call Sydney directly. The main public RPC, DEX, migration
+service, and validator topology are separate from this explorer cutover.
+
+The `/balances` read must use port 50008. The native control listener on 56001
+returns 405 for that path; only the existing `/contract/:id` read uses it.
