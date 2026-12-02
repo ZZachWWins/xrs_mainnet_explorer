@@ -32,8 +32,8 @@ function node(state) {
   const calls = [];
   return {calls, fetchImpl: async (url, init) => {
     calls.push({url, init});
-    if (url === 'https://mainnetrpc.xerisweb.com/market/supply') return typeof state.supply === 'function' ? state.supply() : json(state.supply);
-    if (url === 'https://mainnetrpc.xerisweb.com/v2/pools') return typeof state.pools === 'function' ? state.pools() : json(state.pools);
+    if (url === 'https://explorer-api.xerisweb.com/market/supply') return typeof state.supply === 'function' ? state.supply() : json(state.supply);
+    if (url === 'https://explorer-api.xerisweb.com/v2/pools') return typeof state.pools === 'function' ? state.pools() : json(state.pools);
     return new Response('{}', {status: 404, headers: {'content-type': 'application/json'}});
   }};
 }
@@ -74,7 +74,7 @@ test('the first run reads the feed and the pool through the proxy and stores one
   const run = harness();
   const outcome = await run.run();
   assert.deepEqual(outcome, {status: 'stored', month: '2026-12', kind: 'change', slot: 192000});
-  assert.deepEqual(run.upstream.calls.map(call => call.url).sort(), ['https://mainnetrpc.xerisweb.com/market/supply', 'https://mainnetrpc.xerisweb.com/v2/pools']);
+  assert.deepEqual(run.upstream.calls.map(call => call.url).sort(), ['https://explorer-api.xerisweb.com/market/supply', 'https://explorer-api.xerisweb.com/v2/pools']);
   for (const {init} of run.upstream.calls) {
     assert.equal(init.method, 'GET'); assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-store');
     assert.deepEqual(init.headers, {'Accept': 'application/json', 'Content-Type': 'application/json', 'Cache-Control': 'no-cache'});

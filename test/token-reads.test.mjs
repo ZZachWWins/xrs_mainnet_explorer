@@ -283,7 +283,7 @@ test('an ID with a space as the next cursor pages on', async () => {
   let target;
   await proxyResponse(new Request('https://explorer.example/networks/mainnet' + calls.at(-1)), {
     fetchImpl: async url => { target = url; return new Response('{"success":true,"data":[]}', {headers: {'content-type': 'application/json'}}); }});
-  assert.equal(target, 'https://mainnetrpc.xerisweb.com/v2/tokens?limit=2&after=odd%20id');
+  assert.equal(target, 'https://explorer-api.xerisweb.com/v2/tokens?limit=2&after=odd%20id');
 });
 test('a repeated, empty or unprintable cursor stops the pager', async () => {
   for (const next of ['same', '', '\ud800', 'a'.repeat(257), 'ab\u0007', 5]) {

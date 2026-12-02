@@ -4,7 +4,7 @@ import {parseArchiveJSON, validateCoverage, validateDaily, validateTokenAnswer, 
   tokenSearchText, tokenMetaIds, TOKEN_KINDS} from '../../src/history-client.mjs';
 import {edgeCacheOn} from '../../src/proxy.mjs';
 
-const CHAIN='xeris-mainnet-v4', CLOUD='https://mainnetrpc.xerisweb.com/history';
+const CHAIN='xeris-mainnet-v4', CLOUD='https://explorer-api.xerisweb.com/history';
 const MAX_BYTES=4_194_304, ID=/^[A-Za-z0-9_-]{1,128}$/, BASE58=/^[1-9A-HJ-NP-Za-km-z]+$/;
 const HASH=/^[a-f0-9]{64}$/, CURSOR=/^[A-Za-z0-9_-]{1,1024}$/;
 // The archive's own cursor, inside the one this Function writes. A list order's cursor can end on

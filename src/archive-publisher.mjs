@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {createHistoryBlobAdapter, safeArchivePath, validateManifest} from '../services/history-index/blobs.mjs';
 
 const CHAIN = 'xeris-mainnet-v4';
-const SOURCE = 'https://mainnetrpc.xerisweb.com/archive-export/';
+const SOURCE = 'https://explorer-api.xerisweb.com/archive-export/';
 const REPOSITORY = 'https://github.com/ZZachWWins/xrs_mainnet_explorer/commit/';
 const HASH = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;

@@ -55,14 +55,14 @@ test('unit formatting keeps nine decimals beyond JS safe integer', () => {
   assert.equal(rawUnits('0001'), '—');
 });
 test('proxy targets are fixed per-network and never accept a user upstream', () => {
-  assert.equal(routeRequest('/networks/mainnet/v2/stats').url, 'https://mainnetrpc.xerisweb.com/v2/stats');
+  assert.equal(routeRequest('/networks/mainnet/v2/stats').url, 'https://explorer-api.xerisweb.com/v2/stats');
   assert.equal(routeRequest('/networks/testnet/v2/stats').url, 'http://138.197.116.81:50008/v2/stats');
   assert.equal(routeRequest('/.netlify/functions/explorer/mainnet/v2/stats').network, 'mainnet');
   for (const path of ['/networks/other/v2/stats', '/networks/mainnet/https://evil.example', '/networks/mainnet/v2/stats?upstream=https://evil.example', '/networks/mainnet/%2e%2e/v2/stats']) assert.throws(() => routeRequest(path));
 });
 test('evicted Mainnet checkpoint identity is read only from its fixed archive route', () => {
   const route = routeRequest('/networks/mainnet/identity/checkpoint');
-  assert.equal(route.url, 'https://mainnetrpc.xerisweb.com/history/block/27201');
+  assert.equal(route.url, 'https://explorer-api.xerisweb.com/history/block/27201');
   assert.equal(route.archiveCheckpoint, true);
   assert.equal(routeRequest('/networks/testnet/v2/block/slot/27201').url, 'http://138.197.116.81:50008/v2/block/slot/27201');
   for (const request of ['/networks/testnet/identity/checkpoint', '/networks/mainnet/identity/checkpoint?page=1'])
@@ -78,7 +78,7 @@ test('archived checkpoint proxy validates transport and archive identity before 
   const result = await proxyResponse(new Request('https://explorer.example/networks/mainnet/identity/checkpoint'), {
     fetchImpl: async url => { requested = url; return upstream(); },
   });
-  assert.equal(requested, 'https://mainnetrpc.xerisweb.com/history/block/27201');
+  assert.equal(requested, 'https://explorer-api.xerisweb.com/history/block/27201');
   assert.equal(result.status, 200);
   assert.equal(result.headers.get('x-xeris-network'), 'mainnet');
   assert.equal(result.headers.get('x-xeris-chain-id'), pin.chainId);
@@ -104,7 +104,7 @@ test('read-only proxy rejects mutation methods and transaction submission', () =
 });
 test('allowlisted RPC uses the actual root RPC endpoint and validates params', () => {
   const body = JSON.stringify({jsonrpc: '2.0', id: 1, method: 'getSlot', params: []});
-  assert.equal(routeRequest('/networks/mainnet/rpc', 'POST', body).url, 'https://mainnetrpc.xerisweb.com/');
+  assert.equal(routeRequest('/networks/mainnet/rpc', 'POST', body).url, 'https://explorer-api.xerisweb.com/');
   assert.throws(() => routeRequest('/networks/mainnet/rpc', 'POST', JSON.stringify({jsonrpc: '2.0', id: 1, method: 'getSlot', params: ['other']})));
 });
 test('query bounds prevent unbounded pages or ambiguous fields', () => {
@@ -119,13 +119,13 @@ test('a list cursor may be any printable text, sent on to the node in one spelli
       ['limit=25&after=x%2Fy%26z', 'limit=25&after=x%2Fy%26z'], ['after=~%21', 'after=~!'],
       // IDs are not kept to ASCII, and the cursor of an exact token read ends in U+10FFFF repeated.
       ['limit=25&after=caf%C3%A9', 'limit=25&after=caf%C3%A9'], ['limit=1&after=xeris_usdb' + '%F4%8F%BF%BF'.repeat(32), 'limit=1&after=xeris_usdb' + '%F4%8F%BF%BF'.repeat(32)]])
-      assert.equal(routeRequest(`/networks/mainnet/v2/${list}?${query}`).url, `https://mainnetrpc.xerisweb.com/v2/${list}?${sent}`, query);
+      assert.equal(routeRequest(`/networks/mainnet/v2/${list}?${query}`).url, `https://explorer-api.xerisweb.com/v2/${list}?${sent}`, query);
   }
   // Every other identifier keeps the ID's characters.
   for (const path of ['/v2/token/abc/holders?after=with%20space', '/v2/contract/abc/quote?input_token=a%20b&amount=5'])
     assert.throws(() => routeRequest('/networks/mainnet' + path), path);
   assert.equal(routeRequest('/networks/mainnet/v2/token/abc/holders?limit=25&after=Gyn1xq').url,
-    'https://mainnetrpc.xerisweb.com/v2/token/abc/holders?limit=25&after=Gyn1xq');
+    'https://explorer-api.xerisweb.com/v2/token/abc/holders?limit=25&after=Gyn1xq');
 });
 test('a token name search is Testnet only, and only in its searched form', () => {
   // Mainnet's node ignores q and would answer its first page as if every token matched.
@@ -187,7 +187,7 @@ test('unavailable mainnet endpoint never falls back to testnet or fake empty dat
     fetchImpl: async url => { calls.push(url); return new Response('not found', {status: 404}); },
   });
   assert.equal(response.status, 501);
-  assert.deepEqual(calls, ['https://mainnetrpc.xerisweb.com/balances']);
+  assert.deepEqual(calls, ['https://explorer-api.xerisweb.com/balances']);
   assert.equal((await response.json()).success, false);
 });
 test('legacy text/plain JSON balances are supported without executing HTML', async () => {

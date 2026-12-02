@@ -345,7 +345,7 @@ async function scaleStack(state) {
   const archiveAsked = [], nodeAsked = [];
   const handle = createHistoryFunction({adapter: {readCurrent: async () => null, readGeneration: async () => null, readJSON: async () => null},
     clock: () => NOW, edgeCache: false, fetchImpl: async url => {
-      const path = String(url).slice('https://mainnetrpc.xerisweb.com'.length); archiveAsked.push(path);
+      const path = String(url).slice('https://explorer-api.xerisweb.com'.length); archiveAsked.push(path);
       if (path === '/history/coverage') return archiveResponse({status: 200, body: archive.coverage(envelope()), headers});
       const answer = state === 'old' ? null : archive.answer(path, envelope());
       return answer ? archiveResponse(answer) : new Response(JSON.stringify({error: 'Unknown history endpoint'}), {status: 404, headers});

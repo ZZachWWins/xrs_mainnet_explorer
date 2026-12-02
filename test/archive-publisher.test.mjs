@@ -7,7 +7,7 @@ import deployment, {INITIAL_ARCHIVE} from '../netlify/functions/archive-publish.
 const siteId = '12345678-1234-1234-1234-123456789abc';
 const generation = 'a'.repeat(64), chain = 'xeris-mainnet-v4';
 const prefix = `chains/${chain}/`, pointerKey = prefix + 'current.json';
-const source = `https://mainnetrpc.xerisweb.com/archive-export/${generation}/`;
+const source = `https://explorer-api.xerisweb.com/archive-export/${generation}/`;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const json = value => Buffer.from(JSON.stringify(value));
 const event = () => ({site: {id: siteId}, deploy: {siteId, context: 'production', branch: 'main',

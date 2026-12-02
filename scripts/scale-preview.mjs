@@ -56,7 +56,7 @@ if (!ARCHIVE_STATES.includes(STATE)) throw new Error(`SCALE_ARCHIVE must be one 
 const stageAt = process.argv.indexOf('--stage');
 const STAGE = Number(stageAt >= 0 ? process.argv[stageAt + 1] : process.env.SCALE_STAGE || 4);
 if (!ARCHIVE_STAGES.includes(STAGE)) throw new Error(`--stage must be one of: ${ARCHIVE_STAGES.join(', ')}`);
-const ORIGIN = 'https://mainnetrpc.xerisweb.com';
+const ORIGIN = 'https://explorer-api.xerisweb.com';
 const real = globalThis.fetch;
 if (LOG) writeFileSync(LOG, '');
 const pad7 = i => String(i).padStart(7, '0');

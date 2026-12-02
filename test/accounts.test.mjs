@@ -95,7 +95,7 @@ test('Testnet never queries Mainnet pricing or account age routes',async()=>{
   assert.equal(await api.accountPrice(),null);assert.deepEqual(await api.accountAges(),{data:[],basis:'unavailable',truncated:false});assert.equal(calls,0);
 });
 test('age proxy exposes only the fixed mainnet readonly endpoint without query overrides',()=>{
-  assert.equal(routeRequest('/networks/mainnet/history/accounts').url,'https://mainnetrpc.xerisweb.com/history/accounts');
+  assert.equal(routeRequest('/networks/mainnet/history/accounts').url,'https://explorer-api.xerisweb.com/history/accounts');
   for(const path of ['/networks/testnet/history/accounts','/networks/mainnet/history/accounts?limit=100','/networks/mainnet/history/accounts?after=x'])assert.throws(()=>routeRequest(path));
   assert.throws(()=>routeRequest('/networks/mainnet/history/accounts','POST','{}'));
 });

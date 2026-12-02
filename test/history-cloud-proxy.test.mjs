@@ -35,7 +35,7 @@ const handler=(fetchImpl,options={})=>{const store=fixture();return {...store,ha
 test('cloud primary is fixed, anonymous, read-only and supports direct Function path',async()=>{
   let call;const {handle,calls}=handler(async(url,options)=>{call={url,options};return response(payload(coverage));});
   const result=await request(handle,'/.netlify/functions/history/coverage',{headers:{authorization:'must-not-forward',cookie:'must-not-forward'}});
-  assert.equal(result.status,200);assert.equal(call.url,'https://mainnetrpc.xerisweb.com/history/coverage');
+  assert.equal(result.status,200);assert.equal(call.url,'https://explorer-api.xerisweb.com/history/coverage');
   assert.deepEqual(call.options.headers,{accept:'application/json','cache-control':'no-cache'});assert.equal(call.options.credentials,'omit');assert.equal(call.options.redirect,'error');assert.equal(call.options.method,'GET');
   assert.equal(result.body.coverage.source,'cloud');assert.equal(result.body.coverage.stale,false);assert.equal(result.headers.get('cache-control'),'no-store');assert.deepEqual(calls,[]);
 });

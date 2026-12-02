@@ -412,7 +412,7 @@ daily summary (/history/daily) and the kept first-recorded rows behind
    not get in the way of ordinary use:
      for i in $(seq 1 20); do curl -s -o /dev/null -w '%{http_code} ' http://127.0.0.1:56003/history/coverage & done; wait; echo
    Twenty requests at once print mostly 200; a few 503 are the cap working.
-5. On the reviewed reverse proxy on mainnetrpc.xerisweb.com, beside the existing
+5. On the reviewed reverse proxy on explorer-api.xerisweb.com, beside the existing
    /history/... routes, GET only, publish /history/daily (no query string) and
    make sure /history/accounts is published (the explorer sends no query; the
    service also takes ?cursor=):
@@ -426,8 +426,8 @@ daily summary (/history/daily) and the kept first-recorded rows behind
      handle /history/accounts { reverse_proxy 127.0.0.1:56003 }
    Keep the same rate limit as the other history routes, and let the proxy pass
    the service's Retry-After header on (both do by default). Then check:
-     curl -s https://mainnetrpc.xerisweb.com/history/daily | head -c 300
-     curl -s https://mainnetrpc.xerisweb.com/history/accounts | head -c 300
+     curl -s https://explorer-api.xerisweb.com/history/daily | head -c 300
+     curl -s https://explorer-api.xerisweb.com/history/accounts | head -c 300
 6. Deploy the site (the "main" branch on Netlify). The steps may happen in any
    order: until the service, the proxy and the site all have a route, the
    browser's history.daily() resolves to null, the Wallets page leaves out

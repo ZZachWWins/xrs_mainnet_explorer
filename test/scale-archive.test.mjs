@@ -22,7 +22,7 @@ const envelope = (tip = TIP) => {
   return {generation: 'a'.repeat(64), coverage, data: coverage};
 };
 const HEADERS = {'content-type': 'application/json', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': CHAIN};
-const ORIGIN = 'https://mainnetrpc.xerisweb.com';
+const ORIGIN = 'https://explorer-api.xerisweb.com';
 
 // The stand-in behind the real Function, with the real browser client in front: as scale-preview.mjs serves it.
 // Answers that go through the client are release 4's, anchors included, the keys the client checks for;

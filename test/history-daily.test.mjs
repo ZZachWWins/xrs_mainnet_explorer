@@ -38,7 +38,7 @@ test('the Function forwards the daily route to the cloud archive and checks the 
     assert.equal(result.status,200);assert.equal(result.body.coverage.source,'cloud');assert.equal(result.headers.get('cache-control'),'no-store');
     assert.deepEqual(result.body.data,good().data);
   }
-  assert.deepEqual(urls,['https://mainnetrpc.xerisweb.com/history/daily','https://mainnetrpc.xerisweb.com/history/daily']);
+  assert.deepEqual(urls,['https://explorer-api.xerisweb.com/history/daily','https://explorer-api.xerisweb.com/history/daily']);
   assert.deepEqual(store.calls,[]);
 });
 

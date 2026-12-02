@@ -53,7 +53,7 @@ const answers = () => ({
 });
 const reply = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {status,
   headers: {'content-type': 'application/json', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': chain, ...headers}});
-const CLOUD = 'https://mainnetrpc.xerisweb.com/history';
+const CLOUD = 'https://explorer-api.xerisweb.com/history';
 function store() {
   const calls = [];
   return {calls, readCurrent: async () => { calls.push('current'); return null; }, readGeneration: async () => { calls.push('generation'); return null; },

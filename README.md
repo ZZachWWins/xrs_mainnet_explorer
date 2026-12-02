@@ -236,7 +236,7 @@ Before loading the interface, each network must match its independently checked 
 
 | Network | Fixed identity source | Checkpoint hash |
 | --- | --- | --- |
-| Mainnet | `https://mainnetrpc.xerisweb.com/history/block/27201` | `0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3` |
+| Mainnet | `https://explorer-api.xerisweb.com/history/block/27201` | `0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3` |
 | Testnet | `http://138.197.116.81:50008/v2/block/slot/27201` | `04a25302888ed7988efe33b427d9409ab6ba8c144cb0993ed515e57bbbef7fc7` |
 
 The Testnet upstream comes from the supplied existing deployment. Browser traffic stays HTTPS when hosted, but the Function-to-Testnet hop is currently HTTP. The supplied `https://rpc.xerisweb.com` did not expose usable explorer REST or JSON-RPC routes during verification. Moving the Testnet upstream behind working HTTPS is a follow-up infrastructure change; this project does not alter servers or DNS. A pinned historic checkpoint prevents accidental network mixing; it is not cryptographic verification of every returned record.
@@ -369,7 +369,7 @@ The same day a token is launched, its maker's announcement gives its ID, and the
 
 ## History archive
 
-The Mainnet history comes from the cloud archive service in `services/history-index/` (see its `README.md` and `CLOUD-OPERATIONS.txt`), served at `https://mainnetrpc.xerisweb.com/history`.
+The Mainnet history comes from the cloud archive service in `services/history-index/` (see its `README.md` and `CLOUD-OPERATIONS.txt`), served at `https://explorer-api.xerisweb.com/history`.
 
 `netlify/functions/history.mjs` reads that service first. If it is unreachable, the Function falls back to the stored snapshot in the Netlify Blobs store `xeris-explorer-history` (chain `xeris-mainnet-v4`). The snapshot is older than the cloud archive, so it can confirm that a record exists but never that one is missing. A page that started in one source keeps that source. A busy archive's requested wait is passed on as `Retry-After`. If neither source answers, the page says so and offers a retry; it never shows an empty history.
 
