@@ -613,8 +613,13 @@ def build(dist=DIST, names=NAMES, verified=VERIFIED):
     # The site's public address is set once, in src/link-preview.mjs; link previews need it absolute.
     site_origin = re.search(r"export const SITE_ORIGIN = '(https://[a-z0-9.-]+)';", (ROOT / 'src/link-preview.mjs').read_text()).group(1)
     dist = Path(dist)
+    if dist.resolve() == ROOT.resolve():
+        raise ValueError('The build output must be separate from the source directory')
     owned = previous_files(dist)
     dist.mkdir(parents=True, exist_ok=True)
+    # Older hosting workspaces can retain a copied deployment config in dist/.
+    # Only the source-root config controls deployment; it is never a site asset.
+    (dist / 'netlify.toml').unlink(missing_ok=True)
     out = Output(dist)
     for logo in sorted((VENDOR / 'logos').rglob('*')):
         if logo.is_file():

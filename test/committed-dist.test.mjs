@@ -54,6 +54,21 @@ test('the committed dist/ is exactly what build.py writes', () => {
   } finally { rmSync(out, {recursive: true, force: true}); }
 });
 
+test('a reused hosting output removes the obsolete deployment config without hiding other extra files', () => {
+  const out = mkdtempSync(join(tmpdir(), 'xeris-host-output-'));
+  const config = readFileSync(join(ROOT, 'netlify.toml'));
+  try {
+    writeFileSync(join(out, 'netlify.toml'), config);
+    writeFileSync(join(out, 'unexpected.txt'), 'still reported by the comparison');
+    const run = spawnSync('python3', ['-B', join(ROOT, 'build.py'), '--out', out], {encoding: 'utf8'});
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(join(out, 'netlify.toml')), false);
+    assert.ok(existsSync(join(out, 'unexpected.txt')));
+    assert.deepEqual(readFileSync(join(ROOT, 'netlify.toml')), config);
+    assert.deepEqual(differences(join(ROOT, 'dist'), out), ['dist/unexpected.txt is not written by build.py (delete it)']);
+  } finally { rmSync(out, {recursive: true, force: true}); }
+});
+
 test('the Netlify build tests what it has just built, so a failing test keeps the previous deploy', () => {
   const build = readFileSync(join(ROOT, 'netlify.toml'), 'utf8').replace(/^\s*#.*$/gm, '').split(/^\[build\]\s*$/m)[1].split(/^\[/m)[0];
   assert.match(build, /^\s*command = "python3 build\.py && npm test"\s*$/m);
