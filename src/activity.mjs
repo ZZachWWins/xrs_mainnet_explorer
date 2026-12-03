@@ -154,6 +154,21 @@ export function createActivityFeed({api, history, address: wallet = null, pageSi
   const HEAD_PAGES = 10, HEAD_PAGE_SIZE = 20, ARCHIVE_CURRENT_MS = 15 * 60_000;
   let setup = null, state = null, extending = null;
 
+  // The first page is also a bounded freshness check. A new generation or source
+  // must start with its own cursor; a stored-snapshot cursor cannot resume live history.
+  const archiveMark = first => JSON.stringify([first.generation, first.snapshot_tip, first.coverage?.source,
+    first.coverage?.revision, first.coverage?.counts, first.coverage?.gaps, first.cursor, first.data]);
+  const archiveWhole = cover => Boolean(wallet) || cover?.stale !== true
+    || Number.isSafeInteger(cover?.verified_at_ms) && Math.abs(now() - cover.verified_at_ms) <= ARCHIVE_CURRENT_MS;
+  async function firstArchive(fallback) {
+    try { return await history.page(kind, null, wallet); }
+    catch (error) {
+      if (error?.code !== 'NOT_INDEXED') throw error;
+      const coverage = error.coverage || fallback;
+      return {data: [], cursor: null, generation: error.generation, coverage, snapshot_tip: coverage?.tip};
+    }
+  }
+
   const liveRows = response => response.data.filter(row => row && typeof row.signature === 'string').map(row => activityFromLive(row, wallet));
   // Live rows newer than the archive tip. Pages are walked until a block at or below the
   // tip is seen. Running off the end of the node's list proves the same only when that list
@@ -186,20 +201,17 @@ export function createActivityFeed({api, history, address: wallet = null, pageSi
     if (history?.network === 'mainnet') { try { gate = await history.readiness(); } catch { gate = {ready: false, reason: 'UNAVAILABLE'}; } }
     if (!gate.ready) return {mode: 'live', reason: gate.reason, archiveReady: false, coverage: null, pages: new Map(), latest: null};
     let first;
-    try { first = await history.page(kind, null, wallet); }
+    try { first = await firstArchive(gate.coverage); }
     catch (error) {
-      // A wallet with no archived activity is a real, empty answer; any other failure is not.
-      if (error?.code !== 'NOT_INDEXED') return {mode: 'live', reason: error?.code || 'UNAVAILABLE', archiveReady: true, coverage: gate.coverage, pages: new Map(), latest: null};
-      first = {data: [], cursor: null, coverage: error.coverage || gate.coverage, snapshot_tip: (error.coverage || gate.coverage)?.tip};
+      return {mode: 'live', reason: error?.code || 'UNAVAILABLE', archiveReady: true, coverage: gate.coverage, pages: new Map(), latest: null};
     }
     const tip = first.snapshot_tip?.slot ?? first.coverage?.tip?.slot ?? 0;
     const archive = first.data.map(tx => activityFromArchive(tx, wallet));
     // A stored or retained copy of the archive can be far behind the node's recent blocks.
-    const verified = first.coverage?.verified_at_ms;
-    const current = first.coverage?.stale !== true || Number.isSafeInteger(verified) && Math.abs(now() - verified) <= ARCHIVE_CURRENT_MS;
-    const whole = Boolean(wallet) || current;
+    const whole = archiveWhole(first.coverage);
     const live = await liveNewer(tip, archive.map(row => row.signature), {firstPage: early, whole});
-    return {mode: 'archive', coverage: first.coverage, tip, cursor: first.cursor, archive, head: live.rows, whole, gap: live.gap || live.failed};
+    return {mode: 'archive', coverage: first.coverage, tip, snapshotTip: first.snapshot_tip || first.coverage?.tip,
+      mark: archiveMark(first), cursor: first.cursor, archive, head: live.rows, whole, gap: live.gap || live.failed};
   }
   const ensure = () => setup ||= initialize().then(value => { state = value; return value; }).catch(error => { setup = null; throw error; });
   async function extend() {
@@ -260,7 +272,7 @@ export function createActivityFeed({api, history, address: wallet = null, pageSi
 
   return Object.freeze({
     pageSize, address: wallet,
-    /** Looks for transactions newer than what is loaded. True when a reload would show something new. */
+    /** Looks for new transactions or changed archive coverage. Keeps visible rows until a checked replacement is ready. */
     async refresh() {
       if (!state) return false;
       if (state.mode === 'live') {
@@ -272,16 +284,43 @@ export function createActivityFeed({api, history, address: wallet = null, pageSi
         live.pages.clear(); live.pages.set(0, fresh);
         return true;
       }
-      const walk = state, known = [...walk.archive, ...walk.head].map(row => row.signature);
+      if (extending) return false;
+      const previous = state, before = JSON.stringify([previous.gap, previous.coverage?.stale]);
+      let first = null;
+      try { first = await firstArchive(previous.coverage); } catch { /* Keep the last checked rows. */ }
+      if (state !== previous || extending) return false;
+      const tip = first?.snapshot_tip?.slot ?? first?.coverage?.tip?.slot;
+      let walk = previous;
+      if (first && Number.isSafeInteger(tip) && tip >= previous.tip) {
+        const mark = archiveMark(first);
+        if (mark !== previous.mark) {
+          const archive = first.data.map(tx => activityFromArchive(tx, wallet));
+          const sameBranch = first.coverage?.revision === previous.coverage?.revision
+            && (tip > previous.tip || (first.snapshot_tip || first.coverage?.tip)?.hash === previous.snapshotTip?.hash);
+          walk = {mode: 'archive', coverage: first.coverage, tip, snapshotTip: first.snapshot_tip || first.coverage?.tip,
+            mark, cursor: first.cursor, archive, head: sameBranch ? previous.head.filter(row => row.slot > tip) : [],
+            whole: archiveWhole(first.coverage), gap: sameBranch ? previous.gap : true};
+        } else {
+          walk.coverage = first.coverage;
+          walk.whole = archiveWhole(first.coverage);
+        }
+      } else {
+        // A failing live archive can fall back to a much older stored snapshot.
+        // Do not replace newer rows with it or hide that we are waiting for recovery.
+        walk.coverage = {...walk.coverage, stale: true};
+        walk.whole = archiveWhole(walk.coverage);
+      }
+      const known = [...walk.archive, ...walk.head].map(row => row.signature);
       // While the head is known to reach the tip, only rows above it are read; otherwise the walk tries to bridge again.
       const found = await liveNewer(walk.tip, known, {whole: walk.whole, stopAtKnown: !walk.gap});
-      if (state !== walk) return false;
+      if (state !== previous || extending) return false;
       // A walk that read every page it needed decides the gap afresh. One that failed part way
       // leaves it, unless rows were added above a part that could not be read.
       if (!found.failed) walk.gap = found.gap; else if (found.rows.length) walk.gap = true;
-      if (!found.rows.length) return false;
-      walk.head = mergeActivity(found.rows, walk.head);
-      return true;
+      if (found.rows.length) walk.head = mergeActivity(found.rows, walk.head);
+      state = walk;
+      if (walk !== previous) setup = Promise.resolve(walk);
+      return walk !== previous || found.rows.length > 0 || before !== JSON.stringify([walk.gap, walk.coverage?.stale]);
     },
     page: index => page(index),
   });

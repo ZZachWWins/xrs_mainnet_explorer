@@ -306,6 +306,95 @@ test('refresh surfaces only transactions that are actually new', async () => {
   assert.deepEqual(page.rows.map(row => row.slot), [1005, 990]); assert.equal(page.total, 2);
 });
 
+test('an archive-mode feed recovers from an old stored snapshot without reusing its cursor', async () => {
+  const old = Array.from({length: 130}, (_, i) => archived(i + 1, 900 - i));
+  const fresh = [archived(999, 5000), ...old], asked = [];
+  let recovered = false, release = null;
+  const cover = () => ({...coverage, tip: {slot: recovered ? 5000 : 1000, hash: 'b'.repeat(64)},
+    counts: {blocks: recovered ? 5000 : 1000, transactions: recovered ? 131 : 130},
+    source: recovered ? 'cloud' : 'blobs', stale: !recovered, verified_at_ms: 1});
+  const history = {network: 'mainnet', readiness: async () => ({ready: true, coverage: cover()}),
+    page: async (kind, cursor) => {
+      asked.push(cursor);
+      if (release && cursor === null) await new Promise(resolve => { release = resolve; });
+      const rows = recovered ? fresh : old, prefix = recovered ? 'cloud' : 'blobs';
+      if (cursor !== null) assert.equal(cursor, prefix + '100', 'a continuation stays with its source');
+      const offset = cursor === null ? 0 : 100;
+      return {generation: (recovered ? 'c' : 'a').repeat(64), data: rows.slice(offset, offset + 100),
+        cursor: offset === 0 ? prefix + '100' : null, coverage: cover(), snapshot_tip: cover().tip};
+    }};
+  const feed = createActivityFeed({api: liveApi([]), history});
+  assert.equal((await feed.page(0)).latest.signature, signature(1));
+  recovered = true; release = true;
+  const refreshing = feed.refresh(); await settle();
+  assert.equal((await feed.page(0)).latest.signature, signature(1), 'checked rows remain visible during the refresh');
+  const unblock = release; release = null; unblock();
+  assert.equal(await refreshing, true);
+  const latest = await feed.page(0), last = await feed.page(5);
+  assert.deepEqual([latest.latest.signature, latest.tip, latest.gap, latest.stale], [signature(999), 5000, false, false]);
+  assert.equal(last.rows.length, 6);
+  assert.deepEqual(asked, [null, null, 'cloud100']);
+});
+
+test('archive refresh keeps newer rows through an outage or an older fallback and clears the stale notice on recovery', async () => {
+  const rows = [archived(9, 4990)], fresh = {...coverage, tip: {slot: 5000, hash: 'c'.repeat(64)}, source: 'cloud', stale: false};
+  let mode = 'fresh';
+  const history = {network: 'mainnet', readiness: async () => ({ready: true, coverage: fresh}), page: async () => {
+    if (mode === 'down') throw Object.assign(Error('offline'), {code: 'UNAVAILABLE'});
+    const stale = mode === 'old', value = stale ? {...coverage, source: 'blobs', stale: true, verified_at_ms: 1} : fresh;
+    return {generation: (stale ? 'b' : 'a').repeat(64), data: stale ? [archived(1, 900)] : rows,
+      cursor: null, coverage: value, snapshot_tip: value.tip};
+  }};
+  const feed = createActivityFeed({api: liveApi([]), history});
+  await feed.page(0);
+  for (const failed of ['down', 'old']) {
+    mode = failed; await feed.refresh();
+    const kept = await feed.page(0);
+    assert.deepEqual([kept.latest.signature, kept.tip, kept.stale], [signature(9), 5000, true]);
+  }
+  mode = 'fresh'; assert.equal(await feed.refresh(), true);
+  assert.deepEqual((({stale, gap}) => [stale, gap])(await feed.page(0)), [false, false]);
+  assert.equal(await feed.refresh(), false);
+});
+
+test('archive freshness and gap changes repaint even when no transaction row changes', async () => {
+  let stale = true;
+  const value = () => ({...coverage, stale, verified_at_ms: 1, source: stale ? 'blobs' : 'cloud'});
+  const history = {network: 'mainnet', readiness: async () => ({ready: true, coverage: value()}),
+    page: async () => ({generation: 'a'.repeat(64), data: [archived(1, 990)], cursor: null, coverage: value(), snapshot_tip: coverage.tip})};
+  const feed = createActivityFeed({api: liveApi([]), history});
+  assert.deepEqual((({gap, stale}) => [gap, stale])(await feed.page(0)), [true, true]);
+  stale = false; assert.equal(await feed.refresh(), true);
+  assert.deepEqual((({gap, stale}) => [gap, stale])(await feed.page(0)), [false, false]);
+  assert.equal(await feed.refresh(), false);
+});
+
+test('archive refresh picks up corrected outcomes in the same tip without changing the row identity', async () => {
+  let confirmed = false;
+  const history = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), page: async () => ({
+    generation: (confirmed ? 'b' : 'a').repeat(64), data: [archived(1, 990, {status: confirmed ? 'confirmed' : 'unknown'})],
+    cursor: null, coverage, snapshot_tip: coverage.tip})};
+  const feed = createActivityFeed({api: liveApi([]), history});
+  assert.equal((await feed.page(0)).rows[0].status, 'unknown');
+  confirmed = true; assert.equal(await feed.refresh(), true);
+  assert.equal((await feed.page(0)).rows[0].status, 'confirmed');
+});
+
+test('a refresh does not replace a snapshot while its continuation is in flight', async () => {
+  let firstReads = 0, release;
+  const records = Array.from({length: 30}, (_, i) => archived(i + 1, 990 - i));
+  const history = {network: 'mainnet', readiness: async () => ({ready: true, coverage}), page: async (kind, cursor) => {
+    if (cursor === null) firstReads++; else await new Promise(resolve => { release = resolve; });
+    return {data: cursor === null ? records.slice(0, 25) : records.slice(25), cursor: cursor === null ? 'old25' : null,
+      coverage, snapshot_tip: coverage.tip};
+  }};
+  const feed = createActivityFeed({api: liveApi([]), history});
+  await feed.page(0);
+  const following = feed.page(1); await settle();
+  assert.equal(await feed.refresh(), false); assert.equal(firstReads, 1);
+  release(); assert.equal((await following).rows.length, 5);
+});
+
 // Minimal recursive renderer: expands function components with per-instance hook state.
 function mount(build) {
   const stores = new Map(), cleanups = new Map(); let renders = 0;
@@ -665,6 +754,49 @@ test('the home card returns to the archive by itself once it is ready again', as
     for (let i = 0; i < 3; i++) { await timers.fire(); assert.ok(find(await ui.ready(), n => n.type === 'li').length >= 1); }
     assert.equal(find(await ui.ready(), n => n.type === 'li').length, 3);
   } finally { ui.dispose(); timers.restore(); }
+});
+
+test('the home card keeps snapshot rows visible, discloses the gap, and updates when the cloud archive recovers', async () => {
+  const timers = fakeIntervals(); let recovered = false, hold = false, release;
+  const value = () => ({...coverage, tip: {slot: recovered ? 5000 : 1000, hash: 'b'.repeat(64)},
+    stale: !recovered, source: recovered ? 'cloud' : 'blobs', verified_at_ms: 1});
+  const client = {network: 'mainnet', readiness: async () => ({ready: true, coverage: value()}),
+    record: async () => { throw Error('none'); }, page: async () => {
+      if (hold) await new Promise(resolve => { release = resolve; });
+      return {generation: (recovered ? 'b' : 'a').repeat(64), data: [archived(recovered ? 9 : 1, recovered ? 4990 : 990)],
+        cursor: null, coverage: value(), snapshot_tip: value().tip};
+    }};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), client,
+      {api: liveApi([]), blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.RecentActivity, {});
+  });
+  try {
+    let tree = await ui.ready();
+    assert.equal(find(tree, n => n.type === 'li').length, 1);
+    assert.equal(text(find(tree, n => n.props?.role === 'status')[0]), 'Updating history…');
+    recovered = true; hold = true;
+    const refresh = timers.fire(); await settle(); tree = await ui.ready();
+    assert.equal(find(tree, n => n.props?.to === '/tx/' + signature(1)).length, 1, 'old checked row remains while the request waits');
+    assert.doesNotMatch(text(tree), /Loading recent activity/);
+    hold = false; release(); await refresh; tree = await ui.ready();
+    assert.equal(find(tree, n => n.props?.to === '/tx/' + signature(9)).length, 1);
+    assert.doesNotMatch(text(tree), /Updating history/);
+  } finally { ui.dispose(); timers.restore(); }
+});
+
+test('an empty stale snapshot does not claim that the chain has never had transactions', async () => {
+  const client = {...stampedClient([], {...coverage, stale: true, source: 'blobs', verified_at_ms: 1}), record: async () => { throw Error('none'); }};
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/', search: ''}), client,
+      {api: liveApi([]), blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+    return () => React.createElement(View.RecentActivity, {});
+  });
+  try {
+    const tree = await ui.ready();
+    assert.match(text(tree), /Updating history/); assert.doesNotMatch(text(tree), /No transactions recorded/);
+    assert.equal(find(tree, n => n.props?.role === 'status' && n.props?.['aria-live'] === 'polite').length, 1);
+  } finally { ui.dispose(); }
 });
 
 test('counts and block numbers use the same separators as the amounts beside them', async () => {

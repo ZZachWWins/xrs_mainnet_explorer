@@ -1258,7 +1258,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         if(!active)return;
         last=page;if(page.mode==='archive')returns.current=0;
         shown=rows;
-        setState({status:'ready',rows});
+        setState({...page,status:'ready',rows});
         for(const row of rows)if(row.timestamp!==null)times.remember(row.slot,row.timestamp);
         await times.resolve(rows.map(row=>row.slot),{active:()=>active});
         if(active)setVersion(value=>value+1);
@@ -1275,7 +1275,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
             if(active){if(last.archiveReady)returns.current++;setBuild(value=>value+1);}
             return;
           }
-          if(await feed.refresh())await show();
+          if(!last||await feed.refresh())await show();
           else if(shown.some(row=>row.timestamp===null&&times.get(row.slot)===null)){await times.resolve(shown.map(row=>row.slot),{active:()=>active});if(active)setVersion(value=>value+1);}
         }catch{/* keep the visible rows */}finally{running=false;}
       },REFRESH_MS);
@@ -1283,8 +1283,10 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     },[feed]);
     const amountFor=useTokenAmounts(tokenIdsOf(state.rows));
     if(state.status==='loading')return h('div',{className:'view-loading',role:'status'},spinner(),h('span',null,'Loading recent activity…'));
-    if(!state.rows.length)return h('p',{className:'recent-empty'},state.status==='error'?'Recent activity is updating.':'No transactions recorded yet.');
-    return h('ol',{className:'recent-activity'},...state.rows.map(row=>{
+    const updating=state.status==='error'||state.gap||state.stale||state.mode==='live'&&mainnet;
+    if(!state.rows.length)return h('p',{className:'recent-empty',...(updating?{role:'status','aria-live':'polite'}:{})},updating?'Updating history…':'No transactions recorded yet.');
+    return h(React.Fragment,null,updating&&h('p',{className:'activity-source',role:'status','aria-live':'polite'},'Updating history…'),
+      h('ol',{className:'recent-activity'},...state.rows.map(row=>{
       const value=row.timestamp??times.get(row.slot),priced=row.native===true&&typeof row.amountRaw==='string';
       return h('li',{key:row.signature},
         h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature),{title:row.signature,className:'recent-signature',translate:'no'}),
@@ -1295,7 +1297,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
             :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),
           h('span',{className:'recent-meta'},priced?fiat(row.amountRaw,{compact:true,className:'recent-fiat'}):null,
             value!==null?h('time',{dateTime:isoTime(value),title:formatDateTime(value)+' · '+formatUTC(value)},relativeAge(value,now)):h('span',null,`Block ${numeric(row.slot)}`))));
-    }));
+    })));
   };
   HistoryRoute.blockTimes=times;
   return HistoryRoute;
