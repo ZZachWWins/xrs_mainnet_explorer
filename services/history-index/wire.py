@@ -50,7 +50,7 @@ class Reader:
     def string(self):
         n=self.u64(); require(n <= 16384,'oversized instruction string'); return self.take(n).decode('utf8')
 
-def describe_instruction(raw):
+def describe_instruction(raw, program_id=None):
     """Decode common native/token/contract fields; preserve every raw instruction."""
     r=Reader(raw); out={}; addresses=[]
     try:
@@ -65,6 +65,15 @@ def describe_instruction(raw):
             out['amount_raw']=str(r.u64())
         elif variant == 11:
             out.update(type='native_transfer', **{'from':r.string(),'to':r.string(),'amount_raw':str(r.u64())})
+        elif variant in (9,10):
+            require(program_id is None or program_id == '1'*32, 'invalid staking program')
+            owner=r.string()
+            require(32<=len(owner)<=44 and all(c in ALPHABET for c in owner), 'invalid staking owner')
+            number=0
+            for c in owner: number=number*58+ALPHABET.index(c)
+            require(len(owner)-len(owner.lstrip('1'))+(number.bit_length()+7)//8 == 32, 'invalid staking owner size')
+            out.update(type='stake' if variant==9 else 'unstake', **{'from':owner,'amount_raw':str(r.u64())})
+            require(r.at == len(raw), 'trailing staking bytes')
         elif variant in (13,14): out.update(type='wrap_xrs' if variant==13 else 'unwrap_xrs',amount_raw=str(r.u64()))
         elif variant == 4:
             out.update(type='contract_call',contract_id=r.string(),method=r.string())
@@ -98,7 +107,7 @@ def decode(encoded):
     for i in range(n_ix):
         program=r.take(1)[0]; accounts=list(r.take(r.short())); raw=r.take(r.short())
         require(program<len(keys) and all(x<len(keys) for x in accounts),'invalid account index')
-        details,embedded=describe_instruction(raw); addresses.update(embedded)
+        details,embedded=describe_instruction(raw, keys[program]); addresses.update(embedded)
         instructions.append({'index':i,'program_id':keys[program],'accounts':[keys[x] for x in accounts], 'data_base64':base64.b64encode(raw).decode(),'decoded':details})
     require(r.at==len(wire),'trailing transaction bytes')
     return {'signature':signatures[0],'signatures':signatures,'signer':keys[0],'account_keys':keys,'recent_blockhash':recent,'instructions':instructions,'addresses':sorted(addresses),'wire_base64':encoded},wire

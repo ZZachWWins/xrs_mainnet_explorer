@@ -1,5 +1,5 @@
 import {transactionStatus} from './view-loaders.mjs';
-import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, createActivityFeed, typeTerm, tokenUnits, TOKEN_KINDS} from './activity.mjs';
+import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, archiveInstructions, createActivityFeed, typeTerm, tokenUnits, TOKEN_KINDS} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime, relativeAge, timestampMs, createBlockTimes} from './chain-time.mjs';
 import {fallbackKit} from './experience.mjs';
 import {localText, localCount} from './numbers.mjs';
@@ -987,6 +987,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
   // One transaction's body. The tokens it moves are read once, so its amounts are written as whole tokens.
   function TransactionRecord({value,raw,fromNode}) {
+    value={...value,instructions:archiveInstructions(value)};
     const summary=activityFromArchive(value),amount=transactionValue(value),effects=Array.isArray(value.effects)?value.effects:[];
     const token=soleToken(value);
     const amountFor=useTokenAmounts((Array.isArray(value.instructions)?value.instructions:[]).map(ix=>tokenUnits(ix?.decoded)?.token).filter(Boolean));
@@ -1291,7 +1292,9 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return h('li',{key:row.signature},
         h('div',null,link('/tx/'+row.signature,shortIdentifier(row.signature),{title:row.signature,className:'recent-signature',translate:'no'}),
           // Each address is one unbreakable piece, so a narrow row breaks at the arrow, never inside an address.
-          h('span',{className:'recent-route',translate:'no'},h('span',{className:'recent-party'},row.from?shortIdentifier(row.from):'—'),' → ',h('span',{className:'recent-party'},row.to?shortIdentifier(row.to):'—'))),
+          ['stake','unstake'].includes(row.kind)
+            ?h('span',{className:'recent-route'},h('span',{className:'recent-party',translate:'no'},row.from||row.to?shortIdentifier(row.from||row.to):'—'),' · ',row.type)
+            :h('span',{className:'recent-route',translate:'no'},h('span',{className:'recent-party'},row.from?shortIdentifier(row.from):'—'),' → ',h('span',{className:'recent-party'},row.to?shortIdentifier(row.to):'—'))),
         h('div',{className:'recent-value'},typeof row.units==='string'&&typeof row.token==='string'
             ?h(TokenAmount,{units:row.units,token:row.token,value:amountFor?.(row.units,row.token)??null,compact:true,strong:true})
             :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),

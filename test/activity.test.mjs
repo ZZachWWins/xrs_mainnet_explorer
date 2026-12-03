@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {timestampMs, formatDateTime, formatUTC, relativeAge, createBlockTimes, setTimeLocale} from '../src/chain-time.mjs';
-import {activityFromArchive, activityFromLive, mergeActivity, createActivityFeed} from '../src/activity.mjs';
+import {activityFromArchive, activityFromLive, archiveInstructions, mergeActivity, createActivityFeed} from '../src/activity.mjs';
 import {createHistoryViews} from '../src/history-views.mjs';
 import {transactionStatus} from '../src/view-loaders.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
@@ -22,6 +22,52 @@ const archived = (n, slot, {from = WALLET, to = OTHER, amount = '1000000000', ty
   signature: signature(n), slot, signer: from, status, wire_base64: 'AA==',
   instructions: [{index: 0, decoded: type === 'contract_call' ? {type, contract_id: 'pool-1', method: 'swap'} : {type, from, to, amount_raw: amount}}], ...extra});
 const liveRow = (n, slot, extra = {}) => ({signature: signature(n), block_slot: slot, from: WALLET, to: OTHER, amount: 2_000_000_000, status: 'confirmed', tx_type: 'native_transfer', ...extra});
+
+function stakingBytes(variant = 9, owner = WALLET, amount = 140_000_000_000_007n) {
+  const bytes = Buffer.alloc(20 + Buffer.byteLength(owner));
+  bytes.writeUInt32LE(variant); bytes.writeBigUInt64LE(BigInt(Buffer.byteLength(owner)), 4);
+  bytes.write(owner, 12); bytes.writeBigUInt64LE(amount, bytes.length - 8);
+  return bytes;
+}
+const archivedStake = (variant = 9, amount = 140_000_000_000_007n) => archived(1, 990, {
+  instructions: [{index: 0, program_id: '1'.repeat(32), accounts: [WALLET],
+    data_base64: stakingBytes(variant, WALLET, amount).toString('base64'), decoded: {type: 'unparsed_instruction', variant}}],
+});
+
+test('older archive staking bytes produce exact labels and amounts without changing the raw record or outcome', () => {
+  for (const [variant, type, direction] of [[9, 'Stake', 'out'], [10, 'Unstake', 'in']]) {
+    const tx = archivedStake(variant, 18_446_744_073_709_551_615n), before = JSON.stringify(tx);
+    for (const status of ['confirmed', 'failed', 'unknown']) {
+      const row = activityFromArchive({...tx, status}, WALLET);
+      assert.deepEqual([row.type, row.amount, row.amountRaw, row.native, row.direction, row.from, row.to, row.status],
+        [type, '18,446,744,073.709551615 XRS', '18446744073709551615', true, direction, WALLET, '', status]);
+    }
+    assert.equal(JSON.stringify(tx), before);
+  }
+});
+
+test('staking fallback rejects wrong programs, owners, variants and malformed wire instead of guessing from a tag', () => {
+  const tx = archivedStake(), ix = tx.instructions[0], raw = stakingBytes();
+  const malformed = [
+    {...ix, program_id: OTHER}, {...ix, data_base64: undefined}, {...ix, data_base64: ' '.repeat(88)},
+    {...ix, data_base64: ix.data_base64 + '\n'}, {...ix, data_base64: raw.subarray(0, -1).toString('base64')},
+    {...ix, data_base64: Buffer.concat([raw, Buffer.from([0])]).toString('base64')},
+    {...ix, data_base64: stakingBytes(11).toString('base64')}, {...ix, decoded: {type: 'unparsed_instruction', variant: 10}},
+    {...ix, data_base64: stakingBytes(9, OTHER).toString('base64')},
+    {...ix, data_base64: stakingBytes(9, 'z'.repeat(44)).toString('base64')},
+  ];
+  const oversized = Buffer.from(raw); oversized.writeBigUInt64LE(2n ** 63n, 4);
+  malformed.push({...ix, data_base64: oversized.toString('base64')});
+  for (const instruction of malformed) {
+    const record = {...tx, instructions: [instruction]};
+    assert.equal(archiveInstructions(record)[0], instruction);
+    assert.equal(activityFromArchive(record).type, 'Unparsed instruction');
+    assert.equal(activityFromArchive(record).amount, '—');
+  }
+  assert.equal(archiveInstructions({...tx, signer: undefined})[0], ix);
+  const known = {...ix, decoded: {type: 'contract_call', contract_id: 'existing'}};
+  assert.equal(archiveInstructions({...tx, instructions: [known]})[0], known);
+});
 
 test('block time accepts milliseconds or seconds and rejects everything that is not a time', () => {
   assert.equal(timestampMs(1795996637186), 1795996637186);
@@ -423,6 +469,27 @@ function mount(build) {
 }
 const text = node => typeof node === 'string' || typeof node === 'number' ? String(node) : node && typeof node === 'object' ? (node.children || []).map(text).join(' ') : '';
 const find = (node, predicate) => node && typeof node === 'object' ? [...(predicate(node) ? [node] : []), ...(node.children || []).flatMap(child => find(child, predicate))] : [];
+
+test('previously unparsed stakes show their label and amount in recent activity and transaction details', async () => {
+  const tx = archivedStake(), client = {...archiveClient([tx]), record: async () => ({data: tx, coverage})};
+  for (const detail of [false, true]) {
+    const ui = mount(React => {
+      const View = createHistoryViews(React, 'Link', () => ({pathname: detail ? '/history/transaction/' + tx.signature : '/', search: ''}), client,
+        {api: liveApi([]), blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+      return () => React.createElement(detail ? View : View.RecentActivity, detail ? {kind: 'transaction'} : {});
+    });
+    try {
+      const tree = await ui.ready();
+      assert.match(text(tree), /Stake/);
+      assert.match(text(tree), /140,000\.000000007 XRS/);
+      if (detail) {
+        const instruction = find(tree, node => node.props?.className === 'history-instruction')[0];
+        assert.match(text(instruction), /Stake/);
+        assert.doesNotMatch(text(instruction), /Unparsed instruction/);
+      } else assert.doesNotMatch(text(tree), /Unparsed instruction/);
+    } finally { ui.dispose(); }
+  }
+});
 
 test('the wallet page lists every transaction with its date and time, direction and outcome', async () => {
   const records = [archived(1, 990), archived(2, 950, {from: OTHER, to: WALLET, amount: '5000000000', status: 'partial'}), archived(3, 900, {status: 'unrecognized', block_time_ms: Date.UTC(2026, 10, 20, 8, 0, 0)})];

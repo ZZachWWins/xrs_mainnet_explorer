@@ -5,6 +5,7 @@ import {timestampMs} from './chain-time.mjs';
 
 const XRS_DECIMALS = 9;
 const U64_MAX = 18_446_744_073_709_551_615n;
+const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const NATIVE = ['native_transfer', 'legacy_transfer', 'wrap_xrs', 'unwrap_xrs', 'stake', 'unstake'];
 const LABELS = {native_transfer: 'Native transfer', legacy_transfer: 'Native transfer', token_transfer: 'Token transfer', token_mint: 'Token mint',
   token_burn: 'Token burn', wrap_xrs: 'Wrap XRS', unwrap_xrs: 'Unwrap XRS', contract_call: 'Contract call', contract_deploy: 'Contract deployment',
@@ -67,6 +68,36 @@ const rawInteger = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,19})$/
 // Unwrapping and unstaking return native XRS to the wallet that acts.
 const RETURNS = ['unwrap_xrs', 'unstake'];
 
+/**
+ * Older archive records keep staking instructions as raw bytes. Read only the SDK's
+ * Stake/Unstake layout: built-in program, u32 variant, string owner, u64 amount.
+ * This describes the instruction; its recorded execution status is never changed.
+ */
+export function archiveInstructions(tx) {
+  return (Array.isArray(tx?.instructions) ? tx.instructions : []).map(instruction => {
+    const decoded = instruction?.decoded;
+    if (decoded && decoded.type !== 'unparsed_instruction') return instruction;
+    const encoded = instruction?.data_base64;
+    if (instruction?.program_id !== '11111111111111111111111111111111' || typeof encoded !== 'string' || encoded.length < 72 || encoded.length > 88) return instruction;
+    try {
+      const binary = atob(encoded);
+      if (btoa(binary) !== encoded || binary.length < 52 || binary.length > 64) return instruction;
+      const bytes = Uint8Array.from(binary, character => character.charCodeAt(0)), view = new DataView(bytes.buffer);
+      const variant = view.getUint32(0, true), size = view.getBigUint64(4, true);
+      if (![9, 10].includes(variant) || decoded?.variant !== undefined && decoded.variant !== variant
+        || size < 32n || size > 44n || bytes.length !== 20 + Number(size)) return instruction;
+      const owner = binary.slice(12, 12 + Number(size));
+      if (!address(owner) || owner !== tx.signer) return instruction;
+      let ownerNumber = 0n;
+      for (const character of owner) ownerNumber = ownerNumber * 58n + BigInt(BASE58_ALPHABET.indexOf(character));
+      const ownerBytes = owner.match(/^1*/)[0].length + (ownerNumber === 0n ? 0 : Math.ceil(ownerNumber.toString(16).length / 2));
+      if (ownerBytes !== 32) return instruction;
+      return {...instruction, decoded: {variant, type: variant === 9 ? 'stake' : 'unstake', from: owner,
+        amount_raw: view.getBigUint64(12 + Number(size), true).toString()}};
+    } catch { return instruction; }
+  });
+}
+
 /** in / out / self relative to the wallet being viewed; null when it only took part. */
 export function direction(row, wallet) {
   if (!wallet) return null;
@@ -79,7 +110,7 @@ export function direction(row, wallet) {
 
 /** Archive record: complete signed transaction with decoded instructions. */
 export function activityFromArchive(tx, wallet = null) {
-  const instructions = Array.isArray(tx?.instructions) ? tx.instructions : [];
+  const instructions = archiveInstructions(tx);
   const effects = Array.isArray(tx?.effects) ? tx.effects : Array.isArray(tx?.receipt_effects?.effects) ? tx.receipt_effects.effects : [];
   // Prefer the instruction that involves this wallet, so its row shows its own transfer.
   const decodedAll = instructions.map(ix => ix?.decoded).filter(Boolean);

@@ -284,6 +284,21 @@ class WireTests(unittest.TestCase):
             self.assertNotIn('args_json',value)
             self.assertEqual(value['args_base64'],base64.b64encode(args).decode())
             h.canonical(value)
+    def test_staking_instruction_decodes_exact_owner_and_u64_amount(self):
+        owner=b58(bytes([7])*32);text=lambda s:struct.pack('<Q',len(s))+s.encode()
+        for variant,kind in ((9,'stake'),(10,'unstake')):
+            raw=struct.pack('<I',variant)+text(owner)+struct.pack('<Q',2**64-1)
+            value,addresses=describe_instruction(raw,'1'*32)
+            self.assertEqual(value,{'variant':variant,'type':kind,'from':owner,'amount_raw':str(2**64-1)})
+            self.assertEqual(addresses,[owner])
+            wire=short(1)+bytes([7])*64+bytes([1,0,1])+short(2)+bytes([7])*32+bytes(32)+bytes(32)+short(1)
+            wire+=b'\1'+short(1)+b'\0'+short(len(raw))+raw
+            tx,_=decode(base64.b64encode(wire).decode())
+            self.assertEqual(tx['instructions'][0]['decoded'],value)
+            self.assertEqual(tx['instructions'][0]['data_base64'],base64.b64encode(raw).decode())
+            for bad,program in ((raw[:-1],'1'*32),(raw+b'\0','1'*32),(raw,owner),
+                    (struct.pack('<I',variant)+text('z'*44)+struct.pack('<Q',1),'1'*32)):
+                self.assertEqual(describe_instruction(bad,program),({'type':'unparsed_instruction'},[]))
     def test_json_large_integers(self):self.assertEqual(json_safe({'x':2**64-1}),{'x':str(2**64-1)})
 
 if __name__=='__main__':unittest.main()
