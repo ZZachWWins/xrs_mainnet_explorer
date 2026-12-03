@@ -1,4 +1,4 @@
-import {createHistoryBlobAdapter} from '../../services/history-index/blobs.mjs';
+import {createAutomaticHistoryAdapter} from '../../services/history-index/incremental-blobs.mjs';
 import {createHistoryApiHandler} from '../../services/history-index/read-api.mjs';
 import {parseArchiveJSON, validateCoverage, validateDaily, validateTokenAnswer, validTokenCoverage, validTokenAnchors, validTokenProgress,
   tokenSearchText, tokenMetaIds, TOKEN_KINDS} from '../../src/history-client.mjs';
@@ -202,7 +202,7 @@ async function deadline(operation,ms,abort=()=>{}){
 
 // Fixed public sources only. Requests cannot select an upstream, network, token or store.
 // Setting XERIS_EDGE_CACHE=off in the site's environment stops the CDN from sharing any answer.
-export function createHistoryFunction({adapter=createHistoryBlobAdapter({chainId:CHAIN}),fetchImpl=fetch,clock=Date.now,cloudTimeoutMs=3500,fallbackTimeoutMs=4500,
+export function createHistoryFunction({adapter=createAutomaticHistoryAdapter(),fetchImpl=fetch,clock=Date.now,cloudTimeoutMs=3500,fallbackTimeoutMs=4500,
   edgeCache=edgeCacheOn(globalThis.process?.env?.XERIS_EDGE_CACHE),snapshot=createHistoryApiHandler({adapter,basePath:'/api/history'})}={}){
   async function cloud(selected){
     const controller=new AbortController();

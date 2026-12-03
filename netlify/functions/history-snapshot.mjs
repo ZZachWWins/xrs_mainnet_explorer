@@ -1,9 +1,9 @@
-import {createHistoryBlobAdapter} from '../../services/history-index/blobs.mjs';
+import {createAutomaticHistoryAdapter} from '../../services/history-index/incremental-blobs.mjs';
 import {createHistoryApiHandler} from '../../services/history-index/read-api.mjs';
 
 // Direct read-only access to the activated immutable Mainnet snapshot.
 // Requests cannot choose a network, store, token, source URL or write operation.
-export function createHistorySnapshotFunction({adapter=createHistoryBlobAdapter({chainId:'xeris-mainnet-v4',storeName:'xeris-explorer-history'})}={}) {
+export function createHistorySnapshotFunction({adapter=createAutomaticHistoryAdapter()}={}) {
   // The shared API accepts dot-free base paths; only this fixed public prefix maps.
   const publicPath='/.netlify/functions/history-snapshot',internalPath='/api/history-snapshot';
   const handle=createHistoryApiHandler({adapter,basePath:internalPath});

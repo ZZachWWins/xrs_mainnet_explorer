@@ -386,6 +386,24 @@ in total to send its whole request (one deadline, not a timeout per read, so a c
 trickles bytes cannot keep its slot) and then 3 seconds in total to take its answer; past
 either the connection is closed and its slot given back. Every route keeps its own limits.
 
+`GET /history/backup?after_slot=0&limit=10000` supplies bounded public backup batches
+from one freshly verified SQLite generation. The default is 1,000 blocks; the maximum
+is 10,000 blocks and 4 MiB, with truncation only between complete blocks. Each batch
+contains chain/checkpoint identity, generation, indexed start, source tip, the prior
+slot/hash, ascending contiguous normalized blocks, complete transaction records,
+`next_after_slot`, `complete`, and coverage. Transaction `backup_addresses` preserves
+all indexed address memberships, including verified receipt participants. Consumers
+must check the prior hash, pinned checkpoint and membership before advancing their
+own durable pointer. This is existing local-node canonical evidence, not independent
+consensus verification. No ledger, key or source-node file is opened by this route.
+
+Queries are capped at two seconds and five million SQLite VM steps. Invalid parameters
+return 400, a position beyond the verified tip returns 409, and stale/unverified history,
+gaps, an oversized individual block or a concurrent generation change return 503. Retry
+the same saved position after a temporary failure. An empty batch is complete only when
+the requested position already equals the source tip. Overlapping tail reads are allowed
+so a backup can reconcile subsequently verified transaction outcomes.
+
 ## Table check
 
 `Index` accepts an index with exactly the original five tables, those plus the four

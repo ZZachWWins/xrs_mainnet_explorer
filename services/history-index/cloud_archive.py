@@ -7,7 +7,7 @@ retains old public history marked stale, and disables the network-identity gate.
 """
 import argparse
 import base64
-from collections import deque
+from collections import OrderedDict, deque
 import datetime
 import hashlib
 import http.client
@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 import urllib.request
 
 import history_index as h
+import backup_batches
 import token_tables
 from wire import b58, decode, encode, octets, work_hash
 
@@ -38,6 +39,7 @@ MAX_LINE = 4 * 1024 * 1024
 MAX_FILE = 32 * 1024**3
 MAX_SUFFIX_BYTES = 128 * 1024 * 1024
 MAX_SUFFIX_RECORDS = 5000
+WORK_CACHE_RECORDS = MAX_SUFFIX_RECORDS
 MAX_RESPONSE = 4 * 1024 * 1024
 MAX_ANCHOR_AGE = 120
 MAX_TIP_LAG = 100
@@ -526,6 +528,9 @@ class CloudArchive:
         self.state_lock = threading.Lock()
         self.failed = True
         self.epoch = 0
+        # Exact-record work results only; canonicality is rechecked on every publication.
+        self.verified_work = OrderedDict()
+        self.verified_prefix = None
 
     def now(self):
         now = self.clock()
@@ -673,7 +678,8 @@ class CloudArchive:
         require(type(value) is dict and value.get('success') is True, 'native API unavailable')
         rows = value.get('data')
         # Retain overlap while the node advances during background refreshes.
-        # The completed overlap still must match by hash and be <=120s old.
+        # Both the native tip and selected archived overlap must be fresh.
+        # Every shared block must match by hash and timestamp, even when it is old.
         require(type(rows) is list and 2 <= len(rows) <= 100, 'native API lacks completed anchor')
         for row in rows:
             require(type(row) is dict and type(row.get('slot')) is int and 0 < row['slot'] < 2**53
@@ -681,18 +687,28 @@ class CloudArchive:
         require(all(a['slot'] > b['slot'] for a, b in zip(rows, rows[1:])), 'unordered native feed')
         tip = index.db.execute('SELECT slot,hash FROM blocks ORDER BY slot DESC LIMIT 1').fetchone()
         require(tip and abs(tip['slot'] - rows[0]['slot']) <= MAX_TIP_LAG, 'archive/native tip lag too large')
-        selected = None
-        for row in rows[1:]:
+        native_timestamp = rows[0].get('poh_timestamp')
+        require(type(native_timestamp) is int and
+                0 <= self.now() - native_timestamp / 1000 <= MAX_ANCHOR_AGE,
+                'newest native completed block stale or future dated')
+        selected, newest = None, None
+        for position, row in enumerate(rows):
             archived = index.block(row['slot'])
             if archived:
                 require(archived['hash'] == row['hash'] and archived['poh_timestamp'] == row.get('poh_timestamp'),
                         'native completed anchor mismatch')
-                if selected is None:
+                if position == 0:
+                    newest = row
+                elif selected is None:
                     selected = row
+        fresh = lambda row: row is not None and type(row.get('poh_timestamp')) is int and \
+            0 <= self.now() - row['poh_timestamp'] / 1000 <= MAX_ANCHOR_AGE
+        # Keep the older completed anchor when fresh. On a sparse chain the
+        # newest completed block may be the only fresh overlap; do not reject it.
+        if not fresh(selected):
+            selected = newest
         require(selected is not None, 'no live completed overlap')
-        timestamp = selected.get('poh_timestamp')
-        require(type(timestamp) is int and 0 <= self.now() - timestamp / 1000 <= MAX_ANCHOR_AGE,
-                'native completed anchor stale or future dated')
+        require(fresh(selected), 'native completed anchor stale or future dated')
         return selected
 
     def refresh(self):
@@ -834,6 +850,11 @@ class CloudArchive:
                          'rejected': rejected, 'cursor': next_cursor, 'priority_cursor': next_first,
                          'observed_at_ms': int(self.now() * 1000)}
 
+    @staticmethod
+    def prefix_key(anchor):
+        """Every persisted fact that gives the stable prefix its meaning."""
+        return tuple(anchor[key] for key in ('bytes', 'sha256', 'slot', 'hash', 'records'))
+
     def _refresh(self):
         """One bounded transactional derived-index refresh; no L1 writes."""
         with self.lock:
@@ -845,8 +866,19 @@ class CloudArchive:
                 with opened_public(self.path, MAX_FILE) as stream:
                     start = os.fstat(stream.fileno())
                     require(anchor['bytes'] <= start.st_size, 'stable prefix truncated')
-                    digest = self.hash_prefix(stream, anchor['bytes'], deadline)
+                    anchor_key = self.prefix_key(anchor)
+                    kept = self.verified_prefix
+                    if kept is not None and kept[0] == anchor_key:
+                        digest = kept[1].copy()
+                    else:
+                        digest = self.hash_prefix(stream, anchor['bytes'], deadline)
                     require(digest.hexdigest() == anchor['sha256'], 'deep source divergence; explicit rebuild required')
+                    # Caching the already persisted anchor after this full check is
+                    # safe even if a later suffix/native check fails: it advances no
+                    # canonical fact. Only a fully committed refresh may move it.
+                    if kept is None or kept[0] != anchor_key:
+                        self.verified_prefix = (anchor_key, digest.copy())
+                    anchor_digest = digest.copy()
                     stream.seek(anchor['bytes'])
                     records, boundaries = [], deque(maxlen=STABLE_RECORDS + 1)
                     last_slot, last_hash, end = anchor['slot'], anchor['hash'], anchor['bytes']
@@ -867,16 +899,20 @@ class CloudArchive:
                         envelope = octets(block['proposer_sig'])
                         require(envelope[:8] in (b'XRSRV3\0\0', b'XRSGAP3\0') and envelope[8:40].hex() == ROSTER_HASH,
                                 'wrong recovery roster commitment')
-                        require(work_hash(block) == normalized['hash'], 'v4 header commitment mismatch')
+                        fingerprint = hashlib.sha256(raw).digest()
+                        if self.verified_work.get(fingerprint) != normalized['hash']:
+                            require(work_hash(block) == normalized['hash'], 'v4 header commitment mismatch')
+                            self.verified_work[fingerprint] = normalized['hash']
+                            if len(self.verified_work) > WORK_CACHE_RECORDS:
+                                self.verified_work.popitem(last=False)
+                        self.verified_work.move_to_end(fingerprint)
                         records.append((normalized, txs))
                         digest.update(raw)
                         last_slot, last_hash, end = normalized['slot'], normalized['hash'], stream.tell()
                         total += 1
-                        boundaries.append({'slot': last_slot, 'hash': last_hash, 'bytes': end,
-                                           'sha256': digest.hexdigest(), 'records': total})
+                        boundaries.append(({'slot': last_slot, 'hash': last_hash, 'bytes': end,
+                                            'sha256': digest.hexdigest(), 'records': total}, digest.copy()))
                     require(records, 'no canonical suffix after stable anchor')
-                    require(self.hash_prefix(stream, end, deadline).hexdigest() == digest.hexdigest(),
-                            'source prefix changed during verification')
                     self.source_matches(stream, identity(start), end)
                     # The token mirror's node reads happen here, before the writer
                     # transaction, so they never hold it; they are only staged.
@@ -886,6 +922,10 @@ class CloudArchive:
                             staged = token_tables.read_node(index, self.fetch_node)
                         except Exception:
                             staged = []
+                    if len(boundaries) > STABLE_RECORDS:
+                        next_anchor, next_prefix = boundaries[0]
+                    else:
+                        next_anchor, next_prefix = anchor, anchor_digest
                     with h.atomic(index.db):
                         common, change = anchor, None
                         for position, (block, _txs) in enumerate(records):
@@ -908,12 +948,6 @@ class CloudArchive:
                                     'source is a shorter prefix; explicit rebuild required')
                         live = self.match_live(index)
                         receipt_updates, receipt_refresh = self.receipt_updates(index, deadline)
-                        # The native request is outside our trust boundary too:
-                        # recheck after it, so a source rewrite during that call
-                        # cannot activate the prior digest as current evidence.
-                        require(self.hash_prefix(stream, end, deadline).hexdigest() == digest.hexdigest(),
-                                'source prefix changed during native verification')
-                        self.source_matches(stream, identity(start), end)
                         self.metadata()
                         for signature, receipt in receipt_updates:
                             index._receipt(signature, receipt, 'same-node-rpc-canonical-block')
@@ -929,7 +963,6 @@ class CloudArchive:
                         self.keep_token_mirror(index, staged, reorg_slot)
                         self.keep_pool_anchors(index)
                         verified = self.now()
-                        next_anchor = boundaries[0] if len(boundaries) > STABLE_RECORDS else anchor
                         generation = {'tip': {'slot': last_slot, 'hash': last_hash},
                                       'verified_at_ms': int(verified * 1000),
                                       'anchor_slot': live['slot'], 'anchor_hash': live['hash'],
@@ -948,6 +981,11 @@ class CloudArchive:
                         if receipt_refresh is not None:
                             coverage['receipt_refresh'] = receipt_refresh
                         index.setmeta('cloud_coverage', h.canonical(coverage))
+                        # Last inside the transaction: any source rewrite rolls back all staged rows.
+                        require(self.hash_prefix(stream, end, deadline).hexdigest() == digest.hexdigest(),
+                                'source prefix changed during native verification')
+                        self.source_matches(stream, identity(start), end)
+                    self.verified_prefix = (self.prefix_key(next_anchor), next_prefix.copy())
                     return generation
             finally:
                 index.close()
@@ -1233,6 +1271,8 @@ class CloudArchive:
             url = urlsplit(target)
             require(not url.scheme and not url.netloc and not url.fragment, 'absolute request target rejected')
             params = parse_qs(url.query, keep_blank_values=True)
+            if url.path == '/history/backup':
+                return 200, backup_batches.answer(self, params, max_age=MAX_ANCHOR_AGE, max_bytes=MAX_RESPONSE)
             route = token_tables.match(url.path, params)
             if route is not None:
                 require(all(len(v) == 1 and len(v[0]) <= 1024 for v in params.values()), 'invalid query')
@@ -1265,6 +1305,8 @@ class CloudArchive:
                 # Not built yet (or being rebuilt): a temporary state, not a missing record.
                 return 503, result
             return (404 if result.get('data') is None else 200), result
+        except backup_batches.BackupError as error:
+            return error.status, {'error': {'code': error.code, 'message': str(error)}}
         except CursorError as error:
             return error.status, {'error': {'code': 'cursor_expired' if error.status == 410 else 'invalid_cursor',
                                           'message': str(error)}}

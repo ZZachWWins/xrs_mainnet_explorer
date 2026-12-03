@@ -64,6 +64,17 @@ class ServerTests(unittest.TestCase):
         status, _headers, body = self.get(port, '/history/coverage')
         self.assertEqual(body['data']['tokens']['wire']['status'], 'ready')
 
+    def test_backup_socket_reply_contains_complete_blocks_and_strict_range_errors(self):
+        port = self.serve(self.service)
+        status, headers, body = self.get(port, '/history/backup?after_slot=6&limit=10000')
+        self.assertEqual((status, headers['X-Xeris-Chain-Id']), (200, 'xeris-mainnet-v4'))
+        self.assertEqual([row['slot'] for row in body['blocks']], [7, 8])
+        self.assertEqual(len(body['transactions']), 1)
+        self.assertEqual(body['blocks'][0]['transactions'], [body['transactions'][0]['signature']])
+        self.assertTrue(body['complete'])
+        self.assertEqual(self.get(port, '/history/backup?limit=10001')[0], 400)
+        self.assertEqual(self.get(port, '/history/backup?after_slot=9')[0], 409)
+
     def test_many_requests_are_answered_at_once_on_their_own_snapshots(self):
         # A slow request no longer holds up the others: with one thread they would
         # take 16 x 0.3 s; here eight run side by side, each on its own snapshot.
