@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {timestampMs, formatDateTime, formatUTC, relativeAge, createBlockTimes, setTimeLocale} from '../src/chain-time.mjs';
-import {activityFromArchive, activityFromLive, archiveInstructions, mergeActivity, createActivityFeed} from '../src/activity.mjs';
+import {activityFromArchive, activityFromLive, archiveInstructions, instructionAmount, mergeActivity, createActivityFeed} from '../src/activity.mjs';
 import {createHistoryViews} from '../src/history-views.mjs';
 import {transactionStatus} from '../src/view-loaders.mjs';
 import {createExplorerAPI} from '../src/explorer-api.mjs';
@@ -32,6 +32,41 @@ function stakingBytes(variant = 9, owner = WALLET, amount = 140_000_000_000_007n
 const archivedStake = (variant = 9, amount = 140_000_000_000_007n) => archived(1, 990, {
   instructions: [{index: 0, program_id: '1'.repeat(32), accounts: [WALLET],
     data_base64: stakingBytes(variant, WALLET, amount).toString('base64'), decoded: {type: 'unparsed_instruction', variant}}],
+});
+function pqRegistrationBytes({owner = WALLET, keySize = 1952, algorithm = 'dilithium3', level = 3, variant = 50} = {}) {
+  const sized = value => { const data = Buffer.from(value), size = Buffer.alloc(8); size.writeBigUInt64LE(BigInt(data.length)); return Buffer.concat([size, data]); };
+  const tag = Buffer.alloc(4); tag.writeUInt32LE(variant);
+  return Buffer.concat([tag, sized(owner), sized(Buffer.alloc(keySize, 7)), sized(algorithm), Buffer.from([level])]);
+}
+const archivedPqRegistration = () => archived(2, 989, {instructions: [{index: 0, program_id: '1'.repeat(32), accounts: [WALLET],
+  data_base64: pqRegistrationBytes().toString('base64'), decoded: {type: 'unparsed_instruction', variant: 50}}]});
+
+test('PQ-key registrations are named without a monetary amount, while outcomes and raw records stay intact', () => {
+  const tx = archivedPqRegistration(), before = JSON.stringify(tx);
+  assert.deepEqual(archiveInstructions(tx)[0].decoded, {variant: 50, type: 'pq_key_register', from: WALLET,
+    pq_algorithm: 'dilithium3', security_level: 3, public_key_bytes: 1952});
+  for (const status of ['confirmed', 'failed', 'unknown']) {
+    const row = activityFromArchive({...tx, status});
+    assert.deepEqual([row.type, row.kind, row.from, row.amount, row.native, row.amountRaw, row.status],
+      ['Post-quantum key registration', 'pq_key_register', WALLET, '—', false, null, status]);
+  }
+  // The live node uses amount 0 as a non-monetary placeholder, never "0 XRS" or "0 raw units".
+  assert.equal(activityFromLive(liveRow(2, 989, {tx_type: 'pq_key_register', amount: 0, to: ''})).amount, '—');
+  assert.equal(instructionAmount({type: 'pq_key_register', amount_raw: '0'}), '—');
+  assert.equal(JSON.stringify(tx), before);
+});
+
+test('PQ-key decoding requires the exact supported layout, canonical bytes, program and signer-owned address', () => {
+  const tx = archivedPqRegistration(), ix = tx.instructions[0], raw = pqRegistrationBytes();
+  const badBytes = [raw.subarray(0, -1), Buffer.concat([raw, Buffer.from([0])]),
+    ...[{keySize: 1951}, {keySize: 1953}, {algorithm: 'Dilithium3'}, {algorithm: 'dilithium5'}, {level: 2},
+      {owner: OTHER}, {owner: 'z'.repeat(44)}, {variant: 51}].map(pqRegistrationBytes)];
+  const badLength = Buffer.from(raw); badLength.writeBigUInt64LE(2n ** 63n, 12 + WALLET.length); badBytes.push(badLength);
+  for (const instruction of [...badBytes.map(bytes => ({...ix, data_base64: bytes.toString('base64')})),
+    {...ix, program_id: OTHER}, {...ix, data_base64: 'A'.repeat(10000)}, {...ix, data_base64: ix.data_base64 + '\n'},
+    {...ix, decoded: {type: 'unparsed_instruction', variant: 9}}]) {
+    assert.equal(archiveInstructions({...tx, instructions: [instruction]})[0], instruction);
+  }
 });
 
 test('older archive staking bytes produce exact labels and amounts without changing the raw record or outcome', () => {
@@ -487,6 +522,28 @@ test('previously unparsed stakes show their label and amount in recent activity 
         assert.match(text(instruction), /Stake/);
         assert.doesNotMatch(text(instruction), /Unparsed instruction/);
       } else assert.doesNotMatch(text(tree), /Unparsed instruction/);
+    } finally { ui.dispose(); }
+  }
+});
+
+test('PQ-key registration is readable in recent activity and transaction detail without an invented transfer', async () => {
+  const tx = archivedPqRegistration(), client = {...archiveClient([tx]), record: async () => ({data: tx, coverage})};
+  for (const detail of [false, true]) {
+    const ui = mount(React => {
+      const View = createHistoryViews(React, 'Link', () => ({pathname: detail ? '/history/transaction/' + tx.signature : '/', search: ''}), client,
+        {api: liveApi([]), kit: {...fallbackKit(), describeActivity}, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+      return () => React.createElement(detail ? View : View.RecentActivity, detail ? {kind: 'transaction'} : {});
+    });
+    try {
+      const tree = await ui.ready();
+      assert.match(text(tree), /Post-quantum key registration/);
+      if (detail) {
+        const instruction = find(tree, node => node.props?.className === 'history-instruction')[0];
+        assert.match(text(instruction), /Post-quantum key registration/);
+        assert.match(text(instruction), /"pq_algorithm": "dilithium3"/);
+        assert.match(text(instruction), /"security_level": 3/);
+        assert.doesNotMatch(text(instruction), /Unparsed instruction| XRS|raw units/);
+      } else assert.doesNotMatch(text(tree), /Unparsed instruction| XRS|raw units/);
     } finally { ui.dispose(); }
   }
 });

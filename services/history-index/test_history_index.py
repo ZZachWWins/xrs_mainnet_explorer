@@ -300,5 +300,16 @@ class WireTests(unittest.TestCase):
                     (struct.pack('<I',variant)+text('z'*44)+struct.pack('<Q',1),'1'*32)):
                 self.assertEqual(describe_instruction(bad,program),({'type':'unparsed_instruction'},[]))
     def test_json_large_integers(self):self.assertEqual(json_safe({'x':2**64-1}),{'x':str(2**64-1)})
+    def test_pq_registration_is_bounded_exact_and_has_no_amount(self):
+        owner=b58(bytes([7])*32);text=lambda s:struct.pack('<Q',len(s))+s.encode()
+        def raw(key_size=1952,algorithm='dilithium3',level=3):
+            return struct.pack('<I',50)+text(owner)+struct.pack('<Q',key_size)+bytes([7])*key_size+text(algorithm)+bytes([level])
+        value,addresses=describe_instruction(raw(),'1'*32)
+        self.assertEqual(value,{'variant':50,'type':'pq_key_register','from':owner,'pq_algorithm':'dilithium3','security_level':3,'public_key_bytes':1952})
+        self.assertEqual(addresses,[owner]);self.assertNotIn('amount_raw',value)
+        for bad,program in ((raw()[:-1],'1'*32),(raw()+b'\0','1'*32),(raw(),owner),
+                (raw(key_size=1951),'1'*32),(raw(key_size=1953),'1'*32),
+                (raw(algorithm='Dilithium3'),'1'*32),(raw(algorithm='dilithium5'),'1'*32),(raw(level=2),'1'*32)):
+            self.assertEqual(describe_instruction(bad,program),({'type':'unparsed_instruction'},[]))
 
 if __name__=='__main__':unittest.main()

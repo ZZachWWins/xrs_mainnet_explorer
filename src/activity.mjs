@@ -9,7 +9,8 @@ const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvw
 const NATIVE = ['native_transfer', 'legacy_transfer', 'wrap_xrs', 'unwrap_xrs', 'stake', 'unstake'];
 const LABELS = {native_transfer: 'Native transfer', legacy_transfer: 'Native transfer', token_transfer: 'Token transfer', token_mint: 'Token mint',
   token_burn: 'Token burn', wrap_xrs: 'Wrap XRS', unwrap_xrs: 'Unwrap XRS', contract_call: 'Contract call', contract_deploy: 'Contract deployment',
-  stake: 'Stake', unstake: 'Unstake', attestation: 'Attestation', pq_transfer: 'Post-quantum transfer', zk_private_transfer: 'Private transfer'};
+  stake: 'Stake', unstake: 'Unstake', attestation: 'Attestation', pq_key_register: 'Post-quantum key registration',
+  pq_transfer: 'Post-quantum transfer', zk_private_transfer: 'Private transfer'};
 
 // One way of shortening every address, signature and hash on the site: the first six and the last six
 // characters. People check an identifier by its ends, so the ends must read the same wherever it appears.
@@ -55,7 +56,7 @@ export function tokenUnits(decoded) {
 }
 
 export function instructionAmount(decoded) {
-  if (!decoded || typeof decoded.amount_raw !== 'string') return '—';
+  if (!decoded || decoded.type === 'pq_key_register' || typeof decoded.amount_raw !== 'string') return '—';
   return ['native_transfer', 'wrap_xrs', 'unwrap_xrs', 'stake', 'unstake'].includes(decoded.type) ? formatRawXrs(decoded.amount_raw) || '—' : `${decoded.amount_raw} raw units`;
 }
 
@@ -69,8 +70,8 @@ const rawInteger = value => typeof value === 'string' && /^(?:0|[1-9]\d{0,19})$/
 const RETURNS = ['unwrap_xrs', 'unstake'];
 
 /**
- * Older archive records keep staking instructions as raw bytes. Read only the SDK's
- * Stake/Unstake layout: built-in program, u32 variant, string owner, u64 amount.
+ * Older archive records keep staking and PQ-key registration as raw bytes. Read
+ * only their bounded SDK layouts, with the built-in program and signer as owner.
  * This describes the instruction; its recorded execution status is never changed.
  */
 export function archiveInstructions(tx) {
@@ -78,20 +79,30 @@ export function archiveInstructions(tx) {
     const decoded = instruction?.decoded;
     if (decoded && decoded.type !== 'unparsed_instruction') return instruction;
     const encoded = instruction?.data_base64;
-    if (instruction?.program_id !== '11111111111111111111111111111111' || typeof encoded !== 'string' || encoded.length < 72 || encoded.length > 88) return instruction;
+    if (instruction?.program_id !== '11111111111111111111111111111111' || typeof encoded !== 'string' || encoded.length < 72 || encoded.length > 2716) return instruction;
     try {
       const binary = atob(encoded);
-      if (btoa(binary) !== encoded || binary.length < 52 || binary.length > 64) return instruction;
+      if (btoa(binary) !== encoded || binary.length < 52 || binary.length > 2035) return instruction;
       const bytes = Uint8Array.from(binary, character => character.charCodeAt(0)), view = new DataView(bytes.buffer);
       const variant = view.getUint32(0, true), size = view.getBigUint64(4, true);
-      if (![9, 10].includes(variant) || decoded?.variant !== undefined && decoded.variant !== variant
-        || size < 32n || size > 44n || bytes.length !== 20 + Number(size)) return instruction;
+      if (![9, 10, 50].includes(variant) || decoded?.variant !== undefined && decoded.variant !== variant
+        || size < 32n || size > 44n) return instruction;
       const owner = binary.slice(12, 12 + Number(size));
       if (!address(owner) || owner !== tx.signer) return instruction;
       let ownerNumber = 0n;
       for (const character of owner) ownerNumber = ownerNumber * 58n + BigInt(BASE58_ALPHABET.indexOf(character));
       const ownerBytes = owner.match(/^1*/)[0].length + (ownerNumber === 0n ? 0 : Math.ceil(ownerNumber.toString(16).length / 2));
       if (ownerBytes !== 32) return instruction;
+      if (variant === 50) {
+        const keyLengthAt = 12 + Number(size), algorithmLengthAt = keyLengthAt + 8 + 1952;
+        const algorithmAt = algorithmLengthAt + 8, levelAt = algorithmAt + 10;
+        if (bytes.length !== levelAt + 1 || view.getBigUint64(keyLengthAt, true) !== 1952n
+          || view.getBigUint64(algorithmLengthAt, true) !== 10n || binary.slice(algorithmAt, levelAt) !== 'dilithium3'
+          || bytes[levelAt] !== 3) return instruction;
+        return {...instruction, decoded: {variant, type: 'pq_key_register', from: owner,
+          pq_algorithm: 'dilithium3', security_level: 3, public_key_bytes: 1952}};
+      }
+      if (bytes.length !== 20 + Number(size)) return instruction;
       return {...instruction, decoded: {variant, type: variant === 9 ? 'stake' : 'unstake', from: owner,
         amount_raw: view.getBigUint64(12 + Number(size), true).toString()}};
     } catch { return instruction; }

@@ -65,15 +65,19 @@ def describe_instruction(raw, program_id=None):
             out['amount_raw']=str(r.u64())
         elif variant == 11:
             out.update(type='native_transfer', **{'from':r.string(),'to':r.string(),'amount_raw':str(r.u64())})
-        elif variant in (9,10):
-            require(program_id is None or program_id == '1'*32, 'invalid staking program')
+        elif variant in (9,10,50):
+            require(program_id is None or program_id == '1'*32, 'invalid built-in program')
             owner=r.string()
-            require(32<=len(owner)<=44 and all(c in ALPHABET for c in owner), 'invalid staking owner')
+            require(32<=len(owner)<=44 and all(c in ALPHABET for c in owner), 'invalid instruction owner')
             number=0
             for c in owner: number=number*58+ALPHABET.index(c)
-            require(len(owner)-len(owner.lstrip('1'))+(number.bit_length()+7)//8 == 32, 'invalid staking owner size')
-            out.update(type='stake' if variant==9 else 'unstake', **{'from':owner,'amount_raw':str(r.u64())})
-            require(r.at == len(raw), 'trailing staking bytes')
+            require(len(owner)-len(owner.lstrip('1'))+(number.bit_length()+7)//8 == 32, 'invalid instruction owner size')
+            if variant == 50:
+                require(r.u64() == 1952, 'invalid PQ public key size');r.take(1952)
+                require(r.string() == 'dilithium3' and r.take(1) == b'\3', 'unsupported PQ registration format')
+                out.update(type='pq_key_register', **{'from':owner,'pq_algorithm':'dilithium3','security_level':3,'public_key_bytes':1952})
+            else: out.update(type='stake' if variant==9 else 'unstake', **{'from':owner,'amount_raw':str(r.u64())})
+            require(r.at == len(raw), 'trailing instruction bytes')
         elif variant in (13,14): out.update(type='wrap_xrs' if variant==13 else 'unwrap_xrs',amount_raw=str(r.u64()))
         elif variant == 4:
             out.update(type='contract_call',contract_id=r.string(),method=r.string())
