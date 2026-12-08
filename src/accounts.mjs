@@ -75,3 +75,61 @@ export function accountFirstSeen(row) {
   if (!Number.isFinite(date.getTime())) return 'Unavailable';
   return date.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'}) + ' UTC';
 }
+
+// ---- The shared list of every Mainnet wallet (built on the server by src/accounts-snapshot.mjs) ----
+export const ACCOUNTS_SNAPSHOT_PATH = '/.netlify/functions/accounts';
+export const ACCOUNTS_SNAPSHOT_SCHEMA = 'xeris-accounts-snapshot-v2';
+/** unlisted: not in the archive's listing yet; rechecking: the balance may have changed since it was read. */
+export const SNAPSHOT_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8});
+/** The most rows a list may hold: the server's limit (40,000) and its headroom for wallets only the node reports. */
+export const MAX_SNAPSHOT_ROWS = 41_000;
+const SNAPSHOT_COLUMNS = 'address,balance_raw,balance_slot,first_seen_slot,first_seen_timestamp_ms,flags';
+const LISTING_STATES = ['complete', 'relisting', 'listing', 'unavailable'];
+const WALLET = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const plainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const maybe = (value, check) => value === null || check(value);
+/**
+ * The list as the browser uses it, checked field by field; anything else throws. Rows keep the
+ * server's figures: `raw` is null while a balance is still being read, `slot` is the block it
+ * was read at, and the counts the page shows are worked out here from the rows themselves.
+ */
+export function validateAccountsSnapshot(value) {
+  const bad = () => { throw Error('Invalid account list'); };
+  if (!plainObject(value) || value.schema !== ACCOUNTS_SNAPSHOT_SCHEMA || value.network !== 'mainnet' || value.chain_id !== 'xeris-mainnet-v4' ||
+      !integer(value.updated_at_ms)) bad();
+  const node = value.node, listing = value.listing, largest = value.largest, refresh = value.refresh, tracking = value.tracking;
+  if (!plainObject(node) || ![node.slot, node.total_accounts, node.total_transactions, node.validator_count].every(integer)) bad();
+  if (!plainObject(listing) || !LISTING_STATES.includes(listing.status) || !maybe(listing.tip_slot, integer) || !maybe(listing.through_slot, integer) ||
+      !maybe(listing.count, integer) || typeof listing.truncated !== 'boolean' || !integer(listing.limit) || !maybe(listing.listed_at_ms, integer) ||
+      typeof listing.stale !== 'boolean' || ['complete', 'relisting'].includes(listing.status) !== (listing.tip_slot !== null)) bad();
+  if (!maybe(largest, item => plainObject(item) && integer(item.slot) && integer(item.count) && integer(item.excluded_entries) && item.excluded_entries <= item.count)) bad();
+  if (!plainObject(tracking) || !maybe(tracking.through_slot, integer) || !integer(tracking.gap_slot)) bad();
+  if (!plainObject(refresh) || !integer(refresh.poll_after_ms)) bad();
+  if (value.columns?.join?.(',') !== SNAPSHOT_COLUMNS || !Array.isArray(value.rows) || value.rows.length > MAX_SNAPSHOT_ROWS) bad();
+  const seen = new Set(), rows = [];
+  let pending = 0, rechecking = 0, unlisted = 0, oldest = null, newest = null;
+  for (const row of value.rows) {
+    if (!Array.isArray(row) || row.length !== 6) bad();
+    const [address, raw, slot, firstSeenSlot, firstSeenMs, flags] = row;
+    if (typeof address !== 'string' || !WALLET.test(address) || seen.has(address) || !maybe(raw, item => typeof item === 'string' && RAW.test(item) && BigInt(item) <= MAX) ||
+        !maybe(slot, integer) || (raw === null) !== (slot === null) || !maybe(firstSeenSlot, integer) ||
+        !maybe(firstSeenMs, item => integer(item) && item >= 1 && item <= 8640000000000000) || !Number.isInteger(flags) || flags < 0 || flags > 15 ||
+        raw === null && flags & SNAPSHOT_FLAGS.rechecking || flags & SNAPSHOT_FLAGS.unlisted && (firstSeenSlot !== null || firstSeenMs !== null)) bad();
+    seen.add(address);
+    if (raw === null) pending++;
+    else { oldest = oldest === null ? slot : Math.min(oldest, slot); newest = newest === null ? slot : Math.max(newest, slot); }
+    if (flags & SNAPSHOT_FLAGS.rechecking) rechecking++;
+    if (flags & SNAPSHOT_FLAGS.unlisted) unlisted++;
+    rows.push(Object.freeze({address, raw, slot, firstSeenSlot, firstSeenMs, flags}));
+  }
+  return Object.freeze({
+    updatedAtMs: value.updated_at_ms,
+    node: Object.freeze({slot: node.slot, totalAccounts: node.total_accounts, totalTransactions: node.total_transactions, validatorCount: node.validator_count}),
+    listing: Object.freeze({status: listing.status, tipSlot: listing.tip_slot, throughSlot: listing.through_slot, count: listing.count,
+      truncated: listing.truncated, limit: listing.limit, listedAtMs: listing.listed_at_ms, stale: listing.stale}),
+    largest: largest ? Object.freeze({slot: largest.slot, count: largest.count, excluded: largest.excluded_entries}) : null,
+    pollAfterMs: refresh.poll_after_ms,
+    counts: Object.freeze({listed: rows.length, pending, rechecking, unlisted, oldestSlot: oldest, newestSlot: newest}),
+    rows: Object.freeze(rows),
+  });
+}

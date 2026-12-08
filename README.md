@@ -59,6 +59,7 @@ This repository contains no signing keys, live journal, operator service secrets
 | The Xeris list and copies of network tokens | `data/verified-tokens.json` (checked by `build.py` and written into the published `verified-tokens.mjs`), `src/verified-tokens.mjs`, `src/token-fold.mjs` with `services/history-index/token_fold.json` (how names are compared) |
 | Validators | `src/validator-views.mjs`, `src/styles/85-validators.css` |
 | Wallets list and watchlist | `src/wallets-views.mjs`, `src/watchlist.mjs` (the store, in the reader's browser), `src/styles/86-wallets.css`; the wallet page itself is patched in `ui_money.py` and `ui_reliability.py` |
+| Every Mainnet wallet (the shared list) | `src/accounts-snapshot.mjs` (built on the server), `netlify/functions/accounts.mjs`, `validateAccountsSnapshot` in `src/accounts.mjs` and `accountsSnapshot()` in `src/explorer-api.mjs` (read in the browser) |
 | Transaction sentences | `src/plain.mjs` |
 | Help for terms | `src/glossary.mjs` |
 | Name tags and the names directory | `src/labels.mjs`, `data/names.json` (checked and published by `build.py`) |
@@ -120,7 +121,7 @@ Preview:
 npm run dev
 ```
 
-This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history and price history routes at their `/.netlify/functions/…` addresses. It answers page addresses by the `[[redirects]]` page rules in `netlify.toml`, as the host does: a published file is served as itself, a real page address gets the page with 200 and anything else gets it with 404. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
+This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history, price history and accounts routes at their `/.netlify/functions/…` addresses (the accounts list lives in memory there, built from the same public sources at the same pace). It answers page addresses by the `[[redirects]]` page rules in `netlify.toml`, as the host does: a published file is served as itself, a real page address gets the page with 200 and anything else gets it with 404. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
 
 ```bash
 PREVIEW_CACHE_SECONDS=120 npm run dev
@@ -192,6 +193,7 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 | (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
 | `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
+| `/.netlify/functions/accounts` | `accounts.mjs` | Every Mainnet wallet with its balance, for the Wallets list and the watchlist (see [Every wallet](#every-wallet-mainnet)) |
 
 One Edge Function, `netlify/edge-functions/link-preview.js`, is declared in `netlify.toml` for the page addresses only (see [Link previews](#link-previews)).
 
@@ -228,7 +230,7 @@ Then paste a page address into the **Sharing Debugger** that Facebook offers (it
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections, scripts, styles and fonts from its own origin only; the two typefaces are served from `/fonts/`, so opening the explorer asks no other company for anything.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads, the list of every Mainnet wallet and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…`, `/.netlify/functions/accounts` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections, scripts, styles and fonts from its own origin only; the two typefaces are served from `/fonts/`, so opening the explorer asks no other company for anything.
 
 The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Every response tells the browser `Cache-Control: no-store` and carries an explicit network header; a few hot first-page reads may be shared by Netlify's CDN for a few seconds (see Operations). Failed reads never fall back to another chain or fabricate an empty successful response.
 
@@ -405,6 +407,20 @@ In the preview there is no Blobs store: the reader answers from the seed alone, 
 3. A run that says `invalid_feed`, `node_unavailable` or `store_failed` stored nothing; the next run tries again on its own.
 4. A run that says `month_unreadable ... month <YYYY-MM>` (or a `market-history: skipped month <YYYY-MM>` line) found a stored month that fails its checks. Nothing rewrites it. To recover, delete the key `chains/xeris-mainnet-v4/price/<YYYY-MM>.json` from the `xeris-explorer-market` store (Netlify dashboard, Blobs); the next run starts that month again. To bring back the changes it held, rebuild the seed as below.
 5. To fill a stretch nobody watched (after the recorder stopped, or a month was deleted), rebuild the seed with `node scripts/build-price-seed.mjs` and deploy. The seed then holds every change up to the new `seeded_through_ms`, from the archive, at its real time. Rebuilding it right before a deploy that first turns recording on keeps the first stretch short.
+
+## Every wallet (Mainnet)
+
+The node answers its 100 largest balances (`/balances`) and otherwise one address at a time, so a browser cannot list every wallet. On Mainnet the Wallets list and the watchlist therefore read one shared list, `GET /.netlify/functions/accounts`, built on the server by `src/accounts-snapshot.mjs` and kept in the Netlify Blobs store `xeris-explorer-accounts` (`mainnet/accounts-state-v2.json`, with a lease at `mainnet/accounts-refresh-lease-v2.json`). Testnet is unchanged: one read of its node's balance map.
+
+**What it holds.** Every address the history archive lists in `/history/accounts` (earliest indexed activity), plus addresses that new archive transactions name, plus any wallet the node reports among its largest or as a validator (marked "Not in the archive listing yet" until a listing has it). The system program and ledger entries that are not wallet addresses (such as order escrows, `__escrow_order_<id>`) are never listed; the page compares the two counts as two different counts. The list is limited to 40,000 wallets, oldest first (an answer of under 4 MB); past that the answer says `listing.truncated` with the block through which it is whole, and the page names the limit. Going further needs a paged list from the node or an "after" filter on the archive.
+
+**How current it is.** Each balance is read from the node at the block shown with it; the page shows the range of blocks, how many balances are still being read, and "Re-checking" under any balance that may have changed since it was read: a transaction in the archive named the wallet after the read, the read is more than an hour old, or the read came before a stretch of activity that could not be matched. Activity is matched with the archive's own counts: the baseline moves only when every transaction between two archive tips was read, so a failed or skipped read marks nothing and starts no burst of reads; three such refreshes in a row, or more than 500 transactions at once, become an explicit gap instead. Changes the network makes without a transaction naming the wallet (block rewards, expired orders, channels or tasks) show when the wallet is next read: producers every refresh, every other wallet in turn, oldest read first, once its last read is half an hour old (with about 300 wallets, each is read again within about 40 minutes while the page is visited).
+
+**Load.** A refresh runs only when a visitor asks for a list that is due (every 10 s while listing, 20 s while balances are first read, then every minute), one at a time across instances (the lease). Requests go out one at a time, at least 250 ms apart (500 ms while balances are first read), at most 30 per refresh and 2,400 per rolling hour (counted in the stored state). Each refresh keeps time for balance reads when it lists the archive again; the archive is listed again on a timer (every half hour while visited), when its coverage changes (a new revision, a filled gap) and when the node's count of ledger entries changes after the archive has moved on, never because the archive and the node count transactions differently. Every Blobs call has its own deadline (1 s, 2 s for the state write) and the whole invocation ends within 9 s. A whole answer may be shared by Netlify's CDN for 5 s (`Netlify-CDN-Cache-Control: public, s-maxage=5`, unless `XERIS_EDGE_CACHE=off`) and carries an `ETag`; the page asks again with `If-None-Match` and gets `304` while nothing changed. Errors are never cached.
+
+**Logs.** One line per refresh attempt, `{"accounts_refresh":{...}}`, with the mode (`initial`, `sync`, `background`), the outcome (`written`, `not_due`, `lease_held`, `hourly_cap`, `skipped_time`, `conflict`, `failed:<code>`), the time taken, the requests, balance reads, archive and activity pages, the counts of rows, unread and re-checking balances, and error codes such as `balance:TRANSPORT`. No line holds an address, a URL or a body. A store that cannot be read logs `{"accounts_store":"unavailable"}` at most once a minute per instance.
+
+**First run.** The first visitor gets the node's largest wallets while the archive is listed (a few seconds); the full list follows within a refresh or two, and the remaining balances are read about 7 to 12 a refresh while the page is open, so about 300 wallets take roughly 10 minutes of visits. Deleting the Blobs key starts this again.
 
 ## Operations
 

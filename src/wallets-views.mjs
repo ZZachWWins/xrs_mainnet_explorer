@@ -1,9 +1,13 @@
 // The wallets list (/balances), the reader's watchlist (/watchlist) and the Watch button on a
 // wallet's own page.
 //
-// Both lists come from one read of the node's balance map (address → raw XRS). The watchlist is
-// kept in this browser only (src/watchlist.mjs): nothing about it is sent anywhere, and its
-// balances come from that same map, never from one read per wallet.
+// On Mainnet both lists come from the shared list of every wallet (api.accountsSnapshot(), built on
+// the server by src/accounts-snapshot.mjs), asked for again while the page is in view and sent only
+// when it changed. Until it answers, or when it cannot, the node's balance map stands in: its 100
+// largest wallets, said as such. On Testnet both lists come from one read of the node's balance map
+// (address → raw XRS), as before. The watchlist is kept in this browser only (src/watchlist.mjs):
+// nothing about it is sent anywhere, and its balances come from the same list, never from one read
+// per wallet.
 //
 // Every visible text is English and each sentence is one whole text; a sentence with a number in
 // it has the number already written the reader's way (numbers.mjs), and a pattern in
@@ -24,6 +28,10 @@ export {isWalletAddress};
 export const PAGE_SIZE = 25;
 /** Decimal places a list shows at most; the full figure is in the cell's title. */
 export const SHOWN_DECIMALS = 4;
+/** The shared list's row flags (SNAPSHOT_FLAGS in accounts.mjs, which a test holds this copy to). */
+export const LIST_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8});
+/** How often a page in view asks for the shared list again, at most and at least. */
+export const POLL_LIMITS = Object.freeze({min: 10_000, max: 120_000});
 // The system program's own address is part of the chain itself, not a wallet anyone holds.
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const XRS_DECIMALS = 9;
@@ -68,8 +76,10 @@ export function sortRows(rows, {key = 'balance', direction = 'desc', ages = new 
       if (x == null || y == null) return x == null && y == null ? byAddress(a, b) : x == null ? 1 : -1;
       return (x < y ? -1 : x > y ? 1 : 0) * sign || byAddress(a, b);
     }
-    const x = a.raw === null ? -1n : BigInt(a.raw), y = b.raw === null ? -1n : BigInt(b.raw);
-    return (x < y ? -1 : x > y ? 1 : 0) * sign || byAddress(a, b);
+    // Canonical digit strings compare by length, then digit by digit: no BigInt per comparison, so 40,000 rows sort at once.
+    if (a.raw === null || b.raw === null) return a.raw === null && b.raw === null ? byAddress(a, b) : a.raw === null ? 1 : -1;
+    const x = a.raw, y = b.raw;
+    return (x.length - y.length || (x < y ? -1 : x > y ? 1 : 0)) * sign || byAddress(a, b);
   });
 }
 
@@ -110,6 +120,15 @@ export const WALLETS_TEXT = Object.freeze([
   'This browser is not keeping a watchlist for this site, as happens in some private windows.', 'Not available right now', 'Wallet pages',
   'First', 'Previous', 'Next', 'Last', 'Watch', 'Watch this wallet', 'Your watchlist is full. Stop watching a wallet to add this one.',
   'This browser could not save your watchlist.', 'Copy wallet address', '1 wallet',
+  // The shared list on Mainnet: what it holds, how current each balance is, and what stands in when it cannot be read.
+  'Wallets on Xeris and the XRS each one holds, largest first.',
+  'Showing the largest wallets only. The full list is not available right now.',
+  'The full list of wallets is being put together. The largest wallets are shown until then.',
+  'The full list of wallets is still being put together, so some wallets are missing for now.',
+  'Until every balance is read, the order of the list may change.', 'Newer balances are ready.', 'Show them',
+  'Reading…', 'Re-checking', 'Not in the archive listing yet', 'Not listed yet', 'About these figures',
+  'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction has touched since its last read is marked Re-checking until it is read again, and so is a balance read more than an hour ago. Some changes come from the network itself, such as rewards and refunds, and show when the wallet is next read.',
+  'These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.',
 ]);
 
 /**
@@ -216,7 +235,9 @@ export function createWatchButton(React, tools = {}) {
  */
 export function createWalletsViews(React, tools = {}) {
   const {Link = 'a', api = null, kit = null, network = 'mainnet', storage = null, now = () => Date.now(), events = globalThis.window ?? null,
-    clipboard} = tools;
+    clipboard, document: page = globalThis.document ?? null} = tools;
+  // Timers of the shared list's polling; tests hand in their own. A Node timer never keeps a test run alive.
+  const timers = tools.timers || {set: (run, ms) => { const timer = setTimeout(run, ms); timer?.unref?.(); return timer; }, clear: timer => clearTimeout(timer)};
   const h = React.createElement;
   const K = kit || fallbackKit();
   const PK = createPageKit(React, {Link, kit: K, ...(clipboard ? {clipboard} : {})});
@@ -228,20 +249,68 @@ export function createWalletsViews(React, tools = {}) {
     h('span', {className: 'sr-only'}, said || 'Not available right now'));
   const spinner = () => h('span', {className: 'loading-circle', 'aria-hidden': 'true'});
 
-  // One read of the balance map, shared by both views; `retry` reads it again.
-  function useBalances(onSettled = null) {
-    const [state, setState] = React.useState({status: 'loading', rows: []}), [retry, setRetry] = React.useState(0);
+  // Where both lists come from. On Mainnet: the shared list of every wallet, asked for again while the page is in
+  // view (its ETag makes an unchanged list a short answer), at the pace the server gives. Until it first answers, or
+  // when it cannot, the node's balance map stands in once: on Mainnet its 100 largest wallets, said as such. On
+  // Testnet: one read of the node's balance map, as before. `retry` starts again. `onSettled` hears when the first
+  // answer is in, whatever it was: the watchlist's token checks wait for it.
+  // state.data: {source: 'snapshot', rows, meta, observedAtMs} | {source: 'largest', rows, reason} | null.
+  const snapshotOn = mainnet && typeof api?.accountsSnapshot === 'function';
+  const visible = () => attempt(() => page?.visibilityState !== 'hidden', true);
+  const clampPoll = ms => Math.min(POLL_LIMITS.max, Math.max(POLL_LIMITS.min, Number.isSafeInteger(ms) ? ms : POLL_LIMITS.max));
+  function useWallets(onSettled = null) {
+    const [state, setState] = React.useState({status: 'loading', data: null}), [retry, setRetry] = React.useState(0);
     React.useEffect(() => {
-      let alive = true;
-      setState(previous => previous.status === 'ready' ? previous : {status: 'loading', rows: []});
-      // `onSettled` hears when the read is over, whatever its answer: the watchlist's token checks wait for it.
-      Promise.resolve().then(() => api.balances()).then(map => { if (alive) setState({status: 'ready', rows: walletRows(map)}); },
-        () => { if (alive) setState(previous => previous.status === 'ready' ? previous : {status: 'error', rows: []}); })
-        .finally(() => attempt(() => onSettled?.()));
-      return () => { alive = false; };
+      let alive = true, timer = null, etag = null, pace = POLL_LIMITS.max, settled = false, busy = false, overdue = false, fellBack = false, shown = false;
+      setState(previous => previous.status === 'ready' ? previous : {status: 'loading', data: null});
+      const settle = () => { if (!settled) { settled = true; attempt(() => onSettled?.()); } };
+      // The node's balance map, never in place of a shared list already shown.
+      const largest = reason => Promise.resolve().then(() => api.balances()).then(map => {
+        if (alive) setState(previous => previous.data?.source === 'snapshot' ? previous : {status: 'ready', data: {source: 'largest', rows: walletRows(map), reason}});
+      }, () => { if (alive) setState(previous => previous.status === 'ready' ? previous : {status: 'error', data: null}); });
+      if (!snapshotOn) { largest(mainnet ? 'unavailable' : null).finally(settle); return () => { alive = false; }; }
+      const later = ms => {
+        if (!alive) return;
+        if (timer !== null) timers.clear(timer);
+        timer = timers.set(() => { timer = null; if (visible()) poll(); else overdue = true; }, ms);
+      };
+      async function poll() {
+        if (busy || !alive) return;
+        busy = true; overdue = false;
+        try {
+          const answer = await api.accountsSnapshot({etag});
+          if (!alive) return;
+          if (!answer?.notModified) {
+            etag = answer.etag ?? null; shown = true; pace = clampPoll(answer.snapshot.pollAfterMs);
+            setState({status: 'ready', data: {source: 'snapshot', rows: answer.snapshot.rows.filter(row => row.address !== SYSTEM_PROGRAM), meta: answer.snapshot,
+              observedAtMs: answer.observedAtMs}});
+          }
+          // An unchanged list keeps the pace its last copy gave.
+          later(pace);
+        } catch (cause) {
+          if (!alive) return;
+          if (!shown && !fellBack && typeof api.balances === 'function') { fellBack = true; await largest(cause?.code === 'PREPARING' ? 'preparing' : 'unavailable'); }
+          else if (!shown && typeof api.balances !== 'function') setState(previous => previous.status === 'ready' ? previous : {status: 'error', data: null});
+          // A list still being built is asked for again soon; a site without the list (an older deploy) rarely.
+          later(cause?.code === 'PREPARING' ? clampPoll(cause.retryAfterMs || 5000) : cause?.code === 'UNSUPPORTED_ENDPOINT' ? 300_000 : 60_000);
+        } finally { busy = false; settle(); }
+      }
+      // A page out of view asks nothing; once back in view it asks at once if a read fell due meanwhile.
+      const onVisible = () => { if (visible() && overdue) poll(); };
+      attempt(() => page?.addEventListener?.('visibilitychange', onVisible));
+      poll();
+      return () => { alive = false; if (timer !== null) timers.clear(timer); attempt(() => page?.removeEventListener?.('visibilitychange', onVisible)); };
     }, [retry]);
     return [state, () => setRetry(value => value + 1)];
   }
+  // Per list, worked out once: each wallet's row by address, and when each listed wallet was first recorded.
+  const byAddress = new WeakMap(), firstSeen = new WeakMap();
+  const rowsByAddress = data => { if (!byAddress.has(data)) byAddress.set(data, new Map(data.rows.map(row => [row.address, row]))); return byAddress.get(data); };
+  const listAges = data => {
+    if (!firstSeen.has(data)) firstSeen.set(data, new Map(data.rows.filter(row => row.firstSeenSlot !== null && !(row.flags & LIST_FLAGS.unlisted))
+      .map(row => [row.address, {first_seen_slot: row.firstSeenSlot, first_seen_timestamp_ms: row.firstSeenMs}])));
+    return firstSeen.get(data);
+  };
   // When each wallet was first recorded, where the Mainnet archive answers. Without it the column is not drawn.
   // A list the archive gave whole and current is kept in `wholeAges`: only then does a wallet missing from it have no recorded transaction.
   const wholeAges = new WeakSet();
@@ -273,13 +342,21 @@ export function createWalletsViews(React, tools = {}) {
     if (!money || raw === null) return dash();
     return h('span', {className: 'wallets-value'}, h(K.Fiat, {raw, className: 'wallets-fiat', fallback: dash()}));
   }
-  function Balance({raw}) {
-    const parts = balanceParts(raw);
+  // A balance as read. In the shared list: "Reading…" until it is first read, and "Re-checking" under one that may have
+  // changed since (its title says at which block it was read). A watched wallet the list does not hold has a dash.
+  function Balance({row}) {
+    if (row.raw === null) return row.missing ? dash(row.missing === 'unlisted' ? 'Not listed yet' : null)
+      : row.flags !== undefined ? h('span', {className: 'wallets-reading'}, 'Reading…') : dash();
+    const parts = balanceParts(row.raw);
     if (!parts) return dash();
-    return h('span', {className: 'wallets-amount', title: parts.full, translate: 'no'},
+    const amount = h('span', {className: 'wallets-amount', title: parts.full, translate: 'no'},
       h('span', {className: 'wallets-whole'}, parts.whole), h('span', {className: 'wallets-fraction'}, parts.fraction));
+    if (!(row.flags & LIST_FLAGS.rechecking)) return amount;
+    return h(React.Fragment, null, amount,
+      h('span', {className: 'wallets-recheck', title: Number.isSafeInteger(row.slot) ? `Read at block ${localCount(row.slot)}` : undefined}, 'Re-checking'));
   }
-  function FirstRecorded({row, whole = false}) {
+  function FirstRecorded({row, whole = false, unlisted = false}) {
+    if (unlisted) return dash('Not in the archive listing yet');
     if (!row) return dash(whole ? 'No transactions recorded' : null);
     const at = isoTime(row.first_seen_timestamp_ms);
     if (at) return h('time', {dateTime: at, title: formatUTC(row.first_seen_timestamp_ms)}, formatDateTime(row.first_seen_timestamp_ms));
@@ -301,7 +378,7 @@ export function createWalletsViews(React, tools = {}) {
         h('span', null, label), h('span', {className: 'wallets-sort-mark', 'aria-hidden': 'true'}, active ? (sort.direction === 'asc' ? '↑' : '↓') : '↕')));
   }
 
-  function Table({rows, sort, onSort, ages, watch, onStop, stopRef}) {
+  function Table({rows, sort, onSort, ages, watch, onStop, stopRef, listed = false}) {
     const showAges = Boolean(ages) && !watch;
     return h('div', {className: 'history-table-wrap history-list-wrap wallets-table-wrap', tabIndex: 0, role: 'region', 'aria-label': 'Wallets table'},
       h('table', {className: 'history-table wallets-table' + (watch ? ' is-watch' : '')},
@@ -314,8 +391,9 @@ export function createWalletsViews(React, tools = {}) {
           watch ? h('th', {scope: 'col', className: 'wallets-action-heading'}, h('span', {className: 'sr-only'}, 'Stop watching')) : null)),
         h('tbody', null, ...rows.map(row => h('tr', {key: row.address},
           h('td', {'data-label': 'Wallet', className: 'wallets-cell-wallet'}, h(WalletCell, {address: row.address})),
-          showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address), whole: wholeAges.has(ages)})) : null,
-          h('td', {'data-label': 'Balance (XRS)', className: 'history-number wallets-cell-balance'}, h(Balance, {raw: row.raw})),
+          showAges ? h('td', {'data-label': 'First recorded', className: 'wallets-cell-age'}, h(FirstRecorded, {row: ages.get(row.address), whole: wholeAges.has(ages),
+            unlisted: listed && Boolean(row.flags & LIST_FLAGS.unlisted)})) : null,
+          h('td', {'data-label': 'Balance (XRS)', className: 'history-number wallets-cell-balance'}, h(Balance, {row})),
           mainnet ? h('td', {'data-label': 'Value', className: 'history-number wallets-cell-value'}, h(ValueCell, {raw: row.raw})) : null,
           watch ? h('td', {className: 'wallets-cell-action'}, h('button', {type: 'button', className: 'wallets-stop', onClick: () => onStop(row.address), ref: stopRef(row.address),
             'aria-label': `Stop watching ${shortIdentifier(row.address)}`}, 'Stop watching')) : null)))));
@@ -349,12 +427,55 @@ export function createWalletsViews(React, tools = {}) {
       ...SWITCH.map(([name, to, label]) => h(Link, {key: name, to, className: 'wallets-switch-choice', ...(view === name ? {'aria-current': 'page'} : {})}, label)));
   }
 
+  // The lines above a list that say what it holds and how current it is. Each is one whole text.
+  function ListNotes({data, watch}) {
+    const lines = [];
+    if (data.source === 'largest' && data.reason) lines.push(data.reason === 'preparing'
+      ? 'The full list of wallets is being put together. The largest wallets are shown until then.'
+      : 'Showing the largest wallets only. The full list is not available right now.');
+    if (data.source === 'snapshot' && !watch) {
+      const {listing, counts} = data.meta;
+      if (listing.status === 'listing' || listing.status === 'unavailable') lines.push('The full list of wallets is still being put together, so some wallets are missing for now.');
+      if (counts.oldestSlot !== null) lines.push(counts.oldestSlot === counts.newestSlot ? `Balances read at block ${localCount(counts.oldestSlot)}.`
+        : `Balances read between block ${localCount(counts.oldestSlot)} and block ${localCount(counts.newestSlot)}.`);
+      if (counts.pending) lines.push(`Balances still being read: ${localCount(counts.pending)}`, 'Until every balance is read, the order of the list may change.');
+      if (counts.rechecking) lines.push(`Balances being checked again: ${localCount(counts.rechecking)}`);
+    }
+    if (!lines.length) return null;
+    return h('div', {className: 'wallets-notes'}, ...lines.map((line, index) => h('p', {key: 'n' + index, className: 'wallets-note'}, line)));
+  }
+  // Below the Wallets list: how its figures are read, and its count beside the node's, said as two different counts.
+  function AboutList({meta}) {
+    const {node, listing, largest, counts} = meta;
+    const extra = [];
+    if (largest && largest.excluded) extra.push(`Largest ledger entries that are not wallets: ${localCount(largest.excluded)} of ${localCount(largest.count)}`);
+    if (listing.truncated && listing.throughSlot !== null)
+      extra.push(`This list stops at its limit of ${localCount(listing.limit)} wallets, so wallets first seen after block ${localCount(listing.throughSlot)} are not in it yet.`);
+    else if (listing.throughSlot !== null && listing.throughSlot < node.slot)
+      extra.push(`This list holds the wallets first seen up to block ${localCount(listing.throughSlot)}. The node is at block ${localCount(node.slot)}.`);
+    if (counts.unlisted) extra.push(`Wallets the node reports that are not in the archive listing yet: ${localCount(counts.unlisted)}`);
+    return h('details', {className: 'wallets-about'},
+      h('summary', null, 'About these figures'),
+      h('p', null, 'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction has touched since its last read is marked Re-checking until it is read again, and so is a balance read more than an hour ago. Some changes come from the network itself, such as rewards and refunds, and show when the wallet is next read.'),
+      h('p', null, `Ledger entries on the node: ${localCount(node.totalAccounts)}`),
+      h('p', null, `Wallets in this list: ${localCount(counts.listed)}`),
+      h('p', null, 'These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.'),
+      ...extra.map((line, index) => h('p', {key: 'x' + index}, line)));
+  }
+
   // `following`: the reader follows tokens, so the watchlist goes on below; an empty list of wallets is then one quiet line.
-  function Body({view, following = false, onSettled = null}) {
+  // `wallets` and `retry` come from useWallets() in the page that holds this list.
+  function Body({view, following = false, wallets, retry}) {
     const watch = view === 'watchlist';
-    const [balances, retry] = useBalances(onSettled), watched = useWatched(), ages = useAges(!watch);
+    const watched = useWatched();
+    const latest = wallets.status === 'ready' ? wallets.data : null;
     const [sort, setSortState] = React.useState(() => watch ? {key: 'added', direction: 'desc'} : {key: 'balance', direction: 'desc'});
     const [index, setIndex] = React.useState(0);
+    // While the reader pages, the rows stay as they were: a newer list waits behind a notice, so no row moves to a page
+    // already seen. The first page, a new order and "Show them" take the newest list.
+    const [held, setHeld] = React.useState(null);
+    const data = index > 0 && held ? held : latest;
+    const ages = useAges(!watch && latest?.source === 'largest');
     // Where focus goes after Stop watching: the Stop watching button of a row still listed, kept by
     // address, or the empty state's heading once none is left. `pending` holds the choice until
     // that element is drawn.
@@ -365,7 +486,7 @@ export function createWalletsViews(React, tools = {}) {
       if (pending.current === address) { pending.current = null; attempt(() => node.focus()); }
     };
     const emptyRef = node => { if (node && pending.current === EMPTY) { pending.current = null; attempt(() => node.focus()); } };
-    const setSort = next => { setSortState(next); setIndex(0); };
+    const setSort = next => { setSortState(next); setIndex(0); setHeld(null); };
     // A first click shows the most useful end: largest balances, or the earliest recorded wallets.
     // On the watchlist a third click on Balance goes back to the newest watched first.
     const onSort = key => setSort(sort.key !== key ? {key, direction: key === 'age' ? 'asc' : 'desc'}
@@ -376,20 +497,28 @@ export function createWalletsViews(React, tools = {}) {
       h('span', null, 'You are not watching any wallets yet.'), ' ', h('span', null, 'Open a wallet and choose Watch.'));
     if (watch && !watched.items.length) return h('section', {className: 'history-state wallets-state'},
       h('h2', {tabIndex: -1, ref: emptyRef}, 'You are not watching any wallets yet'), h('p', null, 'Open a wallet and choose Watch.'));
-    if (balances.status === 'loading') return h('div', {className: 'view-loading', role: 'status', 'aria-live': 'polite'}, spinner(), h('span', null, 'Loading…'));
-    if (balances.status === 'error') return h('section', {className: 'history-state', role: 'alert'},
+    if (wallets.status === 'loading' || !data && wallets.status !== 'error') return h('div', {className: 'view-loading', role: 'status', 'aria-live': 'polite'}, spinner(), h('span', null, 'Loading…'));
+    if (!data) return h('section', {className: 'history-state', role: 'alert'},
       h('h2', null, 'Wallets could not be loaded'), h('p', null, 'The network could not be reached.'),
       h('button', {type: 'button', onClick: retry}, 'Try again'));
-    const known = new Map(balances.rows.map(row => [row.address, row.raw]));
-    // The map lists only wallets that hold something, so a watched wallet missing from it holds 0 XRS.
-    const rows = watch ? watched.items.map(item => ({address: item.address, raw: known.get(item.address) ?? '0'})) : balances.rows;
+    const snapshot = data.source === 'snapshot';
+    // A watched wallet the list does not hold. On Testnet the node's map lists every wallet that holds something, so one
+    // missing from it holds 0 XRS. On Mainnet it is not in the shared list yet, or past the 100 largest: a dash, never 0.
+    const known = rowsByAddress(data);
+    const rows = watch ? watched.items.map(item => known.get(item.address) ?? (mainnet ? {address: item.address, raw: null, missing: snapshot ? 'unlisted' : 'unknown'}
+      : {address: item.address, raw: '0'})) : data.rows;
     if (!rows.length) return h('section', {className: 'history-state wallets-state'}, h('h2', null, 'No wallets yet'));
-    const order = sort.key === 'age' && !ages ? {key: 'balance', direction: 'desc'} : sort;
-    const sorted = sortRows(rows, {...order, ages: ages || new Map()});
+    const shownAges = snapshot ? listAges(data) : ages;
+    const order = sort.key === 'age' && !shownAges ? {key: 'balance', direction: 'desc'} : sort;
+    const sorted = sortRows(rows, {...order, ages: shownAges || new Map()});
     const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE)), at = Math.min(index, pages - 1);
     const shown = sorted.slice(at * PAGE_SIZE, (at + 1) * PAGE_SIZE);
     const first = at * PAGE_SIZE + 1, last = at * PAGE_SIZE + shown.length;
-    const pager = pages > 1 ? h(Pager, {index: at, pages, go: next => setIndex(Math.max(0, Math.min(pages - 1, next)))}) : null;
+    const go = next => {
+      const target = Math.max(0, Math.min(pages - 1, next));
+      setHeld(target > 0 ? (index > 0 && held ? held : latest) : null); setIndex(target);
+    };
+    const pager = pages > 1 ? h(Pager, {index: at, pages, go}) : null;
     const stop = address => {
       const at = sorted.findIndex(row => row.address === address);
       const target = sorted[at + 1]?.address ?? sorted[at - 1]?.address ?? EMPTY;
@@ -397,14 +526,19 @@ export function createWalletsViews(React, tools = {}) {
       const node = target === EMPTY ? null : stops.current.get(target);
       if (node) attempt(() => node.focus()); else pending.current = target;
     };
+    const newer = index > 0 && held && latest && latest !== held;
     return h(React.Fragment, null,
       h('div', {className: 'activity-toolbar wallets-toolbar'},
         h('p', {className: 'activity-range', role: 'status'}, pages > 1 ? `Showing ${localCount(first)}–${localCount(last)} of ${localCount(sorted.length)} wallets`
           : sorted.length === 1 ? '1 wallet' : `${localCount(sorted.length)} wallets`),
-        h(PhoneSort, {sort: order, setSort, ages, watch})),
+        h(PhoneSort, {sort: order, setSort, ages: shownAges, watch})),
+      h(ListNotes, {data, watch}),
+      newer ? h('p', {className: 'wallets-update', role: 'status'}, h('span', null, 'Newer balances are ready.'), ' ',
+        h('button', {type: 'button', className: 'wallets-stop', onClick: () => setHeld(latest)}, 'Show them')) : null,
       pager,
-      h(Table, {rows: shown, sort: order, onSort, ages, watch, onStop: stop, stopRef}),
-      pager);
+      h(Table, {rows: shown, sort: order, onSort, ages: shownAges, watch, onStop: stop, stopRef, listed: snapshot}),
+      pager,
+      snapshot && !watch ? h(AboutList, {meta: data.meta}) : null);
   }
 
   /* ---- Tokens you watch ---------------------------------------------------------- */
@@ -582,38 +716,47 @@ export function createWalletsViews(React, tools = {}) {
         h('p', {className: 'token-follow-status', role: 'status', 'aria-live': 'polite', tabIndex: -1, ref: status}, statusText)));
   }
   // The watchlist: the wallets, and under them the tokens, once the reader follows any. The tokens' checks wait for
-  // the wallets' one balance read, so the page never has more node reads in flight than the checks' own three.
-  function Watchlist() {
+  // the wallets' first answer (`after`), so the page never has more node reads in flight than the checks' own three.
+  function Watchlist({wallets, retry, after}) {
     const [, seen] = React.useState(0);
     React.useEffect(() => tokenStore.subscribe(() => seen(value => value + 1)), []);
-    const balancesRead = React.useRef(null);
-    if (!balancesRead.current) { let settle; const promise = new Promise(resolve => { settle = resolve; }); balancesRead.current = {promise, settle}; }
     const following = attempt(() => tokenStore.list().length > 0, false), holder = React.useRef(null);
     return h('div', {className: 'wallets-watchlist', tabIndex: -1, ref: holder},
       following ? h('h2', {className: 'wallets-section-title'}, 'Wallets you watch') : null,
-      h(Body, {key: 'watchlist', view: 'watchlist', following, onSettled: balancesRead.current.settle}),
-      h(TokensFollowed, {onEmpty: () => holder.current?.focus?.(), after: balancesRead.current.promise}));
+      h(Body, {key: 'watchlist', view: 'watchlist', following, wallets, retry}),
+      h(TokensFollowed, {onEmpty: () => holder.current?.focus?.(), after}));
   }
 
-  // The page header. On the watchlist it names the tokens too, once the reader follows any.
-  function Header({watch}) {
+  // The page header. On the watchlist it names the tokens too, once the reader follows any. On Mainnet the list says it
+  // holds every wallet only once the shared list holds every wallet the archive has listed, with no limit reached.
+  function Header({watch, wallets}) {
     const [, seen] = React.useState(0);
     React.useEffect(() => watch ? attempt(() => tokenStore.subscribe(() => seen(value => value + 1))) : undefined, [watch]);
     const following = watch && attempt(() => tokenStore.list().length > 0, false);
+    const listing = wallets?.data?.source === 'snapshot' ? wallets.data.meta.listing : null;
+    const whole = !mainnet || Boolean(listing && (listing.status === 'complete' || listing.status === 'relisting') && !listing.truncated);
     return h(PK.PageHeader, {title: 'Wallets', hint: 'wallet',
-      lede: !watch ? 'Every wallet on Xeris and the XRS it holds, largest first.'
+      lede: !watch ? (whole ? 'Every wallet on Xeris and the XRS it holds, largest first.' : 'Wallets on Xeris and the XRS each one holds, largest first.')
         : following ? 'The wallets and tokens you watch, kept in this browser only and never sent anywhere.'
           : 'The wallets you watch, kept in this browser only and never sent anywhere.'});
   }
 
+  // One source of wallets for the whole page, kept when the reader switches between the two lists.
+  function Page({view}) {
+    const watch = view === 'watchlist';
+    const firstAnswer = React.useRef(null);
+    if (!firstAnswer.current) { let settle; const promise = new Promise(resolve => { settle = resolve; }); firstAnswer.current = {promise, settle}; }
+    const [wallets, retry] = useWallets(firstAnswer.current.settle);
+    return h('main', {className: 'history-view wallets-view'},
+      h(Header, {watch, wallets}),
+      h(Switch, {view}),
+      watch ? h(Watchlist, {wallets, retry, after: firstAnswer.current.promise}) : h(Body, {key: view, view, wallets, retry}));
+  }
+
   return function WalletsRoute({view = 'wallets', Fallback = null} = {}) {
     if (view !== 'wallets' && view !== 'watchlist') return Fallback ? h(Fallback) : null;
-    if (!api || typeof api.balances !== 'function') return Fallback ? h(Fallback) : null;
-    const watch = view === 'watchlist';
-    return h('main', {className: 'history-view wallets-view'},
-      h(Header, {watch}),
-      h(Switch, {view}),
-      watch ? h(Watchlist, null) : h(Body, {key: view, view}));
+    if (!api || typeof api.balances !== 'function' && !snapshotOn) return Fallback ? h(Fallback) : null;
+    return h(Page, {view});
   };
 }
 

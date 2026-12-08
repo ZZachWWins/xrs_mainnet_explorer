@@ -10,6 +10,7 @@ import {createTokenWatchButton, signedTokens, TOKEN_WATCH_TEXT, CHANGE_LEADS} fr
 import {CHECK_ROUND} from '../src/token-watch-check.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {fallbackKit} from '../src/experience.mjs';
+import {validateAccountsSnapshot} from '../src/accounts.mjs';
 
 const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
 const A = '8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj', V = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', C = '86TZWQYSiRkccYEAWfU2zbTvwcDouRFFWJ4TLkuYmkB1';
@@ -98,12 +99,12 @@ function balances(extra = 0) {
   for (let index = 0; index < extra; index++) map[made(10 + index)] = 1000000000 * (index + 1);
   return map;
 }
-function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet', storage = memory(), watchlist, now = () => T0} = {}) {
+function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet', storage = memory(), watchlist, now = () => T0, tools = {}} = {}) {
   const {React, render, unmount, focused} = createReact();
   let reads = 0;
   const live = {balances: async () => { reads++; return balances(); }, accountAges: async () => { throw new Error('archive unavailable'); }, ...api};
   const store = watchlist || createWatchlist({storage, now: () => T0, network});
-  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now, events: null, watchlist: store});
+  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now, events: null, watchlist: store, ...tools});
   return {React, store, focused, reads: () => reads, draw: () => render(React.createElement(Route, {view, Fallback: () => 'compiled list'})),
     async settled() { this.draw(); await tick(); await tick(); this.draw(); await tick(); return this.draw(); }, unmount};
 }
@@ -148,7 +149,9 @@ test('the Wallets list: its heading, the switch, largest first, sortable heading
   assert.equal(tree.type, 'main'); assert.equal(tree.props.className, 'history-view wallets-view');
   const title = all(tree, node => node.type === 'h1')[0];
   assert.equal(words(title), 'Wallets'); assert.deepEqual(all(title, node => node.props?.['data-term']).map(node => node.props['data-term']), ['wallet']);
-  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
+  // Without the shared list of every wallet, Mainnet's list is the node's largest wallets, and says so.
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Wallets on Xeris and the XRS each one holds, largest first.');
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words), ['Showing the largest wallets only. The full list is not available right now.']);
   assert.equal(all(tree, cls('record-back')).length, 0, 'a list page has no back link');
   // The switch: two links, the current one marked as the page.
   const choices = all(tree, cls('wallets-switch-choice'));
@@ -281,10 +284,9 @@ test('the watchlist: an empty list says how to add one, rows come from the same 
   assert.equal(ui.reads(), 1, 'one read of the balance map, not one per wallet');
   assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Wallet', 'Balance (XRS)↕', 'Value', 'Stop watching']);
   assert.deepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), ['/account/' + made(500), '/account/' + A, '/account/' + C], 'newest watched first');
-  // The map lists only wallets that hold something: one missing from it holds 0 XRS, worth 0 — never a dash.
-  assert.equal(words(cell(rowsOf(tree)[0], 'Balance (XRS)')), '0');
-  assert.equal(all(cell(rowsOf(tree)[0], 'Value'), node => node.props?.['data-raw'])[0].props['data-raw'], '0');
-  assert.doesNotMatch(words(rowsOf(tree)[0]), /Not available/);
+  // On Mainnet the node's map holds only its largest wallets, so one missing from it may hold anything: a dash, never 0.
+  assert.equal(words(cell(rowsOf(tree)[0], 'Balance (XRS)')), '—Not available right now');
+  assert.equal(words(cell(rowsOf(tree)[0], 'Value')), '—Not available right now');
   assert.equal(words(all(tree, cls('activity-range'))[0]), '3 wallets');
   assert.deepEqual(all(tree, node => node.type === 'option').map(words), ['Newest watched first', 'Highest balance first', 'Lowest balance first']);
   // Each Stop watching button hands its element to the page, so focus can move on after a removal.
@@ -316,6 +318,24 @@ test('the watchlist: an empty list says how to add one, rows come from the same 
   const single = memory(); createWatchlist({storage: single, now: () => T0}).add(A);
   ui = page({view: 'watchlist', storage: single});
   assert.equal(words(all(await ui.settled(), cls('activity-range'))[0]), '1 wallet'); ui.unmount();
+});
+
+test('on Testnet nothing changes: one read of the balance map, a watched wallet missing from it holds 0, no notes', async () => {
+  const storage = memory();
+  createWatchlist({storage, now: () => T0, network: 'testnet'}).add(made(500));
+  let snapshots = 0;
+  const api = {accountsSnapshot: async () => { snapshots++; throw new Error('never asked on Testnet'); }};
+  let ui = page({view: 'watchlist', storage, network: 'testnet', api});
+  let tree = await ui.settled();
+  assert.equal(words(cell(rowsOf(tree)[0], 'Balance (XRS)')), '0');
+  assert.doesNotMatch(words(rowsOf(tree)[0]), /Not available/);
+  ui.unmount();
+  ui = page({view: 'wallets', storage, network: 'testnet', api});
+  tree = await ui.settled();
+  assert.equal(ui.reads(), 1); assert.equal(snapshots, 0);
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
+  assert.equal(all(tree, cls('wallets-notes')).length, 0); assert.equal(all(tree, cls('wallets-about')).length, 0);
+  ui.unmount();
 });
 
 test('on the watchlist a third click on Balance goes back to the newest watched first', async () => {
@@ -523,9 +543,12 @@ test('the watchlist\'s lede names the tokens once the reader follows one, and go
   tree = ui.draw();
   assert.equal(words(all(tree, cls('page-lede'))[0]), 'The wallets you watch, kept in this browser only and never sent anywhere.');
   ui.unmount();
-  // The Wallets list keeps its own lede whatever is followed.
+  // The Wallets list keeps its own lede whatever is followed (on Mainnet without the shared list, the hedged one).
   ui = page({view: 'wallets', storage});
   tokens.add({token_id: 'lp_mvmnt_764612', symbol: 'MVMNT', name: 'Movement', decimals: 9, current_supply: '1000', holder_count: 3});
+  assert.equal(words(all(await ui.settled(), cls('page-lede'))[0]), 'Wallets on Xeris and the XRS each one holds, largest first.');
+  ui.unmount();
+  ui = page({view: 'wallets', storage, network: 'testnet'});
   assert.equal(words(all(await ui.settled(), cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
   ui.unmount();
   assert.ok(TOKEN_WATCH_TEXT.includes('The wallets and tokens you watch, kept in this browser only and never sent anywhere.'));
@@ -886,4 +909,179 @@ test('the Watch button hands over a price the token\'s page reads after its firs
   // Drawn again with nothing new: nothing more is handed over.
   render(React.createElement(Button, {token: {...read, price: {...price}}}));
   assert.equal(handed.length, before + 1);
+});
+
+/* ---- Mainnet's shared list of every wallet ----------------------------------------------------- */
+
+const LIST_COLUMNS = ['address', 'balance_raw', 'balance_slot', 'first_seen_slot', 'first_seen_timestamp_ms', 'flags'];
+// A list as the server writes it, checked as the browser checks it.
+function list(rows, {listing = {}, poll = 60_000} = {}) {
+  return validateAccountsSnapshot({schema: 'xeris-accounts-snapshot-v2', network: 'mainnet', chain_id: 'xeris-mainnet-v4', updated_at_ms: T0,
+    node: {slot: 400000, total_accounts: 308, total_transactions: 1154, validator_count: 3},
+    listing: {status: 'complete', tip_slot: 399990, through_slot: 399990, count: rows.length, truncated: false, limit: 40000, listed_at_ms: T0, stale: false, ...listing},
+    largest: {slot: 400000, count: 100, excluded_entries: 2}, tracking: {through_slot: 399990, gap_slot: 0},
+    refresh: {poll_after_ms: poll, last_errors: []}, columns: LIST_COLUMNS, rows});
+}
+// V and A largest, C re-checking, made(0) still unread, made(1) not in the archive listing yet, and 25 small wallets.
+function listRows({bump = 0} = {}) {
+  return [[V, '164524476557855331', 400000, 1, T0 - 1_000_000_000, 3], [A, '28853866036905200', 400000, 58694, T0 - 500_000_000, 2],
+    [C, '643391743054672', 399900, 5, T0 - 900_000_000, 8], [made(0), null, null, 200, T0 - 800_000_000, 0], [made(1), '100000000000', 399950, null, null, 4],
+    ...Array.from({length: 25}, (_, index) => [made(10 + index), String((index + 1) * 1_000_000_000 + (index === 0 ? bump : 0)), 400000, 300 + index, null, 0])];
+}
+function fakeTimers() {
+  const queue = new Map(); let id = 0;
+  return {queue, set: (run, ms) => { queue.set(++id, {run, ms}); return id; }, clear: timer => { queue.delete(timer); },
+    delays: () => [...queue.values()].map(item => item.ms),
+    run() { const [key, item] = [...queue][0]; queue.delete(key); item.run(); }};
+}
+function fakeDocument() {
+  const listeners = new Set();
+  return {visibilityState: 'visible', addEventListener: (type, fn) => listeners.add(fn), removeEventListener: (type, fn) => listeners.delete(fn),
+    fire() { for (const fn of listeners) fn(); }, listening: () => listeners.size};
+}
+const byWallet = tree => new Map(rowsOf(tree).map(row => [all(row, node => node.type === 'Link')[0].props.to.slice(9), row]));
+
+test('Mainnet reads the shared list: the whole lede, the blocks the balances were read at, and each row\'s own state', async () => {
+  setNumberLocale('en-US');
+  const timers = fakeTimers();
+  const ui = page({api: {accountsSnapshot: async () => ({snapshot: list(listRows()), etag: '"e1"', observedAtMs: T0})}, tools: {timers, document: fakeDocument()}});
+  let tree = await ui.settled();
+  assert.equal(ui.reads(), 0, 'the node\'s balance map is not read');
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words), ['Balances read between block 399,900 and block 400,000.', 'Balances still being read: 1',
+    'Until every balance is read, the order of the list may change.', 'Balances being checked again: 1']);
+  assert.equal(words(all(tree, cls('activity-range'))[0]), 'Showing 1–25 of 30 wallets');
+  assert.deepEqual(all(tree, node => node.type === 'th').map(words), ['Wallet', 'First recorded↕', 'Balance (XRS)↓', 'Value']);
+  const rows = byWallet(tree);
+  assert.equal(all(cell(rows.get(V), 'First recorded'), node => node.type === 'time').length, 1);
+  assert.equal(words(cell(rows.get(made(34)), 'First recorded')), 'Block 324');
+  const unlisted = all(cell(rows.get(made(1)), 'First recorded'), cls('wallets-missing'))[0];
+  assert.deepEqual([words(unlisted), unlisted.props.title], ['—Not in the archive listing yet', 'Not in the archive listing yet']);
+  const recheck = all(cell(rows.get(C), 'Balance (XRS)'), cls('wallets-recheck'))[0];
+  assert.deepEqual([words(recheck), recheck.props.title], ['Re-checking', 'Read at block 399,900']);
+  assert.equal(all(cell(rows.get(C), 'Balance (XRS)'), cls('wallets-amount')).length, 1, 'the balance as read stays in view');
+  assert.equal(all(cell(rows.get(A), 'Balance (XRS)'), cls('wallets-recheck')).length, 0);
+  // The wallet still being read sorts last, with no figure.
+  all(all(tree, cls('history-pagination'))[0], node => node.type === 'button' && words(node) === 'Last')[0].props.onClick();
+  tree = ui.draw();
+  const lastRow = rowsOf(tree).at(-1);
+  assert.equal(all(lastRow, node => node.type === 'Link')[0].props.to, '/account/' + made(0));
+  assert.equal(words(cell(lastRow, 'Balance (XRS)')), 'Reading…'); assert.equal(words(cell(lastRow, 'Value')), '—Not available right now');
+  // About these figures: the two counts side by side, each said for what it is.
+  const about = all(tree, cls('wallets-about'))[0];
+  assert.equal(about.type, 'details'); assert.equal(words(all(about, node => node.type === 'summary')[0]), 'About these figures');
+  const lines = all(about, node => node.type === 'p').map(words);
+  assert.ok(lines.includes('Ledger entries on the node: 308')); assert.ok(lines.includes('Wallets in this list: 30'));
+  assert.ok(lines.includes('These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.'));
+  assert.ok(lines.includes('Largest ledger entries that are not wallets: 2 of 100'));
+  assert.ok(lines.includes('This list holds the wallets first seen up to block 399,990. The node is at block 400,000.'));
+  assert.ok(lines.includes('Wallets the node reports that are not in the archive listing yet: 1'));
+  ui.unmount();
+  assert.equal(timers.queue.size, 0, 'leaving the page stops the polling');
+});
+
+test('the shared list is asked for again at the server\'s pace with its ETag, kept when unchanged, and never while the page is hidden', async () => {
+  const timers = fakeTimers(), doc = fakeDocument(), asked = [];
+  const answers = [{snapshot: list(listRows(), {poll: 1000}), etag: '"e1"'}, {notModified: true, etag: '"e1"'}, {snapshot: list(listRows({bump: 7}), {poll: 600_000}), etag: '"e2"'}];
+  const ui = page({api: {accountsSnapshot: async ({etag}) => { asked.push(etag); return answers.shift(); }}, tools: {timers, document: doc}});
+  let tree = await ui.settled();
+  assert.deepEqual(asked, [null]);
+  assert.deepEqual(timers.delays(), [10_000], 'the server\'s pace, never faster than every 10 s');
+  timers.run(); tree = await ui.settled();
+  assert.deepEqual(asked, [null, '"e1"']);
+  assert.equal(rowsOf(tree).length, PAGE_SIZE, 'an unchanged list stays as it is');
+  assert.deepEqual(timers.delays(), [10_000], 'and keeps its pace');
+  // Hidden: the read that falls due waits until the page is in view again.
+  doc.visibilityState = 'hidden'; timers.run(); await tick();
+  assert.equal(asked.length, 2);
+  doc.visibilityState = 'visible'; doc.fire(); tree = await ui.settled();
+  assert.deepEqual(asked, [null, '"e1"', '"e1"']);
+  assert.deepEqual(timers.delays(), [120_000], 'never slower than every 2 minutes');
+  ui.unmount();
+  assert.equal(doc.listening(), 0);
+});
+
+test('while the reader pages, a newer list waits behind a notice; Show them takes it, and the first page always shows the newest', async () => {
+  const timers = fakeTimers();
+  const answers = [{snapshot: list(listRows()), etag: '"e1"'}, {snapshot: list(listRows({bump: 50_000_000_000})), etag: '"e2"'}];
+  const ui = page({api: {accountsSnapshot: async () => answers.shift()}, tools: {timers, document: fakeDocument()}});
+  let tree = await ui.settled();
+  all(all(tree, cls('history-pagination'))[0], node => node.type === 'button' && words(node) === 'Next')[0].props.onClick();
+  tree = ui.draw();
+  const before = rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to);
+  // made(10) grows past every other small wallet: in the new list it moves up to page 1.
+  timers.run(); tree = await ui.settled();
+  assert.deepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), before, 'the rows of the page in view stay put');
+  const notice = all(tree, cls('wallets-update'))[0];
+  assert.equal(words(notice), 'Newer balances are ready. Show them'); assert.equal(notice.props.role, 'status');
+  all(notice, node => node.type === 'button')[0].props.onClick();
+  tree = ui.draw();
+  assert.equal(all(tree, cls('wallets-update')).length, 0);
+  assert.notDeepEqual(rowsOf(tree).map(row => all(row, node => node.type === 'Link')[0].props.to), before);
+  assert.equal(words(all(tree, cls('activity-range'))[0]), 'Showing 26–30 of 30 wallets');
+  ui.unmount();
+});
+
+test('until the shared list answers, or when it cannot, the node\'s largest wallets stand in and say so', async () => {
+  const timers = fakeTimers();
+  let mode = 'preparing';
+  const api = {accountsSnapshot: async () => {
+    if (mode === 'preparing') throw Object.assign(new Error('being prepared'), {code: 'PREPARING', retryable: true, retryAfterMs: 5000});
+    if (mode === 'down') throw Object.assign(new Error('down'), {code: 'HTTP_ERROR', retryable: true});
+    return {snapshot: list(listRows()), etag: '"e1"'};
+  }};
+  let ui = page({api, tools: {timers, document: fakeDocument()}});
+  let tree = await ui.settled();
+  assert.equal(ui.reads(), 1);
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words), ['The full list of wallets is being put together. The largest wallets are shown until then.']);
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Wallets on Xeris and the XRS each one holds, largest first.');
+  assert.equal(rowsOf(tree).length, 5);
+  assert.deepEqual(timers.delays(), [10_000]);
+  mode = 'ok'; timers.run(); tree = await ui.settled();
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Every wallet on Xeris and the XRS it holds, largest first.');
+  assert.equal(all(tree, cls('wallets-note')).map(words).includes('The full list of wallets is being put together. The largest wallets are shown until then.'), false);
+  assert.equal(words(all(tree, cls('activity-range'))[0]), 'Showing 1–25 of 30 wallets');
+  assert.equal(ui.reads(), 1, 'the stand-in is read once');
+  // A list that once answered is kept through a later failure.
+  mode = 'down'; timers.run(); tree = await ui.settled();
+  assert.equal(words(all(tree, cls('activity-range'))[0]), 'Showing 1–25 of 30 wallets');
+  ui.unmount();
+  mode = 'down';
+  ui = page({api, tools: {timers: fakeTimers(), document: fakeDocument()}});
+  tree = await ui.settled();
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words), ['Showing the largest wallets only. The full list is not available right now.']);
+  ui.unmount();
+});
+
+test('a list still being put together, or cut at its limit, never claims to hold every wallet', async () => {
+  const listing = page({api: {accountsSnapshot: async () => ({snapshot: list(listRows().slice(0, 3), {listing: {status: 'listing', tip_slot: null, through_slot: null, count: null, listed_at_ms: null}}), etag: '"e"'})},
+    tools: {timers: fakeTimers(), document: fakeDocument()}});
+  let tree = await listing.settled();
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Wallets on Xeris and the XRS each one holds, largest first.');
+  assert.ok(all(tree, cls('wallets-note')).map(words).includes('The full list of wallets is still being put together, so some wallets are missing for now.'));
+  listing.unmount();
+  const cut = page({api: {accountsSnapshot: async () => ({snapshot: list(listRows(), {listing: {truncated: true, through_slot: 399000, limit: 40000}}), etag: '"e"'})},
+    tools: {timers: fakeTimers(), document: fakeDocument()}});
+  tree = await cut.settled();
+  assert.equal(words(all(tree, cls('page-lede'))[0]), 'Wallets on Xeris and the XRS each one holds, largest first.');
+  assert.ok(all(all(tree, cls('wallets-about'))[0], node => node.type === 'p').map(words)
+    .includes('This list stops at its limit of 40,000 wallets, so wallets first seen after block 399,000 are not in it yet.'));
+  cut.unmount();
+});
+
+test('the watchlist on Mainnet takes its balances from the shared list; a wallet it does not hold yet has a dash that says so', async () => {
+  const storage = memory();
+  let clock = T0; const timed = createWatchlist({storage, now: () => clock});
+  timed.add(A); clock += 10; timed.add(made(500)); clock += 10; timed.add(made(0));
+  const ui = page({view: 'watchlist', storage, watchlist: timed, api: {accountsSnapshot: async () => ({snapshot: list(listRows()), etag: '"e"'})},
+    tools: {timers: fakeTimers(), document: fakeDocument()}});
+  const tree = await ui.settled();
+  assert.equal(ui.reads(), 0);
+  const rows = byWallet(tree);
+  assert.equal(words(all(cell(rows.get(A), 'Balance (XRS)'), cls('wallets-amount'))[0]), '28,853,866.0369');
+  const missing = all(cell(rows.get(made(500)), 'Balance (XRS)'), cls('wallets-missing'))[0];
+  assert.deepEqual([words(missing), missing.props.title], ['—Not listed yet', 'Not listed yet']);
+  assert.equal(words(cell(rows.get(made(0)), 'Balance (XRS)')), 'Reading…');
+  assert.equal(all(tree, cls('wallets-notes')).length, 0); assert.equal(all(tree, cls('wallets-about')).length, 0);
+  ui.unmount();
 });

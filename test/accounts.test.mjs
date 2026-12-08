@@ -137,3 +137,68 @@ test('the top-bar price and the page share one live supply answer for a few seco
   assert.equal((await api.accountPrice()).stale,true);assert.equal((await api.stats()).supply_stale,true);
   assert.equal(supplyReads,10);
 });
+
+// ---- The shared list of every Mainnet wallet, as the browser reads and checks it ----
+import {validateAccountsSnapshot as checkList,SNAPSHOT_FLAGS,ACCOUNTS_SNAPSHOT_PATH,MAX_SNAPSHOT_ROWS} from '../src/accounts.mjs';
+const listBody=(rows,extra={})=>({schema:'xeris-accounts-snapshot-v2',network:'mainnet',chain_id:'xeris-mainnet-v4',updated_at_ms:now,
+  node:{slot:400000,total_accounts:308,total_transactions:1154,validator_count:3},
+  listing:{status:'complete',tip_slot:399990,through_slot:399990,count:rows.length,truncated:false,limit:40000,listed_at_ms:now,stale:false},
+  archive:{tip_slot:399990,stale:false},largest:{slot:400000,count:100,excluded_entries:2},tracking:{through_slot:399990,gap_slot:0},
+  balances:{read:0,pending:0,rechecking:0,total_raw:'0',oldest_slot:null,newest_slot:null,recheck_after_ms:3600000},
+  counts:{listed:rows.length,unlisted:0,node_total_accounts:308},refresh:{poll_after_ms:60000,last_errors:[]},
+  columns:['address','balance_raw','balance_slot','first_seen_slot','first_seen_timestamp_ms','flags'],rows,...extra});
+const listRows=[[a,'8050259211663691',400000,1,now-100000,SNAPSHOT_FLAGS.validator|SNAPSHOT_FLAGS.largest],[b,null,null,32924,now-50000,0],
+  ['6YQ5q7LgXLyjVbedgD62175zRgFaPoD7sjmZe7Ad7ySa','7800001000000000',399950,null,null,SNAPSHOT_FLAGS.unlisted|SNAPSHOT_FLAGS.rechecking]];
+test('the shared list is checked field by field: rows keep exact digits, the block each was read at, and its own counts',()=>{
+  const list=checkList(listBody(listRows));
+  assert.equal(list.rows.length,3);assert.deepEqual(list.rows[0],{address:a,raw:'8050259211663691',slot:400000,firstSeenSlot:1,firstSeenMs:now-100000,flags:3});
+  assert.deepEqual(list.counts,{listed:3,pending:1,rechecking:1,unlisted:1,oldestSlot:399950,newestSlot:400000});
+  assert.deepEqual(list.largest,{slot:400000,count:100,excluded:2});assert.equal(list.pollAfterMs,60000);assert.equal(list.node.totalAccounts,308);
+  for(const broken of [{schema:'v1'},{network:'testnet'},{chain_id:'other'},{rows:[listRows[0],listRows[0]]},{rows:[[a,'1.5',1,1,null,0]]},{rows:[[a,'18446744073709551616',1,1,null,0]]},
+    {rows:[[a,'5',null,1,null,0]]},{rows:[[b,null,null,1,null,SNAPSHOT_FLAGS.rechecking]]},{rows:[[a,'5',1,7,null,SNAPSHOT_FLAGS.unlisted]]},{rows:[[a,'5',1,1,null,16]]},
+    {rows:[['not-an-address','5',1,1,null,0]]},{columns:['address']},{listing:{status:'complete',tip_slot:null,through_slot:null,count:null,truncated:false,limit:1,listed_at_ms:null,stale:false}},
+    {listing:{status:'done',tip_slot:1,through_slot:1,count:1,truncated:false,limit:1,listed_at_ms:1,stale:false}},{refresh:{}},{largest:{slot:1,count:1,excluded_entries:2}}])
+    assert.throws(()=>checkList(listBody(listRows,broken)),undefined,JSON.stringify(broken));
+  assert.throws(()=>checkList({...listBody([]),rows:{length:MAX_SNAPSHOT_ROWS+1}}));
+});
+test('accountsSnapshot(): one read of the site\'s own function, sent again only when it changed, never kept in storage',async()=>{
+  const headers={'x-xeris-network':'mainnet','x-xeris-chain-id':'xeris-mainnet-v4'};let mode='ok',asked=[],clock=now;
+  const fetchImpl=async(url,init={})=>{
+    if(url.endsWith('/identity/checkpoint'))return new Response(JSON.stringify({success:true,data:{slot:27201,hash:'0a401c139eef73f049010450d4aa13ef38636799784d01bbc0ecdb9c71facaf3'}}),{headers});
+    assert.equal(url,ACCOUNTS_SNAPSHOT_PATH);asked.push(init.headers?.['if-none-match']??null);
+    assert.equal(init.cache,'no-store');assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');
+    if(mode==='building')return new Response(JSON.stringify({schema:'xeris-accounts-snapshot-v2',status:'building'}),{status:503,headers:{...headers,'retry-after':'5'}});
+    if(mode==='busy')return new Response('',{status:503,headers});
+    if(mode==='missing')return new Response('',{status:404});
+    if(mode==='plain304')return new Response(null,{status:304});
+    if(mode==='other304')return new Response(null,{status:304,headers:{'x-xeris-network':'testnet'}});
+    if(init.headers?.['if-none-match']==='"acc2-1"')return new Response(null,{status:304,headers:{...headers,'x-xeris-snapshot-age':'4',age:'2'}});
+    if(mode==='unbound')return new Response(JSON.stringify(listBody(listRows)),{headers:{'x-xeris-network':'mainnet'}});
+    if(mode==='huge')return new Response('x',{headers:{...headers,'content-length':'7000000'}});
+    if(mode==='bad')return new Response(JSON.stringify(listBody(listRows,{rows:[[a,'1.5',1,1,null,0]]})),{headers});
+    return new Response(JSON.stringify(listBody(listRows)),{headers:{...headers,etag:'"acc2-1"','x-xeris-snapshot-age':'3'}});
+  };
+  const values=new Map(),cacheStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key)};
+  const api=createExplorerAPI('mainnet',{cacheStorage,fetchImpl,now:()=>clock});
+  const first=await api.accountsSnapshot();
+  assert.equal(first.etag,'"acc2-1"');assert.equal(first.snapshot.rows.length,3);assert.equal(first.observedAtMs,now-3000);
+  assert.equal(values.size>0?[...values.keys()].some(key=>key.includes('accounts')):false,false,'the list is never written to storage');
+  const same=await api.accountsSnapshot({etag:first.etag});
+  assert.deepEqual(same,{notModified:true,etag:'"acc2-1"',observedAtMs:now-6000});
+  assert.deepEqual(asked,[null,'"acc2-1"']);
+  // Two callers at once share one read.
+  asked=[];await Promise.all([api.accountsSnapshot(),api.accountsSnapshot()]);assert.equal(asked.length,1);
+  // A CDN's 304 without the function's headers is still "unchanged"; one naming another network is refused.
+  mode='plain304';assert.equal((await api.accountsSnapshot({etag:'"acc2-9"'})).notModified,true);
+  mode='other304';await assert.rejects(api.accountsSnapshot({etag:'"acc2-9"'}),error=>error.code==='INVALID_RESPONSE');
+  mode='building';await assert.rejects(api.accountsSnapshot(),error=>error.code==='PREPARING'&&error.retryable&&error.retryAfterMs===5000);
+  mode='busy';await assert.rejects(api.accountsSnapshot(),error=>error.code==='HTTP_ERROR'&&error.retryable);
+  mode='missing';await assert.rejects(api.accountsSnapshot(),error=>error.code==='UNSUPPORTED_ENDPOINT');
+  mode='unbound';await assert.rejects(api.accountsSnapshot(),error=>error.code==='NETWORK_MISMATCH');
+  mode='huge';await assert.rejects(api.accountsSnapshot(),error=>error.code==='INVALID_RESPONSE');
+  mode='bad';await assert.rejects(api.accountsSnapshot(),error=>error.code==='INVALID_RESPONSE');
+  // The other paths of the API keep working: an unbound answer here latches nothing.
+  mode='ok';assert.equal((await api.accountsSnapshot()).snapshot.rows.length,3);
+  // Testnet has no shared list.
+  await assert.rejects(createExplorerAPI('testnet',{cacheStorage:null,fetchImpl}).accountsSnapshot(),error=>error.code==='UNSUPPORTED_ENDPOINT');
+});

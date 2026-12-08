@@ -43,6 +43,19 @@
 .wallets-missing{color:var(--x-text-faint)}
 .wallets-cell-age{color:var(--x-text-body);font-size:14px}
 
+/* Mainnet's shared list: what it holds and how current it is, in quiet lines above the table
+   (one whole text each), the notice that newer balances wait while the reader pages, and the
+   state of a balance still being read or read again. About these figures sits closed below. */
+.wallets-notes{display:grid;gap:2px;margin:0 0 12px}
+.wallets-note{margin:0;color:var(--x-text-dim);font:400 13px/1.5 Inter,system-ui,sans-serif}
+.wallets-update{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 12px;color:var(--x-text-body);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.wallets-reading{color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif}
+.wallets-recheck{display:block;color:var(--x-text-dim);font:400 12px/1.4 Inter,system-ui,sans-serif;white-space:nowrap}
+.wallets-about{margin:16px 0 0;color:var(--x-text-body);font:400 14px/1.6 Inter,system-ui,sans-serif}
+.wallets-about summary{padding:10px 0;color:var(--x-text);font-weight:500;cursor:pointer}
+.wallets-about summary:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+.wallets-about p{max-width:760px;margin:6px 0 0}
+
 /* A heading a reader can sort by: plain heading text that is a real button, with an arrow
    after it. A faint double arrow marks the headings that can sort; the current one shows its way. */
 .history-view .wallets-sort{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:-8px 0;padding:0;border:0;border-radius:var(--x-radius-small,4px);
@@ -103,4 +116,4 @@
   color:var(--x-text);font:400 14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .wallet-missing-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 @media(prefers-reduced-motion:reduce){.history-view a.wallets-switch-choice,.watch-toggle{transition:none}}
-@media print{.wallets-switch,.wallets-phone-sort,.watch-toggle-wrap,.wallets-cell-action{display:none}}
+@media print{.wallets-switch,.wallets-phone-sort,.watch-toggle-wrap,.wallets-cell-action,.wallets-update{display:none}}
