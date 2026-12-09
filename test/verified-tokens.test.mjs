@@ -441,7 +441,9 @@ test('the Xeris list texts are extracted and in all 13 catalogs', async t => {
   const sample = LIST_TEXTS[2][1];
   const withIt = catalogs.map(([name, catalog]) => [name, {...catalog, strings: {...catalog.strings, [sample]: 'x'}}]);
   assert.deepEqual(listTextProblems(sample, {strings: [...source.strings, sample]}, withIt), []);
-  const oneShort = withIt.map(([name, catalog], i) => [name, i === 0 ? catalogs[0][1] : catalog]);
+  // The first catalog without the sample, whether or not the real one has it by now.
+  const without = ({[sample]: dropped, ...rest}) => rest;
+  const oneShort = withIt.map(([name, catalog], i) => [name, i === 0 ? {...catalog, strings: without(catalog.strings)} : catalog]);
   assert.deepEqual(listTextProblems(sample, {strings: source.strings.filter(text => text !== sample)}, oneShort),
     ['not in locales/source.json (run node scripts/extract-strings.mjs)', `no translation in locales/${CATALOGS[0]}`]);
   for (const [what, text] of LIST_TEXTS) {

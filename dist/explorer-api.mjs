@@ -1,4 +1,4 @@
-import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice} from './accounts.mjs';
+import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice, validateAccountsSnapshot, ACCOUNTS_SNAPSHOT_PATH} from './accounts.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
 import {cursorPast, isCursorText, isShownId, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
 
@@ -705,7 +705,116 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
       throw error('The returned record does not match this page', {code: 'RECORD_MISMATCH'});
     return value;
   };
-  return Object.freeze({network, ready, probe, stats,
+  // The shared list of every Mainnet wallet, from this site's accounts Function (src/accounts-snapshot.mjs builds it
+  // on the server from the node and the archive, one list for every visitor). With `etag` it is sent only when it
+  // changed: {notModified: true}. It is never kept in storage (it can be several MB); the page keeps its last copy.
+  // `observedAtMs` is when the server wrote the list, from its age in seconds and the CDN's Age, never from comparing
+  // clocks. A list still being built for the first time fails with code PREPARING and the wait the server asked for.
+  // Like every other read, each answer (an unchanged one too) tells onFreshness whether the list is stale: the server
+  // says so once it is more than five minutes old. `refreshing` (x-xeris-refreshing) says the answer was due and the
+  // server asked for a newer list: after a quiet spell that is the normal first answer, and the newer list follows within
+  // seconds, so a stale list said to be refreshing does not make the site's state 'delayed' at once. The server cannot
+  // promise the refresh runs (another holds it, a backoff after failures, the hourly cap) or succeeds, so the excuse lasts
+  // SNAPSHOT_REFRESH_GRACE_MS from when this client first heard it said of that list (x-xeris-observed-at names the list):
+  // past that the same stale list is a delay of the site like any other stale read, and `refreshing` comes back false.
+  // `refreshAsked` says the server asked for a newer list, whatever the grace: the page keeps asking again soon while it
+  // is said, so a list written after a failed refresh is shown at its next ask. `stale` always comes back as the server
+  // said it.
+  const snapshotReads = new Map();
+  const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]{1,128}"$/;
+  const SNAPSHOT_STALE_MS = 300_000, SNAPSHOT_REFRESH_GRACE_MS = 60_000;
+  const snapshotObservedAt = headers => {
+    const seconds = value => { const text = typeof value === 'string' ? value.trim() : ''; return /^\d{1,9}$/.test(text) ? Number(text) : 0; };
+    return now() - seconds(headers.get('x-xeris-snapshot-age')) * 1000 - Math.min(seconds(headers.get('age')), 30) * 1000;
+  };
+  // The last list sent whole: an unchanged answer for its ETag is the same write, so it keeps the same time even when a
+  // CDN answers "unchanged" without the server's own headers (then its age alone says whether it is stale).
+  let lastSnapshot = null;
+  // The list the server last said it was refreshing (its x-xeris-observed-at) and when this client first heard so.
+  let refreshHeard = null;
+  const snapshotFreshness = (headers, observedAtMs) => {
+    const said = headers.get('x-xeris-data-state'), bare = said === null && headers.get('x-xeris-snapshot-age') === null;
+    const stale = said === 'stale' || bare && now() - observedAtMs > SNAPSHOT_STALE_MS, list = headers.get('x-xeris-observed-at');
+    const refreshAsked = headers.get('x-xeris-refreshing') === '1';
+    let refreshing = refreshAsked && typeof list === 'string' && /^\d{1,16}$/.test(list);
+    if (refreshing) {
+      if (refreshHeard?.list !== list) refreshHeard = {list, at: now()};
+      refreshing = now() - refreshHeard.at <= SNAPSHOT_REFRESH_GRACE_MS;
+    }
+    const state = stale && !refreshing ? 'stale' : 'live';
+    try { onFreshness({state, observedAtMs, path: ACCOUNTS_SNAPSHOT_PATH}); } catch { /* Presentation callbacks never invalidate verified data. */ }
+    return {stale, refreshing, refreshAsked};
+  };
+  function accountsSnapshot({etag = null} = {}) {
+    if (network !== 'mainnet') return Promise.reject(refused('UNSUPPORTED_ENDPOINT'));
+    const tag = typeof etag === 'string' && ETAG.test(etag) ? etag : null, key = tag || '';
+    if (snapshotReads.has(key)) return snapshotReads.get(key);
+    const task = (async () => {
+      await ready();
+      if (bindingFailure) throw bindingFailure;
+      const controller = new AbortController(); let timer, reader;
+      const deadline = new Promise((_, reject) => { timer = setTimeout(() => {
+        controller.abort(); reject(error(`${NETWORKS[network].name}: the data request timed out`, {code: 'TIMEOUT', retryable: true}));
+      }, readTimeoutMs ?? 20_000); });
+      try {
+        const response = await Promise.race([fetchImpl(ACCOUNTS_SNAPSHOT_PATH, {cache: 'no-store', credentials: 'omit', redirect: 'error',
+          signal: controller.signal, ...(tag ? {headers: {'if-none-match': tag}} : {})}), deadline]);
+        const said = [response.headers.get('x-xeris-network'), response.headers.get('x-xeris-chain-id')];
+        const bound = said[0] === network && said[1] === NETWORKS[network].chainId;
+        if (response.status === 304) {
+          if (response.body) void response.body.cancel().catch(() => {});
+          // "Unchanged" carries no data, and a CDN may answer it without the function's own headers: only headers
+          // that name another network are refused.
+          if (!tag || said[0] !== null && said[0] !== network || said[1] !== null && said[1] !== NETWORKS[network].chainId)
+            throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
+          const observedAtMs = lastSnapshot?.etag === tag ? lastSnapshot.observedAtMs : snapshotObservedAt(response.headers);
+          return {notModified: true, etag: tag, observedAtMs, ...snapshotFreshness(response.headers, observedAtMs)};
+        }
+        if (!response.ok) {
+          let code = response.status === 429 ? 'RATE_LIMITED' : response.status === 404 ? 'UNSUPPORTED_ENDPOINT' : 'HTTP_ERROR';
+          // The server's own "being prepared" answer is small; anything else is not read.
+          if (response.status === 503 && bound && Number(response.headers.get('content-length') || 0) <= 4096) {
+            const text = await Promise.race([response.text(), deadline]).catch(() => '');
+            try { if (JSON.parse(text)?.status === 'building') code = 'PREPARING'; } catch { /* a plain failure */ }
+          } else if (response.body) void response.body.cancel().catch(() => {});
+          throw error(`${NETWORKS[network].name}: this data is currently unavailable`, {code, status: response.status,
+            retryable: response.status === 429 || response.status >= 500, retryAfterMs: retryAfterMilliseconds(response.headers.get('retry-after'), now())});
+        }
+        if (!bound) throw error('Network response binding failed', {code: 'NETWORK_MISMATCH'});
+        // About 105 bytes a wallet: the server's limit of 40,000 wallets stays well inside this.
+        const maximumBytes = 6_291_456;
+        if (Number(response.headers.get('content-length') || 0) > maximumBytes || !response.body) throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
+        reader = response.body.getReader(); const chunks = []; let size = 0;
+        while (true) {
+          const {done, value} = await Promise.race([reader.read(), deadline]);
+          if (done) break;
+          size += value.byteLength;
+          if (size > maximumBytes) throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
+          chunks.push(value);
+        }
+        reader = null;
+        const bytes = new Uint8Array(size); let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        let snapshot;
+        // Every amount in it is a digit string, so plain JSON keeps every figure exact.
+        try { snapshot = validateAccountsSnapshot(JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes))); }
+        catch { throw error('Invalid public response', {code: 'INVALID_RESPONSE'}); }
+        const sent = response.headers.get('etag'), sentTag = typeof sent === 'string' && ETAG.test(sent) ? sent : null;
+        const observedAtMs = snapshotObservedAt(response.headers);
+        if (sentTag) lastSnapshot = {etag: sentTag, observedAtMs};
+        return {snapshot, etag: sentTag, observedAtMs, ...snapshotFreshness(response.headers, observedAtMs)};
+      } catch (cause) {
+        if (reader) void reader.cancel().catch(() => {});
+        throw cause instanceof ExplorerError ? cause
+          : error(`${NETWORKS[network].name}: this data is currently unavailable`, {code: controller.signal.aborted ? 'TIMEOUT' : 'TRANSPORT_ERROR', retryable: true});
+      } finally { clearTimeout(timer); }
+    })();
+    snapshotReads.set(key, task);
+    const done = () => { if (snapshotReads.get(key) === task) snapshotReads.delete(key); };
+    task.then(done, done);
+    return task;
+  }
+  return Object.freeze({network, ready, probe, stats, accountsSnapshot,
     // A list the site kept, or one the proxy marks stale, is behind the chain like a list the archive
     // itself marks stale: `stale: true`, so a wallet missing from it is never called one with no transactions.
     accountAges: async () => {

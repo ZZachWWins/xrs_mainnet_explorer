@@ -59,6 +59,7 @@ This repository contains no signing keys, live journal, operator service secrets
 | The Xeris list and copies of network tokens | `data/verified-tokens.json` (checked by `build.py` and written into the published `verified-tokens.mjs`), `src/verified-tokens.mjs`, `src/token-fold.mjs` with `services/history-index/token_fold.json` (how names are compared) |
 | Validators | `src/validator-views.mjs`, `src/styles/85-validators.css` |
 | Wallets list and watchlist | `src/wallets-views.mjs`, `src/watchlist.mjs` (the store, in the reader's browser), `src/styles/86-wallets.css`; the wallet page itself is patched in `ui_money.py` and `ui_reliability.py` |
+| Every Mainnet wallet (the shared list) | `src/accounts-snapshot.mjs` (built on the server), `netlify/functions/accounts.mjs`, `validateAccountsSnapshot` in `src/accounts.mjs` and `accountsSnapshot()` in `src/explorer-api.mjs` (read in the browser) |
 | Transaction sentences | `src/plain.mjs` |
 | Help for terms | `src/glossary.mjs` |
 | Name tags and the names directory | `src/labels.mjs`, `data/names.json` (checked and published by `build.py`) |
@@ -120,7 +121,7 @@ Preview:
 npm run dev
 ```
 
-This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history and price history routes at their `/.netlify/functions/…` addresses. It answers page addresses by the `[[redirects]]` page rules in `netlify.toml`, as the host does: a published file is served as itself, a real page address gets the page with 200 and anything else gets it with 404. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
+This runs `preview.mjs`, which serves `dist/` at `http://127.0.0.1:8770` with the same fixed read-only proxy as the deployed site, plus the rates, history, price history and accounts routes at their `/.netlify/functions/…` addresses (the accounts list lives in memory there, built from the same public sources at the same pace). It answers page addresses by the `[[redirects]]` page rules in `netlify.toml`, as the host does: a published file is served as itself, a real page address gets the page with 200 and anything else gets it with 404. It reads `dist/` fresh, so rebuild and reload. The preview proxies the public node, which rate-limits bursts. To avoid repeating reads while you work, let the preview remember successful reads for a while (0 to 3600 seconds; the network checkpoint is always read live):
 
 ```bash
 PREVIEW_CACHE_SECONDS=120 npm run dev
@@ -192,6 +193,7 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 | (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
 | `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
+| `/.netlify/functions/accounts` | `accounts.mjs` | Every Mainnet wallet with its balance, for the Wallets list and the watchlist (see [Every wallet](#every-wallet-mainnet)) |
 
 One Edge Function, `netlify/edge-functions/link-preview.js`, is declared in `netlify.toml` for the page addresses only (see [Link previews](#link-previews)).
 
@@ -228,7 +230,7 @@ Then paste a page address into the **Sharing Debugger** that Facebook offers (it
 
 ## Data boundaries
 
-Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections, scripts, styles and fonts from its own origin only; the two typefaces are served from `/fonts/`, so opening the explorer asks no other company for anything.
+Live browser reads use same-origin `/networks/<network>/…`; Mainnet archive reads, the list of every Mainnet wallet and exchange rates ask their functions at their own same-origin addresses (`/.netlify/functions/history/…`, `/.netlify/functions/accounts` and `/.netlify/functions/rates`), which the host always serves; there are no shorter `/api/…` addresses (they answer 404). The site's Content Security Policy allows connections, scripts, styles and fonts from its own origin only; the two typefaces are served from `/fonts/`, so opening the explorer asks no other company for anything.
 
 The live Function and the local preview use the same fixed route validator in `src/proxy.mjs`. They permit only bounded explorer GET routes and an explicit read-only RPC method list. They reject write methods, unknown networks, arbitrary upstream URLs, excessive pagination and redirects, and they do not forward browser credentials. Every response tells the browser `Cache-Control: no-store` and carries an explicit network header; a few hot first-page reads may be shared by Netlify's CDN for a few seconds (see Operations). Failed reads never fall back to another chain or fabricate an empty successful response.
 
@@ -405,6 +407,116 @@ In the preview there is no Blobs store: the reader answers from the seed alone, 
 3. A run that says `invalid_feed`, `node_unavailable` or `store_failed` stored nothing; the next run tries again on its own.
 4. A run that says `month_unreadable ... month <YYYY-MM>` (or a `market-history: skipped month <YYYY-MM>` line) found a stored month that fails its checks. Nothing rewrites it. To recover, delete the key `chains/xeris-mainnet-v4/price/<YYYY-MM>.json` from the `xeris-explorer-market` store (Netlify dashboard, Blobs); the next run starts that month again. To bring back the changes it held, rebuild the seed as below.
 5. To fill a stretch nobody watched (after the recorder stopped, or a month was deleted), rebuild the seed with `node scripts/build-price-seed.mjs` and deploy. The seed then holds every change up to the new `seeded_through_ms`, from the archive, at its real time. Rebuilding it right before a deploy that first turns recording on keeps the first stretch short.
+
+## Every wallet (Mainnet)
+
+The node answers its 100 largest balances (`/balances`) and otherwise one address at a time, so a browser cannot list every wallet. On Mainnet the Wallets list and the watchlist therefore read one shared list, `GET /.netlify/functions/accounts`, built on the server by `src/accounts-snapshot.mjs` and kept in Netlify Blobs: `mainnet/accounts-state-v2.json`, with a lease at `mainnet/accounts-refresh-lease-v2.json` and a refresh mark at `mainnet/accounts-refresh-mark-v2.json`. Testnet is unchanged: one read of its node's balance map.
+
+**Where it is kept.** `openAccountsStore` in `src/accounts-snapshot.mjs` picks the store. `netlify/functions/accounts.mjs` only exports the handler.
+- **A production deploy** uses the site's store `xeris-explorer-accounts`, which every production deploy and rollback shares. It may make 2,400 upstream requests an hour.
+- **Everything else** uses a store of its own deploy (`getDeployStore`): deploy previews, branch deploys, local runs, and anything that does not say what it is. So a preview never reads or writes production's list, lease or hourly count, and production builds its own list after a merge. Each of these stores may make 300 upstream requests an hour (`deployHourlyRequestCap`). `npm run dev` keeps its list in memory, under the same cap.
+- **The total.** The upstream load is therefore at most 2,400 requests an hour, plus 300 for each preview, branch deploy or local run that someone is visiting.
+- **How it decides.** The platform's `context.deploy.context` says which deploy it is, and the `CONTEXT` variable is asked only when it does not. The log line names the store.
+- **Renaming the keys.** Because production's deploys share one store, a change to what is stored must rename all three keys (for example `accounts-state-v3`), so that an older deploy never reads a format it does not know. A new field that older code ignores and newer code does not require needs no new key.
+
+**What it holds.** Every address the history archive lists in `/history/accounts` (earliest indexed activity), plus addresses that new archive transactions name, plus any wallet the node reports among its largest or as a validator (marked "Not in the archive listing yet" until a listing has it).
+- **What is left out.** The system program and ledger entries that are not wallet addresses (such as order escrows, `__escrow_order_<id>`) are never listed. The page shows the node's count and the list's count as two different counts.
+- **The limit.** The list holds at most 40,000 wallets, oldest first (an answer of under 4 MB). Past that, the answer says `listing.truncated` with the block through which it is whole, and the page names the limit. Going further needs a paged list from the node or an "after" filter on the archive.
+
+**How current it is.** Each balance is read from the node at the block shown with it, which is also in the balance's title, for example "164,524,476.557855331 XRS · read at block 400,000". The page shows the range of blocks and how many balances are still being read. It shows "Re-checking" under any balance that may have changed since it was read:
+- a transaction in the archive named the wallet after the read. That covers its signer, the addresses it names, and the participants of its node receipts that the archive matched (`receipt_effects.addresses`);
+- the read is more than an hour old when the list is served;
+- matching has fallen behind, and the read is more than 4 minutes old when the list is served, or was made at or before the last block checked (see "When matching falls behind");
+- the read came before a stretch of activity that could not be matched.
+
+**Matching activity.** Activity is matched with the archive's own counts. The baseline moves only when every transaction between two archive tips was read, so a failed or skipped read marks nothing and starts no burst of reads. Three such refreshes in a row, or more than 500 transactions at once, become an explicit gap instead.
+
+**When matching falls behind.** New transactions can be matched only up to the archive's tip, and the archive runs behind the node. The state keeps when the newest block that matching has checked was made, `tracking.checked_through_ms`, on the server's clock. That block is `tracking.through_slot`.
+- **How the block is dated.** The state keeps when the node's slot was first seen (`node.seen_at_ms`) and the chain's pace, measured between refreshes (`node.pace_ms`: 3.4 s a block until measured, each new measurement counted at one eighth and kept within half and twice the last). A tip `n` blocks behind the node's slot is dated `n + 1` blocks before that slot was first seen, a block early rather than late, and never before a refresh that saw the node short of it. A tip at the node's slot counts as made when the refresh started. So the archive's own lag behind the node counts, and the clock never goes back.
+- **When it moves.** Only when a refresh's matching reached the archive's tip, that is, every transaction up to it was matched. That includes a tip more than 35 blocks behind the node (`matchLagSlots`, logged as `far`), because the block's own date already says how far behind it is, and a `stale` archive whose tip is at or past the node's slot. It stays where it was when a coverage read fails, during a back-off, with a tip behind the baseline, with `stale` otherwise, with a tip that stands still while the node moves on, and when matching could not finish. The log's `match_lag` says which it was (`coverage`, `paused`, `behind`, `stale`, `still`, `far` or `incomplete`).
+- **A halted chain** keeps up once every block it made is matched, because the tip is then at the node's slot. While its archive stays behind it, matching is behind, as at any other time.
+- **The threshold: 4 minutes** (`matchLagMs` on the server, `MATCH_LAG_MS` on the page). Normally the newest block checked is one to three minutes old when a list is served. The live archive publishes about every 50 s and ran 12 to 29 blocks (about 45 to 105 s) behind the node in round 5's reads and its verification's, and a list is written about once a minute and judged by the minute. In the model's normal running, 3 minutes showed the line below twice, and 3.5 and 4 minutes never did.
+- **What the answer does.** Once `checked_through_ms` is more than 4 minutes before the start of the answer's minute (or before the list was written, if that is later), every balance read more than 4 minutes before then is marked "Re-checking". Like the hour rule, this is judged when the list is served. The answer gives `tracking.checked_through_ms` and `tracking.through_slot`. While coverage cannot be read, it says `archive.stale: true`, never the last good answer's `false`.
+- **What the page does.** It adds the list's own age to how old the newest block checked was when the list was written. Once that is more than 4 minutes, both lists say "Transactions after block N have not been checked yet." at once, whatever the list's own age, and every balance read at or before block N shows "Re-checking". Once the list itself is also more than 4 minutes old, every balance read shows "Re-checking". The page works this out again at every drawing.
+- **How long a changed balance can look current.** On a Mainnet-like chain in the model: a block every 3.2 s, the archive publishing every 55 s about 17 blocks behind the node, and a page open throughout. The figures in parentheses are the most that round 6's runs measured, over every timing and fault they tried.
+  - **With nothing wrong:** up to about 3 minutes with no mark and no line (180 s), and up to about 3.5 minutes with the archive further behind than any live read (210 s, with the archive 26 blocks behind at each publication and up to 40 between, a block every 3.65 s and the archive publishing every 50 s; the live reads found 12 to 29 blocks). That is the archive's own lag plus one refresh to match the transfer and read the wallet again.
+  - **With the archive down, failing, frozen or far behind while the node works, or the node down:** the "not checked" line comes within about 260 s of the change (255 s). That follows from the rule while the chain runs: the line appears at the page's first drawing after the newest block checked is 4 minutes old, and the page draws itself at least every 20 s.
+  - **The mark** on the balance itself came within about 4.6 minutes in every run (275 s, with only the archive's activity listing failing). That figure is measured, not derived from the rules. The line covers only balances read at or before the newest block checked. One read after it is marked once the read is more than 4 minutes old at the start of the minute an answer is served in, or once the list itself is more than 4 minutes old, so its mark can come after the line. Round 4's code gave 396 s before the line, and up to 430 s before the mark.
+  - With a halted chain whose archive stays behind: 291 s, because the node's last block is dated from when a refresh first saw it, up to a minute after it was made. Round 4's code gave 535 s.
+  - Round 4's figure of 110 to 120 s came from a model whose archive had no lag: its tip was always at the node's slot. Round 3 showed such balances as current for up to 49 minutes.
+
+**Changes no transaction names.** Some changes reach a wallet without a transaction that names it: block rewards, expired orders, channels or tasks, and a contract paying a wallet its call does not name, which no node receipt records. They show when the wallet is next read.
+- **Producers** are read again every 2.5 minutes (`validatorReadAfterMs`), and at once when a transaction names them.
+- **Every other wallet** is read in turn, oldest read first, once its last read is half an hour old. Each refresh reads three of the oldest (`rotationReads`) ahead of producers and named wallets, so busy blocks never stop the rotation.
+- **Measured in the model.** The run had about 300 wallets, one tab open and the production origin's latencies, over 2 and 6 hours, with activity anywhere from none to one transfer a minute. The oldest read was 30 to 33 minutes old, and no balance was Re-checking. With a node that answers in 500 ms the oldest read was 42 to 54 minutes old, and in 700 ms, 54 to 70. Until a wallet is read again, the hour rule marks its balance.
+- **The note.** Some matched transactions may reach wallets they do not name: a contract call, a kind the matcher does not know, or a receipt record that cannot be read.
+  - The answer gives the block of such a transaction as `tracking.unattributed_slot`.
+  - It flags each balance shown as current that was read before that block as `exposed` (flag 16).
+  - It gives the block only while some balance is flagged.
+  - The Wallets list then says "Some balances read before block N may since have changed through contract activity.". The watchlist says the same while one of the watched wallets is flagged.
+- **Receipt imports.** The archive adds `receipt_effects` only to the transactions covered by an imported node receipt snapshot (`import_receipts` in `services/history-index/history_index.py`). Transactions without it are matched by their own addresses. No snapshot has been imported on the live archive yet, so today this adds no wallet.
+
+**How old the list is.** The list is refreshed only when someone asks, so after a quiet spell the first answer can be old.
+- **The age rules are judged when the list is served,** rounded up to the minute, so one stored list has one `ETag` a minute. A list written hours ago marks every balance it read more than an hour before.
+- **The headers.** Every answer carries `x-xeris-observed-at` and `x-xeris-snapshot-age`. Once the list is more than 5 minutes old it also carries `x-xeris-data-state: stale`. When the list was due and the server started a refresh for it, the answer carries `x-xeris-refreshing: 1`. The server cannot promise that refresh runs or succeeds: another may hold the lease, a backoff or the hourly cap may stop it, or it may fail. So every answer for a due list says it, a failing one too.
+- **The browser** reads these headers on a 200 and on a 304, and reports the state as it does for its other reads, with one exception. A stale list said to be refreshing does not make the site "delayed" for its first minute: 60 s from when this browser first heard `x-xeris-refreshing: 1` said of that list, which `x-xeris-observed-at` names. After a quiet spell that is the normal first answer, and the newer list usually follows within seconds. Past the minute, the same list makes the site "delayed", as any other stale read does. A newer list starts its own minute, and an answer without `x-xeris-observed-at` gets none. The grace is for the site's state only: the page goes on asking early for as long as the server says it asked for a newer list (below).
+- **The page.**
+  - **After a quiet spell.** The newest block checked was already a minute or two old when the list was written. So after a spell of about 2.5 minutes or more, the first view already says "Transactions after block N have not been checked yet." and marks every balance read at or before block N. After a shorter spell the first view may say nothing, and a balance it shows as current may have changed up to about 4 minutes before, including changes made just before the spell. In the model with a transfer every 10 s (twelve timings for each spell), the first view showed that line in every timing from a spell of 2.25 minutes, in 10 of 12 at 2 minutes, and in none at 1 minute or less. The longest a changed balance had been shown as current there, with no mark and no line, was 225 s.
+  - Once the list is more than 4 minutes old, every balance read shows "Re-checking". Once it is more than 5 minutes old, the page also says "This list was last updated N minutes ago." (in hours from 2 hours, in days from 2 days). On Netlify, where the refresh runs after the answer, the first visitor after a quiet spell sees this until the page asks again: about 10 seconds later, or 30 seconds when the refresh takes longer than 10 seconds.
+  - Once the list is older than `balances.recheck_after_ms` (an hour), every balance read is shown as "Re-checking".
+  - While the server says it asked for a newer list (`x-xeris-refreshing: 1`), the page asks again after 10 s, and every 20 s while the answer is unchanged, for as long as the server says it, past the browser's minute of grace too. So when the first refreshes after a quiet spell fail, the page shows the newer list at its next ask after the list is written.
+  - **Redrawing.**
+    - The page draws itself again every 20 s, so these lines keep up while no answer comes.
+    - It also draws itself at once when it comes back into view, is shown again from the back-forward cache, gets focus or comes back online. If its next read fell due meanwhile by the wall clock, it asks at once.
+    - A tick that comes more than 40 s after the last one counts the same way, because the machine slept or the page was frozen.
+
+**Load.** A refresh runs only when a visitor asks for a list that is due, one at a time across instances (the lease). A list is due every 10 s while listing, every 20 s while balances are first read, then every minute.
+- **Requests.** Requests go out one at a time, at least 250 ms apart (500 ms while balances are first read). There are at most 30 per refresh, and per rolling hour at most 2,400 for production's store and 300 for any other store.
+- **The hourly count.** The hour is counted in the stored state, in the lease record and in each instance's memory, each five-minute bucket at the largest figure, and never past the cap.
+  - A refresh writes the lease when it starts, already counting its largest possible number of requests, but never more than the room the hour has left. With fewer than 3 left, it does not start.
+  - It writes the lease again when it ends.
+  - Before its first request it also writes the refresh mark, `mainnet/accounts-refresh-mark-v2.json`: when it started (`started_ms`), the hour with this refresh counted at its largest possible number of requests (`hourly`), and the failed refreshes in a row before it (`failures`). If that write fails, the refresh makes no request and logs `failed:STORE`. The mark is read only when the lease record is missing or cannot be read.
+  - Each instance of the function also keeps its own count of the hour in memory while it runs: the hour as each of its refreshes left it, its own requests included, and as the stored list it read counted it. It is not written anywhere, so it is lost when the instance stops, and another instance has its own.
+  - The cap therefore holds while the state cannot be written, when the lease's releases are lost, and when the lease record and the mark are both lost on an instance that has counted the store's requests in the last 65 minutes. The count stops at the cap, and refreshes start again as old requests leave the hour.
+- **Backoff.** A refresh that made requests and saved nothing keeps the lease as a backoff: 15 s, doubled for each such refresh in a row up to 2 minutes, and longer if the node sends `Retry-After`. That covers a failed or conflicting state write, a state too large, a store that hangs, and an upstream failure.
+- **A lease that cannot be read.** A lease record that is there but is not a lease is replaced by one that holds for 10 minutes, with the longest backoff after it. Nothing is refreshed then, and the log says `lease_unreadable`.
+- **A lease record that is lost.** When the lease record is missing or cannot be read, the hour comes from the refresh mark, merged with the stored list's hour and the instance's own count, plus 30 requests for a refresh that may have been running before its mark was written, up to the cap. The backoff's count of failed refreshes in a row comes from the mark too, as it stood when the last refresh started, so it can be one short; the hold itself is lost with the record.
+  - Time in which no refresh started adds nothing. On a quiet site the next visitor's refresh runs at once, or after the 10-minute hold for a record that cannot be read.
+  - Each such loss can count up to 30 requests that were never made, and the mark counts the last refresh at its largest possible number. Losses repeated every few minutes therefore fill the hour before the requests really made do, and refreshes then pause until it rolls on.
+  - Without a mark that can be read (one deleted by hand, or garbled) but with a stored list, the hour is the list's own hour, merged with the instance's own count, plus 30 requests for every refresh that may have run since the list was written: two, and one more for each 15 s beyond the list's own interval, up to the cap. While state writes fail, that soon is the cap, and refreshes pause until the hour rolls on, up to about 65 minutes. The 15 s is the backoff's spacing. When the lease record is lost too, refreshes can run closer together than that, and then only the instance's own count holds the requests it made itself.
+  - With no stored list and no mark that can be read, a lease record or a mark that cannot be read counts the hour as full.
+  - With no stored list, no mark and no lease record, an instance that has counted the store's requests in the last 65 minutes goes on from its own count, plus 30 requests. Only an instance that has counted none starts the hour from nothing; that is what a store nothing has used looks like.
+  - **What remains.** A new instance (after a cold start, or a second instance running beside the first) has counted nothing. If the lease record and the mark are both lost from a store with no list, it starts the hour from nothing, and the requests made before then are not counted: the store can then go past its cap in that rolling hour, and `hour_requests` can count fewer requests than were made. Likewise, an instance's own count holds only the requests it made or read in the stored list: when records are lost, requests that another instance made and could not record are in that instance's count only.
+- **Listing the archive again.** Each refresh keeps time for balance reads when it lists the archive again. The archive is listed again:
+  - on a timer, every half hour while visited;
+  - when its coverage changes (a new revision, a filled gap);
+  - when the node's count of ledger entries changes after the archive has moved on.
+
+  It is never listed again because the archive and the node count transactions differently.
+- **Deadlines.** Every Blobs call has its own deadline (1 s, or 2 s for the state write), and the whole invocation ends within 9 s.
+- **Caching.** A whole answer may be shared by Netlify's CDN for 5 s (`Netlify-CDN-Cache-Control: public, s-maxage=5`, unless `XERIS_EDGE_CACHE=off`) and carries an `ETag`. The page asks again with `If-None-Match` and gets `304` while nothing changed. Errors are never cached.
+
+**Logs.** There is one line per refresh attempt, `{"accounts_refresh":{...}}`. It holds:
+- the mode (`initial`, `sync`, `background`) and the store (`site` or `deploy`);
+- the outcome: `written`, `not_due`, `lease_held`, `lease_unreadable`, `hourly_cap`, `skipped_time`, `conflict` or `failed:<code>`;
+- the time taken, the requests, and the rolling hour as the cap counts it, this refresh's own requests included (`hour_requests`, on a `lease_unreadable` line too). It counts at least the requests made in that hour. It can count more: a refresh whose real number is not known counts at its largest possible number, and each lost lease record adds 30 (see "A lease record that is lost"). It can count fewer only in the case under "What remains";
+- balance reads, and archive and activity pages;
+- the counts of rows, and of unread and re-checking balances;
+- error codes such as `balance:TRANSPORT`;
+- `match_lag` and `match_stalls`, when the refresh's matching did not reach the archive's tip, or reached a tip more than 35 blocks behind the node (`far`);
+- `backoff_ms` and `failures`, when the lease is left held.
+
+No line holds an address, a URL or a body. A store that cannot be read logs `{"accounts_store":"unavailable"}` at most once a minute per instance.
+
+**First run.**
+- The first visitor gets the node's largest wallets while the archive is listed. With the page open, the full list follows after about 20 to 30 seconds.
+- The remaining balances are read about 8 a refresh (at most 12) while the page is open, so about 300 wallets take 15 to 20 minutes of visits. Against the production origin, that was 4 requests for the first answer and then about 11 per refresh.
+- Production does this again after a merge, in its own store. Deleting the Blobs key starts it again.
+- **On a preview.** The cap of 300 an hour stops the warm-up short.
+  - With one tab open, the cap is reached after about 20 minutes. By then the list is complete and all but a few balances are read.
+  - Refreshes then wait until the first requests leave the hour, about 65 minutes after the first one.
+  - Meanwhile the page says how old the list is and that transactions have not been checked, and it marks the balances "Re-checking".
+  - From then on, each hour has about 20 to 25 minutes of refreshes.
 
 ## Operations
 

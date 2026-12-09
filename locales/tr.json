@@ -1,7 +1,7 @@
 {
   "code": "tr",
   "strings": {
-    "\"Made by the Xeris network\" marks the network's own tokens. \"Checked by Xeris\" marks a project token whose ID the team has confirmed. Anyone can copy a name or a symbol, but no one can copy an ID.": "“Xeris ağı tarafından oluşturuldu”, ağın kendi token'larını gösterir. “Xeris tarafından kontrol edildi”, kimliğini ekibin onayladığı bir proje token'ını gösterir. Herkes bir adı veya sembolü kopyalayabilir, ama kimse bir kimliği kopyalayamaz.",
+    "\"Made by the Xeris network\" marks the network's own tokens. \"Checked by Xeris\" marks a project token whose ID the team checked against what its maker published. Tokens are added by hand, so a new token is not listed until the team adds it.": "“Xeris ağı tarafından oluşturuldu”, ağın kendi token'larını gösterir. “Xeris tarafından kontrol edildi”, kimliğini ekibin yapımcısının yayımladıklarıyla karşılaştırdığı bir proje token'ını gösterir. Token'lar elle eklenir; bu yüzden yeni bir token, ekip onu ekleyene kadar listede görünmez.",
     "(opens in a new tab)": "(yeni sekmede açılır)",
     "0 matching wallets": "Eşleşen cüzdan yok",
     "0 of 1 validator produced blocks in this range.": "Bu aralıkta blok üreten doğrulayıcı: 0 / 1.",
@@ -29,6 +29,7 @@
     "A count of every transaction since the very first block, not only recent ones.": "Yalnızca son işlemlerin değil, ilk bloktan bu yana yapılan tüm işlemlerin sayısı.",
     "A failed transaction stays on the record, which is why it still appears in history.": "Başarısız bir işlem de kayıtta kalır; bu yüzden geçmişte görünmeye devam eder.",
     "A fingerprint for one block: a long code worked out from everything inside it.": "Bir bloğun parmak izi: bloğun içindeki her şeyden hesaplanan uzun bir kod.",
+    "A later change to this pool cannot be worked out, so newer trades are not listed.": "Bu havuzdaki sonraki bir değişiklik hesaplanamıyor; bu yüzden daha yeni takaslar listelenmiyor.",
     "A numbered turn to add a block; on Xeris a block's number is its slot.": "Blok eklemek için numaralı bir sıra; Xeris'te bir bloğun numarası onun slot'udur.",
     "A plain payment of XRS from one address to another.": "Bir adresten diğerine yapılan basit bir XRS ödemesi.",
     "A pool needs at least 1,000 XRS, or as much in xUSDC, on its other side. In a smaller pool, one swap can move the price a long way.": "Bir havuzun diğer tarafında en az 1.000 XRS veya aynı değerde xUSDC olmalıdır. Daha küçük bir havuzda tek bir takas fiyatı çok değiştirebilir.",
@@ -58,14 +59,18 @@
     "A transfer signed with a newer kind of signature built to hold up against future quantum computers.": "Gelecekteki kuantum bilgisayarlara dayanacak şekilde tasarlanmış, daha yeni türde bir imzayla imzalanan transfer.",
     "A transfer whose amount is kept hidden from public view.": "Tutarı herkesin gözünden gizlenen transfer.",
     "A turn when the validator due to add the next block did not add one.": "Sıradaki bloğu eklemesi gereken doğrulayıcının blok eklemediği sıra.",
+    "A visit ends when this page has not been opened for half an hour, or half a day after it began. Reloading the page during a visit keeps the same changes in view. It is kept in this browser only.": "Bu sayfa yarım saat boyunca açılmadığında ya da ziyaret başladıktan yarım gün sonra ziyaret sona erer. Ziyaret sırasında sayfayı yeniden yüklemek aynı değişiklikleri görünür tutar. Bu bilgi yalnızca bu tarayıcıda saklanır.",
     "A wallet is known only by its address. The Wallets page lists the wallets the network reports, with the XRS each one holds.": "Bir cüzdan yalnızca adresiyle tanınır. Cüzdanlar sayfası, ağın bildirdiği cüzdanları her birinin tuttuğu XRS ile birlikte listeler.",
     "About the Xeris network": "Xeris ağı hakkında",
+    "About these figures": "Bu rakamlar hakkında",
     "Active": "Aktif",
     "Active decentralized exchange markets on Xeris Swap.": "Xeris Swap'teki aktif merkeziyetsiz borsa piyasaları.",
     "Active for": "Aktif olduğu süre",
+    "Activity": "Hareketler",
     "Activity by day": "Günlere göre hareketler",
     "Activity newer than the latest archived block is read from the live node until the archive catches up.": "Arşivdeki en son bloktan yeni olan hareketler, arşiv yetişene kadar canlı düğümden okunur.",
     "Added to the list": "Listeye eklenme",
+    "Adding up the value of the tokens on this page…": "Bu sayfadaki token'ların değeri toplanıyor…",
     "Address": "Adres",
     "Address A–Z": "Adres A–Z",
     "Address Z–A": "Adres Z–A",
@@ -75,9 +80,11 @@
     "All counted": "Tamamı sayıldı",
     "All pools": "Tüm havuzlar",
     "All the XRS currently staked on the network, as reported by the node.": "Ağda şu anda stake edilmiş tüm XRS (düğümün bildirdiği şekilde).",
+    "All the units of this token ever burned.": "Bu token'ın bugüne kadar yakılan tüm birimleri.",
     "All the units of this token ever issued.": "Bu token'dan şimdiye kadar basılan tüm birimler.",
     "All tokens": "Tüm token'lar",
     "All tokens on the Xeris list": "Xeris listesindeki tüm token'lar",
+    "All tokens with this symbol": "Bu sembole sahip tüm token'lar",
     "All wallets": "Tüm cüzdanlar",
     "Always dark": "Her zaman koyu",
     "Always light": "Her zaman açık",
@@ -154,6 +161,7 @@
     "Blocks this validator produced, over time": "Bu doğrulayıcının zaman içinde ürettiği bloklar",
     "Blocks, newest first": "Bloklar, en yeniler önce",
     "Both parties must confirm to release funds.": "Fonların serbest kalması için iki tarafın da onaylaması gerekir.",
+    "Bought {token}": "{token} alındı",
     "Brazilian Real": "Brezilya Reali",
     "British Pound": "İngiliz Sterlini",
     "Browse verified blocks": "Doğrulanmış blokları incele",
@@ -161,6 +169,7 @@
     "Browse wallets": "Cüzdanlara göz at",
     "Built-in program": "Yerleşik program",
     "Burned": "Yakılan",
+    "Burned units no longer exist. It is shown only when the issues and burns counted add up to the total supply now.": "Yakılan birimler artık yoktur. Bu değer yalnızca sayılan basım ve yakımlar bugünkü toplam arzı verdiğinde gösterilir.",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "Yakım, token'ın arzını azaltır. Tutar, token'ın sembolüyle birlikte tam token olarak gösterilir.",
     "Busiest day: 1 transaction": "En yoğun gün: 1 işlem",
     "Canadian Dollar": "Kanada Doları",
@@ -171,10 +180,14 @@
     "Charts could not be loaded": "Grafikler yüklenemedi",
     "Charts could not be loaded.": "Grafikler yüklenemedi.",
     "Charts need this wallet’s full history, which is still updating.": "Grafikler için bu cüzdanın tüm geçmişi gerekiyor; geçmiş hâlâ güncelleniyor.",
+    "Check more tokens": "Daha fazla token kontrol et",
     "Check that the address is complete and has no typing mistakes.": "Adresin eksiksiz olduğunu ve yazım hatası içermediğini kontrol edin.",
     "Check that the number, hash or signature is complete and that you are on the right network.": "Numaranın, hash'in veya imzanın eksiksiz olduğunu ve doğru ağda olduğunuzu kontrol edin.",
     "Check the ID, or look the token up by name.": "Kimliği kontrol edin veya token'ı adıyla arayın.",
+    "Checked": "Kontrol edildi",
     "Checked by Xeris": "Xeris tarafından kontrol edildi",
+    "Checking tokens…": "Token'lar kontrol ediliyor…",
+    "Checking…": "Kontrol ediliyor…",
     "Chilean Peso": "Şili Pesosu",
     "Chinese (Simplified)": "Çince (Basitleştirilmiş)",
     "Chinese Yuan": "Çin Yuanı",
@@ -229,6 +242,7 @@
     "Copy transaction signature": "İşlem imzasını kopyala",
     "Copy validator address": "Doğrulayıcı adresini kopyala",
     "Copy wallet address": "Cüzdan adresini kopyala",
+    "Could not be read right now": "Şu anda okunamadı",
     "Counted": "Sayım",
     "Coverage gaps": "Kapsam boşlukları",
     "Created": "Oluşturulma",
@@ -251,21 +265,26 @@
     "Direction": "Yön",
     "Discover and launch new tokens": "Yeni token'ları keşfedin ve piyasaya sürün",
     "Download CSV": "CSV indir",
+    "Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction names is marked Re-checking until it is read again. Some changes reach a wallet without a transaction that names it, such as block rewards, refunds and payouts from contracts: they show when the wallet is next read, and every balance read more than an hour ago is marked Re-checking.": "Her bakiye düğümden cüzdan cüzdan, yanında gösterilen blokta okunur. Bir işlemde adı geçen cüzdan, yeniden okunana kadar “Yeniden kontrol ediliyor” olarak işaretlenir. Bazı değişiklikler bir cüzdana, adını anan bir işlem olmadan ulaşır; örneğin blok ödülleri, iadeler ve sözleşmelerden gelen ödemeler: bunlar cüzdan bir sonraki okunduğunda görünür ve bir saatten uzun süre önce okunan her bakiye “Yeniden kontrol ediliyor” olarak işaretlenir.",
     "Each bar covers more than one day.": "Her çubuk birden fazla günü kapsar.",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "Her bloğun bir numarası, bir zamanı ve onu üreten bir doğrulayıcısı vardır. Bloklar sırayla birbirini izler ve birlikte zincirin geçmişini oluşturur.",
     "Each block is a batch of transactions added to the chain, newest first.": "Her blok, zincire eklenen bir grup işlemdir; en yeniler önce.",
     "Each block number is one turn, so a missed turn leaves a gap in the numbers and a longer wait before the next block.": "Her blok numarası bir sıradır; bu yüzden kaçırılan sıra numaralarda bir boşluk bırakır ve sonraki blok için bekleme uzar.",
     "Each mark is a block it produced. Select a mark to open its block.": "Her işaret, ürettiği bir bloktur. Bloğu açmak için bir işaret seçin.",
+    "Each row is one change to what the pool holds: a trade, liquidity added, or the pool's creation. Trades that failed are not listed. What came out is worked out by replaying the pool's rule on every confirmed trade.": "Her satır havuzun içeriğindeki bir değişikliktir: bir takas, eklenen likidite veya havuzun oluşturulması. Başarısız takaslar listelenmez. Çıkan miktar, havuzun kuralı onaylanmış her takasa yeniden uygulanarak hesaplanır.",
     "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Her satır bir doğrulayıcıyı, her işaret de onun ürettiği bir bloğu gösterir. Bloğu açmak için bir işaret seçin.",
+    "Each time you open this page, a few tokens are checked again, the ones checked longest ago first.": "Bu sayfayı her açtığınızda birkaç token yeniden kontrol edilir; en uzun süre önce kontrol edilenler önce gelir.",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "Her token'ın kendi kimliği, adı ve arzı vardır. Adları birbirine benzeyen iki token'ı ayıran şey token kimliğidir.",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "Her işlemin kendine ait bir imzası vardır. O işlemi yeniden bulmak için aramaya yapıştırın ya da başkası da bakabilsin diye paylaşın.",
     "Each turn goes to a validator. When a validator misses its turn, that number is skipped, so block numbers can jump.": "Her sıra bir doğrulayıcıya düşer. Bir doğrulayıcı sırasını kaçırırsa o numara atlanır; bu yüzden blok numaraları atlayabilir.",
+    "Earliest exact figures": "En eski kesin rakamlar",
     "Egyptian Pound": "Mısır Lirası",
     "End Date": "Bitiş tarihi",
     "English": "İngilizce",
     "Enter a wallet address, transaction signature or block number.": "Bir cüzdan adresi, işlem imzası veya blok numarası girin.",
     "Enter the block number instead.": "Bunun yerine blok numarasını girin.",
     "Escrow": "Emanet",
+    "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price.": "Her token'ın havuzundan ve XRS/xUSDC havuzundan tahmin edilmiştir. wXRS, XRS fiyatından sayılır.",
     "Estimated from the XRS / xUSDC pool.": "XRS/xUSDC havuz fiyatından tahmin edilmiştir.",
     "Estimated from the XRS / xUSDC pool. It may be out of date.": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. Güncel olmayabilir.",
     "Estimated from the pool {pool} and the XRS / xUSDC pool.": "{pool} havuzunun ve XRS/xUSDC havuzunun fiyatından tahmin edilmiştir.",
@@ -277,6 +296,7 @@
     "Every change to what this pool holds, newest first.": "Bu havuzdaki miktarlarda olan her değişiklik, en yeniden eskiye.",
     "Every issue, send and burn of this token.": "Bu token'ın her basımı, gönderimi ve yakımı.",
     "Every token on Xeris. Look one up by name, symbol or ID.": "Xeris'teki tüm token'lar. Ad, sembol veya kimlikle arayın.",
+    "Every trade in this pool that went through.": "Bu havuzdaki başarılı her takas.",
     "Every transaction on Xeris, newest first.": "Xeris'teki tüm işlemler, en yeniler önce.",
     "Every transaction sits in one block and takes that block's time. Open one to see who signed it, what it asked for and how it ended.": "Her işlem bir bloktadır ve o bloğun zamanını alır. Kimin imzaladığını, ne istediğini ve nasıl sonuçlandığını görmek için bir işlemi açın.",
     "Every validator on Xeris, the XRS it has staked and the blocks it has produced.": "Xeris'teki tüm doğrulayıcılar, stake ettikleri XRS ve ürettikleri bloklar.",
@@ -295,6 +315,8 @@
     "Fewer": "Daha az",
     "Filtered transaction pages": "Filtrelenmiş işlem sayfaları",
     "Find a token": "Token bul",
+    "Finished": "Bitti",
+    "Finished: moved to a pool": "Bitti: bir havuza geçti",
     "First": "İlk",
     "First activity": "İlk hareket",
     "First block": "İlk blok",
@@ -305,6 +327,7 @@
     "First-recorded coverage is still expanding; newer accounts appear after indexed records.": "İlk kayıt kapsamı hâlâ genişliyor; yeni hesaplar, dizinlenmiş kayıtlardan sonra görünür.",
     "French": "Fransızca",
     "From": "Kimden",
+    "From the pool {pool}.": "{pool} havuzundan.",
     "Full history": "Tüm geçmiş",
     "Fully vested": "Tamamı hak edildi",
     "Gaps": "Boşluklar",
@@ -332,6 +355,7 @@
     "How many different days this wallet took part in at least one transaction.": "Bu cüzdanın en az bir işleme katıldığı farklı günlerin sayısı.",
     "How many different wallets have ever received this token.": "Bu token'ı şimdiye kadar almış farklı cüzdanların sayısı.",
     "How many of the network's validators made at least one of the blocks shown.": "Ağdaki doğrulayıcılardan kaçının gösterilen bloklardan en az birini ürettiği.",
+    "How many times this token was sent from one wallet to another and the send went through.": "Bu token'ın bir cüzdandan diğerine kaç kez başarıyla gönderildiği.",
     "How many tokens have been made on this network since its first block.": "Bu ağda ilk bloktan bu yana kaç token oluşturulduğu.",
     "How many transactions the network handled each second, on average, over the last minute.": "Ağın son bir dakikada saniyede ortalama kaç işlem gerçekleştirdiği.",
     "How many wallets hold some of this token.": "Bu token'dan bir miktar tutan cüzdanların sayısı.",
@@ -344,6 +368,8 @@
     "How much of this token exists right now.": "Bu token'dan şu anda ne kadar bulunduğu.",
     "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Xeris ağının şu anki durumu: yeni blokların ne sıklıkla geldiği, onları kimin ürettiği ve zincirin ne kadar yoğun olduğu.",
     "How the list of tokens is sorted.": "Token listesinin nasıl sıralandığı.",
+    "How the price in this pool moved, and how many trades the pool had, in the last 24 hours.": "Son 24 saatte bu havuzdaki fiyatın nasıl hareket ettiği ve havuzda kaç takas olduğu.",
+    "How the tokens found are sorted.": "Bulunan token'ların nasıl sıralandığı.",
     "Hungarian Forint": "Macar Forinti",
     "ID": "Kimlik",
     "Identity / Address": "Kimlik / Adres",
@@ -363,14 +389,18 @@
     "Infrastructure": "Altyapı",
     "Instruction": "Talimat",
     "Instructions": "Talimatlar",
+    "Into the pool": "Havuza giren",
     "Invalid public response": "Geçersiz sunucu yanıtı",
     "Israeli Shekel": "İsrail Şekeli",
     "Issued": "Basılan",
+    "Issues, sends and burns of {token}. Its trades are listed on the page of the pool {pool}.": "{token} basımları, gönderimleri ve yakımları. Takasları {pool} havuzunun sayfasında listelenir.",
+    "Issues, sends and burns of {token}. Trades in pools and launches are not listed here.": "{token} basımları, gönderimleri ve yakımları. Havuzlardaki ve lansmanlardaki takaslar burada listelenmez.",
     "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "{token} basımları, gönderimleri ve yakımları. Havuzlardaki takaslar ve lansman alımları burada listelenmez.",
     "Issuing rule": "Basım kuralı",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.": "Bu token'ı tutan her havuzdaki bu token miktarını toplar ve toplam arzdaki pay olarak gösterir.",
     "It can differ from the From address of a transfer inside the same transaction.": "Aynı işlemdeki bir transferin Kimden adresinden farklı olabilir.",
-    "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here.": "Zincirin başından beri başarılı her basım veya gönderim sayılır. Havuzlardaki takaslar ve lansman alımları burada sayılmaz.",
+    "It compares the price in the pool now with its price 24 hours ago. It is in the pool's own terms, not money: a token priced in wXRS also moves in money when XRS does.": "Havuzdaki şu anki fiyatı 24 saat önceki fiyatla karşılaştırır. Para cinsinden değil, havuzun kendi biriminden ifade edilir: fiyatı wXRS cinsinden olan bir token, XRS hareket ettiğinde para cinsinden de hareket eder.",
+    "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launches are not counted here.": "Zincirin başından beri başarılı her basım veya gönderim sayılır. Havuzlardaki ve lansmanlardaki takaslar burada sayılmaz.",
     "It counts the holders the network lists. Tokens sitting in a pool are not counted as held by a wallet.": "Ağın listelediği sahipleri sayar. Bir havuzda duran token'lar, bir cüzdanda tutuluyor sayılmaz.",
     "It covers the wallet's whole history, whichever range is picked, and counts days in your own time zone.": "Hangi aralık seçilirse seçilsin cüzdanın tüm geçmişini kapsar ve günleri kendi saat diliminize göre sayar.",
     "It did not produce the newest block.": "En yeni bloğu üretmedi.",
@@ -378,7 +408,6 @@
     "It includes any units burned since. Total supply is what exists now.": "Sonradan yakılan birimler de dahildir. Toplam arz ise şu anda var olan miktardır.",
     "It is a neutral label, used when the result of a transaction is unknown.": "Bir işlemin sonucu bilinmediğinde kullanılan tarafsız bir etikettir.",
     "It is a running count that rises each time the validator produces a block.": "Doğrulayıcı her blok ürettiğinde artan, sürekli güncellenen bir sayıdır.",
-    "It is counted after the pool's fee. A large amount moves the price, so it is worth less per token than a small one.": "Havuzun ücreti düşüldükten sonra hesaplanır. Büyük bir miktar fiyatı oynatır; bu yüzden token başına küçük bir miktardan daha az eder.",
     "It is counted from the blocks themselves: every transaction in the last minute of blocks, spread over that minute. A quiet network shows 0.": "Doğrudan bloklardan sayılır: Son bir dakikalık bloklardaki tüm işlemler o dakikaya yayılır. Sakin bir ağda 0 görünür.",
     "It is in a block. The network has not reported whether it went through.": "İşlem bir blokta. Ağ, başarılı olup olmadığını henüz bildirmedi.",
     "It is set in the pool's contract. Tables list it under Fee.": "Havuzun sözleşmesinde belirlenir. Tablolarda “Ücret” sütununda yer alır.",
@@ -401,6 +430,7 @@
     "Its latest blocks": "Son blokları",
     "Its latest blocks, newest first": "Son blokları, en yeniden eskiye",
     "Its outcome is not available yet.": "Sonucu henüz belli değil.",
+    "Its pool could not be read right now.": "Havuzu şu anda okunamadı.",
     "Japanese": "Japonca",
     "Japanese Yen": "Japon Yeni",
     "Kenyan Shilling": "Kenya Şilini",
@@ -410,6 +440,7 @@
     "Last": "Son",
     "Last 1,000 blocks": "Son 1.000 blok",
     "Last 100 blocks": "Son 100 blok",
+    "Last 24 hours": "Son 24 saat",
     "Last 300 blocks": "Son 300 blok",
     "Last moved": "Son hareket",
     "Last verified blocks": "Son doğrulanan bloklar",
@@ -419,15 +450,19 @@
     "Latest transactions": "Son işlemler",
     "Latest verified data will appear here automatically.": "En son doğrulanan veriler burada otomatik olarak görünecek.",
     "Launch": "Lansman",
+    "Launch contract": "Lansman sözleşmesi",
     "Launch contract {contract}": "Lansman sözleşmesi {contract}",
     "Launch contract: {contract}": "Lansman sözleşmesi: {contract}",
     "Launch goal": "Lansman hedefi",
+    "Launch {launch}": "Lansman {launch}",
     "Left for sale: {amount}": "Satışta kalan: {amount}",
     "Lifetime blocks": "Başlangıçtan bugüne bloklar",
     "Lifetime blocks proposed": "Başlangıçtan bugüne üretilen blok",
     "Lifetime blocks proposed: —": "Başlangıçtan bugüne üretilen blok: —",
+    "Lifetime burned": "Başlangıçtan bugüne yakılan",
     "Lifetime issued": "Başlangıçtan bugüne basılan",
     "Lifetime receiving wallets": "Başlangıçtan bugüne alan cüzdanlar",
+    "Lifetime sends": "Başlangıçtan bugüne gönderimler",
     "Lifetime tokens created": "Başlangıçtan bugüne oluşturulan token",
     "Lifetime transactions": "Başlangıçtan bugüne işlemler",
     "Light": "Açık",
@@ -514,6 +549,7 @@
     "Moroccan Dirham": "Fas Dirhemi",
     "Most receiving wallets": "En çok alan cüzdan",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "“En çok alan cüzdan”, en çok farklı cüzdanın aldığı token'ları öne koyar. “Önce en yeni”, en son oluşturulanlarla başlar. “Token kimliğine göre”, ağın kendi listesini izler.",
+    "Most tokens are counted at what their pool would pay for the whole amount right now, after the pool's fee. A large amount moves the price, so it fetches less per token than a small one. wXRS is counted at the XRS price and xUSDC as dollars.": "Çoğu token, havuzunun tüm miktar için şu anda ödeyeceği tutardan, havuz ücreti düşüldükten sonra sayılır. Büyük bir miktar fiyatı oynatır; bu yüzden token başına küçük bir miktardan daha az getirir. wXRS, XRS fiyatından, xUSDC ise dolar olarak sayılır.",
     "Movement pages": "Hareket sayfaları",
     "Movements": "Hareketler",
     "Movements are still being counted": "Hareketler hâlâ sayılıyor",
@@ -546,8 +582,12 @@
     "New Zealand Dollar": "Yeni Zelanda Doları",
     "New blocks arrived while this list was open, so it starts again from the newest block.": "Bu liste açıkken yeni bloklar geldi, bu yüzden liste en yeni bloktan yeniden başlıyor.",
     "New to Xeris?": "Xeris'te yeni misiniz?",
+    "Newer balances are ready.": "Daha yeni bakiyeler hazır.",
     "Newer blocks are being added.": "Yeni bloklar ekleniyor.",
+    "Newer trades are shown once the node's figures for this pool confirm them.": "Daha yeni takaslar, düğümün bu havuz için verdiği rakamlar onları doğruladığında gösterilir.",
     "Newest first": "Önce en yeni",
+    "Newest first, with liquidity added and the pool's creation. Each price is for 1 {token}.": "Önce en yeniler; eklenen likidite ve havuzun oluşturulması dahil. Her fiyat 1 {token} içindir.",
+    "Newest first, with liquidity added. Each price is for 1 {token}.": "Önce en yeniler; eklenen likidite dahil. Her fiyat 1 {token} içindir.",
     "Newest recorded first": "Önce en yeni kayıt",
     "Newest watched first": "Önce en son izlenen",
     "Next": "Sonraki",
@@ -559,6 +599,7 @@
     "No blocks found in the retained window.": "Saklanan aralıkta blok bulunamadı.",
     "No blocks in this range": "Bu aralıkta blok yok",
     "No blocks on this page": "Bu sayfada blok yok",
+    "No change in the pool in the last 24 hours": "Son 24 saatte havuzda değişiklik yok",
     "No contracts found": "Sözleşme bulunamadı",
     "No contracts yet": "Henüz sözleşme yok",
     "No data yet": "Henüz veri yok",
@@ -580,6 +621,8 @@
     "No token found with this name": "Bu ada sahip token bulunamadı",
     "No tokens found": "Token bulunamadı",
     "No tokens yet": "Henüz token yok",
+    "No trades in the last 24 hours": "Son 24 saatte takas yok",
+    "No trades yet.": "Henüz takas yok.",
     "No transactions found": "İşlem bulunamadı",
     "No transactions found in the retained block window.": "Saklanan blok aralığında işlem bulunamadı.",
     "No transactions in this block": "Bu blokta işlem yok",
@@ -604,7 +647,10 @@
     "Not a validator": "Doğrulayıcı değil",
     "Not available right now": "Şu anda kullanılamıyor",
     "Not found": "Bulunamadı",
+    "Not in the archive listing yet": "Henüz arşiv listesinde değil",
     "Not known yet": "Henüz belli değil",
+    "Not listed yet": "Henüz listelenmedi",
+    "Not looked up on this page. Its own page shows its price.": "Bu sayfada sorgulanmadı. Fiyatı kendi sayfasında gösterilir.",
     "Not on the Xeris list": "Xeris listesinde değil",
     "Not reported": "Bildirilmedi",
     "Not the XRS coin: different ID": "XRS coin'i değil: kimliği farklı",
@@ -612,6 +658,7 @@
     "Nothing received in this range.": "Bu aralıkta alınan bir şey yok.",
     "Nothing sent in this range.": "Bu aralıkta gönderilen bir şey yok.",
     "Older blocks are loaded.": "Daha eski bloklar yüklendi.",
+    "Oldest first. Only the ID tells them apart: get it from the project itself, then compare.": "Önce en eskiler. Onları yalnızca kimlik ayırt eder: kimliği projenin kendisinden alın, sonra karşılaştırın.",
     "Oldest recorded first": "Önce en eski kayıt",
     "On Xeris Mainnet Beta": "Xeris Mainnet Beta'da",
     "On Xeris Testnet": "Xeris Testnet'te",
@@ -621,7 +668,7 @@
     "Once the launch has raised this much, it finishes and the token trades in a pool. \"Raised so far\" shows how close it is.": "Lansman bu miktarı topladığında sona erer ve token bir havuzda işlem görür. “Şu ana kadar toplanan”, hedefe ne kadar yaklaşıldığını gösterir.",
     "One step inside a transaction.": "Bir işlemin içindeki tek bir adım.",
     "Only links from this explorer can be opened here.": "Burada yalnızca bu gezgine ait bağlantılar açılabilir.",
-    "Only moves that went through are counted. Tokens it got only by trading in a pool or buying in a launch are not listed yet.": "Yalnızca başarılı hareketler sayılır. Yalnızca havuzda takasla veya lansmanda satın alarak edindiği token'lar henüz listelenmiyor.",
+    "Only moves that went through are counted. Tokens it got only through trades in pools and launches are not listed yet.": "Yalnızca başarılı hareketler sayılır. Yalnızca havuzlardaki ve lansmanlardaki takaslarla edindiği token'lar henüz listelenmiyor.",
     "Only some pools were checked.": "Yalnızca bazı havuzlar kontrol edildi.",
     "Only the ID tells them apart: get it from the project itself, then compare.": "Onları yalnızca kimlik ayırt eder: Kimliği projenin kendisinden öğrenin, sonra karşılaştırın.",
     "Open a wallet and choose Watch.": "Bir cüzdan açın ve İzle'yi seçin.",
@@ -638,7 +685,9 @@
     "Other party": "Karşı taraf",
     "Others": "Diğerleri",
     "Out of 1 day": "1 gün içinde",
+    "Out of the pool": "Havuzdan çıkan",
     "Outcome": "Sonuç",
+    "Over the chain's whole life. Trades in pools and launches are not sends, so they are not counted here.": "Zincirin başından beri. Havuzlardaki ve lansmanlardaki takaslar gönderim değildir, bu yüzden burada sayılmaz.",
     "Over the last minute": "Son bir dakikada",
     "Overview": "Genel bakış",
     "Owner": "Sahip",
@@ -649,6 +698,8 @@
     "Partial": "Kısmi",
     "Party A": "Taraf A",
     "Party B": "Taraf B",
+    "Past prices and trades for this pool are being checked against the node's figures. They are shown here only if they match exactly.": "Bu havuzun geçmiş fiyatları ve takasları düğümün rakamlarıyla karşılaştırılıyor. Burada yalnızca tam olarak eşleşirlerse gösterilirler.",
+    "Past prices and trades for this pool are not available.": "Bu havuzun geçmiş fiyatları ve takasları mevcut değil.",
     "Past prices for this pool are not available.": "Bu havuzun geçmiş fiyatları mevcut değil.",
     "Paste the wallet address, transaction signature or block number instead.": "Bunun yerine cüzdan adresini, işlem imzasını veya blok numarasını yapıştırın.",
     "Pending": "Beklemede",
@@ -676,6 +727,7 @@
     "Pools, 25 per page": "Havuzlar, sayfa başına 25",
     "Popular": "Popüler",
     "Portuguese": "Portekizce",
+    "Post-quantum key registration": "Kuantum sonrası anahtar kaydı",
     "Post-quantum key registry": "Kuantum sonrası anahtar kaydı",
     "Post-quantum transfer": "Kuantum sonrası transfer",
     "Preferences": "Tercihler",
@@ -694,6 +746,7 @@
     "Price": "Fiyat",
     "Price after": "Yeni fiyat",
     "Price after each change, newest first": "Her değişiklikten sonraki fiyat, en yeniden eskiye",
+    "Price after each change, newest first. The Trades table below lists each one.": "Her değişiklikten sonraki fiyat, önce en yeni. Aşağıdaki Takaslar tablosu her birini listeler.",
     "Price in a pool": "Bir havuzdaki fiyat",
     "Price in the pool": "Havuzdaki fiyat",
     "Price in the pool {pool}": "{pool} havuzundaki fiyat",
@@ -712,10 +765,12 @@
     "Raw contract state": "Ham sözleşme durumu",
     "Raw node record": "Ham düğüm kaydı",
     "Raw units": "Ham birim",
+    "Re-checking": "Yeniden kontrol ediliyor",
     "Read-only explorer": "Salt okunur gezgin",
     "Reading block time": "Blok zamanı okunuyor",
     "Reading block time…": "Blok zamanı okunuyor…",
     "Reading the full history to filter it…": "Filtrelemek için tüm geçmiş okunuyor…",
+    "Reading…": "Okunuyor…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Xeris L1'deki tüm değer transferlerinin ve sözleşme etkileşimlerinin anlık kaydı.",
     "Rebuilt from confirmed trades in this pool.": "Bu havuzdaki onaylanmış takaslardan yeniden hesaplandı.",
     "Rebuilt from every confirmed trade in this pool.": "Bu havuzdaki onaylanmış tüm takaslardan yeniden hesaplandı.",
@@ -726,7 +781,6 @@
     "Received from": "Gönderenler",
     "Received is drawn above the line, sent below it, and Net is the difference. On long ranges one bar covers several days. Staking and wrapping count too.": "Alınan çizginin üstünde, gönderilen altında çizilir; Net ise aradaki farktır. Uzun aralıklarda tek bir çubuk birkaç günü kapsar. Staking ve sarmalama da sayılır.",
     "Recent activity is on the overview.": "Son hareketler genel bakışta.",
-    "Recent activity is updating.": "Son hareketler güncelleniyor.",
     "Recent blocks": "Son bloklar",
     "Recent blocks are updating.": "Son bloklar güncelleniyor.",
     "Recent network activity remains visible.": "Son ağ hareketleri görünmeye devam ediyor.",
@@ -771,6 +825,7 @@
     "Search an address": "Adres ara",
     "Search by address, transaction, block number or token name": "Adres, işlem, blok numarası veya token adıyla arayın",
     "Search could not open that. Please check it and try again.": "Aradığınız kayıt açılamadı. Lütfen kontrol edip tekrar deneyin.",
+    "Search order": "Arama sırası",
     "Search type": "Arama türü",
     "Search wallets": "Cüzdan ara",
     "Seconds between blocks": "Bloklar arası saniye",
@@ -795,10 +850,12 @@
     "Show all transactions": "Tüm işlemleri göster",
     "Show chart": "Grafiği göster",
     "Show table": "Tabloyu göster",
+    "Show them": "Göster",
     "Show transactions": "İşlemleri göster",
     "Showing 1–1 of 1 received transaction": "1 gelen işlemden 1–1 gösteriliyor",
     "Showing 1–1 of 1 sent transaction": "1 giden işlemden 1–1 gösteriliyor",
     "Showing 1–1 of 1 transaction": "1 işlemden 1–1 gösteriliyor",
+    "Showing the largest wallets only. The full list is not available right now.": "Yalnızca en büyük cüzdanlar gösteriliyor. Tam liste şu anda kullanılamıyor.",
     "Showing the last verified Mainnet snapshot. Live updates will resume automatically.": "Son doğrulanan Mainnet anlık görüntüsü gösteriliyor. Canlı güncellemeler otomatik olarak devam edecek.",
     "Showing the latest saved wallet data.": "Kaydedilen en son cüzdan verileri gösteriliyor.",
     "Showing the latest verified Mainnet snapshot while updates continue.": "Güncellemeler sürerken son doğrulanan Mainnet anlık görüntüsü gösteriliyor.",
@@ -813,6 +870,7 @@
     "Slot": "Slot",
     "So far today": "Bugün şu ana kadar",
     "Solana": "Solana",
+    "Sold {token}": "{token} satıldı",
     "Some newer transactions are not listed yet.": "Bazı yeni işlemler henüz listede yok.",
     "Some of its actions went through and others failed.": "Bazı adımları başarılı oldu, bazıları başarısız oldu.",
     "Some of these could not be read just now.": "Bunlardan bazıları şu anda okunamadı.",
@@ -832,6 +890,7 @@
     "Staking": "Staking",
     "Staking and wallets": "Stake ve cüzdanlar",
     "Start of this range": "Bu aralığın başlangıcı",
+    "Started by": "Başlatan",
     "Started by wallet {wallet}": "Başlatan cüzdan: {wallet}",
     "Started its launch": "Lansmanı başlattı",
     "Status": "Durum",
@@ -841,7 +900,6 @@
     "Success": "Başarılı",
     "Supply and value": "Arz ve değer",
     "Supply limit": "Arz sınırı",
-    "Swap": "Takas",
     "Swap Pool": "Takas havuzu",
     "Swap tokens on Xeris": "Xeris'te token takas edin",
     "Swedish Krona": "İsveç Kronu",
@@ -868,14 +926,18 @@
     "The Amount column shows how much XRS was wrapped. Unwrap XRS is the same step in reverse.": "Tutar sütunu ne kadar XRS sarmalandığını gösterir. XRS'e geri çevirme, aynı adımın tersidir.",
     "The To column shows the contract that was called. Open the transaction to see which method it used.": "Kime sütunu çağrılan sözleşmeyi gösterir. Hangi yöntemin kullanıldığını görmek için işlemi açın.",
     "The Validators page lists each one with its stake and the number of blocks it has proposed.": "Doğrulayıcılar sayfası her birini stake miktarı ve ürettiği blok sayısıyla listeler.",
+    "The XRS price is out of date, so no value is shown.": "XRS fiyatı güncel değil, bu yüzden değer gösterilmiyor.",
     "The XRS that is free to move right now, not locked away.": "Kilitli olmayan, şu anda serbestçe hareket edebilen XRS.",
+    "The Xeris list comes first, then the token with that ID, then tokens whose symbol or name is just what you typed, oldest first. Partial matches follow. Being older does not make a token the real one: only the ID tells them apart.": "Önce Xeris listesi, sonra o kimliğe sahip token, sonra sembolü veya adı tam olarak yazdığınız gibi olan token'lar gelir; en eskiler önce. Ardından kısmi eşleşmeler gelir. Daha eski olmak bir token'ı gerçek yapmaz: onları yalnızca kimlik ayırt eder.",
     "The Xeris node the explorer asks for the newest blocks, balances and network figures.": "Gezginin en yeni blokları, bakiyeleri ve ağ verilerini sorduğu Xeris düğümü.",
+    "The Xeris team adds each token by hand, after checking its ID against what its maker published.": "Xeris ekibi her token'ı, kimliğini yapımcısının yayımladıklarıyla karşılaştırdıktan sonra elle ekler.",
     "The address that signed a transaction and so approved it.": "Bir işlemi imzalayarak onaylayan adres.",
     "The address the chain records as this contract's owner.": "Zincirin bu sözleşmenin sahibi olarak kaydettiği adres.",
     "The addresses the live node lists as holding some of this token.": "Canlı düğümün, bu token'dan bir miktar tuttuğunu listelediği adresler.",
     "The amount is in whole tokens, with the token's symbol. If the symbol or decimals cannot be read, it is in raw units, the token's smallest unit, with the token's ID.": "Tutar, token'ın sembolüyle birlikte tam token olarak gösterilir. Sembol veya ondalık basamaklar okunamazsa tutar, token'ın kimliğiyle birlikte ham birim olarak, yani token'ın en küçük biriminde gösterilir.",
     "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Tuttuğu iki varlığın miktarları fiyatını belirler. Bu gezgindeki XRS fiyatı XRS/xUSDC havuzundan gelir.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Arşiv Mainnet'i kapsar. Tüm geçmişe göz atmak için Mainnet'i seçin.",
+    "The balance is not known, so there is no value.": "Bakiye bilinmiyor, bu yüzden değer yok.",
     "The built-in program on Xeris that carries out plain XRS transfers.": "Xeris'te basit XRS transferlerini gerçekleştiren yerleşik program.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Token sayfasındaki sayı, bu listedeki adreslerin sayısıdır. Bir havuzda tutulan birimler havuzun rezervlerinde sayılır; bu yüzden bir token'ın arzı olup 0 sahibi olabilir.",
     "The earliest transaction on record that involves this address.": "Bu adresin yer aldığı, kayıttaki en eski işlem.",
@@ -887,9 +949,13 @@
     "The file could not be prepared, so nothing was saved. Please try again.": "Dosya hazırlanamadı, bu yüzden hiçbir şey kaydedilmedi. Lütfen tekrar deneyin.",
     "The file holds recent transactions only.": "Dosya yalnızca son işlemleri içeriyor.",
     "The filter could not be applied": "Filtre uygulanamadı",
+    "The full list of wallets is being put together. The largest wallets are shown until then.": "Tüm cüzdanların listesi hazırlanıyor. O zamana kadar en büyük cüzdanlar gösteriliyor.",
+    "The full list of wallets is still being put together, so some wallets are missing for now.": "Tüm cüzdanların listesi hâlâ hazırlanıyor, bu yüzden bazı cüzdanlar şimdilik eksik.",
     "The label changes to Confirmed, Partial or Failed once the result is known.": "Sonuç belli olduğunda etiket Onaylandı, Kısmi veya Başarısız olarak değişir.",
     "The largest total supply this token is allowed to reach.": "Bu token'ın toplam arzının ulaşabileceği en yüksek miktar.",
     "The last day is still being counted.": "Son gün hâlâ sayılıyor.",
+    "The last issue, send or burn of this token that went through.": "Bu token'ın başarılı son basımı, gönderimi veya yakımı.",
+    "The launch contract records it. A copy has its own launch and its own starter, so compare this wallet with the one the project names.": "Bunu lansman sözleşmesi kaydeder. Bir kopyanın kendi lansmanı ve kendi başlatanı vardır; bu yüzden bu cüzdanı projenin belirttiği cüzdanla karşılaştırın.",
     "The launch has finished. It now trades in the pool {pool}.": "Lansman bitti. Token artık {pool} havuzunda işlem görüyor.",
     "The launch is still open.": "Lansman hâlâ açık.",
     "The list cannot be read past this point.": "Liste bu noktadan sonra okunamıyor.",
@@ -899,6 +965,7 @@
     "The name a token is registered under on Xeris, such as xeris_usdc.": "Bir token'ın Xeris'te kayıtlı olduğu ad; örneğin xeris_usdc.",
     "The native coin of the Xeris network.": "Xeris ağının yerel coin'i.",
     "The network could not be reached.": "Ağa ulaşılamadı.",
+    "The network does not report which wallet paid or received in a pool trade. This is the wallet that signed the transaction.": "Ağ, bir havuz takasında hangi cüzdanın ödediğini veya aldığını bildirmez. Bu, işlemi imzalayan cüzdandır.",
     "The network has not confirmed this transaction yet.": "Ağ bu işlemi henüz onaylamadı.",
     "The network keeps this limit with the token. New units can be issued until the total supply reaches it.": "Ağ bu sınırı token'ın kaydında tutar. Toplam arz bu sınıra ulaşana kadar yeni birim basılabilir.",
     "The network names this wallet or contract as the one that may issue new units. \"No one\" means the network names nobody with this right.": "Ağ, yeni birim basabilecek taraf olarak bu cüzdanı veya sözleşmeyi gösterir. “Kimse”, ağın bu hakkı kimseye vermediği anlamına gelir.",
@@ -912,6 +979,7 @@
     "The price of 1 XRS in this pool after each change.": "Bu havuzda her değişiklikten sonra 1 XRS'in fiyatı.",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Xeris'teki bir cüzdanın veya hesabın gönderim ve alım için kullanılan, herkese açık kodu.",
     "The range of blocks the archive holds, with any gaps it knows about.": "Arşivin tuttuğu blok aralığı ve bildiği boşluklar.",
+    "The result of a newer trade is not known yet.": "Daha yeni bir takasın sonucu henüz bilinmiyor.",
     "The search took too long": "Arama çok uzun sürdü",
     "The selected network could not be verified. Display remains paused to protect data integrity.": "Seçili ağ doğrulanamadı. Veri bütünlüğünü korumak için gösterim duraklatıldı.",
     "The small amount of XRS the network charges to carry out a transaction.": "Ağın bir işlemi gerçekleştirmek için aldığı küçük XRS miktarı.",
@@ -924,8 +992,11 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "İki zincir birbirinden ayrıdır; birindeki bakiyeler ve işlemler diğerinde görünmez. Hangisinde olduğunuz sayfanın üstünde yazar; sayfanın altından diğerine geçebilirsiniz.",
     "The validator that produced a particular block.": "Belirli bir bloğu üreten doğrulayıcı.",
     "The wallet or contract the network lets issue new units of this token.": "Ağın, bu token'dan yeni birim basmasına izin verdiği cüzdan veya sözleşme.",
+    "The wallet that signed the trade.": "Takası imzalayan cüzdan.",
+    "The wallet that started this token's launch.": "Bu token'ın lansmanını başlatan cüzdan.",
     "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "İzlediğiniz cüzdanlar ve token'lar; yalnızca bu tarayıcıda saklanır, hiçbir yere gönderilmez.",
     "The wallets you watch, kept in this browser only and never sent anywhere.": "İzlediğiniz cüzdanlar; yalnızca bu tarayıcıda saklanır, hiçbir yere gönderilmez.",
+    "These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.": "Bunlar iki farklı sayımdır. Defter, emir emanetleri gibi cüzdan olmayan kayıtlar da içerir. Bu liste, dizinlenmiş işlemlerde görülen her adresi içerir; hiç XRS tutmamış bazı adresler de buna dahildir.",
     "This address is not one of the validators on this network.": "Bu adres, bu ağdaki doğrulayıcılardan biri değil.",
     "This block holds 1 transaction.": "Bu blokta 1 işlem var.",
     "This block holds no transactions.": "Bu blokta hiç işlem yok.",
@@ -949,6 +1020,7 @@
     "This page of the list could not be read.": "Listenin bu sayfası okunamadı.",
     "This range could not be loaded.": "Bu aralık yüklenemedi.",
     "This token could not be loaded": "Bu token yüklenemedi",
+    "This token uses a network token's name, so no value is shown for it.": "Bu token bir ağ token'ının adını kullanıyor, bu yüzden değeri gösterilmiyor.",
     "This token's ID cannot be opened on its own page.": "Bu token, kimliği nedeniyle kendi sayfasında açılamıyor.",
     "This token's description contains a web address.": "Bu token'ın açıklamasında bir web adresi var.",
     "This token's description uses the words of a Xeris mark. It is not on the Xeris list.": "Bu token'ın açıklamasında bir Xeris etiketinin sözcükleri geçiyor. Token, Xeris listesinde değil.",
@@ -963,6 +1035,7 @@
     "This view is not provided on Mainnet Beta.": "Bu görünüm Mainnet Beta'da sunulmuyor.",
     "This view is not provided on Testnet.": "Bu görünüm Testnet'te sunulmuyor.",
     "This wallet has no transactions": "Bu cüzdanın işlemi yok",
+    "This wallet holds none now.": "Bu cüzdan şu anda hiç tutmuyor.",
     "This wallet's tokens are still being counted.": "Bu cüzdanın token'ları hâlâ sayılıyor.",
     "This wallet’s full history could not be loaded.": "Bu cüzdanın tüm geçmişi yüklenemedi.",
     "Threshold:": "Eşik:",
@@ -985,9 +1058,11 @@
     "Token transfer": "Token transferi",
     "Token value": "Token değeri",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "Token, sözleşme ve havuz kimlikleri yalnızca harf, rakam, kısa çizgi ve alt çizgi içerir.",
+    "Token: {token}": "Token: {token}",
     "Tokens": "Token'lar",
     "Tokens are still being counted": "Token'lar hâlâ sayılıyor",
     "Tokens are updating. Try again shortly.": "Token'lar güncelleniyor. Birazdan tekrar deneyin.",
+    "Tokens bought in a launch or in a pool are not listed yet.": "Bir lansmanda veya havuzda satın alınan token'lar henüz listelenmiyor.",
     "Tokens could not be loaded": "Token'lar yüklenemedi",
     "Tokens found": "Bulunan token'lar",
     "Tokens made by wallet {wallet}": "{wallet} cüzdanının oluşturduğu token'lar",
@@ -997,8 +1072,10 @@
     "Tokens on the Xeris list": "Xeris listesindeki token'lar",
     "Tokens on the Xeris list, 25 per page": "Xeris listesindeki token'lar, sayfa başına 25",
     "Tokens sitting in a pool are not counted as held by a wallet.": "Bir havuzda duran token'lar, bir cüzdanda tutuluyor sayılmaz.",
-    "Tokens the Xeris team has checked.": "Xeris ekibinin kontrol ettiği token'lar.",
     "Tokens this wallet has received, sent or burned.": "Bu cüzdanın aldığı, gönderdiği veya yaktığı token'lar.",
+    "Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.": "Kimliğini Xeris ekibinin kontrol ettiği token'lar; çünkü herkes bir adı kopyalayabilir ama bir kimliği kopyalayamaz.",
+    "Tokens with the symbol {symbol}": "{symbol} sembollü token'lar",
+    "Tokens with this symbol, 25 per page": "Bu sembole sahip token'lar, sayfa başına 25",
     "Tokens you watch": "İzlediğiniz token'lar",
     "Tokens you watch, newest first": "İzlediğiniz token'lar, en yeniden eskiye",
     "Tokens, 25 per page": "Token'lar, sayfa başına 25",
@@ -1007,14 +1084,21 @@
     "Too long for a wallet address. They are 32–44 characters.": "Cüzdan adresi için fazla uzun. Cüzdan adresleri 32–44 karakterdir.",
     "Too many holders to look this up here.": "Burada aranamayacak kadar çok sahip var.",
     "Too many to list here. Open a token or pool by its ID.": "Burada listelenemeyecek kadar çok. Bir token'ı veya havuzu kimliğiyle açın.",
+    "Too small to fetch anything in its pool.": "Havuzunda bir şey getirmeyecek kadar küçük.",
     "Total Amount": "Toplam tutar",
     "Total Supply": "Toplam arz",
     "Total staked": "Toplam stake",
     "Total supply": "Toplam arz",
-    "Total supply changed since your last visit: {amount}": "Son ziyaretinizden bu yana toplam arz değişimi: {amount}",
     "Total supply has reached the limit.": "Toplam arz, arz sınırına ulaştı.",
     "Total supply now: {amount}, out of a limit of {limit}.": "Şu anki toplam arz: {amount}, arz sınırı: {limit}.",
-    "Trades inside pools and buys during a launch are not listed here.": "Havuzlardaki takaslar ve lansman alımları burada listelenmez.",
+    "Trade": "Takas",
+    "Trade pages": "Takas sayfaları",
+    "Trades": "Takaslar",
+    "Trades are still being counted": "Takaslar hâlâ sayılıyor",
+    "Trades in a pool are listed on the pool's page. A launch contract's page shows how much it has raised and how many trades it has had.": "Bir havuzdaki takaslar havuzun sayfasında listelenir. Bir lansman sözleşmesinin sayfası ne kadar topladığını ve kaç takas yapıldığını gösterir.",
+    "Trades in pools and launches are not counted here, so a token can still be traded after this.": "Havuzlardaki ve lansmanlardaki takaslar burada sayılmaz, bu yüzden bir token bundan sonra da takas edilebilir.",
+    "Trades in pools and launches are not counted.": "Havuzlardaki ve lansmanlardaki takaslar sayılmaz.",
+    "Trades, 25 per page": "Takaslar, sayfa başına 25",
     "Transaction": "İşlem",
     "Transaction Details": "İşlem ayrıntıları",
     "Transaction pages": "İşlem sayfaları",
@@ -1053,10 +1137,12 @@
     "Unlocked - Ready to Release": "Kilit açıldı - Serbest bırakılabilir",
     "Unparsed instruction": "Çözümlenmemiş talimat",
     "Unstake": "Unstake",
+    "Until every balance is read, the order of the list may change.": "Tüm bakiyeler okunana kadar listenin sırası değişebilir.",
     "Unwrap XRS": "XRS'e geri çevirme",
     "Updates are taking longer than usual.": "Güncellemeler normalden uzun sürüyor.",
     "Updating": "Güncelleniyor",
     "Updating automatically. This may take a moment…": "Otomatik olarak güncelleniyor. Bu biraz sürebilir…",
+    "Updating history…": "Geçmiş güncelleniyor…",
     "Updating…": "Güncelleniyor…",
     "Use the arrow keys to move between days. Press Escape to clear.": "Günler arasında gezinmek için ok tuşlarını kullanın. Seçimi kaldırmak için Escape tuşuna basın.",
     "Use the left and right arrow keys to move between points. Press Escape to clear.": "Noktalar arasında gezinmek için sol ve sağ ok tuşlarını kullanın. Seçimi kaldırmak için Escape tuşuna basın.",
@@ -1079,6 +1165,7 @@
     "Validators table": "Doğrulayıcı tablosu",
     "Validators, most stake first": "Doğrulayıcılar, önce en yüksek stake",
     "Value": "Değer",
+    "Value of the tokens listed on this page: about": "Bu sayfada listelenen token'ların değeri: yaklaşık",
     "Values use the XRS price on the chain, where 1 xUSDC counts as 1 US dollar.": "Değerler zincirdeki XRS fiyatına dayanır; 1 xUSDC, 1 ABD doları sayılır.",
     "Verified": "Doğrulandı",
     "Verified archive": "Doğrulanmış arşiv",
@@ -1102,6 +1189,7 @@
     "Wallet addresses never contain zero, capital O, capital I, lowercase L or symbols.": "Cüzdan adreslerinde asla sıfır, büyük O, büyük I, küçük L veya simge bulunmaz.",
     "Wallet lists": "Cüzdan listeleri",
     "Wallet pages": "Cüzdan sayfaları",
+    "Wallet that signed": "İmzalayan cüzdan",
     "Wallet transactions": "Cüzdan işlemleri",
     "Wallet {wallet}": "Cüzdan {wallet}",
     "Wallet ↑": "Cüzdan ↑",
@@ -1110,6 +1198,7 @@
     "Wallets and balances": "Cüzdanlar ve bakiyeler",
     "Wallets could not be loaded": "Cüzdanlar yüklenemedi",
     "Wallets holding it": "Bu token'ı tutan cüzdanlar",
+    "Wallets on Xeris and the XRS each one holds, largest first.": "Xeris'teki cüzdanlar ve her birinin tuttuğu XRS, en büyükten başlayarak.",
     "Wallets table": "Cüzdan tablosu",
     "Wallets you watch": "İzlediğiniz cüzdanlar",
     "Wallets, largest balance first": "Cüzdanlar, önce en yüksek bakiye",
@@ -1125,7 +1214,6 @@
     "What": "Tür",
     "What all circulating XRS is worth at the current XRS price.": "Dolaşımdaki tüm XRS'in güncel XRS fiyatıyla değeri.",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "Bir tutarın güncel XRS fiyatıyla dolar veya seçtiğiniz para birimi cinsinden değeri.",
-    "What each token's own page showed when you last opened it, kept in this browser only.": "Her token'ın kendi sayfasında, onu son açtığınızda görünenler; yalnızca bu tarayıcıda saklanır.",
     "What happened": "Ne oldu",
     "What is Active for?": "Aktif olduğu süre nedir?",
     "What is Activity by day?": "Günlere göre hareketler nedir?",
@@ -1155,11 +1243,15 @@
     "What is In pools?": "Havuzlarda ne demek?",
     "What is Included?": "Bloğa eklendi ne demek?",
     "What is Instruction?": "Talimat nedir?",
+    "What is Last 24 hours?": "Son 24 saat ne demek?",
+    "What is Last moved?": "Son hareket ne demek?",
     "What is Launch goal?": "Lansman hedefi nedir?",
     "What is Launch?": "Lansman nedir?",
     "What is Lifetime blocks proposed?": "Başlangıçtan bugüne üretilen blok ne demek?",
+    "What is Lifetime burned?": "Başlangıçtan bugüne yakılan ne demek?",
     "What is Lifetime issued?": "Başlangıçtan bugüne basılan ne demek?",
     "What is Lifetime receiving wallets?": "Başlangıçtan bugüne alan cüzdanlar ne demek?",
+    "What is Lifetime sends?": "Başlangıçtan bugüne gönderimler ne demek?",
     "What is Lifetime tokens created?": "Başlangıçtan bugüne oluşturulan token ne demek?",
     "What is Lifetime transactions?": "Başlangıçtan bugüne işlemler ne demek?",
     "What is Liquidity?": "Likidite nedir?",
@@ -1187,12 +1279,14 @@
     "What is Reserves?": "Rezervler nedir?",
     "What is Response time?": "Yanıt süresi nedir?",
     "What is Right to issue more?": "Ek basım hakkı nedir?",
+    "What is Search order?": "Arama sırası ne demek?",
     "What is Share of stake?": "Stake payı nedir?",
     "What is Signature?": "İmza nedir?",
     "What is Signer?": "İmzalayan nedir?",
     "What is Slot?": "Slot nedir?",
     "What is Stake?": "Stake nedir?",
     "What is Staking?": "Staking nedir?",
+    "What is Started by?": "Başlatan ne demek?",
     "What is Success?": "Başarılı ne demek?",
     "What is Supply limit?": "Arz sınırı nedir?",
     "What is System program?": "Sistem programı nedir?",
@@ -1205,6 +1299,7 @@
     "What is Tokens of a wallet?": "Bir cüzdanın token'ları ne demek?",
     "What is Total staked?": "Toplam stake nedir?",
     "What is Total supply?": "Toplam arz nedir?",
+    "What is Trades?": "Takaslar ne demek?",
     "What is Transaction?": "İşlem nedir?",
     "What is Transactions per second?": "Saniye başına işlem nedir?",
     "What is Type?": "Tür nedir?",
@@ -1213,6 +1308,7 @@
     "What is Validator?": "Doğrulayıcı nedir?",
     "What is Validators producing?": "Blok üreten doğrulayıcılar ne demek?",
     "What is Value?": "Değer nedir?",
+    "What is Wallet that signed?": "İmzalayan cüzdan ne demek?",
     "What is Wallet?": "Cüzdan nedir?",
     "What is Wallets holding it?": "Bu token'ı tutan cüzdanlar ne demek?",
     "What is Wrap XRS?": "XRS sarmalama nedir?",
@@ -1221,14 +1317,17 @@
     "What is XRS price?": "XRS fiyatı nedir?",
     "What is XRS?": "XRS nedir?",
     "What is Xeris list?": "Xeris listesi nedir?",
+    "What is Your last visit?": "Son ziyaretiniz ne demek?",
     "What is xUSDC?": "xUSDC nedir?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "Bir işlemin ne tür bir eylem olduğu; örneğin ödeme, sözleşme çağrısı veya staking.",
     "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Bir XRS'in şu anki değeri; Xeris'teki XRS/xUSDC havuzundan okunur.",
     "What one token costs in a pool, worked out from what the pool holds.": "Bir token'ın bir havuzdaki fiyatı; havuzdaki miktarlardan hesaplanır.",
     "What the maker wrote": "Oluşturanın yazdığı",
-    "What this amount would fetch in the token's pool right now.": "Bu miktarın şu anda token'ın havuzunda getireceği tutar.",
+    "What this amount would fetch right now.": "Bu miktarın şu anda getireceği tutar.",
     "When": "Zaman",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "3 / 3 yazıyorsa her doğrulayıcı katılmıştır. İlk sayı daha düşükse, aynı sayfadaki Doğrulayıcılar tablosu bu blokların hiçbirini üretmeyenleri listeler.",
+    "When new transactions have not been checked for more than four minutes, every balance read up to the last block checked, or more than four minutes ago, is marked Re-checking too.": "Yeni işlemler dört dakikadan uzun süredir kontrol edilmediğinde, son kontrol edilen bloğa kadar ya da dört dakikadan uzun süre önce okunan her bakiye de “Yeniden kontrol ediliyor” olarak işaretlenir.",
+    "When you last opened this page.": "Bu sayfayı en son ne zaman açtığınız.",
     "Whether a transaction did what it asked for.": "Bir işlemin, istediği şeyi yapıp yapmadığı.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Hangi Xeris zincirini görüntülediğiniz: Gerçek XRS'in hareket ettiği Mainnet Beta veya deneme amaçlı Testnet.",
     "Wrap XRS": "XRS sarmalama",
@@ -1248,9 +1347,11 @@
     "Xeris Mainnet Beta Explorer": "Xeris Mainnet Beta Gezgini",
     "Xeris Testnet Explorer": "Xeris Testnet Gezgini",
     "Xeris list": "Xeris listesi",
+    "Xeris list first, then exact matches, oldest first.": "Önce Xeris listesi, sonra tam eşleşmeler; en eskiler önce.",
     "You are not watching any wallets yet": "Henüz hiçbir cüzdanı izlemiyorsunuz",
     "You are not watching any wallets yet.": "Henüz hiçbir cüzdanı izlemiyorsunuz.",
     "You can still open a token by its full ID.": "Bir token'ı yine de tam kimliğiyle açabilirsiniz.",
+    "Your last visit": "Son ziyaretiniz",
     "Your list of tokens is full. Stop watching a token to add this one.": "Token listeniz dolu. Bunu eklemek için bir token'ı izlemeyi bırakın.",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "Daha önce yüklendiyse, en son doğrulanan veriler görünür kalır.",
     "Your watchlist is full. Stop watching a wallet to add this one.": "İzleme listeniz dolu. Bunu eklemek için bir cüzdanı izlemeyi bırakın.",
@@ -1335,6 +1436,18 @@
     {
       "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "XRS/xUSDC havuz fiyatından tahmin edilmiştir. Şu anda $1 kuru alınamadığı için ABD doları cinsinden gösteriliyor."
+    },
+    {
+      "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "replace": "Her token'ın havuzundan ve XRS/xUSDC havuzundan tahmin edilmiştir. wXRS, XRS fiyatından sayılır. $1 için $2 tarihli referans kuru kullanılır; bu kur güncel olmayabilir."
+    },
+    {
+      "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "replace": "Her token'ın havuzundan ve XRS/xUSDC havuzundan tahmin edilmiştir. wXRS, XRS fiyatından sayılır. $1 için $2 tarihli referans kuru kullanılır."
+    },
+    {
+      "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "replace": "Her token'ın havuzundan ve XRS/xUSDC havuzundan tahmin edilmiştir. wXRS, XRS fiyatından sayılır. Şu anda $1 kuru alınamadığı için ABD doları cinsinden gösteriliyor."
     },
     {
       "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
@@ -1441,6 +1554,74 @@
       "replace": "İzlemeyi bırak $1"
     },
     {
+      "match": "^Read at block (\\d[\\d.,’' ]*)$",
+      "replace": "Okunduğu blok: $1"
+    },
+    {
+      "match": "^Balances read at block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Bakiyeler $1 numaralı blokta okundu."
+    },
+    {
+      "match": "^Balances read between block (\\d[\\d.,’' ]*) and block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Bakiyeler $1 ile $2 numaralı bloklar arasında okundu."
+    },
+    {
+      "match": "^Balances still being read: (\\d[\\d.,’' ]*)$",
+      "replace": "Hâlâ okunan bakiyeler: $1"
+    },
+    {
+      "match": "^Balances being checked again: (\\d[\\d.,’' ]*)$",
+      "replace": "Yeniden kontrol edilen bakiyeler: $1"
+    },
+    {
+      "match": "^This list was last updated (\\d[\\d.,’' ]*) minutes ago\\.$",
+      "replace": "Bu liste en son $1 dakika önce güncellendi."
+    },
+    {
+      "match": "^This list was last updated (\\d[\\d.,’' ]*) hours ago\\.$",
+      "replace": "Bu liste en son $1 saat önce güncellendi."
+    },
+    {
+      "match": "^This list was last updated (\\d[\\d.,’' ]*) days ago\\.$",
+      "replace": "Bu liste en son $1 gün önce güncellendi."
+    },
+    {
+      "match": "^Some balances read before block (\\d[\\d.,’' ]*) may since have changed through contract activity\\.$",
+      "replace": "$1 numaralı bloktan önce okunan bazı bakiyeler o zamandan beri sözleşme hareketleri nedeniyle değişmiş olabilir."
+    },
+    {
+      "match": "^Transactions after block (\\d[\\d.,’' ]*) have not been checked yet\\.$",
+      "replace": "$1 numaralı bloktan sonraki işlemler henüz kontrol edilmedi."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) XRS · read at block (\\d[\\d.,’' ]*)$",
+      "replace": "$1 XRS · $2 numaralı blokta okundu"
+    },
+    {
+      "match": "^Ledger entries on the node: (\\d[\\d.,’' ]*)$",
+      "replace": "Düğümdeki defter kayıtları: $1"
+    },
+    {
+      "match": "^Wallets in this list: (\\d[\\d.,’' ]*)$",
+      "replace": "Bu listedeki cüzdanlar: $1"
+    },
+    {
+      "match": "^Largest ledger entries that are not wallets: (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "Cüzdan olmayan en büyük defter kayıtları: $2 kayıttan $1"
+    },
+    {
+      "match": "^This list stops at its limit of (\\d[\\d.,’' ]*) wallets, so wallets first seen after block (\\d[\\d.,’' ]*) are not in it yet\\.$",
+      "replace": "Bu liste $1 cüzdanlık sınırında duruyor; bu yüzden $2 numaralı bloktan sonra ilk kez görülen cüzdanlar henüz listede değil."
+    },
+    {
+      "match": "^This list holds the wallets first seen up to block (\\d[\\d.,’' ]*)\\. The node is at block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Bu liste, $1 numaralı bloğa kadar ilk kez görülen cüzdanları içerir. Düğüm $2 numaralı blokta."
+    },
+    {
+      "match": "^Wallets the node reports that are not in the archive listing yet: (\\d[\\d.,’' ]*)$",
+      "replace": "Düğümün bildirdiği ama henüz arşiv listesinde olmayan cüzdanlar: $1"
+    },
+    {
       "match": "^(\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
       "replace": "$1–$2 / $3"
     },
@@ -1519,6 +1700,54 @@
     {
       "match": "^(\\d[\\d.,’' ]*) days$",
       "replace": "$1 gün"
+    },
+    {
+      "match": "^Since your last visit: ([+−]\\s?\\d[\\d.,’'\\s]*)$",
+      "replace": "Son ziyaretinizden bu yana: $1"
+    },
+    {
+      "match": "^Since your last visit: up less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Son ziyaretinizden bu yana: artış $1 altı"
+    },
+    {
+      "match": "^Since your last visit: down less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Son ziyaretinizden bu yana: düşüş $1 altı"
+    },
+    {
+      "match": "^Since your last visit: up more than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Son ziyaretinizden bu yana: artış $1 üzeri"
+    },
+    {
+      "match": "^Since your last visit: up (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Son ziyaretinizden bu yana: artış $1"
+    },
+    {
+      "match": "^Since your last visit: down (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Son ziyaretinizden bu yana: düşüş $1"
+    },
+    {
+      "match": "^Since you started watching it: ([+−]\\s?\\d[\\d.,’'\\s]*)$",
+      "replace": "İzlemeye başladığınızdan bu yana: $1"
+    },
+    {
+      "match": "^Since you started watching it: up less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "İzlemeye başladığınızdan bu yana: artış $1 altı"
+    },
+    {
+      "match": "^Since you started watching it: down less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "İzlemeye başladığınızdan bu yana: düşüş $1 altı"
+    },
+    {
+      "match": "^Since you started watching it: up more than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "İzlemeye başladığınızdan bu yana: artış $1 üzeri"
+    },
+    {
+      "match": "^Since you started watching it: up (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "İzlemeye başladığınızdan bu yana: artış $1"
+    },
+    {
+      "match": "^Since you started watching it: down (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "İzlemeye başladığınızdan bu yana: düşüş $1"
     },
     {
       "match": "^Since (.*\\d.*)$",
@@ -1781,6 +2010,10 @@
       "replace": "Başlangıçtan bugüne oluşturulan token: $1"
     },
     {
+      "match": "^Tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Bu sembole sahip token'lar: $1 üzeri"
+    },
+    {
       "match": "^Tokens with this symbol: (\\d[\\d.,’' ]*)$",
       "replace": "Bu sembole sahip token'lar: $1"
     },
@@ -1865,8 +2098,76 @@
       "replace": "Lansmandaki alım satımlar: $1"
     },
     {
+      "match": "^Still open at block (\\d[\\d.,’' ]*)$",
+      "replace": "$1 numaralı blokta hâlâ açık"
+    },
+    {
+      "match": "^Trades in the last 24 hours: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Son 24 saatteki takaslar: $1 üzeri"
+    },
+    {
+      "match": "^Trades in the last 24 hours: (\\d[\\d.,’' ]*)$",
+      "replace": "Son 24 saatteki takaslar: $1"
+    },
+    {
+      "match": "^Prices and trades up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "$1 numaralı bloğa kadarki fiyatlar ve takaslar."
+    },
+    {
+      "match": "^Prices and trades from block (\\d[\\d.,’' ]*) on\\.$",
+      "replace": "$1 numaralı bloktan itibaren fiyatlar ve takaslar."
+    },
+    {
+      "match": "^No trades since block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "$1 numaralı bloktan bu yana takas yok."
+    },
+    {
+      "match": "^Prices and trades from block (\\d[\\d.,’' ]*) on\\. Earlier ones cannot be worked out exactly\\.$",
+      "replace": "$1 numaralı bloktan itibaren fiyatlar ve takaslar. Öncekiler tam olarak hesaplanamıyor."
+    },
+    {
+      "match": "^Checked against the node's own figures for this pool at block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Düğümün bu havuz için $1 numaralı bloktaki kendi rakamlarıyla karşılaştırıldı."
+    },
+    {
+      "match": "^Up more than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Son 24 saatte havuzda artış: $1 üzeri"
+    },
+    {
+      "match": "^Up less than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Son 24 saatte havuzda artış: $1 altı"
+    },
+    {
+      "match": "^Down less than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Son 24 saatte havuzda düşüş: $1 altı"
+    },
+    {
+      "match": "^Up (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Son 24 saatte havuzda artış: $1"
+    },
+    {
+      "match": "^Down (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Son 24 saatte havuzda düşüş: $1"
+    },
+    {
+      "match": "^Tokens on this page with no value shown: (\\d[\\d.,’' ]*)$",
+      "replace": "Bu sayfada değeri gösterilmeyen token'lar: $1"
+    },
+    {
+      "match": "^Value of the tokens listed on this page: about (.+)$",
+      "replace": "Bu sayfada listelenen token'ların değeri: yaklaşık $1"
+    },
+    {
+      "match": "^Your last visit: (.+)$",
+      "replace": "Son ziyaretiniz: $1"
+    },
+    {
       "match": "^Raised so far: (\\d[\\d.,’' ]*|—) XRS$",
       "replace": "Şu ana kadar toplanan: $1 XRS"
+    },
+    {
+      "match": "^Raised: (\\d[\\d.,’' ]*|—) XRS$",
+      "replace": "Toplanan: $1 XRS"
     },
     {
       "match": "^Goal before it moves to a pool: (\\d[\\d.,’' ]*|—) XRS$",
@@ -1983,6 +2284,10 @@
     {
       "match": "^Copy (.+)$",
       "replace": "Kopyala $1"
+    },
+    {
+      "match": "^Post-quantum key registration \\+(\\d+)$",
+      "replace": "Kuantum sonrası anahtar kaydı +$1"
     },
     {
       "match": "^Post-quantum transfer \\+(\\d+)$",

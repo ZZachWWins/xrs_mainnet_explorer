@@ -1,7 +1,7 @@
 {
   "code": "id",
   "strings": {
-    "\"Made by the Xeris network\" marks the network's own tokens. \"Checked by Xeris\" marks a project token whose ID the team has confirmed. Anyone can copy a name or a symbol, but no one can copy an ID.": "\"Dibuat oleh jaringan Xeris\" menandai token milik jaringan sendiri. \"Diperiksa oleh Xeris\" menandai token proyek yang ID-nya sudah dipastikan oleh tim. Siapa pun bisa meniru nama atau simbol, tetapi tidak ada yang bisa meniru ID.",
+    "\"Made by the Xeris network\" marks the network's own tokens. \"Checked by Xeris\" marks a project token whose ID the team checked against what its maker published. Tokens are added by hand, so a new token is not listed until the team adds it.": "\"Dibuat oleh jaringan Xeris\" menandai token milik jaringan sendiri. \"Diperiksa oleh Xeris\" menandai token proyek yang ID-nya sudah dicocokkan tim dengan yang dipublikasikan pembuatnya. Token ditambahkan secara manual, jadi token baru belum tercantum sampai tim menambahkannya.",
     "(opens in a new tab)": "(dibuka di tab baru)",
     "0 matching wallets": "0 dompet yang cocok",
     "0 of 1 validator produced blocks in this range.": "0 dari 1 validator membuat blok dalam rentang ini.",
@@ -29,6 +29,7 @@
     "A count of every transaction since the very first block, not only recent ones.": "Jumlah semua transaksi sejak blok pertama, bukan hanya yang terbaru.",
     "A failed transaction stays on the record, which is why it still appears in history.": "Transaksi yang gagal tetap tercatat, itulah sebabnya masih muncul di riwayat.",
     "A fingerprint for one block: a long code worked out from everything inside it.": "Sidik jari sebuah blok: kode panjang yang dihitung dari semua isinya.",
+    "A later change to this pool cannot be worked out, so newer trades are not listed.": "Perubahan berikutnya pada pool ini tidak dapat dihitung, jadi jual-beli yang lebih baru tidak dicantumkan.",
     "A numbered turn to add a block; on Xeris a block's number is its slot.": "Giliran bernomor untuk menambah blok; di Xeris, nomor sebuah blok adalah slotnya.",
     "A plain payment of XRS from one address to another.": "Pembayaran XRS biasa dari satu alamat ke alamat lain.",
     "A pool needs at least 1,000 XRS, or as much in xUSDC, on its other side. In a smaller pool, one swap can move the price a long way.": "Pool perlu setidaknya 1.000 XRS, atau senilai itu dalam xUSDC, di sisi satunya. Di pool yang lebih kecil, satu penukaran bisa menggeser harga sangat jauh.",
@@ -58,14 +59,18 @@
     "A transfer signed with a newer kind of signature built to hold up against future quantum computers.": "Transfer yang ditandatangani dengan jenis tanda tangan lebih baru, yang dibuat agar tahan terhadap komputer kuantum masa depan.",
     "A transfer whose amount is kept hidden from public view.": "Transfer yang jumlahnya disembunyikan dari tampilan publik.",
     "A turn when the validator due to add the next block did not add one.": "Giliran ketika validator yang seharusnya menambah blok berikutnya tidak menambahkannya.",
+    "A visit ends when this page has not been opened for half an hour, or half a day after it began. Reloading the page during a visit keeps the same changes in view. It is kept in this browser only.": "Kunjungan berakhir jika halaman ini tidak dibuka selama setengah jam, atau setengah hari setelah kunjungan dimulai. Memuat ulang halaman selama kunjungan tetap menampilkan perubahan yang sama. Ini hanya disimpan di browser ini.",
     "A wallet is known only by its address. The Wallets page lists the wallets the network reports, with the XRS each one holds.": "Dompet hanya dikenali dari alamatnya. Halaman Dompet mendaftar dompet yang dilaporkan jaringan, beserta XRS yang dimiliki masing-masing.",
     "About the Xeris network": "Tentang jaringan Xeris",
+    "About these figures": "Tentang angka-angka ini",
     "Active": "Aktif",
     "Active decentralized exchange markets on Xeris Swap.": "Pasar bursa terdesentralisasi yang aktif di Xeris Swap.",
     "Active for": "Aktif selama",
+    "Activity": "Aktivitas",
     "Activity by day": "Aktivitas per hari",
     "Activity newer than the latest archived block is read from the live node until the archive catches up.": "Aktivitas yang lebih baru dari blok terakhir di arsip dibaca dari node aktif sampai arsip menyusul.",
     "Added to the list": "Masuk daftar",
+    "Adding up the value of the tokens on this page…": "Menjumlahkan nilai token di halaman ini…",
     "Address": "Alamat",
     "Address A–Z": "Alamat A–Z",
     "Address Z–A": "Alamat Z–A",
@@ -75,9 +80,11 @@
     "All counted": "Semua terhitung",
     "All pools": "Semua pool",
     "All the XRS currently staked on the network, as reported by the node.": "Seluruh XRS yang saat ini di-stake di jaringan, menurut laporan node.",
+    "All the units of this token ever burned.": "Semua unit token ini yang pernah dibakar.",
     "All the units of this token ever issued.": "Semua unit token ini yang pernah diterbitkan.",
     "All tokens": "Semua token",
     "All tokens on the Xeris list": "Semua token di Daftar Xeris",
+    "All tokens with this symbol": "Semua token dengan simbol ini",
     "All wallets": "Semua dompet",
     "Always dark": "Selalu gelap",
     "Always light": "Selalu terang",
@@ -154,6 +161,7 @@
     "Blocks this validator produced, over time": "Blok yang dibuat validator ini, dari waktu ke waktu",
     "Blocks, newest first": "Blok, dari yang terbaru",
     "Both parties must confirm to release funds.": "Kedua pihak harus mengonfirmasi agar dana dicairkan.",
+    "Bought {token}": "Membeli {token}",
     "Brazilian Real": "Real Brasil",
     "British Pound": "Pound Inggris",
     "Browse verified blocks": "Lihat blok terverifikasi",
@@ -161,6 +169,7 @@
     "Browse wallets": "Lihat dompet",
     "Built-in program": "Program bawaan",
     "Burned": "Dibakar",
+    "Burned units no longer exist. It is shown only when the issues and burns counted add up to the total supply now.": "Unit yang dibakar sudah tidak ada. Angka ini hanya ditampilkan jika penerbitan dan pembakaran yang dihitung berjumlah sama dengan total suplai saat ini.",
     "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "Pembakaran mengurangi suplai token. Jumlahnya ditulis dalam token utuh, dengan simbol token.",
     "Busiest day: 1 transaction": "Hari tersibuk: 1 transaksi",
     "Canadian Dollar": "Dolar Kanada",
@@ -171,10 +180,14 @@
     "Charts could not be loaded": "Grafik tidak bisa dimuat",
     "Charts could not be loaded.": "Grafik tidak bisa dimuat.",
     "Charts need this wallet’s full history, which is still updating.": "Grafik memerlukan riwayat lengkap dompet ini, yang masih diperbarui.",
+    "Check more tokens": "Periksa token lainnya",
     "Check that the address is complete and has no typing mistakes.": "Pastikan alamatnya lengkap dan tidak ada salah ketik.",
     "Check that the number, hash or signature is complete and that you are on the right network.": "Pastikan nomor, hash, atau tanda tangannya lengkap dan Anda berada di jaringan yang benar.",
     "Check the ID, or look the token up by name.": "Periksa ID-nya, atau cari token lewat namanya.",
+    "Checked": "Diperiksa",
     "Checked by Xeris": "Diperiksa oleh Xeris",
+    "Checking tokens…": "Memeriksa token…",
+    "Checking…": "Memeriksa…",
     "Chilean Peso": "Peso Cile",
     "Chinese (Simplified)": "Mandarin (Sederhana)",
     "Chinese Yuan": "Yuan Tiongkok",
@@ -229,6 +242,7 @@
     "Copy transaction signature": "Salin tanda tangan transaksi",
     "Copy validator address": "Salin alamat validator",
     "Copy wallet address": "Salin alamat dompet",
+    "Could not be read right now": "Tidak dapat dibaca saat ini",
     "Counted": "Terhitung",
     "Coverage gaps": "Celah cakupan",
     "Created": "Dibuat",
@@ -251,21 +265,26 @@
     "Direction": "Arah",
     "Discover and launch new tokens": "Temukan dan luncurkan token baru",
     "Download CSV": "Unduh CSV",
+    "Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction names is marked Re-checking until it is read again. Some changes reach a wallet without a transaction that names it, such as block rewards, refunds and payouts from contracts: they show when the wallet is next read, and every balance read more than an hour ago is marked Re-checking.": "Setiap saldo dibaca dari node satu dompet demi satu, pada blok yang ditampilkan bersamanya. Dompet yang disebut dalam sebuah transaksi ditandai \"Diperiksa ulang\" sampai dibaca lagi. Beberapa perubahan sampai ke dompet tanpa transaksi yang menyebutnya, seperti hadiah blok, pengembalian dana, dan pembayaran dari kontrak: perubahan ini terlihat saat dompet dibaca berikutnya, dan setiap saldo yang dibaca lebih dari satu jam lalu ditandai \"Diperiksa ulang\".",
     "Each bar covers more than one day.": "Setiap batang mencakup lebih dari satu hari.",
     "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "Setiap blok punya nomor, waktu, dan validator yang membuatnya. Blok saling menyusul secara berurutan, dan bersama-sama membentuk riwayat rantai.",
     "Each block is a batch of transactions added to the chain, newest first.": "Setiap blok adalah sekumpulan transaksi yang ditambahkan ke rantai, terbaru lebih dulu.",
     "Each block number is one turn, so a missed turn leaves a gap in the numbers and a longer wait before the next block.": "Setiap nomor blok adalah satu giliran, jadi giliran yang terlewat meninggalkan celah pada nomor dan waktu tunggu lebih lama sebelum blok berikutnya.",
     "Each mark is a block it produced. Select a mark to open its block.": "Setiap tanda adalah blok yang dibuatnya. Pilih sebuah tanda untuk membuka bloknya.",
+    "Each row is one change to what the pool holds: a trade, liquidity added, or the pool's creation. Trades that failed are not listed. What came out is worked out by replaying the pool's rule on every confirmed trade.": "Setiap baris adalah satu perubahan pada isi pool: jual-beli, penambahan likuiditas, atau pembuatan pool. Jual-beli yang gagal tidak dicantumkan. Jumlah yang keluar dihitung dengan menjalankan ulang aturan pool pada setiap jual-beli terkonfirmasi.",
     "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Setiap baris adalah satu validator dan setiap tanda adalah blok yang dibuatnya. Pilih sebuah tanda untuk membuka bloknya.",
+    "Each time you open this page, a few tokens are checked again, the ones checked longest ago first.": "Setiap kali Anda membuka halaman ini, beberapa token diperiksa lagi, mulai dari yang paling lama tidak diperiksa.",
     "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "Setiap token punya ID, nama, dan suplai sendiri. ID token inilah yang membedakan dua token dengan nama mirip.",
     "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "Setiap transaksi punya tanda tangannya sendiri. Tempel di kolom pencarian untuk menemukan transaksi itu lagi, atau bagikan agar orang lain bisa mencarinya.",
     "Each turn goes to a validator. When a validator misses its turn, that number is skipped, so block numbers can jump.": "Setiap giliran diberikan kepada satu validator. Jika validator melewatkan gilirannya, nomor itu dilewati, sehingga nomor blok bisa melompat.",
+    "Earliest exact figures": "Angka pasti paling awal",
     "Egyptian Pound": "Pound Mesir",
     "End Date": "Tanggal Akhir",
     "English": "Inggris",
     "Enter a wallet address, transaction signature or block number.": "Masukkan alamat dompet, tanda tangan transaksi, atau nomor blok.",
     "Enter the block number instead.": "Masukkan nomor bloknya saja.",
     "Escrow": "Escrow",
+    "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price.": "Diperkirakan dari pool masing-masing token dan pool XRS/xUSDC. wXRS dihitung dengan harga XRS.",
     "Estimated from the XRS / xUSDC pool.": "Diperkirakan dari harga pool XRS/xUSDC.",
     "Estimated from the XRS / xUSDC pool. It may be out of date.": "Diperkirakan dari harga pool XRS/xUSDC. Mungkin sudah tidak terkini.",
     "Estimated from the pool {pool} and the XRS / xUSDC pool.": "Diperkirakan dari harga pool {pool} dan pool XRS/xUSDC.",
@@ -277,6 +296,7 @@
     "Every change to what this pool holds, newest first.": "Setiap perubahan isi pool ini, terbaru lebih dulu.",
     "Every issue, send and burn of this token.": "Setiap penerbitan, pengiriman, dan pembakaran token ini.",
     "Every token on Xeris. Look one up by name, symbol or ID.": "Semua token di Xeris. Cari berdasarkan nama, simbol, atau ID.",
+    "Every trade in this pool that went through.": "Setiap jual-beli yang berhasil di pool ini.",
     "Every transaction on Xeris, newest first.": "Semua transaksi di Xeris, terbaru lebih dulu.",
     "Every transaction sits in one block and takes that block's time. Open one to see who signed it, what it asked for and how it ended.": "Setiap transaksi berada di satu blok dan memakai waktu blok itu. Buka salah satunya untuk melihat siapa yang menandatanganinya, apa yang diminta, dan bagaimana hasilnya.",
     "Every validator on Xeris, the XRS it has staked and the blocks it has produced.": "Semua validator di Xeris, beserta XRS yang di-stake dan blok yang telah dibuatnya.",
@@ -295,6 +315,8 @@
     "Fewer": "Lebih sedikit",
     "Filtered transaction pages": "Halaman transaksi terfilter",
     "Find a token": "Cari token",
+    "Finished": "Selesai",
+    "Finished: moved to a pool": "Selesai: pindah ke pool",
     "First": "Pertama",
     "First activity": "Aktivitas pertama",
     "First block": "Blok pertama",
@@ -305,6 +327,7 @@
     "First-recorded coverage is still expanding; newer accounts appear after indexed records.": "Cakupan data pertama tercatat masih bertambah; akun yang lebih baru muncul setelah catatan yang terindeks.",
     "French": "Prancis",
     "From": "Dari",
+    "From the pool {pool}.": "Dari pool {pool}.",
     "Full history": "Riwayat lengkap",
     "Fully vested": "Vesting selesai",
     "Gaps": "Celah",
@@ -332,6 +355,7 @@
     "How many different days this wallet took part in at least one transaction.": "Jumlah hari berbeda saat dompet ini ikut dalam setidaknya satu transaksi.",
     "How many different wallets have ever received this token.": "Berapa banyak dompet berbeda yang pernah menerima token ini.",
     "How many of the network's validators made at least one of the blocks shown.": "Berapa banyak validator jaringan yang membuat setidaknya satu dari blok yang ditampilkan.",
+    "How many times this token was sent from one wallet to another and the send went through.": "Berapa kali token ini berhasil dikirim dari satu dompet ke dompet lain.",
     "How many tokens have been made on this network since its first block.": "Berapa banyak token yang sudah dibuat di jaringan ini sejak blok pertamanya.",
     "How many transactions the network handled each second, on average, over the last minute.": "Rata-rata jumlah transaksi yang ditangani jaringan setiap detik selama satu menit terakhir.",
     "How many wallets hold some of this token.": "Berapa banyak dompet yang memegang sebagian token ini.",
@@ -344,6 +368,8 @@
     "How much of this token exists right now.": "Berapa banyak token ini yang ada saat ini.",
     "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Kondisi jaringan Xeris saat ini: seberapa sering blok baru datang, siapa yang membuatnya, dan seberapa sibuk rantainya.",
     "How the list of tokens is sorted.": "Cara daftar token diurutkan.",
+    "How the price in this pool moved, and how many trades the pool had, in the last 24 hours.": "Bagaimana harga di pool ini bergerak, dan berapa banyak jual-beli di pool ini, dalam 24 jam terakhir.",
+    "How the tokens found are sorted.": "Cara token yang ditemukan diurutkan.",
     "Hungarian Forint": "Forint Hungaria",
     "ID": "ID",
     "Identity / Address": "Identitas / Alamat",
@@ -363,14 +389,18 @@
     "Infrastructure": "Infrastruktur",
     "Instruction": "Instruksi",
     "Instructions": "Instruksi",
+    "Into the pool": "Masuk ke pool",
     "Invalid public response": "Respons publik tidak valid",
     "Israeli Shekel": "Shekel Israel",
     "Issued": "Diterbitkan",
+    "Issues, sends and burns of {token}. Its trades are listed on the page of the pool {pool}.": "Penerbitan, pengiriman, dan pembakaran {token}. Jual-belinya dicantumkan di halaman pool {pool}.",
+    "Issues, sends and burns of {token}. Trades in pools and launches are not listed here.": "Penerbitan, pengiriman, dan pembakaran {token}. Jual-beli di pool dan peluncuran tidak dicantumkan di sini.",
     "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "Penerbitan, pengiriman, dan pembakaran {token}. Jual-beli di dalam pool dan pembelian di peluncuran tidak dicantumkan di sini.",
     "Issuing rule": "Aturan penerbitan",
     "It adds up this token's side of every pool that holds it, as a share of the total supply.": "Angka ini menjumlahkan sisi token ini di setiap pool yang menyimpannya, sebagai porsi dari total suplai.",
     "It can differ from the From address of a transfer inside the same transaction.": "Alamat ini bisa berbeda dari alamat Dari pada transfer di dalam transaksi yang sama.",
-    "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here.": "Yang dihitung adalah pencetakan atau pengiriman yang berhasil, sejak awal rantai. Jual-beli di pool dan pembelian di peluncuran tidak dihitung di sini.",
+    "It compares the price in the pool now with its price 24 hours ago. It is in the pool's own terms, not money: a token priced in wXRS also moves in money when XRS does.": "Membandingkan harga di pool sekarang dengan harganya 24 jam lalu. Angka ini dalam satuan pool itu sendiri, bukan uang: token yang harganya dalam wXRS juga bergerak dalam uang saat XRS bergerak.",
+    "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launches are not counted here.": "Yang dihitung adalah pencetakan atau pengiriman yang berhasil, sejak awal rantai. Jual-beli di pool dan peluncuran tidak dihitung di sini.",
     "It counts the holders the network lists. Tokens sitting in a pool are not counted as held by a wallet.": "Angka ini menghitung pemegang yang dicantumkan jaringan. Token yang ada di pool tidak dihitung sebagai milik dompet.",
     "It covers the wallet's whole history, whichever range is picked, and counts days in your own time zone.": "Angka ini mencakup seluruh riwayat dompet, apa pun rentang yang dipilih, dan menghitung hari menurut zona waktu Anda.",
     "It did not produce the newest block.": "Validator ini tidak membuat blok terbaru.",
@@ -378,7 +408,6 @@
     "It includes any units burned since. Total supply is what exists now.": "Termasuk unit yang sudah dibakar sejak itu. Total suplai adalah jumlah yang ada sekarang.",
     "It is a neutral label, used when the result of a transaction is unknown.": "Ini label netral, dipakai saat hasil transaksi tidak diketahui.",
     "It is a running count that rises each time the validator produces a block.": "Ini hitungan berjalan yang bertambah setiap kali validator membuat blok.",
-    "It is counted after the pool's fee. A large amount moves the price, so it is worth less per token than a small one.": "Nilai ini dihitung setelah dipotong biaya pool. Jumlah besar menggeser harga, jadi nilainya per token lebih rendah daripada jumlah kecil.",
     "It is counted from the blocks themselves: every transaction in the last minute of blocks, spread over that minute. A quiet network shows 0.": "Angka ini dihitung dari blok itu sendiri: semua transaksi di blok-blok satu menit terakhir, dibagi rata selama menit itu. Jaringan yang sepi menunjukkan 0.",
     "It is in a block. The network has not reported whether it went through.": "Transaksi ini sudah masuk blok. Jaringan belum melaporkan apakah transaksinya berhasil.",
     "It is set in the pool's contract. Tables list it under Fee.": "Biaya ini ditetapkan di kontrak pool. Tabel mencantumkannya di kolom \"Biaya\".",
@@ -401,6 +430,7 @@
     "Its latest blocks": "Blok terbarunya",
     "Its latest blocks, newest first": "Blok terbarunya, dari yang terbaru",
     "Its outcome is not available yet.": "Hasilnya belum tersedia.",
+    "Its pool could not be read right now.": "Pool-nya tidak dapat dibaca saat ini.",
     "Japanese": "Jepang",
     "Japanese Yen": "Yen Jepang",
     "Kenyan Shilling": "Shilling Kenya",
@@ -410,6 +440,7 @@
     "Last": "Terakhir",
     "Last 1,000 blocks": "1.000 blok terakhir",
     "Last 100 blocks": "100 blok terakhir",
+    "Last 24 hours": "24 jam terakhir",
     "Last 300 blocks": "300 blok terakhir",
     "Last moved": "Terakhir bergerak",
     "Last verified blocks": "Blok terverifikasi terakhir",
@@ -419,15 +450,19 @@
     "Latest transactions": "Transaksi terbaru",
     "Latest verified data will appear here automatically.": "Data terverifikasi terbaru akan muncul di sini secara otomatis.",
     "Launch": "Peluncuran",
+    "Launch contract": "Kontrak peluncuran",
     "Launch contract {contract}": "Kontrak peluncuran {contract}",
     "Launch contract: {contract}": "Kontrak peluncuran: {contract}",
     "Launch goal": "Target peluncuran",
+    "Launch {launch}": "Peluncuran {launch}",
     "Left for sale: {amount}": "Sisa untuk dijual: {amount}",
     "Lifetime blocks": "Total blok sepanjang waktu",
     "Lifetime blocks proposed": "Total blok diusulkan sepanjang waktu",
     "Lifetime blocks proposed: —": "Total blok diusulkan sepanjang waktu: —",
+    "Lifetime burned": "Total dibakar sepanjang waktu",
     "Lifetime issued": "Total diterbitkan sepanjang waktu",
     "Lifetime receiving wallets": "Total dompet penerima sepanjang waktu",
+    "Lifetime sends": "Total pengiriman sepanjang waktu",
     "Lifetime tokens created": "Total token dibuat sepanjang waktu",
     "Lifetime transactions": "Total transaksi sepanjang waktu",
     "Light": "Terang",
@@ -514,6 +549,7 @@
     "Moroccan Dirham": "Dirham Maroko",
     "Most receiving wallets": "Dompet penerima terbanyak",
     "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "\"Dompet penerima terbanyak\" menaruh di atas token yang diterima oleh paling banyak dompet berbeda. \"Terbaru lebih dulu\" dimulai dari token yang paling baru dibuat. \"Menurut urutan ID token\" mengikuti registri jaringan.",
+    "Most tokens are counted at what their pool would pay for the whole amount right now, after the pool's fee. A large amount moves the price, so it fetches less per token than a small one. wXRS is counted at the XRS price and xUSDC as dollars.": "Sebagian besar token dihitung dengan jumlah yang akan dibayar pool-nya untuk seluruh jumlah saat ini, setelah dipotong biaya pool. Jumlah besar menggeser harga, jadi hasilnya per token lebih rendah daripada jumlah kecil. wXRS dihitung dengan harga XRS dan xUSDC sebagai dolar.",
     "Movement pages": "Halaman pergerakan",
     "Movements": "Pergerakan",
     "Movements are still being counted": "Pergerakan masih dihitung",
@@ -546,8 +582,12 @@
     "New Zealand Dollar": "Dolar Selandia Baru",
     "New blocks arrived while this list was open, so it starts again from the newest block.": "Ada blok baru selama daftar ini terbuka, jadi daftar dimulai lagi dari blok terbaru.",
     "New to Xeris?": "Baru mengenal Xeris?",
+    "Newer balances are ready.": "Saldo yang lebih baru sudah siap.",
     "Newer blocks are being added.": "Blok baru sedang ditambahkan.",
+    "Newer trades are shown once the node's figures for this pool confirm them.": "Jual-beli yang lebih baru ditampilkan setelah angka node untuk pool ini mengonfirmasinya.",
     "Newest first": "Terbaru lebih dulu",
+    "Newest first, with liquidity added and the pool's creation. Each price is for 1 {token}.": "Terbaru lebih dulu, termasuk penambahan likuiditas dan pembuatan pool. Setiap harga untuk 1 {token}.",
+    "Newest first, with liquidity added. Each price is for 1 {token}.": "Terbaru lebih dulu, termasuk penambahan likuiditas. Setiap harga untuk 1 {token}.",
     "Newest recorded first": "Paling baru tercatat dulu",
     "Newest watched first": "Paling baru dipantau dulu",
     "Next": "Berikutnya",
@@ -559,6 +599,7 @@
     "No blocks found in the retained window.": "Tidak ada blok dalam rentang yang disimpan.",
     "No blocks in this range": "Tidak ada blok dalam rentang ini",
     "No blocks on this page": "Tidak ada blok di halaman ini",
+    "No change in the pool in the last 24 hours": "Tidak ada perubahan di pool dalam 24 jam terakhir",
     "No contracts found": "Tidak ada kontrak",
     "No contracts yet": "Belum ada kontrak",
     "No data yet": "Belum ada data",
@@ -580,6 +621,8 @@
     "No token found with this name": "Tidak ada token dengan nama ini",
     "No tokens found": "Tidak ada token",
     "No tokens yet": "Belum ada token",
+    "No trades in the last 24 hours": "Tidak ada jual-beli dalam 24 jam terakhir",
+    "No trades yet.": "Belum ada jual-beli.",
     "No transactions found": "Tidak ada transaksi",
     "No transactions found in the retained block window.": "Tidak ada transaksi dalam rentang blok yang disimpan.",
     "No transactions in this block": "Tidak ada transaksi di blok ini",
@@ -604,7 +647,10 @@
     "Not a validator": "Bukan validator",
     "Not available right now": "Belum tersedia saat ini",
     "Not found": "Tidak ditemukan",
+    "Not in the archive listing yet": "Belum ada di daftar arsip",
     "Not known yet": "Belum diketahui",
+    "Not listed yet": "Belum terdaftar",
+    "Not looked up on this page. Its own page shows its price.": "Tidak dicek di halaman ini. Halamannya sendiri menampilkan harganya.",
     "Not on the Xeris list": "Tidak ada di Daftar Xeris",
     "Not reported": "Tidak dilaporkan",
     "Not the XRS coin: different ID": "Bukan koin XRS: ID berbeda",
@@ -612,6 +658,7 @@
     "Nothing received in this range.": "Tidak ada yang masuk dalam rentang ini.",
     "Nothing sent in this range.": "Tidak ada yang keluar dalam rentang ini.",
     "Older blocks are loaded.": "Blok yang lebih lama sudah dimuat.",
+    "Oldest first. Only the ID tells them apart: get it from the project itself, then compare.": "Terlama lebih dulu. Hanya ID yang membedakannya: dapatkan dari proyeknya sendiri, lalu bandingkan.",
     "Oldest recorded first": "Paling lama tercatat dulu",
     "On Xeris Mainnet Beta": "Di Xeris Mainnet Beta",
     "On Xeris Testnet": "Di Xeris Testnet",
@@ -621,7 +668,7 @@
     "Once the launch has raised this much, it finishes and the token trades in a pool. \"Raised so far\" shows how close it is.": "Setelah peluncuran mengumpulkan sebanyak ini, peluncuran selesai dan token diperdagangkan di pool. \"Terkumpul sejauh ini\" menunjukkan seberapa dekat targetnya.",
     "One step inside a transaction.": "Satu langkah di dalam sebuah transaksi.",
     "Only links from this explorer can be opened here.": "Hanya tautan dari explorer ini yang bisa dibuka di sini.",
-    "Only moves that went through are counted. Tokens it got only by trading in a pool or buying in a launch are not listed yet.": "Hanya pergerakan yang berhasil yang dihitung. Token yang didapat hanya lewat jual-beli di pool atau pembelian di peluncuran belum dicantumkan.",
+    "Only moves that went through are counted. Tokens it got only through trades in pools and launches are not listed yet.": "Hanya pergerakan yang berhasil yang dihitung. Token yang didapat hanya lewat jual-beli di pool dan peluncuran belum dicantumkan.",
     "Only some pools were checked.": "Hanya sebagian pool yang dicek.",
     "Only the ID tells them apart: get it from the project itself, then compare.": "Hanya ID yang membedakannya: minta ID dari proyeknya langsung, lalu bandingkan.",
     "Open a wallet and choose Watch.": "Buka sebuah dompet lalu pilih Pantau.",
@@ -638,7 +685,9 @@
     "Other party": "Pihak lain",
     "Others": "Lainnya",
     "Out of 1 day": "Dari 1 hari",
+    "Out of the pool": "Keluar dari pool",
     "Outcome": "Hasil",
+    "Over the chain's whole life. Trades in pools and launches are not sends, so they are not counted here.": "Sejak awal rantai. Jual-beli di pool dan peluncuran bukan pengiriman, jadi tidak dihitung di sini.",
     "Over the last minute": "Selama satu menit terakhir",
     "Overview": "Ringkasan",
     "Owner": "Pemilik",
@@ -649,6 +698,8 @@
     "Partial": "Sebagian berhasil",
     "Party A": "Pihak A",
     "Party B": "Pihak B",
+    "Past prices and trades for this pool are being checked against the node's figures. They are shown here only if they match exactly.": "Harga dan jual-beli sebelumnya untuk pool ini sedang dicocokkan dengan angka node. Semuanya hanya ditampilkan di sini jika cocok persis.",
+    "Past prices and trades for this pool are not available.": "Harga dan jual-beli sebelumnya untuk pool ini tidak tersedia.",
     "Past prices for this pool are not available.": "Riwayat harga pool ini tidak tersedia.",
     "Paste the wallet address, transaction signature or block number instead.": "Tempel saja alamat dompet, tanda tangan transaksi, atau nomor bloknya.",
     "Pending": "Menunggu",
@@ -676,6 +727,7 @@
     "Pools, 25 per page": "Pool, 25 per halaman",
     "Popular": "Populer",
     "Portuguese": "Portugis",
+    "Post-quantum key registration": "Pendaftaran kunci pascakuantum",
     "Post-quantum key registry": "Registri kunci pasca-kuantum",
     "Post-quantum transfer": "Transfer pasca-kuantum",
     "Preferences": "Preferensi",
@@ -694,6 +746,7 @@
     "Price": "Harga",
     "Price after": "Harga setelahnya",
     "Price after each change, newest first": "Harga setelah setiap perubahan, terbaru lebih dulu",
+    "Price after each change, newest first. The Trades table below lists each one.": "Harga setelah setiap perubahan, terbaru lebih dulu. Tabel Jual-beli di bawah mencantumkan masing-masing.",
     "Price in a pool": "Harga di pool",
     "Price in the pool": "Harga di pool",
     "Price in the pool {pool}": "Harga di pool {pool}",
@@ -712,10 +765,12 @@
     "Raw contract state": "Data mentah kontrak",
     "Raw node record": "Catatan node mentah",
     "Raw units": "Unit dasar",
+    "Re-checking": "Diperiksa ulang",
     "Read-only explorer": "Explorer hanya baca",
     "Reading block time": "Membaca waktu blok",
     "Reading block time…": "Membaca waktu blok…",
     "Reading the full history to filter it…": "Membaca riwayat lengkap untuk memfilternya…",
+    "Reading…": "Membaca…",
     "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Catatan real-time semua transfer nilai dan interaksi kontrak di Xeris L1.",
     "Rebuilt from confirmed trades in this pool.": "Dihitung ulang dari jual-beli terkonfirmasi di pool ini.",
     "Rebuilt from every confirmed trade in this pool.": "Dihitung ulang dari setiap jual-beli terkonfirmasi di pool ini.",
@@ -726,7 +781,6 @@
     "Received from": "Diterima dari",
     "Received is drawn above the line, sent below it, and Net is the difference. On long ranges one bar covers several days. Staking and wrapping count too.": "Masuk digambar di atas garis, Keluar di bawahnya, dan Bersih adalah selisihnya. Pada rentang panjang, satu batang mencakup beberapa hari. Staking dan wrap juga dihitung.",
     "Recent activity is on the overview.": "Aktivitas terbaru ada di ringkasan.",
-    "Recent activity is updating.": "Aktivitas terbaru sedang diperbarui.",
     "Recent blocks": "Blok terbaru",
     "Recent blocks are updating.": "Blok terbaru sedang diperbarui.",
     "Recent network activity remains visible.": "Aktivitas jaringan terbaru tetap terlihat.",
@@ -771,6 +825,7 @@
     "Search an address": "Cari alamat",
     "Search by address, transaction, block number or token name": "Cari dengan alamat, transaksi, nomor blok, atau nama token",
     "Search could not open that. Please check it and try again.": "Pencarian tidak bisa membukanya. Periksa lagi lalu coba kembali.",
+    "Search order": "Urutan pencarian",
     "Search type": "Jenis pencarian",
     "Search wallets": "Cari dompet",
     "Seconds between blocks": "Detik antarblok",
@@ -795,10 +850,12 @@
     "Show all transactions": "Tampilkan semua transaksi",
     "Show chart": "Tampilkan grafik",
     "Show table": "Tampilkan tabel",
+    "Show them": "Tampilkan",
     "Show transactions": "Tampilkan transaksi",
     "Showing 1–1 of 1 received transaction": "Menampilkan 1–1 dari 1 transaksi masuk",
     "Showing 1–1 of 1 sent transaction": "Menampilkan 1–1 dari 1 transaksi keluar",
     "Showing 1–1 of 1 transaction": "Menampilkan 1–1 dari 1 transaksi",
+    "Showing the largest wallets only. The full list is not available right now.": "Hanya menampilkan dompet terbesar. Daftar lengkap tidak tersedia saat ini.",
     "Showing the last verified Mainnet snapshot. Live updates will resume automatically.": "Menampilkan snapshot Mainnet terakhir yang terverifikasi. Pembaruan langsung akan berlanjut secara otomatis.",
     "Showing the latest saved wallet data.": "Menampilkan data dompet tersimpan yang terbaru.",
     "Showing the latest verified Mainnet snapshot while updates continue.": "Menampilkan snapshot Mainnet terverifikasi yang terbaru selagi pembaruan berlanjut.",
@@ -813,6 +870,7 @@
     "Slot": "Slot",
     "So far today": "Hari ini sejauh ini",
     "Solana": "Solana",
+    "Sold {token}": "Menjual {token}",
     "Some newer transactions are not listed yet.": "Beberapa transaksi yang lebih baru belum tercantum.",
     "Some of its actions went through and others failed.": "Sebagian tindakannya berhasil dan sebagian lagi gagal.",
     "Some of these could not be read just now.": "Sebagian token ini tidak bisa dibaca untuk saat ini.",
@@ -832,6 +890,7 @@
     "Staking": "Staking",
     "Staking and wallets": "Staking dan dompet",
     "Start of this range": "Awal rentang ini",
+    "Started by": "Dimulai oleh",
     "Started by wallet {wallet}": "Dimulai oleh dompet {wallet}",
     "Started its launch": "Memulai peluncurannya",
     "Status": "Status",
@@ -841,7 +900,6 @@
     "Success": "Berhasil",
     "Supply and value": "Suplai dan nilai",
     "Supply limit": "Batas suplai",
-    "Swap": "Penukaran",
     "Swap Pool": "Pool Swap",
     "Swap tokens on Xeris": "Tukar token di Xeris",
     "Swedish Krona": "Krona Swedia",
@@ -868,14 +926,18 @@
     "The Amount column shows how much XRS was wrapped. Unwrap XRS is the same step in reverse.": "Kolom Jumlah menunjukkan banyaknya XRS yang di-wrap. Unwrap XRS adalah langkah yang sama dengan arah sebaliknya.",
     "The To column shows the contract that was called. Open the transaction to see which method it used.": "Kolom Ke menunjukkan kontrak yang dipanggil. Buka transaksinya untuk melihat metode yang dipakai.",
     "The Validators page lists each one with its stake and the number of blocks it has proposed.": "Halaman Validator mencantumkan tiap validator beserta stake dan jumlah blok yang diusulkannya.",
+    "The XRS price is out of date, so no value is shown.": "Harga XRS sudah usang, jadi tidak ada nilai yang ditampilkan.",
     "The XRS that is free to move right now, not locked away.": "XRS yang bebas berpindah saat ini, tidak terkunci.",
+    "The Xeris list comes first, then the token with that ID, then tokens whose symbol or name is just what you typed, oldest first. Partial matches follow. Being older does not make a token the real one: only the ID tells them apart.": "Daftar Xeris ditampilkan lebih dulu, lalu token dengan ID tersebut, lalu token yang simbol atau namanya persis sama dengan yang Anda ketik, terlama lebih dulu. Kecocokan sebagian menyusul. Lebih lama tidak membuat sebuah token menjadi yang asli: hanya ID yang membedakannya.",
     "The Xeris node the explorer asks for the newest blocks, balances and network figures.": "Node Xeris tempat explorer meminta blok, saldo, dan statistik jaringan terbaru.",
+    "The Xeris team adds each token by hand, after checking its ID against what its maker published.": "Tim Xeris menambahkan setiap token secara manual, setelah mencocokkan ID-nya dengan yang dipublikasikan pembuatnya.",
     "The address that signed a transaction and so approved it.": "Alamat yang menandatangani sebuah transaksi dan dengan begitu menyetujuinya.",
     "The address the chain records as this contract's owner.": "Alamat yang dicatat rantai sebagai pemilik kontrak ini.",
     "The addresses the live node lists as holding some of this token.": "Alamat-alamat yang dicantumkan node aktif sebagai pemegang sebagian token ini.",
     "The amount is in whole tokens, with the token's symbol. If the symbol or decimals cannot be read, it is in raw units, the token's smallest unit, with the token's ID.": "Jumlahnya ditulis dalam token utuh, dengan simbol token. Jika simbol atau desimalnya tidak terbaca, jumlahnya ditulis dalam unit dasar, yaitu satuan terkecil token, dengan ID token.",
     "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Jumlah kedua aset yang disimpannya menentukan harganya. Harga XRS di explorer ini berasal dari pool XRS/xUSDC.",
     "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Arsip mencakup Mainnet. Pilih Mainnet untuk menjelajahi riwayat lengkapnya.",
+    "The balance is not known, so there is no value.": "Saldo tidak diketahui, jadi tidak ada nilai.",
     "The built-in program on Xeris that carries out plain XRS transfers.": "Program bawaan di Xeris yang menjalankan transfer XRS biasa.",
     "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Angka di halaman token adalah banyaknya alamat dalam daftar itu. Unit yang ada di pool dihitung dalam cadangan pool, itulah sebabnya token bisa punya suplai tetapi 0 pemegang.",
     "The earliest transaction on record that involves this address.": "Transaksi paling awal yang tercatat dan melibatkan alamat ini.",
@@ -887,9 +949,13 @@
     "The file could not be prepared, so nothing was saved. Please try again.": "File tidak bisa disiapkan, jadi tidak ada yang tersimpan. Silakan coba lagi.",
     "The file holds recent transactions only.": "File ini hanya berisi transaksi terbaru.",
     "The filter could not be applied": "Filter tidak bisa diterapkan",
+    "The full list of wallets is being put together. The largest wallets are shown until then.": "Daftar lengkap dompet sedang disusun. Sampai saat itu, dompet terbesar yang ditampilkan.",
+    "The full list of wallets is still being put together, so some wallets are missing for now.": "Daftar lengkap dompet masih disusun, jadi beberapa dompet belum ada untuk sementara.",
     "The label changes to Confirmed, Partial or Failed once the result is known.": "Label berubah menjadi Terkonfirmasi, Sebagian berhasil, atau Gagal setelah hasilnya diketahui.",
     "The largest total supply this token is allowed to reach.": "Total suplai terbesar yang boleh dicapai token ini.",
     "The last day is still being counted.": "Hari terakhir masih dihitung.",
+    "The last issue, send or burn of this token that went through.": "Penerbitan, pengiriman, atau pembakaran terakhir token ini yang berhasil.",
+    "The launch contract records it. A copy has its own launch and its own starter, so compare this wallet with the one the project names.": "Kontrak peluncuran mencatatnya. Salinan punya peluncuran dan pemulainya sendiri, jadi bandingkan dompet ini dengan dompet yang disebut proyek.",
     "The launch has finished. It now trades in the pool {pool}.": "Peluncuran sudah selesai. Token ini kini diperdagangkan di pool {pool}.",
     "The launch is still open.": "Peluncuran masih berjalan.",
     "The list cannot be read past this point.": "Daftar tidak bisa dibaca lebih jauh dari sini.",
@@ -899,6 +965,7 @@
     "The name a token is registered under on Xeris, such as xeris_usdc.": "Nama yang didaftarkan untuk sebuah token di Xeris, misalnya xeris_usdc.",
     "The native coin of the Xeris network.": "Koin asli jaringan Xeris.",
     "The network could not be reached.": "Jaringan tidak bisa dijangkau.",
+    "The network does not report which wallet paid or received in a pool trade. This is the wallet that signed the transaction.": "Jaringan tidak melaporkan dompet mana yang membayar atau menerima dalam jual-beli di pool. Ini adalah dompet yang menandatangani transaksi.",
     "The network has not confirmed this transaction yet.": "Jaringan belum mengonfirmasi transaksi ini.",
     "The network keeps this limit with the token. New units can be issued until the total supply reaches it.": "Jaringan menyimpan batas ini bersama data token. Unit baru bisa diterbitkan sampai total suplai mencapainya.",
     "The network names this wallet or contract as the one that may issue new units. \"No one\" means the network names nobody with this right.": "Jaringan menunjuk dompet atau kontrak ini sebagai pihak yang boleh menerbitkan unit baru. \"Tidak ada\" berarti jaringan tidak menunjuk siapa pun untuk hak ini.",
@@ -912,6 +979,7 @@
     "The price of 1 XRS in this pool after each change.": "Harga 1 XRS di pool ini setelah setiap perubahan.",
     "The public code for a wallet or account on Xeris, used to send and receive.": "Kode publik sebuah dompet atau akun di Xeris, dipakai untuk mengirim dan menerima.",
     "The range of blocks the archive holds, with any gaps it knows about.": "Rentang blok yang disimpan arsip, beserta celah yang diketahuinya.",
+    "The result of a newer trade is not known yet.": "Hasil jual-beli yang lebih baru belum diketahui.",
     "The search took too long": "Pencarian terlalu lama",
     "The selected network could not be verified. Display remains paused to protect data integrity.": "Jaringan yang dipilih tidak bisa diverifikasi. Tampilan tetap dijeda untuk menjaga keutuhan data.",
     "The small amount of XRS the network charges to carry out a transaction.": "Sejumlah kecil XRS yang dikenakan jaringan untuk menjalankan transaksi.",
@@ -924,8 +992,11 @@
     "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Kedua rantai terpisah, jadi saldo dan transaksi di satu rantai tidak muncul di rantai lainnya. Bagian atas halaman menunjukkan rantai yang sedang Anda buka, dan Anda dapat berpindah di bagian bawah halaman mana pun.",
     "The validator that produced a particular block.": "Validator yang membuat blok tertentu.",
     "The wallet or contract the network lets issue new units of this token.": "Dompet atau kontrak yang diizinkan jaringan untuk menerbitkan unit baru token ini.",
+    "The wallet that signed the trade.": "Dompet yang menandatangani jual-beli.",
+    "The wallet that started this token's launch.": "Dompet yang memulai peluncuran token ini.",
     "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "Dompet dan token yang Anda pantau, hanya disimpan di browser ini dan tidak pernah dikirim ke mana pun.",
     "The wallets you watch, kept in this browser only and never sent anywhere.": "Dompet yang Anda pantau, hanya disimpan di browser ini dan tidak pernah dikirim ke mana pun.",
+    "These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.": "Ini dua hitungan yang berbeda. Buku besar juga berisi entri yang bukan dompet, seperti escrow order. Daftar ini berisi setiap alamat yang terlihat di transaksi yang diindeks, termasuk beberapa yang tidak pernah memegang XRS.",
     "This address is not one of the validators on this network.": "Alamat ini bukan salah satu validator di jaringan ini.",
     "This block holds 1 transaction.": "Blok ini berisi 1 transaksi.",
     "This block holds no transactions.": "Blok ini tidak berisi transaksi apa pun.",
@@ -949,6 +1020,7 @@
     "This page of the list could not be read.": "Halaman daftar ini tidak bisa dibaca.",
     "This range could not be loaded.": "Rentang ini tidak bisa dimuat.",
     "This token could not be loaded": "Token ini tidak bisa dimuat",
+    "This token uses a network token's name, so no value is shown for it.": "Token ini memakai nama token jaringan, jadi tidak ada nilai yang ditampilkan untuknya.",
     "This token's ID cannot be opened on its own page.": "ID token ini tidak bisa dibuka di halaman tersendiri.",
     "This token's description contains a web address.": "Deskripsi token ini berisi alamat web.",
     "This token's description uses the words of a Xeris mark. It is not on the Xeris list.": "Deskripsi token ini memakai kata-kata tanda Xeris. Token ini tidak ada di Daftar Xeris.",
@@ -963,6 +1035,7 @@
     "This view is not provided on Mainnet Beta.": "Halaman ini tidak tersedia di Mainnet Beta.",
     "This view is not provided on Testnet.": "Halaman ini tidak tersedia di Testnet.",
     "This wallet has no transactions": "Dompet ini belum punya transaksi",
+    "This wallet holds none now.": "Dompet ini tidak memegangnya sekarang.",
     "This wallet's tokens are still being counted.": "Token dompet ini masih dihitung.",
     "This wallet’s full history could not be loaded.": "Riwayat lengkap dompet ini tidak bisa dimuat.",
     "Threshold:": "Ambang batas:",
@@ -985,9 +1058,11 @@
     "Token transfer": "Transfer token",
     "Token value": "Nilai token",
     "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "ID token, kontrak, dan pool hanya berisi huruf, angka, tanda hubung, dan garis bawah.",
+    "Token: {token}": "Token: {token}",
     "Tokens": "Token",
     "Tokens are still being counted": "Token masih dihitung",
     "Tokens are updating. Try again shortly.": "Data token sedang diperbarui. Coba sebentar lagi.",
+    "Tokens bought in a launch or in a pool are not listed yet.": "Token yang dibeli di peluncuran atau di pool belum dicantumkan.",
     "Tokens could not be loaded": "Token tidak bisa dimuat",
     "Tokens found": "Token yang ditemukan",
     "Tokens made by wallet {wallet}": "Token yang dibuat oleh dompet {wallet}",
@@ -997,8 +1072,10 @@
     "Tokens on the Xeris list": "Token di Daftar Xeris",
     "Tokens on the Xeris list, 25 per page": "Token di Daftar Xeris, 25 per halaman",
     "Tokens sitting in a pool are not counted as held by a wallet.": "Token yang ada di pool tidak dihitung sebagai milik dompet.",
-    "Tokens the Xeris team has checked.": "Token yang sudah diperiksa tim Xeris.",
     "Tokens this wallet has received, sent or burned.": "Token yang pernah diterima, dikirim, atau dibakar dompet ini.",
+    "Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.": "Token yang ID-nya sudah diperiksa tim Xeris, karena siapa pun bisa meniru nama tetapi tidak bisa meniru ID.",
+    "Tokens with the symbol {symbol}": "Token dengan simbol {symbol}",
+    "Tokens with this symbol, 25 per page": "Token dengan simbol ini, 25 per halaman",
     "Tokens you watch": "Token yang Anda pantau",
     "Tokens you watch, newest first": "Token yang Anda pantau, terbaru lebih dulu",
     "Tokens, 25 per page": "Token, 25 per halaman",
@@ -1007,14 +1084,21 @@
     "Too long for a wallet address. They are 32–44 characters.": "Terlalu panjang untuk alamat dompet. Panjangnya 32–44 karakter.",
     "Too many holders to look this up here.": "Terlalu banyak pemegang untuk mencarinya di sini.",
     "Too many to list here. Open a token or pool by its ID.": "Terlalu banyak untuk ditampilkan di sini. Buka token atau pool lewat ID-nya.",
+    "Too small to fetch anything in its pool.": "Terlalu kecil untuk menghasilkan apa pun di pool-nya.",
     "Total Amount": "Jumlah Total",
     "Total Supply": "Total Suplai",
     "Total staked": "Total di-stake",
     "Total supply": "Total suplai",
-    "Total supply changed since your last visit: {amount}": "Total suplai berubah sejak kunjungan terakhir Anda: {amount}",
     "Total supply has reached the limit.": "Total suplai sudah mencapai batas.",
     "Total supply now: {amount}, out of a limit of {limit}.": "Total suplai saat ini: {amount}, dari batas {limit}.",
-    "Trades inside pools and buys during a launch are not listed here.": "Jual-beli di dalam pool dan pembelian di peluncuran tidak dicantumkan di sini.",
+    "Trade": "Jual-beli",
+    "Trade pages": "Halaman jual-beli",
+    "Trades": "Jual-beli",
+    "Trades are still being counted": "Jual-beli masih dihitung",
+    "Trades in a pool are listed on the pool's page. A launch contract's page shows how much it has raised and how many trades it has had.": "Jual-beli di sebuah pool dicantumkan di halaman pool tersebut. Halaman kontrak peluncuran menunjukkan berapa yang sudah terkumpul dan berapa banyak jual-belinya.",
+    "Trades in pools and launches are not counted here, so a token can still be traded after this.": "Jual-beli di pool dan peluncuran tidak dihitung di sini, jadi token masih bisa diperdagangkan setelah ini.",
+    "Trades in pools and launches are not counted.": "Jual-beli di pool dan peluncuran tidak dihitung.",
+    "Trades, 25 per page": "Jual-beli, 25 per halaman",
     "Transaction": "Transaksi",
     "Transaction Details": "Detail Transaksi",
     "Transaction pages": "Halaman transaksi",
@@ -1053,10 +1137,12 @@
     "Unlocked - Ready to Release": "Kunci Terbuka - Siap Dicairkan",
     "Unparsed instruction": "Instruksi tak terurai",
     "Unstake": "Unstake",
+    "Until every balance is read, the order of the list may change.": "Sampai semua saldo terbaca, urutan daftar bisa berubah.",
     "Unwrap XRS": "Unwrap XRS",
     "Updates are taking longer than usual.": "Pembaruan memakan waktu lebih lama dari biasanya.",
     "Updating": "Memperbarui",
     "Updating automatically. This may take a moment…": "Memperbarui secara otomatis. Mungkin perlu waktu sebentar…",
+    "Updating history…": "Memperbarui riwayat…",
     "Updating…": "Memperbarui…",
     "Use the arrow keys to move between days. Press Escape to clear.": "Gunakan tombol panah untuk berpindah antarhari. Tekan Escape untuk menghapus pilihan.",
     "Use the left and right arrow keys to move between points. Press Escape to clear.": "Gunakan tombol panah kiri dan kanan untuk berpindah antartitik. Tekan Escape untuk menghapus pilihan.",
@@ -1079,6 +1165,7 @@
     "Validators table": "Tabel validator",
     "Validators, most stake first": "Validator, stake terbesar lebih dulu",
     "Value": "Nilai",
+    "Value of the tokens listed on this page: about": "Nilai token yang dicantumkan di halaman ini: sekitar",
     "Values use the XRS price on the chain, where 1 xUSDC counts as 1 US dollar.": "Nilai memakai harga XRS on-chain, dengan 1 xUSDC dihitung sebagai 1 dolar AS.",
     "Verified": "Terverifikasi",
     "Verified archive": "Arsip terverifikasi",
@@ -1102,6 +1189,7 @@
     "Wallet addresses never contain zero, capital O, capital I, lowercase L or symbols.": "Alamat dompet tidak pernah memuat angka nol, huruf O besar, huruf I besar, huruf L kecil, atau simbol.",
     "Wallet lists": "Daftar dompet",
     "Wallet pages": "Halaman dompet",
+    "Wallet that signed": "Dompet penanda tangan",
     "Wallet transactions": "Transaksi dompet",
     "Wallet {wallet}": "Dompet {wallet}",
     "Wallet ↑": "Dompet ↑",
@@ -1110,6 +1198,7 @@
     "Wallets and balances": "Dompet dan saldo",
     "Wallets could not be loaded": "Dompet tidak bisa dimuat",
     "Wallets holding it": "Dompet pemegang",
+    "Wallets on Xeris and the XRS each one holds, largest first.": "Dompet di Xeris dan XRS yang dipegang masing-masing, terbesar lebih dulu.",
     "Wallets table": "Tabel dompet",
     "Wallets you watch": "Dompet yang Anda pantau",
     "Wallets, largest balance first": "Dompet, saldo terbesar lebih dulu",
@@ -1125,7 +1214,6 @@
     "What": "Jenis",
     "What all circulating XRS is worth at the current XRS price.": "Nilai seluruh XRS yang beredar pada harga XRS saat ini.",
     "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "Nilai suatu jumlah dalam dolar atau mata uang pilihan Anda, pada harga XRS saat ini.",
-    "What each token's own page showed when you last opened it, kept in this browser only.": "Yang ditampilkan halaman tiap token saat terakhir Anda membukanya, hanya disimpan di browser ini.",
     "What happened": "Kejadian",
     "What is Active for?": "Apa arti Aktif selama?",
     "What is Activity by day?": "Apa itu aktivitas per hari?",
@@ -1155,11 +1243,15 @@
     "What is In pools?": "Apa arti di dalam pool?",
     "What is Included?": "Apa arti Masuk blok?",
     "What is Instruction?": "Apa itu instruksi?",
+    "What is Last 24 hours?": "Apa itu 24 jam terakhir?",
+    "What is Last moved?": "Apa itu terakhir bergerak?",
     "What is Launch goal?": "Apa itu target peluncuran?",
     "What is Launch?": "Apa itu peluncuran?",
     "What is Lifetime blocks proposed?": "Apa itu total blok diusulkan sepanjang waktu?",
+    "What is Lifetime burned?": "Apa itu total dibakar sepanjang waktu?",
     "What is Lifetime issued?": "Apa itu total diterbitkan sepanjang waktu?",
     "What is Lifetime receiving wallets?": "Apa itu total dompet penerima sepanjang waktu?",
+    "What is Lifetime sends?": "Apa itu total pengiriman sepanjang waktu?",
     "What is Lifetime tokens created?": "Apa itu total token dibuat sepanjang waktu?",
     "What is Lifetime transactions?": "Apa itu total transaksi sepanjang waktu?",
     "What is Liquidity?": "Apa itu likuiditas?",
@@ -1187,12 +1279,14 @@
     "What is Reserves?": "Apa itu cadangan?",
     "What is Response time?": "Apa itu waktu respons?",
     "What is Right to issue more?": "Apa itu hak menerbitkan lagi?",
+    "What is Search order?": "Apa itu urutan pencarian?",
     "What is Share of stake?": "Apa itu porsi stake?",
     "What is Signature?": "Apa itu tanda tangan?",
     "What is Signer?": "Apa itu penanda tangan?",
     "What is Slot?": "Apa itu slot?",
     "What is Stake?": "Apa itu stake?",
     "What is Staking?": "Apa itu staking?",
+    "What is Started by?": "Apa arti dimulai oleh?",
     "What is Success?": "Apa arti Berhasil?",
     "What is Supply limit?": "Apa itu batas suplai?",
     "What is System program?": "Apa itu program sistem?",
@@ -1205,6 +1299,7 @@
     "What is Tokens of a wallet?": "Apa itu token milik dompet?",
     "What is Total staked?": "Apa itu total di-stake?",
     "What is Total supply?": "Apa itu total suplai?",
+    "What is Trades?": "Apa itu jual-beli?",
     "What is Transaction?": "Apa itu transaksi?",
     "What is Transactions per second?": "Apa itu transaksi per detik?",
     "What is Type?": "Apa arti Jenis?",
@@ -1213,6 +1308,7 @@
     "What is Validator?": "Apa itu validator?",
     "What is Validators producing?": "Apa itu validator yang membuat blok?",
     "What is Value?": "Apa itu nilai?",
+    "What is Wallet that signed?": "Apa itu dompet penanda tangan?",
     "What is Wallet?": "Apa itu dompet?",
     "What is Wallets holding it?": "Apa itu dompet pemegang?",
     "What is Wrap XRS?": "Apa itu Wrap XRS?",
@@ -1221,14 +1317,17 @@
     "What is XRS price?": "Apa itu harga XRS?",
     "What is XRS?": "Apa itu XRS?",
     "What is Xeris list?": "Apa itu Daftar Xeris?",
+    "What is Your last visit?": "Apa itu kunjungan terakhir Anda?",
     "What is xUSDC?": "Apa itu xUSDC?",
     "What kind of action a transaction is, such as a payment, a contract call or staking.": "Jenis tindakan sebuah transaksi, misalnya pembayaran, panggilan kontrak, atau staking.",
     "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Nilai satu XRS saat ini, dibaca dari pool XRS/xUSDC di Xeris.",
     "What one token costs in a pool, worked out from what the pool holds.": "Harga satu token di sebuah pool, dihitung dari isi pool itu.",
     "What the maker wrote": "Tulisan pembuatnya",
-    "What this amount would fetch in the token's pool right now.": "Berapa yang akan dibayar pool token ini untuk jumlah ini sekarang.",
+    "What this amount would fetch right now.": "Berapa yang akan dihasilkan jumlah ini sekarang.",
     "When": "Waktu",
     "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Jika tertulis 3 dari 3, semua validator ikut ambil bagian. Jika angka pertama lebih kecil, tabel Validator di halaman yang sama menyebutkan validator yang tidak membuat satu pun blok ini.",
+    "When new transactions have not been checked for more than four minutes, every balance read up to the last block checked, or more than four minutes ago, is marked Re-checking too.": "Jika transaksi baru belum diperiksa selama lebih dari empat menit, setiap saldo yang dibaca hingga blok terakhir yang diperiksa, atau lebih dari empat menit lalu, juga ditandai \"Diperiksa ulang\".",
+    "When you last opened this page.": "Kapan terakhir Anda membuka halaman ini.",
     "Whether a transaction did what it asked for.": "Menunjukkan apakah transaksi berhasil melakukan apa yang dimintanya.",
     "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Rantai Xeris yang sedang Anda lihat: Mainnet Beta, tempat XRS sungguhan berpindah, atau Testnet, rantai untuk latihan.",
     "Wrap XRS": "Wrap XRS",
@@ -1248,9 +1347,11 @@
     "Xeris Mainnet Beta Explorer": "Explorer Xeris Mainnet Beta",
     "Xeris Testnet Explorer": "Explorer Xeris Testnet",
     "Xeris list": "Daftar Xeris",
+    "Xeris list first, then exact matches, oldest first.": "Daftar Xeris lebih dulu, lalu yang cocok persis, terlama lebih dulu.",
     "You are not watching any wallets yet": "Anda belum memantau dompet apa pun",
     "You are not watching any wallets yet.": "Anda belum memantau dompet apa pun.",
     "You can still open a token by its full ID.": "Anda tetap bisa membuka token lewat ID lengkapnya.",
+    "Your last visit": "Kunjungan terakhir Anda",
     "Your list of tokens is full. Stop watching a token to add this one.": "Daftar token Anda sudah penuh. Berhenti memantau satu token untuk menambahkan yang ini.",
     "Your most recent verified data will remain visible whenever it has been loaded before.": "Data terverifikasi terbaru Anda akan tetap terlihat selama sudah pernah dimuat sebelumnya.",
     "Your watchlist is full. Stop watching a wallet to add this one.": "Daftar pantauan Anda sudah penuh. Berhenti memantau satu dompet untuk menambahkan yang ini.",
@@ -1335,6 +1436,18 @@
     {
       "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
       "replace": "Diperkirakan dari harga pool XRS/xUSDC. Ditampilkan dalam dolar AS karena kurs $1 belum tersedia saat ini."
+    },
+    {
+      "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+      "replace": "Diperkirakan dari pool masing-masing token dan pool XRS/xUSDC. wXRS dihitung dengan harga XRS. $1 memakai kurs referensi per $2, yang mungkin sudah tidak terkini."
+    },
+    {
+      "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+      "replace": "Diperkirakan dari pool masing-masing token dan pool XRS/xUSDC. wXRS dihitung dengan harga XRS. $1 memakai kurs referensi per $2."
+    },
+    {
+      "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+      "replace": "Diperkirakan dari pool masing-masing token dan pool XRS/xUSDC. wXRS dihitung dengan harga XRS. Ditampilkan dalam dolar AS karena kurs $1 belum tersedia saat ini."
     },
     {
       "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
@@ -1441,6 +1554,74 @@
       "replace": "Berhenti memantau $1"
     },
     {
+      "match": "^Read at block (\\d[\\d.,’' ]*)$",
+      "replace": "Dibaca pada blok $1"
+    },
+    {
+      "match": "^Balances read at block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Saldo dibaca pada blok $1."
+    },
+    {
+      "match": "^Balances read between block (\\d[\\d.,’' ]*) and block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Saldo dibaca antara blok $1 dan blok $2."
+    },
+    {
+      "match": "^Balances still being read: (\\d[\\d.,’' ]*)$",
+      "replace": "Saldo yang masih dibaca: $1"
+    },
+    {
+      "match": "^Balances being checked again: (\\d[\\d.,’' ]*)$",
+      "replace": "Saldo yang diperiksa ulang: $1"
+    },
+    {
+      "match": "^This list was last updated (\\d[\\d.,’' ]*) minutes ago\\.$",
+      "replace": "Daftar ini terakhir diperbarui $1 menit lalu."
+    },
+    {
+      "match": "^This list was last updated (\\d[\\d.,’' ]*) hours ago\\.$",
+      "replace": "Daftar ini terakhir diperbarui $1 jam lalu."
+    },
+    {
+      "match": "^This list was last updated (\\d[\\d.,’' ]*) days ago\\.$",
+      "replace": "Daftar ini terakhir diperbarui $1 hari lalu."
+    },
+    {
+      "match": "^Some balances read before block (\\d[\\d.,’' ]*) may since have changed through contract activity\\.$",
+      "replace": "Beberapa saldo yang dibaca sebelum blok $1 mungkin sudah berubah sejak itu karena aktivitas kontrak."
+    },
+    {
+      "match": "^Transactions after block (\\d[\\d.,’' ]*) have not been checked yet\\.$",
+      "replace": "Transaksi setelah blok $1 belum diperiksa."
+    },
+    {
+      "match": "^(\\d[\\d.,’' ]*) XRS · read at block (\\d[\\d.,’' ]*)$",
+      "replace": "$1 XRS · dibaca pada blok $2"
+    },
+    {
+      "match": "^Ledger entries on the node: (\\d[\\d.,’' ]*)$",
+      "replace": "Entri buku besar di node: $1"
+    },
+    {
+      "match": "^Wallets in this list: (\\d[\\d.,’' ]*)$",
+      "replace": "Dompet dalam daftar ini: $1"
+    },
+    {
+      "match": "^Largest ledger entries that are not wallets: (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+      "replace": "Entri buku besar terbesar yang bukan dompet: $1 dari $2"
+    },
+    {
+      "match": "^This list stops at its limit of (\\d[\\d.,’' ]*) wallets, so wallets first seen after block (\\d[\\d.,’' ]*) are not in it yet\\.$",
+      "replace": "Daftar ini berhenti di batasnya, yaitu $1 dompet, jadi dompet yang pertama kali terlihat setelah blok $2 belum ada di dalamnya."
+    },
+    {
+      "match": "^This list holds the wallets first seen up to block (\\d[\\d.,’' ]*)\\. The node is at block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Daftar ini berisi dompet yang pertama kali terlihat sampai blok $1. Node berada di blok $2."
+    },
+    {
+      "match": "^Wallets the node reports that are not in the archive listing yet: (\\d[\\d.,’' ]*)$",
+      "replace": "Dompet yang dilaporkan node tetapi belum ada di daftar arsip: $1"
+    },
+    {
       "match": "^(\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
       "replace": "$1–$2 dari $3"
     },
@@ -1519,6 +1700,54 @@
     {
       "match": "^(\\d[\\d.,’' ]*) days$",
       "replace": "$1 hari"
+    },
+    {
+      "match": "^Since your last visit: ([+−]\\s?\\d[\\d.,’'\\s]*)$",
+      "replace": "Sejak kunjungan terakhir Anda: $1"
+    },
+    {
+      "match": "^Since your last visit: up less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak kunjungan terakhir Anda: naik kurang dari $1"
+    },
+    {
+      "match": "^Since your last visit: down less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak kunjungan terakhir Anda: turun kurang dari $1"
+    },
+    {
+      "match": "^Since your last visit: up more than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak kunjungan terakhir Anda: naik lebih dari $1"
+    },
+    {
+      "match": "^Since your last visit: up (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak kunjungan terakhir Anda: naik $1"
+    },
+    {
+      "match": "^Since your last visit: down (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak kunjungan terakhir Anda: turun $1"
+    },
+    {
+      "match": "^Since you started watching it: ([+−]\\s?\\d[\\d.,’'\\s]*)$",
+      "replace": "Sejak Anda mulai memantaunya: $1"
+    },
+    {
+      "match": "^Since you started watching it: up less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak Anda mulai memantaunya: naik kurang dari $1"
+    },
+    {
+      "match": "^Since you started watching it: down less than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak Anda mulai memantaunya: turun kurang dari $1"
+    },
+    {
+      "match": "^Since you started watching it: up more than (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak Anda mulai memantaunya: naik lebih dari $1"
+    },
+    {
+      "match": "^Since you started watching it: up (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak Anda mulai memantaunya: naik $1"
+    },
+    {
+      "match": "^Since you started watching it: down (%?\\d[\\d.,’'\\s]*%?)$",
+      "replace": "Sejak Anda mulai memantaunya: turun $1"
     },
     {
       "match": "^Since (.*\\d.*)$",
@@ -1781,6 +2010,10 @@
       "replace": "Total token dibuat sepanjang waktu: $1"
     },
     {
+      "match": "^Tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Token dengan simbol ini: lebih dari $1"
+    },
+    {
       "match": "^Tokens with this symbol: (\\d[\\d.,’' ]*)$",
       "replace": "Token dengan simbol ini: $1"
     },
@@ -1865,8 +2098,76 @@
       "replace": "Jual-beli selama peluncuran: $1"
     },
     {
+      "match": "^Still open at block (\\d[\\d.,’' ]*)$",
+      "replace": "Masih dibuka pada blok $1"
+    },
+    {
+      "match": "^Trades in the last 24 hours: more than (\\d[\\d.,’' ]*)$",
+      "replace": "Jual-beli dalam 24 jam terakhir: lebih dari $1"
+    },
+    {
+      "match": "^Trades in the last 24 hours: (\\d[\\d.,’' ]*)$",
+      "replace": "Jual-beli dalam 24 jam terakhir: $1"
+    },
+    {
+      "match": "^Prices and trades up to block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Harga dan jual-beli sampai blok $1."
+    },
+    {
+      "match": "^Prices and trades from block (\\d[\\d.,’' ]*) on\\.$",
+      "replace": "Harga dan jual-beli mulai blok $1."
+    },
+    {
+      "match": "^No trades since block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Tidak ada jual-beli sejak blok $1."
+    },
+    {
+      "match": "^Prices and trades from block (\\d[\\d.,’' ]*) on\\. Earlier ones cannot be worked out exactly\\.$",
+      "replace": "Harga dan jual-beli mulai blok $1. Yang lebih awal tidak dapat dihitung dengan pasti."
+    },
+    {
+      "match": "^Checked against the node's own figures for this pool at block (\\d[\\d.,’' ]*)\\.$",
+      "replace": "Dicocokkan dengan angka node sendiri untuk pool ini pada blok $1."
+    },
+    {
+      "match": "^Up more than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Naik lebih dari $1 di pool dalam 24 jam terakhir"
+    },
+    {
+      "match": "^Up less than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Naik kurang dari $1 di pool dalam 24 jam terakhir"
+    },
+    {
+      "match": "^Down less than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Turun kurang dari $1 di pool dalam 24 jam terakhir"
+    },
+    {
+      "match": "^Up (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Naik $1 di pool dalam 24 jam terakhir"
+    },
+    {
+      "match": "^Down (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+      "replace": "Turun $1 di pool dalam 24 jam terakhir"
+    },
+    {
+      "match": "^Tokens on this page with no value shown: (\\d[\\d.,’' ]*)$",
+      "replace": "Token di halaman ini tanpa nilai yang ditampilkan: $1"
+    },
+    {
+      "match": "^Value of the tokens listed on this page: about (.+)$",
+      "replace": "Nilai token yang dicantumkan di halaman ini: sekitar $1"
+    },
+    {
+      "match": "^Your last visit: (.+)$",
+      "replace": "Kunjungan terakhir Anda: $1"
+    },
+    {
       "match": "^Raised so far: (\\d[\\d.,’' ]*|—) XRS$",
       "replace": "Terkumpul sejauh ini: $1 XRS"
+    },
+    {
+      "match": "^Raised: (\\d[\\d.,’' ]*|—) XRS$",
+      "replace": "Terkumpul: $1 XRS"
     },
     {
       "match": "^Goal before it moves to a pool: (\\d[\\d.,’' ]*|—) XRS$",
@@ -1983,6 +2284,10 @@
     {
       "match": "^Copy (.+)$",
       "replace": "Salin $1"
+    },
+    {
+      "match": "^Post-quantum key registration \\+(\\d+)$",
+      "replace": "Pendaftaran kunci pascakuantum +$1"
     },
     {
       "match": "^Post-quantum transfer \\+(\\d+)$",

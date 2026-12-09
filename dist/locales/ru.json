@@ -1,7 +1,7 @@
 {
  "code": "ru",
  "strings": {
-  "\"Made by the Xeris network\" marks the network's own tokens. \"Checked by Xeris\" marks a project token whose ID the team has confirmed. Anyone can copy a name or a symbol, but no one can copy an ID.": "«Создан сетью Xeris» отмечает собственные токены сети. «Проверен Xeris» отмечает токен проекта, ID которого команда подтвердила. Название или символ может скопировать кто угодно, но ID скопировать нельзя.",
+  "\"Made by the Xeris network\" marks the network's own tokens. \"Checked by Xeris\" marks a project token whose ID the team checked against what its maker published. Tokens are added by hand, so a new token is not listed until the team adds it.": "«Создан сетью Xeris» отмечает собственные токены сети. «Проверен Xeris» отмечает токен проекта, ID которого команда сверила с тем, что опубликовал его создатель. Токены добавляются вручную, поэтому новый токен не появится, пока его не добавит команда.",
   "(opens in a new tab)": "(откроется в новой вкладке)",
   "0 matching wallets": "Найдено кошельков: 0",
   "0 of 1 validator produced blocks in this range.": "Единственный валидатор не создал в этом периоде ни одного блока.",
@@ -29,6 +29,7 @@
   "A count of every transaction since the very first block, not only recent ones.": "Число всех транзакций с самого первого блока, а не только недавних.",
   "A failed transaction stays on the record, which is why it still appears in history.": "Невыполненная транзакция остаётся в записях, поэтому она по-прежнему видна в истории.",
   "A fingerprint for one block: a long code worked out from everything inside it.": "Отпечаток одного блока: длинный код, вычисленный из всего, что в нём есть.",
+  "A later change to this pool cannot be worked out, so newer trades are not listed.": "Более позднее изменение этого пула невозможно восстановить, поэтому новые сделки не показаны.",
   "A numbered turn to add a block; on Xeris a block's number is its slot.": "Пронумерованная очередь на добавление блока; в Xeris номер блока — это и есть его слот.",
   "A plain payment of XRS from one address to another.": "Обычный перевод XRS с одного адреса на другой.",
   "A pool needs at least 1,000 XRS, or as much in xUSDC, on its other side. In a smaller pool, one swap can move the price a long way.": "На другой стороне пула должно быть не меньше 1 000 XRS или столько же в xUSDC. В пуле поменьше один обмен может сильно сдвинуть цену.",
@@ -58,14 +59,18 @@
   "A transfer signed with a newer kind of signature built to hold up against future quantum computers.": "Перевод с подписью нового вида, рассчитанной на устойчивость к будущим квантовым компьютерам.",
   "A transfer whose amount is kept hidden from public view.": "Перевод, сумма которого не показывается публично.",
   "A turn when the validator due to add the next block did not add one.": "Очередь, в которую назначенный валидатор не добавил следующий блок.",
+  "A visit ends when this page has not been opened for half an hour, or half a day after it began. Reloading the page during a visit keeps the same changes in view. It is kept in this browser only.": "Визит заканчивается, если эта страница не открывалась полчаса, или через полдня после его начала. Если перезагрузить страницу во время визита, на ней останутся те же изменения. Эти данные хранятся только в этом браузере.",
   "A wallet is known only by its address. The Wallets page lists the wallets the network reports, with the XRS each one holds.": "Кошелёк можно узнать только по его адресу. На странице «Кошельки» перечислены кошельки, о которых сообщает сеть, и сколько XRS у каждого.",
   "About the Xeris network": "О сети Xeris",
+  "About these figures": "Об этих данных",
   "Active": "Активен",
   "Active decentralized exchange markets on Xeris Swap.": "Действующие рынки децентрализованной биржи Xeris Swap.",
   "Active for": "Период активности",
+  "Activity": "Активность",
   "Activity by day": "Активность по дням",
   "Activity newer than the latest archived block is read from the live node until the archive catches up.": "Активность новее последнего блока в архиве берётся с активного узла, пока архив не наверстает отставание.",
   "Added to the list": "Добавлен в список",
+  "Adding up the value of the tokens on this page…": "Подсчитываем стоимость токенов на этой странице…",
   "Address": "Адрес",
   "Address A–Z": "Адрес A–Z",
   "Address Z–A": "Адрес Z–A",
@@ -75,9 +80,11 @@
   "All counted": "Подсчитано полностью",
   "All pools": "Все пулы",
   "All the XRS currently staked on the network, as reported by the node.": "Все XRS, которые сейчас находятся в стейкинге в сети, по данным узла.",
+  "All the units of this token ever burned.": "Все единицы этого токена, сожжённые за всё время.",
   "All the units of this token ever issued.": "Все когда-либо выпущенные единицы этого токена.",
   "All tokens": "Все токены",
   "All tokens on the Xeris list": "Все токены из списка Xeris",
+  "All tokens with this symbol": "Все токены с этим символом",
   "All wallets": "Все кошельки",
   "Always dark": "Всегда тёмная",
   "Always light": "Всегда светлая",
@@ -154,6 +161,7 @@
   "Blocks this validator produced, over time": "Блоки, созданные этим валидатором, во времени",
   "Blocks, newest first": "Блоки, сначала новые",
   "Both parties must confirm to release funds.": "Средства выдаются только после подтверждения обеих сторон.",
+  "Bought {token}": "Куплено: {token}",
   "Brazilian Real": "Бразильский реал",
   "British Pound": "Британский фунт",
   "Browse verified blocks": "Смотреть проверенные блоки",
@@ -161,6 +169,7 @@
   "Browse wallets": "Смотреть кошельки",
   "Built-in program": "Встроенная программа",
   "Burned": "Сожжено",
+  "Burned units no longer exist. It is shown only when the issues and burns counted add up to the total supply now.": "Сожжённые единицы больше не существуют. Значение показывается, только если учтённые выпуски и сжигания в сумме дают текущее общее предложение.",
   "Burning lowers the token's supply. The amount is in whole tokens, with the token's symbol.": "Сжигание уменьшает предложение токена. Сумма указана в обычных единицах, с символом токена.",
   "Busiest day: 1 transaction": "Самый активный день — транзакций: 1",
   "Canadian Dollar": "Канадский доллар",
@@ -171,10 +180,14 @@
   "Charts could not be loaded": "Не удалось загрузить графики",
   "Charts could not be loaded.": "Не удалось загрузить графики.",
   "Charts need this wallet’s full history, which is still updating.": "Для графиков нужна вся история этого кошелька, а она ещё обновляется.",
+  "Check more tokens": "Проверить ещё токены",
   "Check that the address is complete and has no typing mistakes.": "Проверьте, что адрес указан полностью и без опечаток.",
   "Check that the number, hash or signature is complete and that you are on the right network.": "Проверьте, что номер, хеш или подпись указаны полностью и что выбрана нужная сеть.",
   "Check the ID, or look the token up by name.": "Проверьте ID или найдите токен по названию.",
+  "Checked": "Проверено",
   "Checked by Xeris": "Проверен Xeris",
+  "Checking tokens…": "Проверяем токены…",
+  "Checking…": "Проверяем…",
   "Chilean Peso": "Чилийское песо",
   "Chinese (Simplified)": "Китайский (упрощённый)",
   "Chinese Yuan": "Китайский юань",
@@ -229,6 +242,7 @@
   "Copy transaction signature": "Копировать подпись транзакции",
   "Copy validator address": "Копировать адрес валидатора",
   "Copy wallet address": "Копировать адрес кошелька",
+  "Could not be read right now": "Сейчас не удалось прочитать",
   "Counted": "Подсчёт",
   "Coverage gaps": "Пропуски в охвате",
   "Created": "Создан",
@@ -251,21 +265,26 @@
   "Direction": "Направление",
   "Discover and launch new tokens": "Поиск и запуск новых токенов",
   "Download CSV": "Скачать CSV",
+  "Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction names is marked Re-checking until it is read again. Some changes reach a wallet without a transaction that names it, such as block rewards, refunds and payouts from contracts: they show when the wallet is next read, and every balance read more than an hour ago is marked Re-checking.": "Каждый баланс читается с узла по одному кошельку, на блоке, указанном рядом с ним. Кошелёк, указанный в транзакции, помечается «Перепроверяется», пока его не прочитают снова. Некоторые изменения доходят до кошелька без транзакции, в которой он указан, например награды за блоки, возвраты и выплаты от контрактов: они видны при следующем чтении кошелька, а любой баланс, прочитанный больше часа назад, помечается «Перепроверяется».",
   "Each bar covers more than one day.": "Каждый столбец охватывает больше одного дня.",
   "Each block has a number, a time and the validator that produced it. Blocks follow one another in order, and together they make up the chain's history.": "У каждого блока есть номер, время и валидатор, который его создал. Блоки идут один за другим по порядку и вместе составляют историю блокчейна.",
   "Each block is a batch of transactions added to the chain, newest first.": "Каждый блок — это группа транзакций, добавленных в блокчейн; сначала новые.",
   "Each block number is one turn, so a missed turn leaves a gap in the numbers and a longer wait before the next block.": "Каждый номер блока — это одна очередь, поэтому пропуск очереди оставляет разрыв в номерах и более долгое ожидание следующего блока.",
   "Each mark is a block it produced. Select a mark to open its block.": "Каждая отметка — созданный им блок. Выберите отметку, чтобы открыть этот блок.",
+  "Each row is one change to what the pool holds: a trade, liquidity added, or the pool's creation. Trades that failed are not listed. What came out is worked out by replaying the pool's rule on every confirmed trade.": "Каждая строка — одно изменение содержимого пула: сделка, добавление ликвидности или создание пула. Неудачные сделки не показаны. Выведенные из пула суммы рассчитываются повторным применением правила пула к каждой подтверждённой сделке.",
   "Each row is one validator and each mark is a block it produced. Select a mark to open its block.": "Каждая строка — один валидатор, каждая отметка — созданный им блок. Выберите отметку, чтобы открыть этот блок.",
+  "Each time you open this page, a few tokens are checked again, the ones checked longest ago first.": "При каждом открытии этой страницы несколько токенов проверяются снова, начиная с тех, что проверялись давнее всего.",
   "Each token has its own ID, name and supply. The token ID is what tells apart two tokens with similar names.": "У каждого токена свой ID, название и предложение (общее количество). Именно по ID можно различить два токена с похожими названиями.",
   "Each transaction has its own. Paste it into search to find that transaction again, or share it so someone else can look it up.": "У каждой транзакции она своя. Вставьте её в поиск, чтобы снова найти эту транзакцию, или отправьте другому человеку, чтобы он мог её посмотреть.",
   "Each turn goes to a validator. When a validator misses its turn, that number is skipped, so block numbers can jump.": "Каждая очередь отводится одному валидатору. Если валидатор пропускает свою очередь, её номер пропускается, поэтому номера блоков могут перескакивать.",
+  "Earliest exact figures": "Самые ранние точные данные",
   "Egyptian Pound": "Египетский фунт",
   "End Date": "Дата окончания",
   "English": "Английский",
   "Enter a wallet address, transaction signature or block number.": "Введите адрес кошелька, подпись транзакции или номер блока.",
   "Enter the block number instead.": "Введите номер блока.",
   "Escrow": "Эскроу",
+  "Estimated from each token's pool and the XRS / xUSDC pool. wXRS is counted at the XRS price.": "Оценка по пулу каждого токена и пулу XRS/xUSDC. wXRS учитывается по цене XRS.",
   "Estimated from the XRS / xUSDC pool.": "Оценка по цене в пуле XRS/xUSDC.",
   "Estimated from the XRS / xUSDC pool. It may be out of date.": "Оценка по цене в пуле XRS/xUSDC. Цена могла устареть.",
   "Estimated from the pool {pool} and the XRS / xUSDC pool.": "Оценка по ценам в пуле {pool} и в пуле XRS/xUSDC.",
@@ -277,6 +296,7 @@
   "Every change to what this pool holds, newest first.": "Все изменения резервов этого пула, сначала новые.",
   "Every issue, send and burn of this token.": "Каждый выпуск, перевод и сжигание этого токена.",
   "Every token on Xeris. Look one up by name, symbol or ID.": "Все токены в Xeris. Ищите по названию, символу или ID.",
+  "Every trade in this pool that went through.": "Каждая успешная сделка в этом пуле.",
   "Every transaction on Xeris, newest first.": "Все транзакции в Xeris, сначала новые.",
   "Every transaction sits in one block and takes that block's time. Open one to see who signed it, what it asked for and how it ended.": "Каждая транзакция находится в одном блоке и получает его время. Откройте транзакцию, чтобы узнать, кто её подписал, что в ней запрошено и чем она закончилась.",
   "Every validator on Xeris, the XRS it has staked and the blocks it has produced.": "Все валидаторы Xeris, их XRS в стейкинге и созданные ими блоки.",
@@ -295,6 +315,8 @@
   "Fewer": "Меньше",
   "Filtered transaction pages": "Страницы отфильтрованных транзакций",
   "Find a token": "Найти токен",
+  "Finished": "Завершён",
+  "Finished: moved to a pool": "Завершён: перешёл в пул",
   "First": "Первая",
   "First activity": "Первая активность",
   "First block": "Первый блок",
@@ -305,6 +327,7 @@
   "First-recorded coverage is still expanding; newer accounts appear after indexed records.": "Данные о первом появлении ещё дополняются: более новые кошельки показаны после проиндексированных записей.",
   "French": "Французский",
   "From": "От кого",
+  "From the pool {pool}.": "Из пула {pool}.",
   "Full history": "Вся история",
   "Fully vested": "Всё разблокировано",
   "Gaps": "Пропуски",
@@ -332,6 +355,7 @@
   "How many different days this wallet took part in at least one transaction.": "В скольких разных днях этот кошелёк участвовал хотя бы в одной транзакции.",
   "How many different wallets have ever received this token.": "Сколько разных кошельков когда-либо получали этот токен.",
   "How many of the network's validators made at least one of the blocks shown.": "Сколько валидаторов сети создали хотя бы один из показанных блоков.",
+  "How many times this token was sent from one wallet to another and the send went through.": "Сколько раз этот токен успешно отправляли с одного кошелька на другой.",
   "How many tokens have been made on this network since its first block.": "Сколько токенов создано в этой сети с её первого блока.",
   "How many transactions the network handled each second, on average, over the last minute.": "Сколько транзакций в секунду в среднем обрабатывала сеть за последнюю минуту.",
   "How many wallets hold some of this token.": "Сколько кошельков хранят этот токен.",
@@ -344,6 +368,8 @@
   "How much of this token exists right now.": "Сколько всего этого токена существует сейчас.",
   "How the Xeris network is running right now: how often new blocks arrive, who produces them and how busy the chain is.": "Как работает сеть Xeris прямо сейчас: как часто появляются новые блоки, кто их создаёт и насколько загружен блокчейн.",
   "How the list of tokens is sorted.": "Как отсортирован список токенов.",
+  "How the price in this pool moved, and how many trades the pool had, in the last 24 hours.": "Как менялась цена в этом пуле и сколько сделок было в пуле за последние 24 часа.",
+  "How the tokens found are sorted.": "Как отсортированы найденные токены.",
   "Hungarian Forint": "Венгерский форинт",
   "ID": "ID",
   "Identity / Address": "Имя / адрес",
@@ -363,14 +389,18 @@
   "Infrastructure": "Инфраструктура",
   "Instruction": "Инструкция",
   "Instructions": "Инструкции",
+  "Into the pool": "В пул",
   "Invalid public response": "Некорректный ответ сервера",
   "Israeli Shekel": "Израильский шекель",
   "Issued": "Выпущено",
+  "Issues, sends and burns of {token}. Its trades are listed on the page of the pool {pool}.": "Выпуски, переводы и сжигания {token}. Его сделки показаны на странице пула {pool}.",
+  "Issues, sends and burns of {token}. Trades in pools and launches are not listed here.": "Выпуски, переводы и сжигания {token}. Сделки в пулах и на запусках здесь не показаны.",
   "Issues, sends and burns of {token}. Trades inside pools and buys during a launch are not listed here.": "Выпуски, переводы и сжигания токена {token}. Сделки в пулах и покупки на запусках здесь не показаны.",
   "Issuing rule": "Правило выпуска",
   "It adds up this token's side of every pool that holds it, as a share of the total supply.": "Это количество токена во всех пулах, где он есть, в виде доли общего предложения.",
   "It can differ from the From address of a transfer inside the same transaction.": "Он может отличаться от адреса «От кого» в переводе внутри той же транзакции.",
-  "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launch buys are not counted here.": "Считаются успешные выпуски и переводы за всю историю блокчейна. Сделки в пулах и покупки на запусках здесь не учитываются.",
+  "It compares the price in the pool now with its price 24 hours ago. It is in the pool's own terms, not money: a token priced in wXRS also moves in money when XRS does.": "Сравнивается текущая цена в пуле с ценой 24 часа назад. Она выражена в единицах самого пула, а не в деньгах: токен с ценой в wXRS меняется в деньгах и тогда, когда меняется XRS.",
+  "It counts a mint or a send that went through, over the chain's whole life. Trades in pools and launches are not counted here.": "Считаются успешные выпуски и переводы за всю историю блокчейна. Сделки в пулах и на запусках здесь не учитываются.",
   "It counts the holders the network lists. Tokens sitting in a pool are not counted as held by a wallet.": "Учитываются держатели, которых перечисляет сеть. Токены, которые лежат в пуле, не считаются принадлежащими кошельку.",
   "It covers the wallet's whole history, whichever range is picked, and counts days in your own time zone.": "Учитывается вся история кошелька, какой бы период ни был выбран, а дни считаются по вашему часовому поясу.",
   "It did not produce the newest block.": "Самый новый блок создал не он.",
@@ -378,7 +408,6 @@
   "It includes any units burned since. Total supply is what exists now.": "Сюда входят и единицы, сожжённые позже. Общее предложение — это то, что существует сейчас.",
   "It is a neutral label, used when the result of a transaction is unknown.": "Это нейтральная метка: она используется, когда результат транзакции неизвестен.",
   "It is a running count that rises each time the validator produces a block.": "Это счётчик, который растёт каждый раз, когда валидатор создаёт блок.",
-  "It is counted after the pool's fee. A large amount moves the price, so it is worth less per token than a small one.": "Она считается за вычетом комиссии пула. Крупная сумма сдвигает цену, поэтому каждый токен в ней стоит меньше, чем в небольшой.",
   "It is counted from the blocks themselves: every transaction in the last minute of blocks, spread over that minute. A quiet network shows 0.": "Значение считается по самим блокам: все транзакции в блоках за последнюю минуту, распределённые по этой минуте. Если в сети затишье, здесь 0.",
   "It is in a block. The network has not reported whether it went through.": "Транзакция в блоке. Сеть не сообщила, прошла ли она.",
   "It is set in the pool's contract. Tables list it under Fee.": "Она задаётся в контракте пула. В таблицах она указана в столбце «Комиссия».",
@@ -401,6 +430,7 @@
   "Its latest blocks": "Его последние блоки",
   "Its latest blocks, newest first": "Его последние блоки, сначала новые",
   "Its outcome is not available yet.": "Итог пока неизвестен.",
+  "Its pool could not be read right now.": "Сейчас не удалось прочитать его пул.",
   "Japanese": "Японский",
   "Japanese Yen": "Японская иена",
   "Kenyan Shilling": "Кенийский шиллинг",
@@ -410,6 +440,7 @@
   "Last": "Последняя",
   "Last 1,000 blocks": "Последние 1 000 блоков",
   "Last 100 blocks": "Последние 100 блоков",
+  "Last 24 hours": "Последние 24 часа",
   "Last 300 blocks": "Последние 300 блоков",
   "Last moved": "Последняя операция",
   "Last verified blocks": "Последние проверенные блоки",
@@ -419,15 +450,19 @@
   "Latest transactions": "Последние транзакции",
   "Latest verified data will appear here automatically.": "Свежие проверенные данные появятся здесь автоматически.",
   "Launch": "Запуск",
+  "Launch contract": "Контракт запуска",
   "Launch contract {contract}": "Контракт запуска {contract}",
   "Launch contract: {contract}": "Контракт запуска: {contract}",
   "Launch goal": "Цель запуска",
+  "Launch {launch}": "Запуск {launch}",
   "Left for sale: {amount}": "Осталось продать: {amount}",
   "Lifetime blocks": "Блоков за всё время",
   "Lifetime blocks proposed": "Создано блоков за всё время",
   "Lifetime blocks proposed: —": "Создано блоков за всё время: —",
+  "Lifetime burned": "Сожжено за всё время",
   "Lifetime issued": "Выпущено за всё время",
   "Lifetime receiving wallets": "Получателей за всё время",
+  "Lifetime sends": "Переводов за всё время",
   "Lifetime tokens created": "Создано токенов за всё время",
   "Lifetime transactions": "Транзакций за всё время",
   "Light": "Светлая",
@@ -514,6 +549,7 @@
   "Moroccan Dirham": "Марокканский дирхам",
   "Most receiving wallets": "Больше всего получателей",
   "Most receiving wallets puts first the tokens the most different wallets have received. Newest first starts with the latest made. In order of token ID follows the network's own list.": "«Больше всего получателей» ставит первыми токены, которые получило больше всего разных кошельков. «Сначала новые» начинает с недавно созданных. «По порядку ID токенов» следует реестру самой сети.",
+  "Most tokens are counted at what their pool would pay for the whole amount right now, after the pool's fee. A large amount moves the price, so it fetches less per token than a small one. wXRS is counted at the XRS price and xUSDC as dollars.": "Большинство токенов оценивается по тому, сколько их пул заплатил бы сейчас за всю сумму, за вычетом комиссии пула. Крупная сумма сдвигает цену, поэтому за каждый токен в ней можно получить меньше, чем в небольшой. wXRS учитывается по цене XRS, а xUSDC — как доллары.",
   "Movement pages": "Страницы операций",
   "Movements": "Операции",
   "Movements are still being counted": "Операции ещё подсчитываются",
@@ -546,8 +582,12 @@
   "New Zealand Dollar": "Новозеландский доллар",
   "New blocks arrived while this list was open, so it starts again from the newest block.": "Пока список был открыт, появились новые блоки, поэтому он снова начинается с самого нового блока.",
   "New to Xeris?": "Впервые в Xeris?",
+  "Newer balances are ready.": "Доступны более свежие балансы.",
   "Newer blocks are being added.": "Новые блоки ещё добавляются.",
+  "Newer trades are shown once the node's figures for this pool confirm them.": "Более новые сделки показываются, когда их подтверждают данные узла для этого пула.",
   "Newest first": "Сначала новые",
+  "Newest first, with liquidity added and the pool's creation. Each price is for 1 {token}.": "Сначала новые, с добавлением ликвидности и созданием пула. Каждая цена — за 1 {token}.",
+  "Newest first, with liquidity added. Each price is for 1 {token}.": "Сначала новые, с добавлением ликвидности. Каждая цена — за 1 {token}.",
   "Newest recorded first": "Сначала новые",
   "Newest watched first": "Сначала недавно добавленные",
   "Next": "Далее",
@@ -559,6 +599,7 @@
   "No blocks found in the retained window.": "В хранимом диапазоне блоки не найдены.",
   "No blocks in this range": "Нет блоков в этом периоде",
   "No blocks on this page": "На этой странице нет блоков",
+  "No change in the pool in the last 24 hours": "Пул не менялся за последние 24 часа",
   "No contracts found": "Контракты не найдены",
   "No contracts yet": "Контрактов пока нет",
   "No data yet": "Данных пока нет",
@@ -580,6 +621,8 @@
   "No token found with this name": "Токен с таким названием не найден",
   "No tokens found": "Токены не найдены",
   "No tokens yet": "Токенов пока нет",
+  "No trades in the last 24 hours": "Нет сделок за последние 24 часа",
+  "No trades yet.": "Сделок пока нет.",
   "No transactions found": "Транзакции не найдены",
   "No transactions found in the retained block window.": "В хранимом диапазоне блоков транзакции не найдены.",
   "No transactions in this block": "В этом блоке нет транзакций",
@@ -604,7 +647,10 @@
   "Not a validator": "Не валидатор",
   "Not available right now": "Сейчас недоступно",
   "Not found": "Не найдено",
+  "Not in the archive listing yet": "Пока нет в списке архива",
   "Not known yet": "Пока неизвестно",
+  "Not listed yet": "Пока не в списке",
+  "Not looked up on this page. Its own page shows its price.": "На этой странице не запрашивался. Цена показана на его собственной странице.",
   "Not on the Xeris list": "Нет в списке Xeris",
   "Not reported": "Нет данных",
   "Not the XRS coin: different ID": "Не монета XRS: другой ID",
@@ -612,6 +658,7 @@
   "Nothing received in this range.": "В этом периоде ничего не получено.",
   "Nothing sent in this range.": "В этом периоде ничего не отправлено.",
   "Older blocks are loaded.": "Более старые блоки загружены.",
+  "Oldest first. Only the ID tells them apart: get it from the project itself, then compare.": "Сначала старые. Различить их можно только по ID: узнайте его у самого проекта и сравните.",
   "Oldest recorded first": "Сначала старые",
   "On Xeris Mainnet Beta": "В сети Xeris Mainnet Beta",
   "On Xeris Testnet": "В сети Xeris Testnet",
@@ -621,7 +668,7 @@
   "Once the launch has raised this much, it finishes and the token trades in a pool. \"Raised so far\" shows how close it is.": "Когда запуск соберёт эту сумму, он завершится и токен начнёт торговаться в пуле. «Уже собрано» показывает, насколько запуск близок к цели.",
   "One step inside a transaction.": "Один шаг внутри транзакции.",
   "Only links from this explorer can be opened here.": "Здесь можно открывать только ссылки этого обозревателя.",
-  "Only moves that went through are counted. Tokens it got only by trading in a pool or buying in a launch are not listed yet.": "Учитываются только успешные операции. Токены, полученные только через сделки в пуле или покупки на запуске, пока не показаны.",
+  "Only moves that went through are counted. Tokens it got only through trades in pools and launches are not listed yet.": "Учитываются только успешные операции. Токены, полученные только через сделки в пулах и на запусках, пока не показаны.",
   "Only some pools were checked.": "Проверены не все пулы.",
   "Only the ID tells them apart: get it from the project itself, then compare.": "Различить их можно только по ID: узнайте его у самого проекта и сравните.",
   "Open a wallet and choose Watch.": "Откройте кошелёк и нажмите «В избранное».",
@@ -638,7 +685,9 @@
   "Other party": "Другая сторона",
   "Others": "Остальные",
   "Out of 1 day": "Из 1 дня",
+  "Out of the pool": "Из пула",
   "Outcome": "Итог",
+  "Over the chain's whole life. Trades in pools and launches are not sends, so they are not counted here.": "За всю историю блокчейна. Сделки в пулах и на запусках не являются переводами, поэтому здесь не учитываются.",
   "Over the last minute": "За последнюю минуту",
   "Overview": "Обзор",
   "Owner": "Владелец",
@@ -649,6 +698,8 @@
   "Partial": "Частично",
   "Party A": "Сторона A",
   "Party B": "Сторона B",
+  "Past prices and trades for this pool are being checked against the node's figures. They are shown here only if they match exactly.": "Прошлые цены и сделки этого пула сверяются с данными узла. Они показываются здесь, только если полностью совпадают.",
+  "Past prices and trades for this pool are not available.": "Прошлые цены и сделки этого пула недоступны.",
   "Past prices for this pool are not available.": "Прошлые цены для этого пула недоступны.",
   "Paste the wallet address, transaction signature or block number instead.": "Вставьте адрес кошелька, подпись транзакции или номер блока.",
   "Pending": "В обработке",
@@ -676,6 +727,7 @@
   "Pools, 25 per page": "Пулы, по 25 на странице",
   "Popular": "Популярные",
   "Portuguese": "Португальский",
+  "Post-quantum key registration": "Регистрация постквантового ключа",
   "Post-quantum key registry": "Реестр постквантовых ключей",
   "Post-quantum transfer": "Постквантовый перевод",
   "Preferences": "Настройки",
@@ -694,6 +746,7 @@
   "Price": "Цена",
   "Price after": "Цена после",
   "Price after each change, newest first": "Цена после каждого изменения, сначала новые",
+  "Price after each change, newest first. The Trades table below lists each one.": "Цена после каждого изменения, сначала новые. Каждое из них показано в таблице «Сделки» ниже.",
   "Price in a pool": "Цена в пуле",
   "Price in the pool": "Цена в пуле",
   "Price in the pool {pool}": "Цена в пуле {pool}",
@@ -712,10 +765,12 @@
   "Raw contract state": "Исходное состояние контракта",
   "Raw node record": "Исходная запись узла",
   "Raw units": "Минимальные единицы",
+  "Re-checking": "Перепроверяется",
   "Read-only explorer": "Только просмотр",
   "Reading block time": "Получаем время блока",
   "Reading block time…": "Получаем время блока…",
   "Reading the full history to filter it…": "Читаем всю историю, чтобы применить фильтр…",
+  "Reading…": "Читаем…",
   "Real-time ledger of all value transfers and contract interactions on the Xeris L1.": "Реестр всех переводов и взаимодействий с контрактами в Xeris L1 в реальном времени.",
   "Rebuilt from confirmed trades in this pool.": "Пересчитано по подтверждённым сделкам в этом пуле.",
   "Rebuilt from every confirmed trade in this pool.": "Пересчитано по всем подтверждённым сделкам в этом пуле.",
@@ -726,7 +781,6 @@
   "Received from": "От кого получено",
   "Received is drawn above the line, sent below it, and Net is the difference. On long ranges one bar covers several days. Staking and wrapping count too.": "«Входящие» показаны над линией, исходящие — под ней, а «Сальдо» — это разница. На длинных периодах один столбец охватывает несколько дней. Стейкинг и обёртывание тоже учитываются.",
   "Recent activity is on the overview.": "Недавняя активность — в разделе «Обзор».",
-  "Recent activity is updating.": "Недавняя активность обновляется.",
   "Recent blocks": "Недавние блоки",
   "Recent blocks are updating.": "Недавние блоки обновляются.",
   "Recent network activity remains visible.": "Недавняя активность сети по-прежнему видна.",
@@ -771,6 +825,7 @@
   "Search an address": "Поиск по адресу",
   "Search by address, transaction, block number or token name": "Поиск по адресу, транзакции, номеру блока или названию токена",
   "Search could not open that. Please check it and try again.": "Не удалось открыть это через поиск. Проверьте запрос и попробуйте ещё раз.",
+  "Search order": "Порядок поиска",
   "Search type": "Тип поиска",
   "Search wallets": "Поиск кошельков",
   "Seconds between blocks": "Секунды между блоками",
@@ -795,10 +850,12 @@
   "Show all transactions": "Показать все транзакции",
   "Show chart": "Показать график",
   "Show table": "Показать таблицу",
+  "Show them": "Показать",
   "Show transactions": "Показать транзакции",
   "Showing 1–1 of 1 received transaction": "Показана входящая транзакция 1 из 1",
   "Showing 1–1 of 1 sent transaction": "Показана исходящая транзакция 1 из 1",
   "Showing 1–1 of 1 transaction": "Показана транзакция 1 из 1",
+  "Showing the largest wallets only. The full list is not available right now.": "Показаны только самые крупные кошельки. Полный список сейчас недоступен.",
   "Showing the last verified Mainnet snapshot. Live updates will resume automatically.": "Показан последний проверенный снимок Mainnet. Обновления в реальном времени возобновятся автоматически.",
   "Showing the latest saved wallet data.": "Показаны последние сохранённые данные о кошельках.",
   "Showing the latest verified Mainnet snapshot while updates continue.": "Пока идёт обновление, показан последний проверенный снимок Mainnet.",
@@ -813,6 +870,7 @@
   "Slot": "Слот",
   "So far today": "Сегодня на данный момент",
   "Solana": "Solana",
+  "Sold {token}": "Продано: {token}",
   "Some newer transactions are not listed yet.": "Некоторые новые транзакции ещё не попали в список.",
   "Some of its actions went through and others failed.": "Часть действий этой транзакции прошла, а часть — нет.",
   "Some of these could not be read just now.": "Часть из них сейчас не удалось прочитать.",
@@ -832,6 +890,7 @@
   "Staking": "Стейкинг",
   "Staking and wallets": "Стейкинг и кошельки",
   "Start of this range": "Начало этого периода",
+  "Started by": "Запустил",
   "Started by wallet {wallet}": "Запуск начал кошелёк {wallet}",
   "Started its launch": "Начал запуск",
   "Status": "Статус",
@@ -841,7 +900,6 @@
   "Success": "Успешно",
   "Supply and value": "Предложение и стоимость",
   "Supply limit": "Макс. предложение",
-  "Swap": "Обмен",
   "Swap Pool": "Пул обмена",
   "Swap tokens on Xeris": "Обмен токенов в Xeris",
   "Swedish Krona": "Шведская крона",
@@ -868,14 +926,18 @@
   "The Amount column shows how much XRS was wrapped. Unwrap XRS is the same step in reverse.": "В столбце «Сумма» показано, сколько XRS обёрнуто. «Развёртывание XRS» — то же действие в обратную сторону.",
   "The To column shows the contract that was called. Open the transaction to see which method it used.": "В столбце «Кому» указан вызванный контракт. Откройте транзакцию, чтобы узнать, какой метод был использован.",
   "The Validators page lists each one with its stake and the number of blocks it has proposed.": "На странице «Валидаторы» перечислены все валидаторы с их стейком и числом созданных блоков.",
+  "The XRS price is out of date, so no value is shown.": "Цена XRS устарела, поэтому стоимость не показана.",
   "The XRS that is free to move right now, not locked away.": "XRS, которые прямо сейчас могут свободно перемещаться и не заблокированы.",
+  "The Xeris list comes first, then the token with that ID, then tokens whose symbol or name is just what you typed, oldest first. Partial matches follow. Being older does not make a token the real one: only the ID tells them apart.": "Сначала идёт список Xeris, затем токен с этим ID, затем токены, у которых символ или название точно совпадает с введённым, начиная со старых. Дальше идут частичные совпадения. Возраст не делает токен настоящим: различить их можно только по ID.",
   "The Xeris node the explorer asks for the newest blocks, balances and network figures.": "Узел Xeris, у которого обозреватель запрашивает самые новые блоки, балансы и показатели сети.",
+  "The Xeris team adds each token by hand, after checking its ID against what its maker published.": "Команда Xeris добавляет каждый токен вручную, сверив его ID с тем, что опубликовал создатель.",
   "The address that signed a transaction and so approved it.": "Адрес, который подписал транзакцию и тем самым её одобрил.",
   "The address the chain records as this contract's owner.": "Адрес, который записан в блокчейне как владелец этого контракта.",
   "The addresses the live node lists as holding some of this token.": "Адреса, у которых, по списку активного узла, есть этот токен.",
   "The amount is in whole tokens, with the token's symbol. If the symbol or decimals cannot be read, it is in raw units, the token's smallest unit, with the token's ID.": "Сумма указана в обычных единицах, с символом токена. Если символ или десятичные знаки прочитать не удалось, она указана в минимальных единицах — самых мелких единицах токена — с ID токена.",
   "The amounts of the two assets it holds set its price. The XRS price on this explorer comes from the XRS / xUSDC pool.": "Цену в пуле задают количества двух активов, которые в нём находятся. Цена XRS в этом обозревателе берётся из пула XRS/xUSDC.",
   "The archive covers Mainnet. Choose Mainnet to browse its full history.": "Архив охватывает Mainnet. Выберите Mainnet, чтобы просмотреть всю историю этой сети.",
+  "The balance is not known, so there is no value.": "Баланс неизвестен, поэтому стоимости нет.",
   "The built-in program on Xeris that carries out plain XRS transfers.": "Встроенная программа Xeris, которая выполняет обычные переводы XRS.",
   "The count on a token's page is the number of addresses in that list. Units held in a pool are counted in the pool's reserves, which is why a token can have a supply and 0 holders.": "Число на странице токена — это количество адресов в этом списке. Единицы, которые лежат в пуле, учитываются в резервах пула, поэтому у токена может быть предложение и 0 держателей.",
   "The earliest transaction on record that involves this address.": "Самая ранняя из записанных транзакций с участием этого адреса.",
@@ -887,9 +949,13 @@
   "The file could not be prepared, so nothing was saved. Please try again.": "Не удалось подготовить файл, поэтому ничего не сохранено. Попробуйте ещё раз.",
   "The file holds recent transactions only.": "В файле только недавние транзакции.",
   "The filter could not be applied": "Не удалось применить фильтр",
+  "The full list of wallets is being put together. The largest wallets are shown until then.": "Полный список кошельков ещё собирается. Пока показаны самые крупные кошельки.",
+  "The full list of wallets is still being put together, so some wallets are missing for now.": "Полный список кошельков ещё собирается, поэтому некоторых кошельков пока нет.",
   "The label changes to Confirmed, Partial or Failed once the result is known.": "Когда результат станет известен, метка сменится на «Подтверждена», «Частично» или «Не выполнена».",
   "The largest total supply this token is allowed to reach.": "Наибольшее общее предложение, которого может достичь этот токен.",
   "The last day is still being counted.": "Подсчёт за последний день ещё идёт.",
+  "The last issue, send or burn of this token that went through.": "Последний успешный выпуск, перевод или сжигание этого токена.",
+  "The launch contract records it. A copy has its own launch and its own starter, so compare this wallet with the one the project names.": "Это записывает контракт запуска. У копии свой запуск и свой инициатор, поэтому сравните этот кошелёк с тем, который называет проект.",
   "The launch has finished. It now trades in the pool {pool}.": "Запуск завершён. Теперь токен торгуется в пуле {pool}.",
   "The launch is still open.": "Запуск ещё идёт.",
   "The list cannot be read past this point.": "Дальше список прочитать нельзя.",
@@ -899,6 +965,7 @@
   "The name a token is registered under on Xeris, such as xeris_usdc.": "Имя, под которым токен зарегистрирован в Xeris, например xeris_usdc.",
   "The native coin of the Xeris network.": "Нативная (основная) монета сети Xeris.",
   "The network could not be reached.": "Не удалось связаться с сетью.",
+  "The network does not report which wallet paid or received in a pool trade. This is the wallet that signed the transaction.": "Сеть не сообщает, какой кошелёк платил или получал в сделке в пуле. Это кошелёк, который подписал транзакцию.",
   "The network has not confirmed this transaction yet.": "Сеть ещё не подтвердила эту транзакцию.",
   "The network keeps this limit with the token. New units can be issued until the total supply reaches it.": "Сеть хранит этот максимум вместе с токеном. Новые единицы можно выпускать, пока общее предложение его не достигнет.",
   "The network names this wallet or contract as the one that may issue new units. \"No one\" means the network names nobody with this right.": "Сеть указывает этот кошелёк или контракт как того, кто может выпускать новые единицы. «Никто» значит, что сеть не дала этого права никому.",
@@ -912,6 +979,7 @@
   "The price of 1 XRS in this pool after each change.": "Цена 1 XRS в этом пуле после каждого изменения.",
   "The public code for a wallet or account on Xeris, used to send and receive.": "Публичный код кошелька или аккаунта в Xeris, который нужен для отправки и получения средств.",
   "The range of blocks the archive holds, with any gaps it knows about.": "Диапазон блоков, которые есть в архиве, с известными пропусками.",
+  "The result of a newer trade is not known yet.": "Результат более новой сделки пока неизвестен.",
   "The search took too long": "Поиск занял слишком много времени",
   "The selected network could not be verified. Display remains paused to protect data integrity.": "Не удалось проверить выбранную сеть. Показ данных приостановлен, чтобы защитить их целостность.",
   "The small amount of XRS the network charges to carry out a transaction.": "Небольшая сумма в XRS, которую сеть берёт за выполнение транзакции.",
@@ -924,8 +992,11 @@
   "The two chains are separate, so balances and transactions on one do not appear on the other. The top of the page names the one you are on, and you can switch at the bottom of any page.": "Это две отдельные сети, поэтому балансы и транзакции одной не видны в другой. Вверху страницы указано, в какой сети вы сейчас, а переключить сеть можно внизу любой страницы.",
   "The validator that produced a particular block.": "Валидатор, который создал конкретный блок.",
   "The wallet or contract the network lets issue new units of this token.": "Кошелёк или контракт, которому сеть разрешает выпускать новые единицы этого токена.",
+  "The wallet that signed the trade.": "Кошелёк, который подписал сделку.",
+  "The wallet that started this token's launch.": "Кошелёк, который начал запуск этого токена.",
   "The wallets and tokens you watch, kept in this browser only and never sent anywhere.": "Избранные кошельки и токены хранятся только в этом браузере и никуда не отправляются.",
   "The wallets you watch, kept in this browser only and never sent anywhere.": "Избранные кошельки хранятся только в этом браузере и никуда не отправляются.",
+  "These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.": "Это два разных подсчёта. В реестре есть и записи, которые не являются кошельками, например эскроу ордеров. В этом списке есть каждый адрес из проиндексированных транзакций, включая те, на которых никогда не было XRS.",
   "This address is not one of the validators on this network.": "Этот адрес не входит в число валидаторов этой сети.",
   "This block holds 1 transaction.": "В этом блоке 1 транзакция.",
   "This block holds no transactions.": "В этом блоке нет транзакций.",
@@ -949,6 +1020,7 @@
   "This page of the list could not be read.": "Не удалось прочитать эту страницу списка.",
   "This range could not be loaded.": "Не удалось загрузить этот период.",
   "This token could not be loaded": "Не удалось загрузить этот токен",
+  "This token uses a network token's name, so no value is shown for it.": "Этот токен использует название токена сети, поэтому его стоимость не показана.",
   "This token's ID cannot be opened on its own page.": "Страницу этого токена нельзя открыть по его ID.",
   "This token's description contains a web address.": "В описании этого токена есть адрес сайта.",
   "This token's description uses the words of a Xeris mark. It is not on the Xeris list.": "Описание этого токена повторяет слова отметки Xeris. Его нет в списке Xeris.",
@@ -963,6 +1035,7 @@
   "This view is not provided on Mainnet Beta.": "Этот раздел недоступен в Mainnet Beta.",
   "This view is not provided on Testnet.": "Этот раздел недоступен в Testnet.",
   "This wallet has no transactions": "У этого кошелька нет транзакций",
+  "This wallet holds none now.": "Сейчас на этом кошельке их нет.",
   "This wallet's tokens are still being counted.": "Токены этого кошелька ещё подсчитываются.",
   "This wallet’s full history could not be loaded.": "Не удалось загрузить полную историю этого кошелька.",
   "Threshold:": "Порог:",
@@ -985,9 +1058,11 @@
   "Token transfer": "Перевод токенов",
   "Token value": "Стоимость токена",
   "Token, contract and pool IDs contain only letters, numbers, hyphens and underscores.": "ID токенов, контрактов и пулов состоят только из букв, цифр, дефисов и знаков подчёркивания.",
+  "Token: {token}": "Токен: {token}",
   "Tokens": "Токены",
   "Tokens are still being counted": "Токены ещё подсчитываются",
   "Tokens are updating. Try again shortly.": "Токены обновляются. Попробуйте чуть позже.",
+  "Tokens bought in a launch or in a pool are not listed yet.": "Токены, купленные на запуске или в пуле, пока не показаны.",
   "Tokens could not be loaded": "Не удалось загрузить токены",
   "Tokens found": "Найденные токены",
   "Tokens made by wallet {wallet}": "Токены, созданные кошельком {wallet}",
@@ -997,8 +1072,10 @@
   "Tokens on the Xeris list": "Токены из списка Xeris",
   "Tokens on the Xeris list, 25 per page": "Токены из списка Xeris, по 25 на странице",
   "Tokens sitting in a pool are not counted as held by a wallet.": "Токены, которые лежат в пуле, не считаются принадлежащими кошельку.",
-  "Tokens the Xeris team has checked.": "Токены, которые проверила команда Xeris.",
   "Tokens this wallet has received, sent or burned.": "Токены, которые этот кошелёк получал, отправлял или сжигал.",
+  "Tokens whose ID the Xeris team has checked, since anyone can copy a name but not an ID.": "Токены, ID которых проверила команда Xeris: название может скопировать кто угодно, а ID — нет.",
+  "Tokens with the symbol {symbol}": "Токены с символом {symbol}",
+  "Tokens with this symbol, 25 per page": "Токены с этим символом, по 25 на странице",
   "Tokens you watch": "Избранные токены",
   "Tokens you watch, newest first": "Избранные токены, сначала новые",
   "Tokens, 25 per page": "Токены, по 25 на странице",
@@ -1007,14 +1084,21 @@
   "Too long for a wallet address. They are 32–44 characters.": "Слишком длинно для адреса кошелька. В нём 32–44 символа.",
   "Too many holders to look this up here.": "Слишком много держателей, чтобы найти здесь этот баланс.",
   "Too many to list here. Open a token or pool by its ID.": "Слишком много, чтобы показать здесь. Откройте токен или пул по ID.",
+  "Too small to fetch anything in its pool.": "Слишком мало, чтобы получить что-то в его пуле.",
   "Total Amount": "Общая сумма",
   "Total Supply": "Общее предложение",
   "Total staked": "Всего в стейкинге",
   "Total supply": "Общее предложение",
-  "Total supply changed since your last visit: {amount}": "Изменение общего предложения с прошлого визита: {amount}",
   "Total supply has reached the limit.": "Общее предложение достигло максимума.",
   "Total supply now: {amount}, out of a limit of {limit}.": "Общее предложение сейчас: {amount} из максимума {limit}.",
-  "Trades inside pools and buys during a launch are not listed here.": "Сделки в пулах и покупки на запусках здесь не показаны.",
+  "Trade": "Сделка",
+  "Trade pages": "Страницы сделок",
+  "Trades": "Сделки",
+  "Trades are still being counted": "Сделки ещё подсчитываются",
+  "Trades in a pool are listed on the pool's page. A launch contract's page shows how much it has raised and how many trades it has had.": "Сделки в пуле показаны на странице пула. На странице контракта запуска видно, сколько он собрал и сколько у него было сделок.",
+  "Trades in pools and launches are not counted here, so a token can still be traded after this.": "Сделки в пулах и на запусках здесь не учитываются, поэтому после этого токен ещё может торговаться.",
+  "Trades in pools and launches are not counted.": "Сделки в пулах и на запусках не учитываются.",
+  "Trades, 25 per page": "Сделки, по 25 на странице",
   "Transaction": "Транзакция",
   "Transaction Details": "Сведения о транзакции",
   "Transaction pages": "Страницы транзакций",
@@ -1053,10 +1137,12 @@
   "Unlocked - Ready to Release": "Разблокировано — готово к выдаче",
   "Unparsed instruction": "Нераспознанная инструкция",
   "Unstake": "Вывод стейка",
+  "Until every balance is read, the order of the list may change.": "Пока не прочитаны все балансы, порядок в списке может меняться.",
   "Unwrap XRS": "Развёртывание XRS",
   "Updates are taking longer than usual.": "Обновление занимает больше времени, чем обычно.",
   "Updating": "Обновляется",
   "Updating automatically. This may take a moment…": "Обновляется автоматически. Это может занять немного времени…",
+  "Updating history…": "Обновляем историю…",
   "Updating…": "Обновление…",
   "Use the arrow keys to move between days. Press Escape to clear.": "Для перехода между днями используйте клавиши со стрелками. Чтобы снять выделение, нажмите Escape.",
   "Use the left and right arrow keys to move between points. Press Escape to clear.": "Для перехода между точками используйте стрелки влево и вправо. Чтобы снять выделение, нажмите Escape.",
@@ -1079,6 +1165,7 @@
   "Validators table": "Таблица валидаторов",
   "Validators, most stake first": "Валидаторы, сначала с большим стейком",
   "Value": "Стоимость",
+  "Value of the tokens listed on this page: about": "Стоимость токенов на этой странице: около",
   "Values use the XRS price on the chain, where 1 xUSDC counts as 1 US dollar.": "Стоимость считается по цене XRS в блокчейне, где 1 xUSDC равен 1 доллару США.",
   "Verified": "Проверено",
   "Verified archive": "Проверенный архив",
@@ -1102,6 +1189,7 @@
   "Wallet addresses never contain zero, capital O, capital I, lowercase L or symbols.": "В адресах кошельков не бывает нуля, заглавной O, заглавной I, строчной L и специальных символов.",
   "Wallet lists": "Списки кошельков",
   "Wallet pages": "Страницы кошельков",
+  "Wallet that signed": "Подписавший кошелёк",
   "Wallet transactions": "Транзакции кошелька",
   "Wallet {wallet}": "Кошелёк {wallet}",
   "Wallet ↑": "Кошелёк ↑",
@@ -1110,6 +1198,7 @@
   "Wallets and balances": "Кошельки и балансы",
   "Wallets could not be loaded": "Не удалось загрузить кошельки",
   "Wallets holding it": "Кошельки с этим токеном",
+  "Wallets on Xeris and the XRS each one holds, largest first.": "Кошельки в Xeris и XRS на каждом из них, сначала самые крупные.",
   "Wallets table": "Таблица кошельков",
   "Wallets you watch": "Избранные кошельки",
   "Wallets, largest balance first": "Кошельки, сначала с большим балансом",
@@ -1125,7 +1214,6 @@
   "What": "Операция",
   "What all circulating XRS is worth at the current XRS price.": "Сколько стоят все XRS в обращении по текущей цене XRS.",
   "What an amount is worth in dollars or your chosen currency, at the current XRS price.": "Сколько стоит сумма в долларах или выбранной вами валюте по текущей цене XRS.",
-  "What each token's own page showed when you last opened it, kept in this browser only.": "Данные со страницы каждого токена на момент вашего последнего визита; хранятся только в этом браузере.",
   "What happened": "Событие",
   "What is Active for?": "Что такое период активности?",
   "What is Activity by day?": "Что значит «Активность по дням»?",
@@ -1155,11 +1243,15 @@
   "What is In pools?": "Что значит «В пулах»?",
   "What is Included?": "Что значит «В блоке»?",
   "What is Instruction?": "Что такое инструкция?",
+  "What is Last 24 hours?": "Что значит «Последние 24 часа»?",
+  "What is Last moved?": "Что значит «Последняя операция»?",
   "What is Launch goal?": "Что такое цель запуска?",
   "What is Launch?": "Что такое запуск?",
   "What is Lifetime blocks proposed?": "Что значит «Создано блоков за всё время»?",
+  "What is Lifetime burned?": "Что значит «Сожжено за всё время»?",
   "What is Lifetime issued?": "Что значит «Выпущено за всё время»?",
   "What is Lifetime receiving wallets?": "Что значит «Получателей за всё время»?",
+  "What is Lifetime sends?": "Что значит «Переводов за всё время»?",
   "What is Lifetime tokens created?": "Что значит «Создано токенов за всё время»?",
   "What is Lifetime transactions?": "Что значит «Транзакций за всё время»?",
   "What is Liquidity?": "Что такое ликвидность?",
@@ -1187,12 +1279,14 @@
   "What is Reserves?": "Что такое резервы?",
   "What is Response time?": "Что такое время ответа?",
   "What is Right to issue more?": "Что значит «Право выпускать ещё»?",
+  "What is Search order?": "Что значит «Порядок поиска»?",
   "What is Share of stake?": "Что такое доля стейка?",
   "What is Signature?": "Что такое подпись?",
   "What is Signer?": "Кто такой подписант?",
   "What is Slot?": "Что такое слот?",
   "What is Stake?": "Что такое стейк?",
   "What is Staking?": "Что такое стейкинг?",
+  "What is Started by?": "Что значит «Запустил»?",
   "What is Success?": "Что значит «Успешно»?",
   "What is Supply limit?": "Что значит «Макс. предложение»?",
   "What is System program?": "Что такое системная программа?",
@@ -1205,6 +1299,7 @@
   "What is Tokens of a wallet?": "Что значит «Токены кошелька»?",
   "What is Total staked?": "Что значит «Всего в стейкинге»?",
   "What is Total supply?": "Что такое общее предложение?",
+  "What is Trades?": "Что значит «Сделки»?",
   "What is Transaction?": "Что такое транзакция?",
   "What is Transactions per second?": "Что значит «Транзакций в секунду»?",
   "What is Type?": "Что значит «Тип»?",
@@ -1213,6 +1308,7 @@
   "What is Validator?": "Кто такой валидатор?",
   "What is Validators producing?": "Что значит «Валидаторы, создающие блоки»?",
   "What is Value?": "Что такое стоимость?",
+  "What is Wallet that signed?": "Что значит «Подписавший кошелёк»?",
   "What is Wallet?": "Что такое кошелёк?",
   "What is Wallets holding it?": "Что значит «Кошельки с этим токеном»?",
   "What is Wrap XRS?": "Что такое обёртывание XRS?",
@@ -1221,14 +1317,17 @@
   "What is XRS price?": "Что такое цена XRS?",
   "What is XRS?": "Что такое XRS?",
   "What is Xeris list?": "Что такое список Xeris?",
+  "What is Your last visit?": "Что значит «Ваш последний визит»?",
   "What is xUSDC?": "Что такое xUSDC?",
   "What kind of action a transaction is, such as a payment, a contract call or staking.": "Какое действие совершает транзакция: например, платёж, вызов контракта или стейкинг.",
   "What one XRS is worth right now, read from the XRS / xUSDC pool on Xeris.": "Сколько сейчас стоит один XRS по данным пула XRS/xUSDC в Xeris.",
   "What one token costs in a pool, worked out from what the pool holds.": "Сколько стоит один токен в пуле, если считать по тому, что в пуле лежит.",
   "What the maker wrote": "Что написал создатель",
-  "What this amount would fetch in the token's pool right now.": "Сколько можно получить за эту сумму в пуле токена прямо сейчас.",
+  "What this amount would fetch right now.": "Сколько можно получить за эту сумму прямо сейчас.",
   "When": "Время",
   "When it reads 3 of 3, every validator took part. When the first number is lower, the Validators table on the same page names the ones that made none of these blocks.": "Если здесь 3 из 3, участвовали все валидаторы. Если первое число меньше, таблица «Валидаторы» на этой же странице показывает тех, кто не создал ни одного из этих блоков.",
+  "When new transactions have not been checked for more than four minutes, every balance read up to the last block checked, or more than four minutes ago, is marked Re-checking too.": "Если новые транзакции не проверялись больше четырёх минут, любой баланс, прочитанный до последнего проверенного блока включительно или больше четырёх минут назад, тоже помечается «Перепроверяется».",
+  "When you last opened this page.": "Когда вы последний раз открывали эту страницу.",
   "Whether a transaction did what it asked for.": "Выполнила ли транзакция то, что в ней запрошено.",
   "Which Xeris chain you are viewing: Mainnet Beta, where real XRS moves, or Testnet, a practice one.": "Какую сеть Xeris вы смотрите: Mainnet Beta, где ходят настоящие XRS, или Testnet — тренировочную.",
   "Wrap XRS": "Обёртывание XRS",
@@ -1248,9 +1347,11 @@
   "Xeris Mainnet Beta Explorer": "Обозреватель Xeris Mainnet Beta",
   "Xeris Testnet Explorer": "Обозреватель Xeris Testnet",
   "Xeris list": "Список Xeris",
+  "Xeris list first, then exact matches, oldest first.": "Сначала список Xeris, затем точные совпадения, начиная со старых.",
   "You are not watching any wallets yet": "В избранном пока нет кошельков",
   "You are not watching any wallets yet.": "В избранном пока нет кошельков.",
   "You can still open a token by its full ID.": "Токен всё равно можно открыть по полному ID.",
+  "Your last visit": "Ваш последний визит",
   "Your list of tokens is full. Stop watching a token to add this one.": "Список избранных токенов заполнен. Уберите из него один токен, чтобы добавить этот.",
   "Your most recent verified data will remain visible whenever it has been loaded before.": "Последние проверенные данные останутся на экране, если они уже были загружены раньше.",
   "Your watchlist is full. Stop watching a wallet to add this one.": "Избранное заполнено. Уберите из него один кошелёк, чтобы добавить этот.",
@@ -1335,6 +1436,18 @@
   {
    "match": "^Estimated from the XRS / xUSDC pool\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
    "replace": "Оценка по цене в пуле XRS/xUSDC. Показано в долларах США, потому что курс $1 сейчас недоступен."
+  },
+  {
+   "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. (\\S+) uses the reference rate of (.+?), which may be out of date\\.$",
+   "replace": "Оценка по пулу каждого токена и пулу XRS/xUSDC. wXRS учитывается по цене XRS. Для $1 используется справочный курс от $2, который мог устареть."
+  },
+  {
+   "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. (\\S+) uses the reference rate of (.+?)\\.$",
+   "replace": "Оценка по пулу каждого токена и пулу XRS/xUSDC. wXRS учитывается по цене XRS. Для $1 используется справочный курс от $2."
+  },
+  {
+   "match": "^Estimated from each token's pool and the XRS / xUSDC pool\\. wXRS is counted at the XRS price\\. Shown in US dollars because no (\\S+) rate is available right now\\.$",
+   "replace": "Оценка по пулу каждого токена и пулу XRS/xUSDC. wXRS учитывается по цене XRS. Показано в долларах США, потому что курс $1 сейчас недоступен."
   },
   {
    "match": "^Estimated from the XRS / xUSDC pool, last updated (.+?)\\. It may be out of date\\.$",
@@ -1441,6 +1554,74 @@
    "replace": "Убрать $1 из избранного"
   },
   {
+   "match": "^Read at block (\\d[\\d.,’' ]*)$",
+   "replace": "Прочитан на блоке $1"
+  },
+  {
+   "match": "^Balances read at block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Балансы прочитаны на блоке $1."
+  },
+  {
+   "match": "^Balances read between block (\\d[\\d.,’' ]*) and block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Балансы прочитаны между блоком $1 и блоком $2."
+  },
+  {
+   "match": "^Balances still being read: (\\d[\\d.,’' ]*)$",
+   "replace": "Балансы, которые ещё читаются: $1"
+  },
+  {
+   "match": "^Balances being checked again: (\\d[\\d.,’' ]*)$",
+   "replace": "Балансы, которые перепроверяются: $1"
+  },
+  {
+   "match": "^This list was last updated (\\d[\\d.,’' ]*) minutes ago\\.$",
+   "replace": "Список последний раз обновлён $1 мин. назад."
+  },
+  {
+   "match": "^This list was last updated (\\d[\\d.,’' ]*) hours ago\\.$",
+   "replace": "Список последний раз обновлён $1 ч назад."
+  },
+  {
+   "match": "^This list was last updated (\\d[\\d.,’' ]*) days ago\\.$",
+   "replace": "Список последний раз обновлён $1 дн. назад."
+  },
+  {
+   "match": "^Some balances read before block (\\d[\\d.,’' ]*) may since have changed through contract activity\\.$",
+   "replace": "Некоторые балансы, прочитанные до блока $1, могли с тех пор измениться из-за активности контрактов."
+  },
+  {
+   "match": "^Transactions after block (\\d[\\d.,’' ]*) have not been checked yet\\.$",
+   "replace": "Транзакции после блока $1 ещё не проверены."
+  },
+  {
+   "match": "^(\\d[\\d.,’' ]*) XRS · read at block (\\d[\\d.,’' ]*)$",
+   "replace": "$1 XRS · прочитан на блоке $2"
+  },
+  {
+   "match": "^Ledger entries on the node: (\\d[\\d.,’' ]*)$",
+   "replace": "Записей в реестре узла: $1"
+  },
+  {
+   "match": "^Wallets in this list: (\\d[\\d.,’' ]*)$",
+   "replace": "Кошельков в этом списке: $1"
+  },
+  {
+   "match": "^Largest ledger entries that are not wallets: (\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
+   "replace": "Крупнейших записей реестра, которые не являются кошельками: $1 из $2"
+  },
+  {
+   "match": "^This list stops at its limit of (\\d[\\d.,’' ]*) wallets, so wallets first seen after block (\\d[\\d.,’' ]*) are not in it yet\\.$",
+   "replace": "Список достиг предела по числу кошельков ($1), поэтому в нём пока нет кошельков, впервые появившихся после блока $2."
+  },
+  {
+   "match": "^This list holds the wallets first seen up to block (\\d[\\d.,’' ]*)\\. The node is at block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "В списке кошельки, впервые появившиеся до блока $1 включительно. Узел находится на блоке $2."
+  },
+  {
+   "match": "^Wallets the node reports that are not in the archive listing yet: (\\d[\\d.,’' ]*)$",
+   "replace": "Кошельков, о которых сообщает узел, но которых ещё нет в списке архива: $1"
+  },
+  {
    "match": "^(\\d[\\d.,’' ]*)–(\\d[\\d.,’' ]*) of (\\d[\\d.,’' ]*)$",
    "replace": "$1–$2 из $3"
   },
@@ -1519,6 +1700,54 @@
   {
    "match": "^(\\d[\\d.,’' ]*) days$",
    "replace": "$1 дн."
+  },
+  {
+   "match": "^Since your last visit: ([+−]\\s?\\d[\\d.,’'\\s]*)$",
+   "replace": "С вашего последнего визита: $1"
+  },
+  {
+   "match": "^Since your last visit: up less than (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С вашего последнего визита: рост меньше чем на $1"
+  },
+  {
+   "match": "^Since your last visit: down less than (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С вашего последнего визита: снижение меньше чем на $1"
+  },
+  {
+   "match": "^Since your last visit: up more than (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С вашего последнего визита: рост больше чем на $1"
+  },
+  {
+   "match": "^Since your last visit: up (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С вашего последнего визита: рост на $1"
+  },
+  {
+   "match": "^Since your last visit: down (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С вашего последнего визита: снижение на $1"
+  },
+  {
+   "match": "^Since you started watching it: ([+−]\\s?\\d[\\d.,’'\\s]*)$",
+   "replace": "С начала отслеживания: $1"
+  },
+  {
+   "match": "^Since you started watching it: up less than (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С начала отслеживания: рост меньше чем на $1"
+  },
+  {
+   "match": "^Since you started watching it: down less than (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С начала отслеживания: снижение меньше чем на $1"
+  },
+  {
+   "match": "^Since you started watching it: up more than (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С начала отслеживания: рост больше чем на $1"
+  },
+  {
+   "match": "^Since you started watching it: up (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С начала отслеживания: рост на $1"
+  },
+  {
+   "match": "^Since you started watching it: down (%?\\d[\\d.,’'\\s]*%?)$",
+   "replace": "С начала отслеживания: снижение на $1"
   },
   {
    "match": "^Since (.*\\d.*)$",
@@ -1781,6 +2010,10 @@
    "replace": "Создано токенов за всё время: $1"
   },
   {
+   "match": "^Tokens with this symbol: more than (\\d[\\d.,’' ]*)$",
+   "replace": "Токенов с этим символом: больше $1"
+  },
+  {
    "match": "^Tokens with this symbol: (\\d[\\d.,’' ]*)$",
    "replace": "Токенов с этим символом: $1"
   },
@@ -1865,8 +2098,76 @@
    "replace": "Сделок во время запуска: $1"
   },
   {
+   "match": "^Still open at block (\\d[\\d.,’' ]*)$",
+   "replace": "Ещё открыт на блоке $1"
+  },
+  {
+   "match": "^Trades in the last 24 hours: more than (\\d[\\d.,’' ]*)$",
+   "replace": "Сделок за последние 24 часа: больше $1"
+  },
+  {
+   "match": "^Trades in the last 24 hours: (\\d[\\d.,’' ]*)$",
+   "replace": "Сделок за последние 24 часа: $1"
+  },
+  {
+   "match": "^Prices and trades up to block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Цены и сделки до блока $1."
+  },
+  {
+   "match": "^Prices and trades from block (\\d[\\d.,’' ]*) on\\.$",
+   "replace": "Цены и сделки с блока $1."
+  },
+  {
+   "match": "^No trades since block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Нет сделок с блока $1."
+  },
+  {
+   "match": "^Prices and trades from block (\\d[\\d.,’' ]*) on\\. Earlier ones cannot be worked out exactly\\.$",
+   "replace": "Цены и сделки с блока $1. Более ранние невозможно рассчитать точно."
+  },
+  {
+   "match": "^Checked against the node's own figures for this pool at block (\\d[\\d.,’' ]*)\\.$",
+   "replace": "Сверено с данными самого узла для этого пула на блоке $1."
+  },
+  {
+   "match": "^Up more than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+   "replace": "Рост больше чем на $1 в пуле за последние 24 часа"
+  },
+  {
+   "match": "^Up less than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+   "replace": "Рост меньше чем на $1 в пуле за последние 24 часа"
+  },
+  {
+   "match": "^Down less than (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+   "replace": "Снижение меньше чем на $1 в пуле за последние 24 часа"
+  },
+  {
+   "match": "^Up (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+   "replace": "Рост на $1 в пуле за последние 24 часа"
+  },
+  {
+   "match": "^Down (%?\\d[\\d.,’'\\s]*%?) in the pool in the last 24 hours$",
+   "replace": "Снижение на $1 в пуле за последние 24 часа"
+  },
+  {
+   "match": "^Tokens on this page with no value shown: (\\d[\\d.,’' ]*)$",
+   "replace": "Токенов на этой странице без стоимости: $1"
+  },
+  {
+   "match": "^Value of the tokens listed on this page: about (.+)$",
+   "replace": "Стоимость токенов на этой странице: около $1"
+  },
+  {
+   "match": "^Your last visit: (.+)$",
+   "replace": "Ваш последний визит: $1"
+  },
+  {
    "match": "^Raised so far: (\\d[\\d.,’' ]*|—) XRS$",
    "replace": "Уже собрано: $1 XRS"
+  },
+  {
+   "match": "^Raised: (\\d[\\d.,’' ]*|—) XRS$",
+   "replace": "Собрано: $1 XRS"
   },
   {
    "match": "^Goal before it moves to a pool: (\\d[\\d.,’' ]*|—) XRS$",
@@ -1983,6 +2284,10 @@
   {
    "match": "^Copy (.+)$",
    "replace": "Копировать $1"
+  },
+  {
+   "match": "^Post-quantum key registration \\+(\\d+)$",
+   "replace": "Регистрация постквантового ключа +$1"
   },
   {
    "match": "^Post-quantum transfer \\+(\\d+)$",

@@ -92,7 +92,7 @@ export function createPreviewCache({seconds = 0, clock = Date.now, maxEntries = 
 const cacheSeconds = Math.max(0, Math.min(3600, Number(process.env.PREVIEW_CACHE_SECONDS) || 0));
 const upstream = createPreviewCache({seconds: cacheSeconds});
 const settled = async result => ({status: result.status, headers: Object.fromEntries(result.headers), body: Buffer.from(await result.arrayBuffer())});
-let ratesHandler, marketHistoryHandler, marketRecordHandler;
+let ratesHandler, marketHistoryHandler, marketRecordHandler, accountsHandler;
 // Exported so tests can listen on a free port; it listens by itself only when run directly (below).
 export const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, `http://127.0.0.1:${port}`);
@@ -123,6 +123,19 @@ export const server = http.createServer(async (request, response) => {
       const handler = url.pathname.endsWith('/market-history') ? marketHistoryHandler : marketRecordHandler;
       const result = await settled(await handler(new Request(url, {method: request.method})));
       response.writeHead(result.status, result.headers); response.end(result.body);
+      return;
+    }
+    // The shared list of every Mainnet wallet. The preview has no Blobs store, so the list lives in memory for as long
+    // as the preview runs; it is built from the same public sources, at the same pace, as on the site. A local run is
+    // not production: it has the smaller hourly request cap of a deploy's own store.
+    if (url.pathname === '/.netlify/functions/accounts') {
+      if (!accountsHandler) {
+        const accounts = await import('./src/accounts-snapshot.mjs');
+        accountsHandler = accounts.createAccountsSnapshotHandler({store: accounts.createMemoryStore(), edgeCache: false, storeScope: () => 'deploy'});
+      }
+      const match = request.headers['if-none-match'];
+      const result = await settled(await accountsHandler(new Request(url, {method: request.method, headers: typeof match === 'string' ? {'if-none-match': match} : {}})));
+      response.writeHead(result.status, result.headers); response.end(result.status === 304 ? undefined : result.body);
       return;
     }
     if (url.pathname.startsWith('/networks/')) {
