@@ -114,7 +114,8 @@ export function routeRequest(input, method = 'GET', body = null) {
   // A list cursor is sent on in one spelling, so the node reads the same text the browser sent.
   const search = LISTS.has(path) && url.searchParams.has('after')
     ? '?' + [...url.searchParams].map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&') : url.search;
-  return {network, url: NETWORKS[network].origin + path + search, method: 'GET', body: null};
+  const origin = path === '/market/supply' ? NETWORKS.mainnet.marketOrigin : NETWORKS[network].origin;
+  return {network, url: origin + path + search, method: 'GET', body: null};
 }
 // The reads every open page repeats. Netlify's CDN may answer these for the given number
 // of seconds, so many visitors share one read of the node instead of each making their own.
