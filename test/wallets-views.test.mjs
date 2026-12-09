@@ -4,13 +4,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createWalletsViews, createWatchButton, balanceParts, walletRows, sortRows, rawDigits, WALLETS_TEXT, PAGE_SIZE} from '../src/wallets-views.mjs';
+import {createWalletsViews, createWatchButton, balanceParts, walletRows, sortRows, rawDigits, WALLETS_TEXT, PAGE_SIZE, listAge, LIST_AGE_NOTE_MS, POLL_LIMITS, TICK_MS, matchState, MATCH_LAG_MS, LIST_FLAGS} from '../src/wallets-views.mjs';
 import {createWatchlist, watchKey, createTokenWatchlist, tokenWatchKey, recordTokenSeen} from '../src/watchlist.mjs';
 import {createTokenWatchButton, signedTokens, TOKEN_WATCH_TEXT, CHANGE_LEADS} from '../src/wallets-views.mjs';
 import {CHECK_ROUND} from '../src/token-watch-check.mjs';
 import {setNumberLocale} from '../src/numbers.mjs';
 import {fallbackKit} from '../src/experience.mjs';
 import {validateAccountsSnapshot} from '../src/accounts.mjs';
+import {DEFAULT_LIMITS} from '../src/accounts-snapshot.mjs';
 
 const T0 = Date.UTC(2026, 10, 30, 12, 0, 0);
 const A = '8TfDYQe6ceubMs8yFK4gKCJcLM8uYYsrUrBUzxgAr8Tj', V = '4p897nUzAxU9xbaQH69fa3S3hvtn9o1STiobHX4vnLoL', C = '86TZWQYSiRkccYEAWfU2zbTvwcDouRFFWJ4TLkuYmkB1';
@@ -104,7 +105,8 @@ function page({view = 'wallets', api = {}, kit = stubKit(), network = 'mainnet',
   let reads = 0;
   const live = {balances: async () => { reads++; return balances(); }, accountAges: async () => { throw new Error('archive unavailable'); }, ...api};
   const store = watchlist || createWatchlist({storage, now: () => T0, network});
-  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now, events: null, watchlist: store, ...tools});
+  // A ticker that never ticks unless a test hands in its own.
+  const Route = createWalletsViews(React, {Link: 'Link', api: live, kit, network, storage, now, events: null, ticker: {set: () => 1, clear() {}}, watchlist: store, ...tools});
   return {React, store, focused, reads: () => reads, draw: () => render(React.createElement(Route, {view, Fallback: () => 'compiled list'})),
     async settled() { this.draw(); await tick(); await tick(); this.draw(); await tick(); return this.draw(); }, unmount};
 }
@@ -915,12 +917,12 @@ test('the Watch button hands over a price the token\'s page reads after its firs
 
 const LIST_COLUMNS = ['address', 'balance_raw', 'balance_slot', 'first_seen_slot', 'first_seen_timestamp_ms', 'flags'];
 // A list as the server writes it, checked as the browser checks it.
-function list(rows, {listing = {}, poll = 60_000} = {}) {
+function list(rows, {listing = {}, poll = 60_000, extra = {}} = {}) {
   return validateAccountsSnapshot({schema: 'xeris-accounts-snapshot-v2', network: 'mainnet', chain_id: 'xeris-mainnet-v4', updated_at_ms: T0,
     node: {slot: 400000, total_accounts: 308, total_transactions: 1154, validator_count: 3},
     listing: {status: 'complete', tip_slot: 399990, through_slot: 399990, count: rows.length, truncated: false, limit: 40000, listed_at_ms: T0, stale: false, ...listing},
     largest: {slot: 400000, count: 100, excluded_entries: 2}, tracking: {through_slot: 399990, gap_slot: 0},
-    refresh: {poll_after_ms: poll, last_errors: []}, columns: LIST_COLUMNS, rows});
+    refresh: {poll_after_ms: poll, last_errors: []}, columns: LIST_COLUMNS, rows, ...extra});
 }
 // V and A largest, C re-checking, made(0) still unread, made(1) not in the archive listing yet, and 25 small wallets.
 function listRows({bump = 0} = {}) {
@@ -1084,4 +1086,346 @@ test('the watchlist on Mainnet takes its balances from the shared list; a wallet
   assert.equal(words(cell(rows.get(made(0)), 'Balance (XRS)')), 'Reading…');
   assert.equal(all(tree, cls('wallets-notes')).length, 0); assert.equal(all(tree, cls('wallets-about')).length, 0);
   ui.unmount();
+});
+
+/* ---- How old the shared list is, what it cannot trace, and the block of each balance ---------------------------- */
+
+// The translator's own patterns: every sentence with a number in it must be one of them.
+const SOURCE = JSON.parse(readFileSync(new URL('../locales/source.json', import.meta.url), 'utf8'));
+const patternOf = text => SOURCE.patterns.find(pattern => new RegExp(pattern.match, 'u').test(text)) ?? null;
+const HOUR_MS = 3_600_000;
+
+test('listAge: whole minutes, hours or days once the list is more than five minutes old, and aged past the server\'s limit for a balance', () => {
+  setNumberLocale('en-US');
+  assert.equal(LIST_AGE_NOTE_MS, 300_000);
+  const cases = [[300_000, null, false], [300_001, 'This list was last updated 5 minutes ago.', false], [7 * 60_000 + 59_000, 'This list was last updated 7 minutes ago.', false],
+    [HOUR_MS, 'This list was last updated 60 minutes ago.', false], [HOUR_MS + 1, 'This list was last updated 60 minutes ago.', true],
+    [119 * 60_000, 'This list was last updated 119 minutes ago.', true], [120 * 60_000, 'This list was last updated 2 hours ago.', true],
+    [48 * HOUR_MS - 1, 'This list was last updated 47 hours ago.', true], [48 * HOUR_MS, 'This list was last updated 2 days ago.', true],
+    [1500 * 24 * HOUR_MS, 'This list was last updated 1,500 days ago.', true]];
+  for (const [age, text, aged] of cases) {
+    assert.deepEqual(listAge(T0, HOUR_MS, T0 + age), {text, aged}, String(age));
+    if (text) assert.ok(patternOf(text), 'a pattern the translator knows: ' + text);
+  }
+  // Without the server's limit nothing is aged; without a time nothing is said; a clock behind the server's says nothing.
+  assert.deepEqual(listAge(T0, null, T0 + 2 * HOUR_MS), {text: 'This list was last updated 2 hours ago.', aged: false});
+  assert.deepEqual(listAge(undefined, HOUR_MS, T0), {text: null, aged: false});
+  assert.deepEqual(listAge(T0, HOUR_MS, Number.NaN), {text: null, aged: false});
+  assert.deepEqual(listAge(T0, HOUR_MS, T0 - 600_000), {text: null, aged: false});
+});
+
+test('an old shared list says how old it is on both lists; past the limit for a balance every balance shows Re-checking, never as current', async () => {
+  setNumberLocale('en-US');
+  const timers = fakeTimers(), answers = [];
+  let clock = T0;
+  const extra = {tracking: {through_slot: 399990, gap_slot: 0, unattributed_slot: 399950}, balances: {recheck_after_ms: HOUR_MS}};
+  const api = {accountsSnapshot: async () => { const next = answers.shift(); if (next instanceof Error) throw next; return next; }};
+  answers.push({snapshot: list(listRows(), {extra}), etag: '"e1"', observedAtMs: T0, stale: false, refreshing: false});
+  const ui = page({api, now: () => clock, tools: {timers, document: fakeDocument()}});
+  let tree = await ui.settled();
+  let notes = all(tree, cls('wallets-note')).map(words);
+  assert.equal(notes.some(line => line.startsWith('This list was last updated')), false, 'a list just written says nothing of its age');
+  const traced = 'Some balances read before block 399,950 may since have changed through contract activity.';
+  assert.ok(notes.includes(traced)); assert.ok(patternOf(traced));
+  assert.ok(notes.includes('Balances being checked again: 1'));
+  // Seven minutes on the server has nothing newer: the unchanged answer draws the page again, with the list's age first.
+  clock = T0 + 7 * 60_000;
+  answers.push({notModified: true, etag: '"e1"', observedAtMs: T0, stale: true, refreshing: true});
+  timers.run(); tree = await ui.settled();
+  notes = all(tree, cls('wallets-note')).map(words);
+  assert.equal(notes[0], 'This list was last updated 7 minutes ago.');
+  assert.ok(notes.includes(traced));
+  assert.equal(all(cell(byWallet(tree).get(A), 'Balance (XRS)'), cls('wallets-recheck')).length, 0, 'still inside the hour: shown as read');
+  // Past the hour: every balance read is Re-checking, the count says so, and the note on contract activity gives way to it.
+  clock = T0 + 61 * 60_000;
+  answers.push({notModified: true, etag: '"e1"', observedAtMs: T0, stale: true, refreshing: true});
+  timers.run(); tree = await ui.settled();
+  notes = all(tree, cls('wallets-note')).map(words);
+  assert.equal(notes[0], 'This list was last updated 61 minutes ago.');
+  assert.ok(notes.includes('Balances being checked again: 29')); assert.equal(notes.includes(traced), false);
+  const rows = rowsOf(tree);
+  assert.equal(rows.length, PAGE_SIZE);
+  for (const row of rows) {
+    const balance = cell(row, 'Balance (XRS)');
+    assert.equal(all(balance, cls('wallets-recheck')).length, 1, words(row));
+    assert.equal(all(balance, cls('wallets-amount')).length, 1, 'the balance as read stays in view');
+  }
+  // A failed ask draws the page again too: the age goes on.
+  clock = T0 + 3 * HOUR_MS;
+  answers.push(Object.assign(new Error('down'), {code: 'HTTP_ERROR', retryable: true}));
+  timers.run(); tree = await ui.settled();
+  assert.equal(all(tree, cls('wallets-note')).map(words)[0], 'This list was last updated 3 hours ago.');
+  ui.unmount();
+  // The watchlist says the same, and its balances from that list are Re-checking too.
+  const storage = memory();
+  createWatchlist({storage, now: () => T0}).add(A);
+  answers.push({snapshot: list(listRows(), {extra}), etag: '"e1"', observedAtMs: T0, stale: true, refreshing: false});
+  const watching = page({view: 'watchlist', storage, api, now: () => T0 + 2 * HOUR_MS, tools: {timers: fakeTimers(), document: fakeDocument()}});
+  tree = await watching.settled();
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words), ['This list was last updated 2 hours ago.']);
+  assert.equal(all(cell(byWallet(tree).get(A), 'Balance (XRS)'), cls('wallets-recheck')).length, 1);
+  watching.unmount();
+});
+
+// The page's ticker and window, by hand: tick() runs what an interval would; fire(type) what the window would.
+function fakeTicker() {
+  const running = new Map(); let id = 0;
+  return {set: (run, ms) => { running.set(++id, {run, ms}); return id; }, clear: timer => { running.delete(timer); },
+    delays: () => [...running.values()].map(item => item.ms), tick() { for (const item of running.values()) item.run(); }};
+}
+function fakeWindow() {
+  const listeners = new Map();
+  return {addEventListener: (type, fn) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
+    removeEventListener: (type, fn) => listeners.get(type)?.delete(fn), fire: type => { for (const fn of listeners.get(type) ?? []) fn({type}); },
+    listening: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0), types: () => [...listeners].filter(([, set]) => set.size).map(([type]) => type).sort()};
+}
+
+test('matchState: matching is behind once the newest block checked was made more than MATCH_LAG_MS ago on the reader\'s clock: the list\'s age plus how old that block was when the list was written', () => {
+  assert.equal(MATCH_LAG_MS, DEFAULT_LIMITS.matchLagMs, 'the page and the server judge the same limit');
+  assert.ok(MATCH_LAG_MS >= 180_000 && MATCH_LAG_MS <= 240_000);
+  const meta = {matchClock: true, checkedThroughMs: T0 - 60_000, updatedAtMs: T0, throughSlot: 399990};
+  assert.equal(matchState({...meta, matchClock: false}, T0, T0 + HOUR_MS), null, 'an answer from before the field says nothing');
+  assert.equal(matchState(null, T0, T0), null);
+  assert.equal(matchState(meta, undefined, T0), null);
+  // The block was made a minute before the list was written: behind once the list's age and that minute pass the limit.
+  assert.deepEqual(matchState(meta, T0, T0 + MATCH_LAG_MS - 60_000), {behind: false, aged: false, throughSlot: 399990});
+  assert.deepEqual(matchState(meta, T0, T0 + MATCH_LAG_MS - 59_999), {behind: true, aged: false, throughSlot: 399990});
+  // Every balance in the list counts as re-checking only once the list itself is older than the limit too.
+  assert.deepEqual(matchState(meta, T0, T0 + MATCH_LAG_MS), {behind: true, aged: false, throughSlot: 399990});
+  assert.deepEqual(matchState(meta, T0, T0 + MATCH_LAG_MS + 1), {behind: true, aged: true, throughSlot: 399990});
+  // Not known since the baseline began: behind at once; a list written just now is not aged.
+  assert.deepEqual(matchState({...meta, checkedThroughMs: null}, T0, T0), {behind: true, aged: false, throughSlot: 399990});
+  assert.deepEqual(matchState({...meta, checkedThroughMs: null, throughSlot: null}, T0, T0 + MATCH_LAG_MS + 1), {behind: true, aged: true, throughSlot: null});
+  // A reader's clock behind the server's counts the list as just written.
+  assert.deepEqual(matchState(meta, T0, T0 - 600_000), {behind: false, aged: false, throughSlot: 399990});
+});
+
+test('once matching has fallen behind both lists say from which block transactions have not been checked, and every balance read up to that block is Re-checking; with an old list every balance is', async () => {
+  setNumberLocale('en-US');
+  const timers = fakeTimers(), ticker = fakeTicker(), answers = [];
+  let clock = T0;
+  const behind = 'Transactions after block 399,990 have not been checked yet.';
+  assert.ok(patternOf(behind), 'a pattern the translator knows');
+  const traced = 'Some balances read before block 399,950 may since have changed through contract activity.';
+  // The newest block checked was made three minutes before the list was written.
+  const extra = {tracking: {through_slot: 399990, checked_through_ms: T0 - 180_000, gap_slot: 0, unattributed_slot: 399950}};
+  const rows = listRows().map(row => row[0] === made(12) ? [...row.slice(0, 5), LIST_FLAGS.exposed] : row);
+  const api = {accountsSnapshot: async () => answers.shift()};
+  answers.push({snapshot: list(rows, {extra}), etag: '"e1"', observedAtMs: T0, stale: false, refreshing: false});
+  const ui = page({api, now: () => clock, tools: {timers, ticker, document: fakeDocument()}});
+  let tree = await ui.settled();
+  let notes = all(tree, cls('wallets-note')).map(words);
+  assert.equal(notes.includes(behind), false, 'three minutes behind: within the tolerance');
+  assert.ok(notes.includes(traced)); assert.ok(notes.includes('Balances being checked again: 1'));
+  const marked = address => all(cell(byWallet(tree).get(address), 'Balance (XRS)'), cls('wallets-recheck')).length;
+  assert.equal(marked(made(1)), 0);
+  // Past the limit, no answer needed (a tick of the ticker): the line comes first. A balance read at or before that block
+  // (made(1), at block 399,950) may have changed in a transaction not checked yet: Re-checking. One read after it (A, at
+  // block 400,000) holds every change up to its own block, and is still shown as read.
+  clock = T0 + MATCH_LAG_MS - 180_000 + 1_000; ticker.tick(); tree = await ui.settled();
+  notes = all(tree, cls('wallets-note')).map(words);
+  assert.equal(notes[0], behind);
+  assert.ok(notes.includes(traced)); assert.ok(notes.includes('Balances being checked again: 2'));
+  assert.equal(marked(made(1)), 1); assert.equal(marked(A), 0); assert.equal(marked(made(34)), 0);
+  // Once the list is older than the limit as well, every balance read is Re-checking, and the note on contract activity
+  // gives way to that.
+  clock = T0 + MATCH_LAG_MS + 1_000; ticker.tick(); tree = await ui.settled();
+  notes = all(tree, cls('wallets-note')).map(words);
+  assert.equal(notes[0], behind);
+  assert.ok(notes.includes('Balances being checked again: 29')); assert.equal(notes.includes(traced), false);
+  for (const row of rowsOf(tree)) assert.equal(all(cell(row, 'Balance (XRS)'), cls('wallets-recheck')).length, 1, words(row));
+  clock = T0 + LIST_AGE_NOTE_MS + 1_000; ticker.tick(); tree = await ui.settled();
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words).slice(0, 2), ['This list was last updated 5 minutes ago.', behind]);
+  ui.unmount();
+  // The watchlist says the same, and marks the same.
+  const storage = memory();
+  createWatchlist({storage, now: () => T0}).add(A); createWatchlist({storage, now: () => T0}).add(made(1));
+  answers.push({snapshot: list(rows, {extra}), etag: '"e1"', observedAtMs: T0, stale: false, refreshing: false});
+  const watching = page({view: 'watchlist', storage, api, now: () => T0 + MATCH_LAG_MS - 179_000, tools: {timers: fakeTimers(), ticker: fakeTicker(), document: fakeDocument()}});
+  tree = await watching.settled();
+  assert.deepEqual(all(tree, cls('wallets-note')).map(words), [behind]);
+  assert.equal(marked(A), 0); assert.equal(marked(made(1)), 1);
+  watching.unmount();
+  // Matching that keeps up says nothing; nor does an answer from a server that does not say when its newest block checked was made.
+  for (const tracking of [{through_slot: 399990, checked_through_ms: T0 - 60_000, gap_slot: 0}, {through_slot: 399990, gap_slot: 0}]) {
+    answers.push({snapshot: list(listRows(), {extra: {tracking}}), etag: '"e2"', observedAtMs: T0, stale: false, refreshing: false});
+    const quiet = page({api, now: () => T0 + MATCH_LAG_MS - 61_000, tools: {timers: fakeTimers(), ticker: fakeTicker(), document: fakeDocument()}});
+    tree = await quiet.settled();
+    assert.equal(all(tree, cls('wallets-note')).map(words).some(line => line.startsWith('Transactions after block')), false, JSON.stringify(tracking));
+    quiet.unmount();
+  }
+});
+
+test('the first view after a quiet spell on a Mainnet-like chain: a list written before the spell says at once that transactions after its newest block checked have not been checked, and marks the balances read up to it', async () => {
+  setNumberLocale('en-US');
+  // A list as the server writes it on Mainnet: its newest block checked is the archive's tip, about a minute behind the
+  // node (12 to 26 blocks behind in round 5's live reads, and up to 110 s just before a late publication); the rows
+  // were read at the node's slot, or earlier.
+  // Nobody visits for `spell` minutes; then one visitor opens the page, and its first answer is that list, being refreshed.
+  for (const [spell, tipAge] of [[1, 110_000], [2, 58_000], [2, 110_000], [3, 58_000], [4, 58_000], [5, 110_000]]) {
+    const written = T0 - spell * 60_000, extra = {updated_at_ms: written, tracking: {through_slot: 399990, checked_through_ms: written - tipAge, gap_slot: 0}};
+    const ui = page({api: {accountsSnapshot: async () => ({snapshot: list(listRows(), {extra}), etag: '"e1"', observedAtMs: written, stale: spell >= 5, refreshing: true})},
+      now: () => T0, tools: {timers: fakeTimers(), ticker: fakeTicker(), document: fakeDocument()}});
+    const tree = await ui.settled(), notes = all(tree, cls('wallets-note')).map(words);
+    const said = notes.includes('Transactions after block 399,990 have not been checked yet.');
+    const lag = T0 - (written - tipAge), label = `spell ${spell} min, tip ${tipAge / 1000} s behind: ${lag / 1000} s`;
+    // Said at once whenever the newest block checked is older than the limit, never only after a newer list fails to come.
+    assert.equal(said, lag > MATCH_LAG_MS, label);
+    const recheck = address => all(cell(byWallet(tree).get(address), 'Balance (XRS)'), cls('wallets-recheck')).length;
+    if (said) { assert.equal(notes[0], 'Transactions after block 399,990 have not been checked yet.', label); assert.equal(recheck(made(1)), 1, label); }
+    // Otherwise the list is no older than a list on a site visited all the time: its newest block checked at most
+    // MATCH_LAG_MS old, as the dry runs of normal running show (up to about three minutes).
+    else assert.ok(lag <= MATCH_LAG_MS, label);
+    ui.unmount();
+  }
+});
+
+test('the watchlist says a watched balance may have changed through contract activity while one of its rows is exposed, and only then', async () => {
+  setNumberLocale('en-US');
+  const traced = 'Some balances read before block 399,950 may since have changed through contract activity.';
+  const extra = {tracking: {through_slot: 399990, checked_through_ms: T0, gap_slot: 0, unattributed_slot: 399950}};
+  const exposedRows = listRows().map(row => row[0] === made(12) ? [...row.slice(0, 5), LIST_FLAGS.exposed] : row);
+  const notesFor = async (watched, rows, now = T0) => {
+    const storage = memory(), store = createWatchlist({storage, now: () => T0});
+    for (const address of watched) store.add(address);
+    const ui = page({view: 'watchlist', storage, api: {accountsSnapshot: async () => ({snapshot: list(rows, {extra}), etag: '"e1"', observedAtMs: T0})}, now: () => now,
+      tools: {timers: fakeTimers(), ticker: fakeTicker(), document: fakeDocument()}});
+    const tree = await ui.settled();
+    ui.unmount();
+    return all(tree, cls('wallets-note')).map(words);
+  };
+  assert.deepEqual(await notesFor([A, made(12)], exposedRows), [traced]);
+  assert.deepEqual(await notesFor([A, made(13)], exposedRows), [], 'no watched row is exposed');
+  assert.deepEqual(await notesFor([made(12)], listRows()), [], 'the server flags no watched row');
+  // A row the server already marks Re-checking says so itself; past the hour every balance is Re-checking instead.
+  assert.deepEqual(await notesFor([made(12)], listRows().map(row => row[0] === made(12) ? [...row.slice(0, 5), LIST_FLAGS.rechecking] : row)), []);
+  assert.deepEqual(await notesFor([made(12)], exposedRows, T0 + 2 * HOUR_MS), ['This list was last updated 2 hours ago.',
+    'Transactions after block 399,990 have not been checked yet.']);
+});
+
+test('a page drawn again on a ticker and when it wakes: its age is judged at the time now, and a read that fell due while the machine slept is made at once', async () => {
+  setNumberLocale('en-US');
+  const timers = fakeTimers(), ticker = fakeTicker(), doc = fakeDocument(), win = fakeWindow();
+  let clock = T0, asked = 0;
+  const extra = {tracking: {through_slot: 399990, checked_through_ms: T0, gap_slot: 0}};
+  const api = {accountsSnapshot: async () => { asked++; return {notModified: asked > 1, snapshot: list(listRows(), {extra}), etag: '"e1"', observedAtMs: T0}; }};
+  const ui = page({api, now: () => clock, tools: {timers, ticker, document: doc, events: win}});
+  let tree = await ui.settled();
+  assert.equal(asked, 1);
+  assert.deepEqual(ticker.delays(), [TICK_MS]); assert.ok(TICK_MS >= 15_000 && TICK_MS <= 30_000);
+  assert.deepEqual(timers.delays(), [60_000]);
+  assert.deepEqual(win.types(), ['focus', 'online', 'pageshow']); assert.equal(doc.listening(), 1);
+  // A tick on time draws the page again and asks nothing: the next read is not due.
+  clock = T0 + TICK_MS; ticker.tick(); tree = await ui.settled();
+  assert.equal(asked, 1);
+  assert.equal(all(tree, cls('wallets-note')).map(words).some(line => line.startsWith('This list was last updated')), false);
+  // Coming back into view, shown again from the back-forward cache, focused or online before the read is due: drawn
+  // again, nothing asked.
+  for (const type of ['pageshow', 'focus', 'online']) { win.fire(type); await ui.settled(); }
+  doc.fire(); await ui.settled();
+  assert.equal(asked, 1);
+  // The machine sleeps half an hour: the clock moves on, no timer fires. The first tick after waking is far later than
+  // TICK_MS, a missed interval: the page is drawn with its age and every balance Re-checking, and asks at once.
+  clock = T0 + 30 * 60_000;
+  tree = ui.draw();
+  assert.equal(all(tree, cls('wallets-note')).map(words)[0], 'This list was last updated 30 minutes ago.', 'judged at the time now when drawn');
+  ticker.tick(); tree = await ui.settled();
+  assert.equal(asked, 2, 'a read that fell due by the wall clock is made at once');
+  const notes = all(tree, cls('wallets-note')).map(words);
+  assert.deepEqual(notes.slice(0, 2), ['This list was last updated 30 minutes ago.', 'Transactions after block 399,990 have not been checked yet.']);
+  for (const row of rowsOf(tree)) if (all(cell(row, 'Balance (XRS)'), cls('wallets-amount')).length)
+    assert.equal(all(cell(row, 'Balance (XRS)'), cls('wallets-recheck')).length, 1, words(row));
+  assert.deepEqual(timers.delays(), [60_000], 'one timer, set again from the answer');
+  // Waking by an event does the same, without a tick: focus after the next wait has run out on the wall clock.
+  clock += 61_000; win.fire('focus'); await ui.settled();
+  assert.equal(asked, 3);
+  // A page out of view is drawn again when it comes back, and asks then.
+  doc.visibilityState = 'hidden'; clock += 61_000; ticker.tick(); win.fire('focus'); await ui.settled();
+  assert.equal(asked, 3, 'out of view: nothing asked');
+  doc.visibilityState = 'visible'; doc.fire(); await ui.settled();
+  assert.equal(asked, 4);
+  ui.unmount();
+  assert.equal(win.listening(), 0); assert.equal(doc.listening(), 0); assert.deepEqual(ticker.delays(), [], 'the ticker stops with the page');
+  // Testnet has no shared list: no ticker and no listeners.
+  const quiet = fakeTicker(), quietWindow = fakeWindow();
+  const testnet = page({network: 'testnet', tools: {timers: fakeTimers(), ticker: quiet, document: fakeDocument(), events: quietWindow}});
+  await testnet.settled();
+  assert.deepEqual(quiet.delays(), []); assert.equal(quietWindow.listening(), 0);
+  testnet.unmount();
+});
+
+test('while the server writes a newer list the page asks again after 10 s, and every 20 s while the answer is unchanged', async () => {
+  const timers = fakeTimers(), asked = [];
+  const answers = [{snapshot: list(listRows()), etag: '"e1"', observedAtMs: T0, refreshing: true},
+    {notModified: true, etag: '"e1"', observedAtMs: T0, refreshing: true}, {notModified: true, etag: '"e1"', observedAtMs: T0, refreshing: true},
+    {snapshot: list(listRows({bump: 7})), etag: '"e2"', observedAtMs: T0, refreshing: true}, {snapshot: list(listRows({bump: 9})), etag: '"e3"', observedAtMs: T0, refreshing: false}];
+  const ui = page({api: {accountsSnapshot: async ({etag}) => { asked.push(etag); return answers.shift(); }}, tools: {timers, document: fakeDocument()}});
+  await ui.settled();
+  const delays = [timers.delays()];
+  for (let index = 0; index < 4; index++) { timers.run(); await ui.settled(); delays.push(timers.delays()); }
+  assert.equal(POLL_LIMITS.min, 10_000);
+  assert.deepEqual(delays, [[10_000], [20_000], [20_000], [10_000], [60_000]]);
+  assert.deepEqual(asked, [null, '"e1"', '"e1"', '"e1"', '"e2"']);
+  // Never slower than the list's own pace: while the archive is listed (every 10 s) an unchanged answer is asked again in 10 s.
+  const listing = fakeTimers(), quick = [{snapshot: list(listRows(), {poll: 10_000}), etag: '"l1"', observedAtMs: T0, refreshing: true},
+    {notModified: true, etag: '"l1"', observedAtMs: T0, refreshing: true}];
+  const busy = page({api: {accountsSnapshot: async () => quick.shift()}, tools: {timers: listing, document: fakeDocument()}});
+  await busy.settled(); listing.run(); await busy.settled();
+  assert.deepEqual(listing.delays(), [10_000]);
+  ui.unmount(); busy.unmount();
+});
+
+test('after a quiet spell whose first refreshes fail, the page keeps asking every 10 to 20 s past the client\'s minute of grace, and shows the newer list at its next ask', async () => {
+  setNumberLocale('en-US');
+  const timers = fakeTimers(), asked = [];
+  let clock = T0 + 10 * 60_000;
+  const written = T0, extra = {tracking: {through_slot: 399990, checked_through_ms: T0 - 60_000, gap_slot: 0}};
+  // The answers the client gives: the list from before the spell, excused for its first minute (`refreshing`), then a
+  // delay of the site, while the server keeps saying it asked for a newer list (`refreshAsked`); then the newer list.
+  const old = {etag: '"q1"', observedAtMs: written, stale: true};
+  const answers = [{...old, snapshot: list(listRows(), {extra}), refreshing: true, refreshAsked: true},
+    {...old, notModified: true, refreshing: true, refreshAsked: true},
+    {...old, notModified: true, refreshing: false, refreshAsked: true},
+    {...old, notModified: true, refreshing: false, refreshAsked: true},
+    {snapshot: list(listRows({bump: 5}), {extra: {tracking: {through_slot: 399990, checked_through_ms: T0 + 10 * 60_000, gap_slot: 0}, updated_at_ms: T0 + 11 * 60_000}}),
+      etag: '"q2"', observedAtMs: T0 + 11 * 60_000, stale: false, refreshing: false, refreshAsked: false}];
+  const opened = clock, times = [];
+  const ui = page({api: {accountsSnapshot: async ({etag}) => { asked.push(etag); times.push(clock - opened); return answers.shift(); }}, now: () => clock,
+    tools: {timers, document: fakeDocument()}});
+  let tree = await ui.settled();
+  assert.ok(all(tree, cls('wallets-note')).map(words).includes('This list was last updated 10 minutes ago.'));
+  // Each ask comes after the delay the last answer set, on the page's clock.
+  for (let index = 0; index < 4; index++) { clock += timers.delays()[0]; timers.run(); tree = await ui.settled(); }
+  assert.deepEqual(times, [0, 10_000, 30_000, 50_000, 70_000], 'asked every 10 to 20 s, the grace or not');
+  assert.deepEqual(asked, [null, '"q1"', '"q1"', '"q1"', '"q1"']);
+  // The newer list is shown, without the age line, and the page goes back to the list's own pace.
+  assert.equal(all(tree, cls('wallets-note')).map(words).some(line => line.startsWith('This list was last updated')), false);
+  assert.deepEqual(timers.delays(), [60_000]);
+  ui.unmount();
+});
+
+test('each balance read at a known block says that block in its title, a text the translator knows, and only the figures are kept from translation', async () => {
+  setNumberLocale('en-US');
+  const ui = page({api: {accountsSnapshot: async () => ({snapshot: list(listRows()), etag: '"e1"', observedAtMs: T0})}, tools: {timers: fakeTimers(), document: fakeDocument()}});
+  const tree = await ui.settled();
+  const amount = all(cell(byWallet(tree).get(V), 'Balance (XRS)'), cls('wallets-amount'))[0];
+  assert.equal(amount.props.title, '164,524,476.557855331 XRS · read at block 400,000');
+  assert.equal(amount.props.translate, undefined, 'the title is translated');
+  assert.deepEqual(amount.children.map(child => child.props.translate), ['no', 'no']);
+  assert.equal(words(amount), '164,524,476.5578');
+  const pattern = patternOf(amount.props.title);
+  assert.equal(pattern?.replace, '$1 XRS · read at block $2');
+  // A balance Re-checking keeps the same title on its figure, and says the block again on its mark.
+  const recheck = all(cell(byWallet(tree).get(C), 'Balance (XRS)'), node => typeof node.props?.title === 'string');
+  assert.deepEqual(recheck.map(node => node.props.title), ['643,391.743054672 XRS · read at block 399,900', 'Read at block 399,900']);
+  // About these figures says what the marks mean.
+  const about = all(all(tree, cls('wallets-about'))[0], node => node.type === 'p').map(words);
+  const explained = 'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction names is marked Re-checking until it is read again. Some changes reach a wallet without a transaction that names it, such as block rewards, refunds and payouts from contracts: they show when the wallet is next read, and every balance read more than an hour ago is marked Re-checking.';
+  assert.equal(about[0], explained); assert.ok(WALLETS_TEXT.includes(explained)); assert.ok(SOURCE.strings.includes(explained));
+  ui.unmount();
+  // On Testnet the node's map gives no block: the figure alone, as before.
+  const testnet = page({network: 'testnet', tools: {timers: fakeTimers(), document: fakeDocument()}});
+  const plain = all(cell(byWallet(await testnet.settled()).get(V), 'Balance (XRS)'), cls('wallets-amount'))[0];
+  assert.deepEqual([plain.props.title, plain.props.translate], ['164,524,476.557855331 XRS', 'no']);
+  testnet.unmount();
 });

@@ -17,24 +17,70 @@
 //    transaction count differs from the node's (they count different things).
 //  * Balances: each is as read from the node at the block shown with it ("balance_slot"), never
 //    "as of" a single block for the whole list. A wallet a transaction named after its read is
-//    flagged re-checking and read again first; so is one older than maxBalanceAgeMs, or read before
-//    a stretch of activity that could not be matched (gap_slot). Changes the network makes without
-//    a transaction naming the wallet (block rewards to producers, expired orders, channels or tasks
-//    paying out) are found when the wallet is next read: producers are read every refresh, every
-//    other wallet in turn, oldest read first.
+//    flagged re-checking and read again first; so is one read before a stretch of activity that
+//    could not be matched (gap_slot), and one read more than maxBalanceAgeMs before the answer is
+//    served (judged when it is served, not when the list was written, so a list nobody asked for
+//    in hours never shows its balances as current). Changes the network makes without a
+//    transaction naming the wallet (block rewards to producers, expired orders, channels or tasks
+//    paying out, a contract paying a wallet its call does not name) are found when the wallet is
+//    next read: producers every validatorReadAfterMs, every other wallet in turn once its read is
+//    rotateAfterMs old, oldest first (rotationReads of them ahead of everything else but unread
+//    wallets, so rotation never stalls), and until then the age rule marks them. The answer also
+//    says up to which block it matched a transaction whose effects may reach wallets it does not
+//    name (tracking.unattributed_slot), and flags each balance shown as current that was read
+//    before it ("exposed").
+//  * Matching that falls behind is a freshness condition, as a list's own age is: the state keeps
+//    when the newest block matching has reached was made (tracking.checked_through_ms: dated from
+//    the node's slot and the chain's measured pace, so the archive's own lag behind the node counts
+//    too). It moves only when a refresh's matching reached the archive's tip, and not on the word
+//    of an archive that says it is stale. Once that block is more than matchLagMs older than the
+//    answer, every balance read more than matchLagMs before it is flagged re-checking too, so an
+//    archive that is down, frozen or far behind while the node works, or a node that cannot be
+//    read, never leaves changed balances looking current for long; the answer says through which
+//    block and when it was made (tracking.through_slot, checked_through_ms), and the page says
+//    which transactions have not been checked. A halted chain keeps up once every block it made is
+//    matched; while its archive stays behind it, matching falls behind like any other.
 //  * Matching activity to wallets uses the archive's own record of each transaction (every
-//    instruction, its signer and every address it names), and its own counts: the archive's count
-//    of transactions between two of its tips must equal the transactions read for that range. The
-//    baseline moves only after such a full match. A failed, skipped or partial read leaves it where
-//    it was and marks nothing, so the next refresh matches the whole range; a range too large to
-//    read, or a change in the archive's coverage, moves the baseline with an explicit gap instead:
-//    every balance read before it is flagged re-checking and read again at the bounded rotation
-//    rate. Neither case can start a burst of reads.
+//    instruction, its signer, every address it names and the participants of its node receipt),
+//    and its own counts: the archive's count of transactions between two of its tips must equal
+//    the transactions read for that range. The baseline moves only after such a full match. A
+//    failed, skipped or partial read leaves it where it was and marks nothing, so the next refresh
+//    matches the whole range; a range too large to read, or a change in the archive's coverage,
+//    moves the baseline with an explicit gap instead: every balance read before it is flagged
+//    re-checking and read again at the bounded rotation rate. Neither case can start a burst of reads.
 //
 // Load: requests go out one at a time, at least spacingMs apart (warmSpacingMs while balances are
-// first read), at most maxRequestsPerRefresh per refresh and hourlyRequestCap per rolling hour
-// (counted in the stored state, across all instances). Each refresh keeps balanceReserveMs of its
-// time for balance reads, so paging the archive never stops balances from being read.
+// first read), at most maxRequestsPerRefresh per refresh and, across all instances, hourlyRequestCap
+// per rolling hour for production's store or deployHourlyRequestCap for a deploy's own store (a
+// preview, a branch deploy, a local run). The hour's count is kept in the stored state and in the
+// small lease record, which is written at the start of a refresh (already counting that refresh's
+// most requests, at most the room the hour has left) and when it ends, so the cap holds even while
+// the state cannot be written or a lease's release is lost. Counts from different records are merged
+// bucket by bucket and never count past the cap (capHour). A refresh that made requests and saved
+// nothing (a failed or conflicting state write, a state too large, a store that hangs, an upstream
+// failure) keeps the lease as a backoff: failureBackoffMs, doubled for each such refresh in a row, up
+// to failureBackoffMaxMs. Before its first request every refresh also writes the refresh mark
+// (MARK_KEY): when it started, and the hour as its lease counts it with this refresh's whole allowance
+// added. Each instance also keeps its own count of the hour in memory, for as long as it runs: the
+// hour as each of its refreshes left it (its requests included) and as the stored list counted it.
+// A lease record that is lost, or there but cannot be read, never starts the hour from nothing on an
+// instance that has counted a request of the store in the last 65 minutes: the hour is the largest of
+// the mark's, the list's and the instance's own, plus one refresh whose mark may not have landed yet,
+// up to the cap (unknownHour), so time nobody asked for counts for nothing. Only a store with no mark
+// and no stored list, on an instance that has counted none of its requests in the last 65 minutes, is
+// new. So a new instance (after a cold start, or another one) that finds the lease record and the mark
+// both gone from a store with no list starts the hour from nothing; nothing else carries it then. An
+// unreadable record is replaced by one held for the longest a lease may be, with that longest backoff
+// after it, and nothing is refreshed then. Each refresh keeps balanceReserveMs of its time for balance
+// reads, so paging the archive never stops balances from being read.
+//
+// Stored format: the state, the lease and the mark are read by every deploy that shares the store.
+// Production keeps one store for the site (deploys and rollbacks share it), so a change to what is
+// stored must change STATE_KEY, LEASE_KEY and MARK_KEY (accounts-state-v3 …): an older deploy then
+// never reads a format it does not know, and the new one builds its list afresh. Adding a field (or a
+// key) that older code ignores and newer code does not require needs no new key. Deploy previews and
+// branch deploys use a store of their own deploy (openAccountsStore below), never production's, under
+// deployHourlyRequestCap.
 //
 // Time: everything one invocation does, Blobs calls included, ends inside invocationBudgetMs (the
 // platform's limit is 10 s). Each Blobs call has its own deadline, and the SDK's network calls go
@@ -56,18 +102,23 @@ export const ACCOUNTS_CHAIN = NETWORKS.mainnet.chainId;
 export const ACCOUNTS_STORE = 'xeris-explorer-accounts';
 export const STATE_KEY = 'mainnet/accounts-state-v2.json';
 export const LEASE_KEY = 'mainnet/accounts-refresh-lease-v2.json';
+export const MARK_KEY = 'mainnet/accounts-refresh-mark-v2.json';
 export const SNAPSHOT_SCHEMA = 'xeris-accounts-snapshot-v2';
 export const ACCOUNTS_FUNCTION_PATH = '/.netlify/functions/accounts';
 export const SNAPSHOT_COLUMNS = Object.freeze(['address', 'balance_raw', 'balance_slot', 'first_seen_slot', 'first_seen_timestamp_ms', 'flags']);
-// unlisted: not in the archive's last listing (yet); rechecking: the balance shown may have changed since it was read.
-export const ACCOUNT_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8});
+// unlisted: not in the archive's last listing (yet); rechecking: the balance shown may have changed since it was read;
+// exposed: shown as current, but read before a matched transaction whose effects may reach wallets it does not name.
+// rechecking and exposed are worked out when an answer is served, never stored.
+export const ACCOUNT_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8, exposed: 16});
 export const DEFAULT_ORIGINS = Object.freeze({archive: NETWORKS.mainnet.origin, node: NETWORKS.mainnet.origin});
 export const DEFAULT_LIMITS = Object.freeze({
   // How soon a list may be refreshed again (only ever when a visitor asks for it).
   freshMs: 60_000,              // steady state
   warmFreshMs: 20_000,          // while balances are still unread, or many are known to have changed
   listingFreshMs: 10_000,       // while the archive is being listed
-  // Pacing: one request at a time, at least this far apart (start to start).
+  // Pacing: one request at a time, at least this far apart (start to start). In steady state 250 ms, so a refresh's
+  // 6 s read about 10 balances and every balance is read again within about 31 minutes (CHANGES-v2.md has the model
+  // runs this was chosen by); 500 ms in the warm-up, whose refreshes come every 20 s.
   spacingMs: 250,
   warmSpacingMs: 500,
   requestTimeoutMs: 4_000,
@@ -83,19 +134,35 @@ export const DEFAULT_LIMITS = Object.freeze({
   storeWriteTimeoutMs: 2_000,   // the state write
   leaseMs: 30_000,              // longer than any invocation, so a crashed refresh frees it
   leaseMarginMs: 2_000,
-  failureBackoffMs: 15_000,     // no new refresh this soon after one that failed
+  failureBackoffMs: 15_000,     // no new refresh this soon after one that made requests and saved nothing
+  failureBackoffMaxMs: 120_000, // the backoff doubles for each such refresh in a row, up to this
   rateLimitBackoffMs: 30_000,   // pause after HTTP 429/503 from the node
   archiveBackoffMs: 60_000,     // pause of archive reads after the archive failed
   // Load caps.
   maxRequestsPerRefresh: 30,
-  hourlyRequestCap: 2_400,      // all refreshes together, over a rolling hour
+  hourlyRequestCap: 2_400,      // all refreshes of production's store together, over a rolling hour
+  deployHourlyRequestCap: 300,  // the same for the store of one deploy preview, branch deploy or local run
   maxBalanceReads: 24,          // per refresh, steady state
   warmBalanceReads: 12,         // per refresh, while balances are still unread or many are known to have changed
   maxValidatorReads: 6,         // per refresh: producers' balances change every block
   maxAgeReads: 24,              // per refresh, balances read again only because of their age or a gap (inside the read cap above)
+  rotationReads: 3,             // of those, read ahead of producers and of wallets named by activity, so rotation never stalls
+  validatorReadAfterMs: 150_000, // a producer's balance is read again once its last read is this old (or a transaction names it)
   rotateAfterMs: 1_800_000,     // a balance this old is read again when a refresh has room (oldest first)
-  maxBalanceAgeMs: 3_600_000,   // a balance older than this is flagged re-checking
+  maxBalanceAgeMs: 3_600_000,   // a balance read longer than this before the answer is served is flagged re-checking
   maxActivityPages: 5,          // /history/transactions pages per refresh: ranges up to 500 transactions are matched
+  // Matching counts as behind once the newest block it has reached was made more than this long before the answer is
+  // served (tracking.checked_through_ms). Normally that block is one to three minutes old: the live archive publishes
+  // about every 50 s, and ran 12 to 26 blocks (about 45 to 95 s) behind the node in round 5's reads; a list is written
+  // again about every minute, and judged by the minute. Four minutes leaves room for a late publication or a slow refresh
+  // (three minutes already said "not checked" for a moment in the model's normal running).
+  matchLagMs: 240_000,
+  // The chain's pace until it is measured (ms per block): the live node makes a block every 3.2 to 3.4 s.
+  blockMs: 3_400,
+  // A refresh whose archive tip is more than this many blocks behind the node's slot says so in its log line (match_lag
+  // 'far'). The clock above is dated by the block itself, so it is already that much older and needs no other rule.
+  // The live archive ran 16 to 26 blocks behind in the round-3 review's reads, 23 to 25 in round 4's, 12 to 26 in round 5's.
+  matchLagSlots: 35,
   maxArchivePages: 30,          // /history/accounts pages per refresh
   archiveRelistMs: 1_800_000,   // list the archive again at least this often (while visited)
   relistMinMs: 120_000,         // and never sooner than this, or three times the last listing's duration
@@ -108,7 +175,7 @@ export const DEFAULT_LIMITS = Object.freeze({
 
 const STATE_SCHEMA = 'xeris-accounts-state-v2';
 const STATE_COLUMNS = ['address', 'first_seen_slot', 'first_seen_timestamp_ms', 'balance_raw', 'balance_slot', 'balance_read_at_ms', 'changed_slot', 'flags'];
-const {validator: VALIDATOR, largest: LARGEST, unlisted: UNLISTED, rechecking: RECHECKING} = ACCOUNT_FLAGS;
+const {validator: VALIDATOR, largest: LARGEST, unlisted: UNLISTED, rechecking: RECHECKING, exposed: EXPOSED} = ACCOUNT_FLAGS;
 const ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, HASH = /^[a-f0-9]{64}$/, CURSOR = /^[A-Za-z0-9_-]{1,1024}$/, SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{32,100}$/;
 // The system program's own address is part of the chain, not a wallet anyone holds (the page leaves it out too).
@@ -117,10 +184,14 @@ const RAW = /^(0|[1-9][0-9]{0,19})$/, U64 = 18446744073709551615n;
 const MAX_BODY = 4_194_304, MAX_STATE_BYTES = 16 * 1024 * 1024, MAX_HOLD_MS = 600_000, ROW_HEADROOM = 1_000;
 // Instructions whose effect on XRS balances is fully named by the transaction: its signer and the addresses it names.
 const ATTRIBUTABLE = new Set(['native_transfer', 'token_mint', 'token_transfer', 'token_burn', 'stake', 'unstake', 'pq_key_register', 'wrap_xrs', 'unwrap_xrs']);
-const HOUR_MS = 3_600_000, BUCKET_MS = 300_000;
+// The hourly cap counts five-minute buckets. A bucket counts until its last minute has left the hour, so
+// the count over any 60 minutes is never below what was made in them (it may count up to 65).
+const HOUR_MS = 3_600_000, BUCKET_MS = 300_000, WINDOW_MS = HOUR_MS + BUCKET_MS;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const nullable = (value, check) => value === null || check(value);
+// The rolling hour's request count: at most 24 five-minute buckets, [bucket start, requests].
+const hourShape = value => Array.isArray(value) && value.length <= 24 && value.every(item => Array.isArray(item) && item.length === 2 && item.every(integer));
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export class UpstreamError extends Error {
@@ -164,7 +235,8 @@ export function createRequestGate({fetchImpl = fetch, clock = Date.now, sleep = 
     if (requests >= maxRequests) throw new UpstreamError('BUDGET', 'Refresh request limit reached');
     const wait = Math.max(0, lastStart + spacingMs - clock());
     if (deadlineMs - clock() - wait < minimum) throw new UpstreamError('BUDGET', 'Refresh time budget reached');
-    if (wait > 0) await sleep(wait);
+    // A timer may fire a millisecond early: sleep again until the full spacing has passed (at most three sleeps).
+    for (let left = wait, sleeps = 0; left > 0 && sleeps < 3; sleeps++, left = lastStart + spacingMs - clock()) await sleep(left);
     lastStart = clock(); requests++; active++; peak = Math.max(peak, active);
     const controller = new AbortController();
     let timer, reader;
@@ -293,10 +365,25 @@ export async function readCoverage(gate, origin, now = Date.now()) {
 }
 
 /**
+ * The wallets a transaction's node receipts name that its own addresses may not: the archive's
+ * receipt_effects.addresses, the from and to of each node receipt whose fields the archive matched
+ * against the instruction it belongs to (validate_effects in the archive's receipt_effects.py). The
+ * archive indexes them as part of each wallet's history. A contract's payout to a wallet its call
+ * does not name is in no receipt, so it is not here: the age rule covers it. `readable` is false
+ * when a receipt_effects record is there but cannot be read in full: its wallets are then unknown.
+ */
+function receiptParticipants(row) {
+  const effects = row.receipt_effects;
+  if (effects === undefined || effects === null) return {found: [], readable: true};
+  if (!object(effects) || !Array.isArray(effects.addresses) || effects.addresses.length > 1024) return {found: [], readable: false};
+  return {found: effects.addresses.filter(listable), readable: true};
+}
+
+/**
  * One /history/transactions page, newest first, bound to Mainnet and (for continuation pages) to
  * the first page's tip. Each row is reduced to what matching needs: its slot, signature, the
- * addresses it names (its signer included), whether every instruction is of a kind whose balance
- * effects those addresses cover, and its block time.
+ * addresses it names (its signer and its receipt's participants included), whether every
+ * instruction is of a kind whose balance effects those addresses cover, and its block time.
  */
 export async function readActivityPage(gate, origin, cursor = null, snapshotTip = null, now = Date.now(), minimum) {
   if (cursor !== null && !CURSOR.test(cursor)) throw invalid('Archive activity');
@@ -315,8 +402,10 @@ export async function readActivityPage(gate, origin, cursor = null, snapshotTip 
     previous = row;
     const named = new Set(row.addresses.filter(listable));
     if (listable(row.signer)) named.add(row.signer);
+    const receipt = receiptParticipants(row);
+    for (const address of receipt.found) named.add(address);
     const types = row.instructions.map(item => object(item) && object(item.decoded) && typeof item.decoded.type === 'string' && item.decoded.type.length <= 64 ? item.decoded.type : 'unknown');
-    const attributable = types.length > 0 && types.every(type => ATTRIBUTABLE.has(type));
+    const attributable = receipt.readable && types.length > 0 && types.every(type => ATTRIBUTABLE.has(type));
     const time = integer(row.block_time_ms) && row.block_time_ms > 0 && row.block_time_ms <= 8_640_000_000_000_000 ? row.block_time_ms : null;
     return {slot: row.slot, signature: row.signature, named: [...named], attributable, types, time};
   });
@@ -478,20 +567,25 @@ export function mergeListing(rows, listing, {continuous = false} = {}) {
   return next;
 }
 
-/** Balances to read this refresh, most needed first: never read, dropped from the largest, producers, named by activity, then the oldest. */
+/**
+ * Balances to read this refresh, most needed first: never read, dropped from the largest, the `rotationReads` oldest
+ * (so the oldest balances are read again however busy the rest is), producers (each at most every validatorReadAfterMs,
+ * unless a transaction named it), named by activity, then the rest of the oldest.
+ */
 export function planBalanceReads(rows, {dropped = new Set(), largestRead = false, now, gapSlot = 0, cap, limits}) {
   const never = [], droppedRows = [], validators = [], changed = [], rotation = [];
   for (const row of rows.values()) {
     if (largestRead && row.flags & LARGEST) continue; // read this refresh with the node's largest balances
     if (row.balance === null) never.push(row);
     else if (dropped.has(row.address)) droppedRows.push(row);
-    else if (row.flags & VALIDATOR) validators.push(row);
+    else if (row.flags & VALIDATOR) { if (row.changedSlot !== null || now - (row.readAt ?? 0) >= limits.validatorReadAfterMs) validators.push(row); }
     else if (row.changedSlot !== null) changed.push(row);
     else if (row.balanceSlot < gapSlot || now - (row.readAt ?? 0) >= limits.rotateAfterMs) rotation.push(row);
   }
   const oldest = (a, b) => (a.readAt ?? 0) - (b.readAt ?? 0) || (a.address < b.address ? -1 : 1);
-  return [...never.sort(byFirstSeen), ...droppedRows.sort(oldest), ...validators.sort(oldest).slice(0, limits.maxValidatorReads),
-    ...changed.sort(oldest), ...rotation.sort(oldest).slice(0, limits.maxAgeReads)].slice(0, cap);
+  const aged = rotation.sort(oldest).slice(0, limits.maxAgeReads), first = Math.min(limits.rotationReads, aged.length);
+  return [...never.sort(byFirstSeen), ...droppedRows.sort(oldest), ...aged.slice(0, first), ...validators.sort(oldest).slice(0, limits.maxValidatorReads),
+    ...changed.sort(oldest), ...aged.slice(first)].slice(0, cap);
 }
 
 /** Warm-up (slower, fewer reads) while balances are unread or many are known to have changed. */
@@ -504,12 +598,34 @@ export function pacingFor(state, limits) {
 }
 
 // The tracking baseline: every archive transaction up to `slot` (its count `count`) has been matched to the
-// wallets it names, continuously since `from_slot`. `stalls` counts refreshes in a row that could not finish matching.
-const startTracking = (coverage, now, from = coverage.tip_slot) => ({slot: coverage.tip_slot, hash: coverage.tip_hash, count: coverage.transactions,
-  revision: coverage.revision, indexed_from: coverage.indexed_from, gaps_key: coverage.gaps_key, from_slot: from, stalls: 0, matched_at_ms: now});
+// wallets it names, continuously since `from_slot`; `node_slot` is the node's slot when the baseline last moved.
+// `checked_through_ms` is the check clock: when the newest block matching has reached was made, so every transaction
+// made before then has been matched (null: not known since the baseline began; refreshAccounts() sets it). `stalls`
+// counts the refreshes in a row whose matching did not keep up with the node (refreshAccounts() says which ones), and
+// `incomplete` the refreshes in a row whose matching could not finish. Each refresh sets the last three.
+const startTracking = (coverage, nodeSlot, from = coverage.tip_slot) => ({slot: coverage.tip_slot, hash: coverage.tip_hash, count: coverage.transactions,
+  revision: coverage.revision, indexed_from: coverage.indexed_from, gaps_key: coverage.gaps_key, from_slot: from, node_slot: nodeSlot,
+  checked_through_ms: null, stalls: 0, incomplete: 0});
 // Refreshes in a row that may fail to finish matching before the range counts as a gap. A failed or skipped read
-// alone never moves the baseline; one that keeps failing must not stop tracking for good.
+// alone never moves the baseline; matching that keeps failing must not stop tracking for good.
 const MAX_STALLS = 3;
+
+/**
+ * When the node's slot was first seen (`seenAt`), and the chain's pace in ms per block (`pace`), from this refresh's read
+ * of the node and the last one's (`prevNode`, the stored state's node record). The slot is first seen now unless the
+ * chain has not moved since the last refresh (a halt): then when that slot was first seen. The pace is measured between
+ * two refreshes whose slots differ and smoothed: each measure counts an eighth, at most twice or half the pace so far,
+ * so a halt, a stall or refreshes close together move it little; until it is measured, limits.blockMs. A pace that is
+ * too slow only dates matched blocks earlier than they were made.
+ */
+export function nodePace(prevNode, stats, startedAt, limits = DEFAULT_LIMITS) {
+  const pace = integer(prevNode?.pace_ms) && prevNode.pace_ms > 0 ? prevNode.pace_ms : limits.blockMs;
+  const seen = integer(prevNode?.seen_at_ms) ? prevNode.seen_at_ms : null;
+  if (seen === null || !integer(prevNode.slot) || stats.slot < prevNode.slot || startedAt < seen) return {seenAt: startedAt, pace};
+  if (stats.slot === prevNode.slot) return {seenAt: seen, pace};
+  const measured = Math.min(2 * pace, Math.max(pace / 2, (startedAt - seen) / (stats.slot - prevNode.slot)));
+  return {seenAt: startedAt, pace: Math.max(1, Math.round((7 * pace + measured) / 8))};
+}
 
 /**
  * One bounded refresh. Throws only when the node's statistics cannot be read (nothing is refreshed
@@ -523,10 +639,13 @@ export async function refreshAccounts(previous, {gate, origins = DEFAULT_ORIGINS
   const note = (where, error) => { if (errors.length < 10) errors.push(`${where}:${error?.code || 'ERROR'}`); };
   const stats = await readStats(gate, origins.node, startedAt);
   const prevNode = previous?.node ?? null;
+  const {seenAt, pace} = nodePace(prevNode, stats, startedAt, limits);
   const rows = new Map((previous ? decodeRows(previous.rows) : []).map(row => [row.address, row]));
   const maxRows = limits.maxAccounts + ROW_HEADROOM;
   let listing = previous?.listing ?? null, paging = previous?.paging ?? null, tracking = previous?.tracking ?? null;
   let gapSlot = previous?.gap_slot ?? 0, relist = previous?.relist ?? null, archive = previous?.archive ?? null;
+  // The last block with a matched transaction whose effects may reach wallets it does not name.
+  let unattributedSlot = previous?.unattributed_slot ?? 0;
   let retryNotBefore = 0, archiveNotBefore = previous?.archive_retry_not_before_ms ?? 0;
   const backoff = error => { if (error?.code === 'RATE_LIMITED')
     retryNotBefore = Math.max(retryNotBefore, clock() + Math.max(limits.rateLimitBackoffMs, error.retryAfterMs || 0)); };
@@ -556,12 +675,20 @@ export async function refreshAccounts(previous, {gate, origins = DEFAULT_ORIGINS
     }
   }
 
-  // 2. The archive's coverage, then 3. its new activity matched to wallets, before any listing.
-  let coverage = null;
+  // 2. The archive's coverage, then 3. its new activity matched to wallets, before any listing. `lag` says why this
+  // refresh's matching did not keep up with the node, or is null when it did: the coverage could not be read
+  // ('coverage') or was not asked for, in a pause after a failure or a rate limit ('paused'); the archive answered from
+  // behind the baseline ('behind'), said itself stale ('stale'), stood still while the node moved on ('still') or was
+  // more than matchLagSlots blocks behind the node ('far'); or matching could not finish ('incomplete'). The check clock
+  // (tracking.checked_through_ms) is set after them, and publicSnapshot() marks balances by it.
+  const tracked = tracking;
+  let coverage = null, lag = null;
   if (!retryNotBefore && startedAt >= archiveNotBefore) {
     try { coverage = await readCoverage(gate, origins.archive, clock()); }
-    catch (error) { note('coverage', error); archiveBackoff(error); }
-  }
+    catch (error) { lag = 'coverage'; note('coverage', error); archiveBackoff(error); }
+  } else lag = 'paused';
+  // The last answer's word that the archive is current is never served while it cannot be read.
+  if (!coverage && archive) archive = {...archive, stale: true};
   if (coverage) {
     archive = {tip_slot: coverage.tip_slot, stale: coverage.stale, revision: coverage.revision, checked_at_ms: startedAt};
     // Matching cannot cover the range: every balance read before the gap is flagged re-checking and read again at the
@@ -569,20 +696,22 @@ export async function refreshAccounts(previous, {gate, origins = DEFAULT_ORIGINS
     const gap = (reason, at) => {
       counts.match = 'gap:' + reason;
       gapSlot = Math.max(gapSlot, at.tip_slot);
-      tracking = startTracking(at, clock());
+      tracking = startTracking(at, stats.slot);
       if (!relist) relist = 'gap';
     };
     // Discovery of new wallets is whole only when the rows already hold every address up to the baseline.
     const whole = () => Boolean(listing && listing.revision === coverage.revision && listing.through_slot >= tracking.slot);
-    if (!tracking) { tracking = startTracking(coverage, clock()); counts.match = 'start'; }
+    let latest = coverage; // the newest word from the archive in this refresh
+    if (!tracking) { tracking = startTracking(coverage, stats.slot); counts.match = 'start'; }
     else if (coverage.revision !== tracking.revision || coverage.indexed_from !== tracking.indexed_from || coverage.gaps_key !== tracking.gaps_key) gap('coverage', coverage);
-    else if (coverage.tip_slot < tracking.slot) counts.match = 'behind';
+    else if (coverage.tip_slot < tracking.slot) { counts.match = 'behind'; lag = 'behind'; }
     else if (coverage.transactions === tracking.count) {
       // New blocks without a transaction: nothing to match, and no new address.
       if (coverage.tip_slot > tracking.slot) {
         if (whole()) listing = {...listing, through_slot: coverage.tip_slot};
-        tracking = startTracking(coverage, clock(), tracking.from_slot); counts.match = 'empty';
-      }
+        tracking = startTracking(coverage, stats.slot, tracking.from_slot); counts.match = 'empty';
+      // The same tip as when the baseline last moved, while the node has moved on since: the archive's indexing is held up.
+      } else if (Number.isSafeInteger(tracking.node_slot) && stats.slot > tracking.node_slot) { counts.match = 'still'; lag = 'still'; }
     } else {
       const result = await matchActivity(gate, origins.archive, tracking, {maxActivityPages: limits.maxActivityPages, minimumMs: limits.archivePageMinMs, clock});
       counts.activity_pages = result.pages;
@@ -591,7 +720,8 @@ export async function refreshAccounts(previous, {gate, origins = DEFAULT_ORIGINS
         const wholeRange = whole();
         for (const tx of result.transactions) {
           counts.activity_txs++;
-          if (!tx.attributable) counts.unattributable++;
+          // Still matched to every wallet it names; a wallet it does not name (a contract's payout) is left to the age rule.
+          if (!tx.attributable) { counts.unattributable++; unattributedSlot = Math.max(unattributedSlot, tx.slot); }
           for (const address of tx.named) {
             const row = rows.get(address);
             if (!row) {
@@ -610,18 +740,39 @@ export async function refreshAccounts(previous, {gate, origins = DEFAULT_ORIGINS
           }
         }
         if (wholeRange) listing = {...listing, through_slot: result.tip.slot};
-        tracking = startTracking({...result.coverage, tip_slot: result.tip.slot, tip_hash: result.tip.hash}, clock(), tracking.from_slot);
+        tracking = startTracking({...result.coverage, tip_slot: result.tip.slot, tip_hash: result.tip.hash}, stats.slot, tracking.from_slot);
+        latest = result.coverage;
       } else if (result.status === 'gap') gap(result.reason, {...result.coverage, tip_slot: result.tip.slot, tip_hash: result.tip.hash});
-      else if (result.status === 'behind') counts.match = 'behind';
+      else if (result.status === 'behind') { counts.match = 'behind'; lag = 'behind'; }
       else {
-        counts.match = 'incomplete';
+        counts.match = 'incomplete'; lag = 'incomplete';
         if (result.error?.code !== 'BUDGET') { note('activity', result.error); archiveBackoff(result.error); }
         // The baseline stays and nothing is marked. Only matching that keeps failing turns into a gap.
-        tracking = {...tracking, stalls: (tracking.stalls || 0) + 1};
-        if (tracking.stalls >= MAX_STALLS) gap('stalled', coverage);
+        tracking = {...tracking, incomplete: (tracking.incomplete ?? 0) + 1};
+        if (tracking.incomplete >= MAX_STALLS) gap('stalled', coverage);
       }
     }
+    if (!lag && (latest.stale || coverage.stale)) lag = 'stale';
+    else if (!lag && tracking.slot + limits.matchLagSlots < stats.slot) lag = 'far';
   }
+  // The check clock (see startTracking). It moves only when this refresh's matching reached the archive's tip: kept up,
+  // or reached a tip far behind the node (that block's own time says how far); not when the archive could not be read,
+  // was paused, answered from behind, stood still or could not be matched to the end, and not on the word of an archive
+  // that says it is stale unless its tip holds every block the node has. Every transaction made before the start of this
+  // refresh has been matched when the tip is at or past the node's slot (so a halted chain whose blocks are all matched
+  // keeps up); otherwise the tip block's time is worked out from the node's slot and the chain's pace, a block early
+  // rather than late, and never before the last refresh began if the node did not have that block then. A halted chain
+  // whose archive stays behind it keeps the time of its tip block, so matching falls behind. The clock never goes back.
+  if (tracking) {
+    const before = tracked?.checked_through_ms ?? null;
+    const reached = !lag || lag === 'far' || lag === 'stale' && tracking.slot >= stats.slot;
+    const after = prevNode && integer(prevNode.observed_at_ms) && stats.slot >= prevNode.slot && tracking.slot > prevNode.slot
+      ? Math.min(startedAt, prevNode.observed_at_ms) : 0;
+    const madeAt = tracking.slot >= stats.slot ? startedAt : Math.max(0, after, seenAt - (stats.slot - tracking.slot + 1) * pace);
+    const checkedAt = reached ? Math.max(before ?? 0, madeAt) : before;
+    tracking = {...tracking, checked_through_ms: checkedAt, stalls: lag ? (tracked?.stalls ?? 0) + 1 : 0};
+  }
+  counts.lag = lag;
 
   // 4. Validators: producers, whose balances change with every block.
   let validators = null;
@@ -694,10 +845,10 @@ export async function refreshAccounts(previous, {gate, origins = DEFAULT_ORIGINS
   const {requests} = gate.stats();
   return {
     schema: STATE_SCHEMA, network: 'mainnet', chain_id: ACCOUNTS_CHAIN, updated_at_ms: clock(),
-    node: {...stats, observed_at_ms: startedAt},
+    node: {...stats, observed_at_ms: startedAt, seen_at_ms: seenAt, pace_ms: pace},
     largest: top ? {slot: stats.slot, size: top.size, excluded: top.excluded, observed_at_ms: startedAt} : previous?.largest ?? null,
     validators: validators ? {observed_at_ms: startedAt, count: validators.size, validator_count: stats.validator_count} : previous?.validators ?? null,
-    archive, listing, paging, tracking, gap_slot: gapSlot, relist,
+    archive, listing, paging, tracking, gap_slot: gapSlot, unattributed_slot: unattributedSlot, relist,
     retry_not_before_ms: retryNotBefore, archive_retry_not_before_ms: archiveNotBefore,
     hourly: previous?.hourly ?? [], columns: STATE_COLUMNS, rows: encodeRows(rows),
     last_refresh: {at_ms: startedAt, duration_ms: clock() - startedAt, mode, pacing: pacing.mode, requests, errors, ...counts},
@@ -711,7 +862,9 @@ export function validateState(value, limits = DEFAULT_LIMITS) {
   if (!object(value) || value.schema !== STATE_SCHEMA || value.network !== 'mainnet' || value.chain_id !== ACCOUNTS_CHAIN ||
       !integer(value.updated_at_ms) || !object(value.node) || !integer(value.node.slot) || !integer(value.node.total_accounts) ||
       !integer(value.node.total_transactions) || !integer(value.node.validator_count) || !integer(value.retry_not_before_ms) ||
+      !(value.node.seen_at_ms === undefined || integer(value.node.seen_at_ms)) || !(value.node.pace_ms === undefined || integer(value.node.pace_ms) && value.node.pace_ms > 0) ||
       !integer(value.archive_retry_not_before_ms) || !integer(value.gap_slot) || !nullable(value.relist, item => typeof item === 'string' && item.length <= 32) ||
+      !(value.unattributed_slot === undefined || integer(value.unattributed_slot)) ||
       JSON.stringify(value.columns) !== JSON.stringify(STATE_COLUMNS) || !Array.isArray(value.rows) || value.rows.length > limits.maxAccounts + ROW_HEADROOM ||
       !nullable(value.archive, item => object(item) && integer(item.tip_slot) && typeof item.stale === 'boolean') ||
       !nullable(value.listing, item => object(item) && integer(item.tip_slot) && integer(item.through_slot) && integer(item.count) && typeof item.truncated === 'boolean' &&
@@ -719,10 +872,12 @@ export function validateState(value, limits = DEFAULT_LIMITS) {
       !nullable(value.paging, item => object(item) && Array.isArray(item.rows) && item.rows.length <= limits.maxAccounts && tip(item.snapshot_tip) &&
         (item.cursor === null || typeof item.cursor === 'string' && CURSOR.test(item.cursor)) && revision(item.revision) && integer(item.started_at_ms)) ||
       !nullable(value.tracking, item => object(item) && integer(item.slot) && integer(item.count) && revision(item.revision) && integer(item.indexed_from) &&
-        typeof item.gaps_key === 'string' && integer(item.from_slot) && item.from_slot <= item.slot && integer(item.stalls)) ||
+        typeof item.gaps_key === 'string' && integer(item.from_slot) && item.from_slot <= item.slot && integer(item.stalls) &&
+        [item.node_slot, item.incomplete].every(field => field === undefined || integer(field)) &&
+        (item.checked_through_ms === undefined || nullable(item.checked_through_ms, integer))) ||
       !nullable(value.largest, item => object(item) && integer(item.slot) && integer(item.size) && integer(item.excluded)) ||
       !nullable(value.validators, item => object(item) && integer(item.observed_at_ms) && integer(item.validator_count)) ||
-      !Array.isArray(value.hourly) || value.hourly.length > 24 || !value.hourly.every(item => Array.isArray(item) && item.length === 2 && item.every(integer)) ||
+      !hourShape(value.hourly) ||
       !object(value.last_refresh) || !Array.isArray(value.last_refresh.errors))
     throw new Error('Invalid stored account state');
   const seen = new Set();
@@ -754,25 +909,74 @@ export function due(state, now, limits) {
   return age >= interval(state, limits);
 }
 
-/** Requests made in the rolling hour before `now`, from the state's five-minute buckets. */
-export function hourlyRequests(state, now) {
-  return (state?.hourly ?? []).filter(([start]) => start > now - HOUR_MS).reduce((sum, [, count]) => sum + count, 0);
+/** Requests counted in the rolling hour before `now` in a list of five-minute buckets. */
+export function countHour(hourly, now) {
+  return (hourly ?? []).filter(([start]) => start > now - WINDOW_MS).reduce((sum, [, count]) => sum + count, 0);
 }
-function addRequests(hourly, now, count) {
-  const start = now - now % BUCKET_MS, kept = hourly.filter(([at]) => at > now - HOUR_MS).map(item => item.slice());
+/** Requests made in the rolling hour before `now`, from the state's five-minute buckets. */
+export function hourlyRequests(state, now) { return countHour(state?.hourly, now); }
+export function addRequests(hourly, now, count) {
+  const start = now - now % BUCKET_MS, kept = hourly.filter(([at]) => at > now - WINDOW_MS).map(item => item.slice());
   const bucket = kept.find(([at]) => at === start);
   if (bucket) bucket[1] += count; else if (count > 0) kept.push([start, count]);
   return kept.slice(-24);
 }
+/**
+ * One hour's count from its two records, the stored state's and the lease's: each five-minute bucket
+ * at the larger of its figures. Both count the same requests, and either may lack the ones only the
+ * other could be written with, so the larger figure is never below what was made.
+ */
+export function mergeHourly(now, ...lists) {
+  const buckets = new Map();
+  for (const list of lists) if (hourShape(list)) for (const [start, count] of list) if (start > now - WINDOW_MS) buckets.set(start, Math.max(buckets.get(start) ?? 0, count));
+  return [...buckets].sort((a, b) => a[0] - b[0]).slice(-24);
+}
+/**
+ * An hour's count trimmed to `cap`, its oldest requests first. A count merged from several records takes each
+ * five-minute bucket at its largest figure, and the records may hold the same requests in different buckets (a
+ * refresh's whole allowance where it started, its real requests where it ended), so the merged count can add up to
+ * more than the cap although the requests made did not. Trimmed oldest first, the count at any later moment is the
+ * smaller of the merged count and the cap: refreshes wait exactly as long as they would for the merged count, it never
+ * counts fewer requests than were made while those stay within the cap, and no log line says more than the cap.
+ */
+export function capHour(hourly, now, cap) {
+  const merged = mergeHourly(now, hourly);
+  let excess = countHour(merged, now) - cap;
+  if (excess <= 0) return merged;
+  const kept = [];
+  for (const [start, count] of merged) {
+    const cut = Math.min(count, excess);
+    excess -= cut;
+    if (count > cut) kept.push([start, count - cut]);
+  }
+  return kept;
+}
+
+// The age rule is judged at the end of the minute an answer is served in: a balance is marked at most
+// a minute before it is an hour old, never after, and an answer changes at most once a minute by age alone.
+const AGE_STEP_MS = 60_000;
+export const judgedAt = (state, served) => Math.max(state.updated_at_ms, Math.ceil(served / AGE_STEP_MS) * AGE_STEP_MS);
 
 /**
- * The public answer: every listed wallet with its balance and where each figure comes from. It is
- * a function of the stored state alone (no clock), so one stored list always has one ETag.
- * `rechecking` is judged against the time the list was written.
+ * The public answer: every listed wallet with its balance and where each figure comes from. It is a
+ * function of the stored state and of `at`, the time the age rules are judged at (judgedAt(): the
+ * minute the answer is served in), so one stored list has one ETag within that minute, whichever
+ * instance serves it, and a list written hours ago never shows a balance read hours ago as current.
+ * Without `at` the rules are judged when the list was written.
+ *
+ * A balance is marked re-checking when a matched transaction named the wallet after it was read, when
+ * it was read before a gap, when it was read more than maxBalanceAgeMs ago, and, while the newest block
+ * matching has reached was made more than matchLagMs ago (tracking.checked_through_ms: matching is
+ * behind), when it was read more than matchLagMs ago: a transaction since then may have changed it
+ * unseen. That rule is judged at the start of the answer's minute (`at` is its end): an answer never says
+ * matching is behind before it is, and at most a minute after; the page judges it again on its own clock.
+ * One shown as current but read before a matched transaction whose effects may reach wallets it does not
+ * name is marked exposed.
  */
-export function publicSnapshot(state, limits = DEFAULT_LIMITS) {
-  let pending = 0, unlisted = 0, rechecking = 0, read = 0, total = 0n, oldest = null, newest = null;
-  const at = state.updated_at_ms, gapSlot = state.gap_slot;
+export function publicSnapshot(state, limits = DEFAULT_LIMITS, at = state.updated_at_ms) {
+  let pending = 0, unlisted = 0, rechecking = 0, read = 0, total = 0n, oldest = null, newest = null, exposed = 0;
+  const gapSlot = state.gap_slot, unattributed = state.unattributed_slot ?? 0, checkedAt = state.tracking?.checked_through_ms ?? null;
+  const lagAt = Math.max(state.updated_at_ms, at - AGE_STEP_MS), lagging = checkedAt === null || lagAt - checkedAt > limits.matchLagMs;
   const rows = state.rows.map(([address, firstSeenSlot, firstSeenMs, balance, balanceSlot, readAt, changedSlot, flags]) => {
     let shown = flags & (VALIDATOR | LARGEST | UNLISTED);
     if (balance === null) pending++;
@@ -780,7 +984,9 @@ export function publicSnapshot(state, limits = DEFAULT_LIMITS) {
       read++; total += BigInt(balance);
       oldest = oldest === null ? balanceSlot : Math.min(oldest, balanceSlot);
       newest = newest === null ? balanceSlot : Math.max(newest, balanceSlot);
-      if (changedSlot !== null || balanceSlot < gapSlot || at - readAt > limits.maxBalanceAgeMs) { shown |= RECHECKING; rechecking++; }
+      if (changedSlot !== null || balanceSlot < gapSlot || at - readAt > limits.maxBalanceAgeMs || lagging && lagAt - readAt > limits.matchLagMs) {
+        shown |= RECHECKING; rechecking++;
+      } else if (balanceSlot < unattributed) { shown |= EXPOSED; exposed++; }
     }
     if (flags & UNLISTED) unlisted++;
     // Where a wallet was first seen is the listing's figure; an unlisted row has none yet.
@@ -788,7 +994,7 @@ export function publicSnapshot(state, limits = DEFAULT_LIMITS) {
   });
   const listing = state.listing;
   return {
-    schema: SNAPSHOT_SCHEMA, network: 'mainnet', chain_id: ACCOUNTS_CHAIN, updated_at_ms: at,
+    schema: SNAPSHOT_SCHEMA, network: 'mainnet', chain_id: ACCOUNTS_CHAIN, updated_at_ms: state.updated_at_ms,
     node: {slot: state.node.slot, total_accounts: state.node.total_accounts, total_transactions: state.node.total_transactions,
       validator_count: state.node.validator_count},
     listing: listing
@@ -798,7 +1004,11 @@ export function publicSnapshot(state, limits = DEFAULT_LIMITS) {
         truncated: false, limit: limits.maxAccounts, listed_at_ms: null, stale: false},
     archive: state.archive ? {tip_slot: state.archive.tip_slot, stale: state.archive.stale} : null,
     largest: state.largest ? {slot: state.largest.slot, count: state.largest.size, excluded_entries: state.largest.excluded} : null,
-    tracking: {through_slot: state.tracking ? state.tracking.slot : null, gap_slot: gapSlot},
+    // through_slot: every transaction up to it is matched; checked_through_ms: when that block was made, on the server's
+    // clock (null: not known since the baseline began). unattributed_slot: the last block with a transaction whose effects
+    // may reach wallets it does not name, while a balance shown as current was read before it (those rows are flagged exposed).
+    tracking: {through_slot: state.tracking ? state.tracking.slot : null, checked_through_ms: checkedAt, gap_slot: gapSlot,
+      unattributed_slot: exposed ? unattributed : null},
     balances: {read, pending, rechecking, total_raw: total.toString(), oldest_slot: oldest, newest_slot: newest, recheck_after_ms: limits.maxBalanceAgeMs},
     counts: {listed: rows.length, unlisted, node_total_accounts: state.node.total_accounts},
     refresh: {poll_after_ms: interval(state, limits), last_errors: state.last_refresh.errors.slice(0, 10)},
@@ -847,6 +1057,29 @@ export function boundedFetch(fetchImpl, signal, timeoutMs) {
   };
 }
 
+/**
+ * Which store a deploy keeps its list in: 'site', the site's own store that every production deploy
+ * shares, only for a production deploy; 'deploy', a store of that one deploy, for a deploy preview,
+ * a branch deploy, a local run and anything that does not say what it is. The platform's context
+ * says it (context.deploy.context); the CONTEXT variable is asked only when it does not.
+ */
+export function accountsStoreScope(context, environment = null) {
+  const said = typeof context?.deploy?.context === 'string' ? context.deploy.context : typeof environment === 'string' ? environment : null;
+  return said === 'production' ? 'site' : 'deploy';
+}
+
+/**
+ * The store one invocation keeps the list in (netlify/functions/accounts.mjs opens it with this). Production keeps
+ * the site's own store, which outlives every deploy. Any other deploy (a deploy preview, a branch deploy, or one that
+ * cannot say which it is) gets a store of its own deploy, so it never reads or writes production's list, lease or
+ * hourly count, and builds its own list. `blobs` and `environment` replace the SDK and CONTEXT in tests.
+ */
+export async function openAccountsStore({fetch, context}, {blobs = null, environment = globalThis.process?.env?.CONTEXT} = {}) {
+  const sdk = blobs ?? await import('@netlify/blobs');
+  const options = {name: ACCOUNTS_STORE, consistency: 'strong', fetch};
+  return accountsStoreScope(context, environment) === 'site' ? sdk.getStore(options) : sdk.getDeployStore(options);
+}
+
 const ETAG = /^(?:W\/)?"([^"]{1,128})"$/;
 function matchesETag(header, tag) {
   if (typeof header !== 'string' || header.length > 2048) return false;
@@ -858,20 +1091,36 @@ function matchesETag(header, tag) {
  * GET handler for the list. Serves the stored list; when it is due, exactly one caller (holding
  * the lease) refreshes it: after the response when the platform offers context.waitUntil,
  * otherwise before responding. Only the very first build, whose visitor has nothing to look at
- * yet, uses the shorter initial budget. `getStore({fetch})` opens the Blobs store for one
- * invocation; `store` replaces it in tests and dry runs. `log` receives one JSON line per refresh.
+ * yet, uses the shorter initial budget. `getStore({fetch, context})` opens the Blobs store for one
+ * invocation (`context` is the platform's, which says which deploy this is); `store` replaces it in
+ * tests and dry runs. `log` receives one JSON line per refresh; `storeScope(context)` names the store
+ * in it ('site' or 'deploy', accountsStoreScope), so a deploy's logs show which store it used.
  */
 export function createAccountsSnapshotHandler({store = null, getStore = null, fetchImpl = globalThis.fetch, clock = Date.now, sleep = defaultSleep,
   origins = DEFAULT_ORIGINS, limits: overrides = {}, randomId = () => globalThis.crypto.randomUUID(), edgeCache = true,
-  log = line => console.log(line), storeFetch = globalThis.fetch} = {}) {
+  log = line => console.log(line), storeFetch = globalThis.fetch, storeScope = null} = {}) {
   const limits = {...DEFAULT_LIMITS, ...overrides};
   if (Object.keys(overrides).some(key => !Object.hasOwn(DEFAULT_LIMITS, key) || !integer(overrides[key]))) throw new Error('Invalid account snapshot limits');
   if (!store && typeof getStore !== 'function') throw new Error('An account snapshot store is required');
   let memo = null, storeLoggedAt = -Infinity;
   const say = value => { try { log(JSON.stringify(value)); } catch { /* logging is best effort */ } };
+  // This instance's own count of the store's rolling hour, kept in memory for as long as the instance runs: the hour as
+  // each of its refresh attempts left it (its own requests included) and as the stored list it last read counted it,
+  // bucket by bucket at the larger figure (`own`); and the whole allowance of each refresh it has running (`running`, by
+  // lease id: when its lease was taken and how many requests it reserved). A lease record and a refresh mark that are
+  // both lost cannot take this away (unknownHour). It holds only what this instance has seen: another instance's, or a
+  // new one's after a cold start, starts empty.
+  let own = [];
+  const running = new Map();
+  const keep = (hourly, now) => { own = mergeHourly(now, own, hourly); };
+  const ownHour = (now, except = null) => {
+    let hour = mergeHourly(now, own);
+    for (const [id, [at, count]] of running) if (id !== except) hour = mergeHourly(now, addRequests(hour, at, count));
+    return hour;
+  };
 
-  async function open(signal) {
-    return boundStore(store ?? await withDeadline(() => getStore({fetch: boundedFetch(storeFetch, signal, limits.storeWriteTimeoutMs)}), limits.storeTimeoutMs), limits);
+  async function open(signal, context) {
+    return boundStore(store ?? await withDeadline(() => getStore({fetch: boundedFetch(storeFetch, signal, limits.storeWriteTimeoutMs), context}), limits.storeTimeoutMs), limits);
   }
   // The stored list with its rendered answer, reused for memoMs by one instance.
   const entry = (state, etag) => ({state, etag, rendered: null});
@@ -886,83 +1135,191 @@ export function createAccountsSnapshotHandler({store = null, getStore = null, fe
         let state = null;
         try { if (typeof result.data === 'string' && result.data.length <= MAX_STATE_BYTES) state = validateState(JSON.parse(result.data), limits); } catch { /* rebuilt below */ }
         current = entry(state, result.etag);
+        if (state) keep(state.hourly, now);
       }
     }
     memo = {current, readAt: now};
     return current;
   }
-  function render(current) {
-    if (!current.rendered) {
-      const body = JSON.stringify(publicSnapshot(current.state, limits));
-      current.rendered = {body, tag: `"acc2-${createHash('sha256').update(body).digest('hex').slice(0, 24)}"`};
+  // The answer for one stored list, rendered again only when the minute its age rule is judged at moves on.
+  function render(current, now) {
+    const at = judgedAt(current.state, now);
+    if (!current.rendered || current.rendered.at !== at) {
+      const body = JSON.stringify(publicSnapshot(current.state, limits, at));
+      current.rendered = {at, body, tag: `"acc2-${createHash('sha256').update(body).digest('hex').slice(0, 24)}"`};
     }
     return current.rendered;
   }
-  async function acquireLease(remote, now) {
-    const id = randomId(), value = JSON.stringify({id, until_ms: now + limits.leaseMs});
-    const existing = await remote.getWithMetadata(LEASE_KEY, {type: 'text', consistency: 'strong'});
-    if (existing) {
-      let held = false;
-      // A lease further ahead than any refresh or backoff (a skewed clock) is replaced.
-      try { const lease = JSON.parse(existing.data); held = integer(lease?.until_ms) && lease.until_ms > now && lease.until_ms - now <= MAX_HOLD_MS; }
-      catch { /* an unreadable lease is replaced */ }
-      if (held) return null;
+  // The lease record: who refreshes (`id`) until when (`until_ms`), and what must outlive a state write that fails:
+  // the rolling hour's request count (`hourly`, as in the state) and the refreshes in a row that made requests and
+  // saved nothing (`failures`). It is small, so it can still be written when the state cannot. Null for a lease that
+  // is there but cannot be read: it says nothing about the hour or the backoff, so nothing may start from it.
+  const leaseOf = (text, now) => {
+    let lease = null;
+    try { lease = JSON.parse(text); } catch { return null; }
+    if (!object(lease) || !integer(lease.until_ms) || !hourShape(lease.hourly) || !integer(lease.failures)) return null;
+    return {until: lease.until_ms, hourly: mergeHourly(now, lease.hourly), failures: Math.min(lease.failures, 30)};
+  };
+  // How long a refresh that made requests and saved nothing keeps the lease: doubled for each one in a row.
+  const backoffMs = (failures, retryAfter = 0) => Math.min(MAX_HOLD_MS, Math.max(retryAfter,
+    Math.max(limits.failureBackoffMs, Math.min(limits.failureBackoffMaxMs, limits.failureBackoffMs * 2 ** Math.min(Math.max(0, failures - 1), 16)))));
+  // The fewest such refreshes in a row whose backoff is the longest (4 by default).
+  let longestBackoff = 1;
+  while (longestBackoff < 30 && backoffMs(longestBackoff) < Math.min(MAX_HOLD_MS, limits.failureBackoffMaxMs)) longestBackoff++;
+  // The refresh mark (MARK_KEY), written before the first request of every refresh: when it started (`started_ms`), the
+  // rolling hour as its lease counted it with this refresh's whole allowance added (`hourly`), and the refreshes in a row
+  // before it that made requests and saved nothing (`failures`). It is a key of its own, so it outlives a lease record
+  // that is lost or garbled. Undefined when there is none; null for one that is there but cannot be read.
+  const markOf = (found, now) => {
+    if (!found) return undefined;
+    let mark = null;
+    try { mark = JSON.parse(found.data); } catch { return null; }
+    if (!object(mark) || !integer(mark.started_ms) || !hourShape(mark.hourly) || !integer(mark.failures)) return null;
+    return {started: mark.started_ms, hourly: mergeHourly(now, mark.hourly), failures: Math.min(mark.failures, 30)};
+  };
+  // The hour when the lease record that counted it is gone: missing, or there but unreadable. `state` is the stored list as
+  // this instance last read it, `mark` the refresh mark. Every case takes the largest figure of the records it has and of
+  // this instance's own count (ownHour), bucket by bucket, trimmed to the cap, so an instance never counts fewer of the
+  // requests it made or saw counted than it did before the records were lost. Never more than the cap.
+  //  * With a mark: the mark's hour, which counts every refresh up to the last one to start (that one at its whole
+  //    allowance), merged with the list's and this instance's own, and one more refresh at its whole allowance for a
+  //    refresh whose mark may not have landed yet. Time in which no refresh started adds nothing, so a quiet site counts
+  //    what it really made.
+  //  * Without a mark, next to a stored list (a mark deleted by hand, or one that cannot be read): the list's own hour and
+  //    this instance's own, and every refresh that may have run since the list was written, each at its whole allowance:
+  //    the first once the list fell due, each one after it at least failureBackoffMs after the one before (its backoff),
+  //    and one still running. That spacing holds only while the backoff holds: refreshes whose lease records are lost too
+  //    can run closer together, and only this instance's own count has those it made itself.
+  //  * With no mark and no list but a lease record that cannot be read, or a mark that cannot be read: the hour is full.
+  //  * With no mark, no list and no lease record: this instance's own count and one refresh more, if it has counted any
+  //    request of this store in the last 65 minutes. Otherwise the store is new to this instance (a store nothing has used
+  //    yet looks so too), and the hour starts from nothing.
+  const unknownHour = (state, mark, now, cap, unreadable = false) => {
+    const mine = ownHour(now), unused = mark === undefined && !state && !unreadable;
+    if (unused && countHour(mine, now) === 0) return [];
+    const known = capHour(mergeHourly(now, state?.hourly, mark?.hourly, mine), now, cap);
+    let more = limits.maxRequestsPerRefresh;
+    if (!mark && !unused) {
+      const since = state ? Math.max(0, now - state.updated_at_ms - interval(state, limits)) : Infinity;
+      more = (2 + Math.floor(since / limits.failureBackoffMs)) * limits.maxRequestsPerRefresh;
     }
+    return addRequests(known, now, Math.max(0, Math.min(more, cap - countHour(known, now))));
+  };
+  async function acquireLease(remote, now, cap, state) {
+    const existing = await remote.getWithMetadata(LEASE_KEY, {type: 'text', consistency: 'strong'});
+    // Undefined: no lease record; null: one that cannot be read.
+    let old = existing ? leaseOf(existing.data, now) : undefined;
+    const id = randomId();
+    if (!old) {
+      // The record that counted the hour is gone: the hour and the backoff come from the mark.
+      const mark = markOf(await remote.getWithMetadata(MARK_KEY, {type: 'text', consistency: 'strong'}), now);
+      const hourly = unknownHour(state, mark, now, cap, old === null);
+      if (old === null) {
+        // Replaced by a lease that holds as long as a lease may, with the longest backoff after it, and no refresh now.
+        const written = await remote.set(LEASE_KEY, JSON.stringify({id, until_ms: now + MAX_HOLD_MS, hourly, failures: longestBackoff}),
+          {onlyIfMatch: existing.etag});
+        return {unreadable: true, replaced: Boolean(written?.modified), hourly};
+      }
+      old = {until: 0, hourly, failures: mark?.failures ?? 0};
+    }
+    // A lease further ahead than any refresh or backoff (a skewed clock) is replaced.
+    if (existing && old.until > now && old.until - now <= MAX_HOLD_MS) return null;
+    const until = now + limits.leaseMs;
+    // Written already counting this refresh's most requests, so a refresh that ends before it can say how many it
+    // made (a crash, a release that is lost) is still counted in full. Only the room the hour has left is taken, so
+    // leases whose releases are lost never count past the cap, and refreshes start again as old buckets leave the hour.
+    const room = cap - countHour(old.hourly, now), reserved = room >= 3 ? Math.min(limits.maxRequestsPerRefresh, room) : 0;
+    const value = JSON.stringify({id, until_ms: until, hourly: addRequests(old.hourly, now, reserved), failures: old.failures});
     const written = await remote.set(LEASE_KEY, value, existing ? {onlyIfMatch: existing.etag} : {onlyIfNew: true});
-    return written?.modified ? {id, etag: written.etag, until: now + limits.leaseMs} : null;
+    return written?.modified ? {id, etag: written.etag, until, hourly: old.hourly, failures: old.failures, reserved, at: now} : null;
   }
-  async function refresh(remote, mode, handlerStart) {
-    const report = {mode, outcome: 'failed', duration_ms: 0, requests: 0};
-    let lease = null, holdUntil = 0;
+  // `known`: the stored list as this instance last read it (or null), for the hour of a lease record that is gone.
+  async function refresh(remote, mode, handlerStart, scope = null, known = null) {
+    const report = {mode, ...(scope === 'site' || scope === 'deploy' ? {store: scope} : {}), outcome: 'failed', duration_ms: 0, requests: 0};
+    // Production's store has the site's cap; a deploy's own store (a preview, a branch deploy, a local run) the smaller one.
+    const cap = scope === 'deploy' ? limits.deployHourlyRequestCap : limits.hourlyRequestCap;
+    // `hour`: the rolling hour's count as it stands, written back with the lease and kept in this instance's own count;
+    // `failures`: as the lease will keep it; `ticket`: this refresh's entry among the instance's running refreshes.
+    let lease = null, holdUntil = 0, hour = null, failures = 0, ticket = null;
+    const failed = (outcome, made, retryAfter = 0) => {
+      report.outcome = outcome;
+      if (made > 0) { failures++; holdUntil = clock() + backoffMs(failures, retryAfter); }
+      return null;
+    };
     try {
-      try { lease = await acquireLease(remote, clock()); } catch (error) { report.outcome = 'failed:' + (error?.code || 'STORE'); return null; }
+      try { lease = await acquireLease(remote, clock(), cap, known); } catch (error) { report.outcome = 'failed:' + (error?.code || 'STORE'); return null; }
       if (!lease) { report.outcome = 'lease_held'; return null; }
+      if (lease.unreadable) {
+        hour = lease.hourly;
+        Object.assign(report, {outcome: lease.replaced ? 'lease_unreadable' : 'lease_unreadable:not_replaced', backoff_ms: MAX_HOLD_MS, failures: longestBackoff,
+          hour_requests: countHour(lease.hourly, clock())});
+        lease = null;
+        return null;
+      }
+      ticket = lease.id; running.set(ticket, [lease.at, lease.reserved]);
+      hour = lease.hourly; failures = lease.failures;
       let latest;
       try { latest = await load(remote, true); } // another instance may have refreshed meanwhile
       catch (error) { report.outcome = 'failed:' + (error?.code || 'STORE'); return null; }
       if (latest?.state && !due(latest.state, clock(), limits)) { report.outcome = 'not_due'; return latest; }
       const previous = latest?.state ?? null;
-      const used = hourlyRequests(previous, clock());
+      // The hour's count is the largest of the state's, the lease's and this instance's own, bucket by bucket, so requests
+      // that only one of them could record still count; trimmed to the cap, as their figures may add up to more.
+      hour = capHour(mergeHourly(clock(), previous?.hourly, lease.hourly, ownHour(clock(), ticket)), clock(), cap);
+      const used = countHour(hour, clock());
       report.hour_requests = used;
       const pacing = pacingFor(previous, limits);
       report.pacing = pacing.mode;
       const start = clock();
       const deadlineMs = Math.min(handlerStart + limits.invocationBudgetMs - limits.storeWriteTimeoutMs - limits.storeTimeoutMs,
         start + (mode === 'initial' ? limits.initialBudgetMs : limits.refreshBudgetMs), lease.until - limits.leaseMarginMs);
-      const allowed = Math.min(limits.maxRequestsPerRefresh, limits.hourlyRequestCap - used);
+      const allowed = Math.min(limits.maxRequestsPerRefresh, cap - used, lease.reserved);
       if (allowed < 3 || deadlineMs - start < 2 * limits.minimumRequestMs) {
         report.outcome = allowed < 3 ? 'hourly_cap' : 'skipped_time';
-        // At the hourly cap, the next try waits for the oldest counted requests to leave the hour.
-        if (allowed < 3 && previous) {
-          const oldest = Math.min(...previous.hourly.map(([at]) => at).filter(at => at > clock() - HOUR_MS));
-          const waited = {...previous, retry_not_before_ms: Math.max(previous.retry_not_before_ms, Number.isFinite(oldest) ? oldest + HOUR_MS : clock() + BUCKET_MS)};
-          const written = await remote.set(STATE_KEY, JSON.stringify(waited), {onlyIfMatch: latest.etag}).catch(() => null);
-          if (written?.modified) memo = {current: entry(waited, written.etag), readAt: clock()};
+        if (allowed < 3) {
+          // At the hourly cap, the next try waits for the oldest counted requests to leave the hour: the lease says so
+          // (as far ahead as a lease may be), and so does the state when it can be written.
+          const oldest = Math.min(...hour.map(([at]) => at));
+          const until = Number.isFinite(oldest) ? oldest + WINDOW_MS : clock() + BUCKET_MS;
+          holdUntil = Math.min(until, clock() + MAX_HOLD_MS);
+          if (previous) {
+            const waited = {...previous, hourly: hour, retry_not_before_ms: Math.max(previous.retry_not_before_ms, until)};
+            const written = await remote.set(STATE_KEY, JSON.stringify(waited), {onlyIfMatch: latest.etag}).catch(() => null);
+            if (written?.modified) memo = {current: entry(waited, written.etag), readAt: clock()};
+          }
         }
         return null;
       }
+      // Before the first request, the mark: this refresh started, and the hour counts it at its whole allowance. Without
+      // it no request is made, so a lease record lost later never hides a refresh that ran.
+      try {
+        const marked = await remote.set(MARK_KEY, JSON.stringify({started_ms: start, hourly: addRequests(hour, start, allowed), failures}));
+        if (!marked?.modified) throw new StoreError('The refresh mark was not written');
+      } catch (error) { report.outcome = 'failed:' + (error?.code || 'STORE'); return null; }
+      if (deadlineMs - clock() < 2 * limits.minimumRequestMs) { report.outcome = 'skipped_time'; return null; }
       const gate = createRequestGate({fetchImpl, clock, sleep, spacingMs: pacing.spacingMs, timeoutMs: limits.requestTimeoutMs,
         minimumMs: limits.minimumRequestMs, deadlineMs, maxRequests: allowed});
       let next;
       try { next = await refreshAccounts(previous, {gate, origins, limits, clock, mode, pacing}); }
       catch (error) {
         report.requests = gate.stats().requests;
-        report.outcome = 'failed:' + (error?.code || 'ERROR');
+        hour = addRequests(hour, clock(), report.requests);
         // Keep the lease as a backoff, honouring an upstream Retry-After.
-        holdUntil = clock() + Math.min(MAX_HOLD_MS, Math.max(limits.failureBackoffMs, error?.retryAfterMs || 0));
-        return null;
+        return failed('failed:' + (error?.code || 'ERROR'), Math.max(1, report.requests), error?.retryAfterMs || 0);
       }
-      next.hourly = addRequests(previous?.hourly ?? [], clock(), next.last_refresh.requests);
+      hour = next.hourly = addRequests(hour, clock(), next.last_refresh.requests);
       Object.assign(report, {requests: next.last_refresh.requests, balance_reads: next.last_refresh.balance_reads, archive_pages: next.last_refresh.archive_pages,
         activity_pages: next.last_refresh.activity_pages, activity_txs: next.last_refresh.activity_txs, unattributable: next.last_refresh.unattributable,
         discovered: next.last_refresh.discovered, match: next.last_refresh.match, listing: next.last_refresh.listing, over_limit: next.last_refresh.over_limit,
-        errors: next.last_refresh.errors});
+        errors: next.last_refresh.errors, ...(next.last_refresh.lag ? {match_lag: next.last_refresh.lag, match_stalls: next.tracking?.stalls ?? null} : {})});
+      // From here on nothing that fails is saved: the requests are counted in the lease and the lease is kept as a backoff.
       const body = JSON.stringify(next);
-      if (body.length > MAX_STATE_BYTES) { report.outcome = 'failed:STATE_SIZE'; return null; }
+      if (body.length > MAX_STATE_BYTES) return failed('failed:STATE_SIZE', report.requests);
       let written;
       try { written = await remote.set(STATE_KEY, body, latest ? {onlyIfMatch: latest.etag} : {onlyIfNew: true}); }
-      catch (error) { report.outcome = 'failed:' + (error?.code || 'STORE'); return null; }
-      if (!written?.modified) { report.outcome = 'conflict'; return null; }
+      catch (error) { return failed('failed:' + (error?.code || 'STORE'), report.requests); }
+      if (!written?.modified) return failed('conflict', report.requests);
+      failures = 0;
       const current = entry(next, written.etag);
       memo = {current, readAt: clock()};
       const summary = publicSnapshot(next, limits);
@@ -971,7 +1328,16 @@ export function createAccountsSnapshotHandler({store = null, getStore = null, fe
       return current;
     } finally {
       report.duration_ms = clock() - handlerStart;
-      if (lease) await remote.set(LEASE_KEY, JSON.stringify({id: lease.id, until_ms: holdUntil}), {onlyIfMatch: lease.etag}).catch(() => {});
+      // This instance's own count takes the hour as this attempt leaves it, its real requests in place of its allowance.
+      if (ticket) running.delete(ticket);
+      if (hour) keep(hour, clock());
+      // The rolling hour as the cap counts it, this refresh's own requests included.
+      if (report.hour_requests !== undefined && hour) report.hour_requests = countHour(hour, clock());
+      if (lease) {
+        if (holdUntil) Object.assign(report, {backoff_ms: Math.max(0, holdUntil - clock()), failures});
+        const release = JSON.stringify({id: lease.id, until_ms: holdUntil, hourly: hour, failures});
+        await remote.set(LEASE_KEY, release, {onlyIfMatch: lease.etag}).catch(() => {});
+      }
       // One line per refresh attempt: counts and codes only, never an address, a URL or a body.
       say({accounts_refresh: report});
     }
@@ -979,7 +1345,7 @@ export function createAccountsSnapshotHandler({store = null, getStore = null, fe
   const base = {'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'x-xeris-network': 'mainnet', 'x-xeris-chain-id': ACCOUNTS_CHAIN};
   const reply = (status, body, extra = {}) => new Response(JSON.stringify(body), {status, headers: {...base, 'cache-control': 'no-store, max-age=0', ...extra}});
   function serve(request, current, refreshing) {
-    const now = clock(), state = current.state, {body, tag} = render(current);
+    const now = clock(), state = current.state, {body, tag} = render(current, now);
     const headers = {...base, 'cache-control': 'no-store, max-age=0', etag: tag, 'x-xeris-observed-at': String(state.updated_at_ms),
       'x-xeris-snapshot-age': String(Math.max(0, Math.floor((now - state.updated_at_ms) / 1000))),
       ...(refreshing ? {'x-xeris-refreshing': '1'} : {}), ...(now - state.updated_at_ms > limits.staleAfterMs ? {'x-xeris-data-state': 'stale'} : {})};
@@ -1000,18 +1366,20 @@ export function createAccountsSnapshotHandler({store = null, getStore = null, fe
     let background = false;
     try {
       let remote, current;
-      try { remote = await open(run.signal); current = await load(remote); }
+      try { remote = await open(run.signal, context); current = await load(remote); }
       catch {
         if (clock() - storeLoggedAt > 60_000) { storeLoggedAt = clock(); say({accounts_store: 'unavailable'}); }
         return unavailable('Account storage is temporarily unavailable.');
       }
       if (current?.state && !due(current.state, clock(), limits)) return serve(request, current, false);
+      let scope = null;
+      try { scope = typeof storeScope === 'function' ? storeScope(context) : null; } catch { /* the log line just goes without it */ }
       if (current?.state && typeof context?.waitUntil === 'function') {
         background = true;
-        context.waitUntil(refresh(remote, 'background', handlerStart).catch(() => null).finally(() => run.abort()));
+        context.waitUntil(refresh(remote, 'background', handlerStart, scope, current.state).catch(() => null).finally(() => run.abort()));
         return serve(request, current, true);
       }
-      const refreshed = await refresh(remote, current?.state ? 'sync' : 'initial', handlerStart).catch(() => null);
+      const refreshed = await refresh(remote, current?.state ? 'sync' : 'initial', handlerStart, scope, current?.state ?? null).catch(() => null);
       if (refreshed?.state) return serve(request, refreshed, false);
       if (current?.state) return serve(request, current, true);
       return unavailable('The account list is being prepared.', 'building');

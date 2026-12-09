@@ -126,11 +126,12 @@ export const server = http.createServer(async (request, response) => {
       return;
     }
     // The shared list of every Mainnet wallet. The preview has no Blobs store, so the list lives in memory for as long
-    // as the preview runs; it is built from the same public sources, at the same pace, as on the site.
+    // as the preview runs; it is built from the same public sources, at the same pace, as on the site. A local run is
+    // not production: it has the smaller hourly request cap of a deploy's own store.
     if (url.pathname === '/.netlify/functions/accounts') {
       if (!accountsHandler) {
         const accounts = await import('./src/accounts-snapshot.mjs');
-        accountsHandler = accounts.createAccountsSnapshotHandler({store: accounts.createMemoryStore(), edgeCache: false});
+        accountsHandler = accounts.createAccountsSnapshotHandler({store: accounts.createMemoryStore(), edgeCache: false, storeScope: () => 'deploy'});
       }
       const match = request.headers['if-none-match'];
       const result = await settled(await accountsHandler(new Request(url, {method: request.method, headers: typeof match === 'string' ? {'if-none-match': match} : {}})));

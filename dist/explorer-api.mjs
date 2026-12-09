@@ -710,11 +710,40 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
   // changed: {notModified: true}. It is never kept in storage (it can be several MB); the page keeps its last copy.
   // `observedAtMs` is when the server wrote the list, from its age in seconds and the CDN's Age, never from comparing
   // clocks. A list still being built for the first time fails with code PREPARING and the wait the server asked for.
+  // Like every other read, each answer (an unchanged one too) tells onFreshness whether the list is stale: the server
+  // says so once it is more than five minutes old. `refreshing` (x-xeris-refreshing) says the answer was due and the
+  // server asked for a newer list: after a quiet spell that is the normal first answer, and the newer list follows within
+  // seconds, so a stale list said to be refreshing does not make the site's state 'delayed' at once. The server cannot
+  // promise the refresh runs (another holds it, a backoff after failures, the hourly cap) or succeeds, so the excuse lasts
+  // SNAPSHOT_REFRESH_GRACE_MS from when this client first heard it said of that list (x-xeris-observed-at names the list):
+  // past that the same stale list is a delay of the site like any other stale read, and `refreshing` comes back false.
+  // `refreshAsked` says the server asked for a newer list, whatever the grace: the page keeps asking again soon while it
+  // is said, so a list written after a failed refresh is shown at its next ask. `stale` always comes back as the server
+  // said it.
   const snapshotReads = new Map();
   const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]{1,128}"$/;
+  const SNAPSHOT_STALE_MS = 300_000, SNAPSHOT_REFRESH_GRACE_MS = 60_000;
   const snapshotObservedAt = headers => {
     const seconds = value => { const text = typeof value === 'string' ? value.trim() : ''; return /^\d{1,9}$/.test(text) ? Number(text) : 0; };
     return now() - seconds(headers.get('x-xeris-snapshot-age')) * 1000 - Math.min(seconds(headers.get('age')), 30) * 1000;
+  };
+  // The last list sent whole: an unchanged answer for its ETag is the same write, so it keeps the same time even when a
+  // CDN answers "unchanged" without the server's own headers (then its age alone says whether it is stale).
+  let lastSnapshot = null;
+  // The list the server last said it was refreshing (its x-xeris-observed-at) and when this client first heard so.
+  let refreshHeard = null;
+  const snapshotFreshness = (headers, observedAtMs) => {
+    const said = headers.get('x-xeris-data-state'), bare = said === null && headers.get('x-xeris-snapshot-age') === null;
+    const stale = said === 'stale' || bare && now() - observedAtMs > SNAPSHOT_STALE_MS, list = headers.get('x-xeris-observed-at');
+    const refreshAsked = headers.get('x-xeris-refreshing') === '1';
+    let refreshing = refreshAsked && typeof list === 'string' && /^\d{1,16}$/.test(list);
+    if (refreshing) {
+      if (refreshHeard?.list !== list) refreshHeard = {list, at: now()};
+      refreshing = now() - refreshHeard.at <= SNAPSHOT_REFRESH_GRACE_MS;
+    }
+    const state = stale && !refreshing ? 'stale' : 'live';
+    try { onFreshness({state, observedAtMs, path: ACCOUNTS_SNAPSHOT_PATH}); } catch { /* Presentation callbacks never invalidate verified data. */ }
+    return {stale, refreshing, refreshAsked};
   };
   function accountsSnapshot({etag = null} = {}) {
     if (network !== 'mainnet') return Promise.reject(refused('UNSUPPORTED_ENDPOINT'));
@@ -738,7 +767,8 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
           // that name another network are refused.
           if (!tag || said[0] !== null && said[0] !== network || said[1] !== null && said[1] !== NETWORKS[network].chainId)
             throw error('Invalid public response', {code: 'INVALID_RESPONSE'});
-          return {notModified: true, etag: tag, observedAtMs: snapshotObservedAt(response.headers)};
+          const observedAtMs = lastSnapshot?.etag === tag ? lastSnapshot.observedAtMs : snapshotObservedAt(response.headers);
+          return {notModified: true, etag: tag, observedAtMs, ...snapshotFreshness(response.headers, observedAtMs)};
         }
         if (!response.ok) {
           let code = response.status === 429 ? 'RATE_LIMITED' : response.status === 404 ? 'UNSUPPORTED_ENDPOINT' : 'HTTP_ERROR';
@@ -769,8 +799,10 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
         // Every amount in it is a digit string, so plain JSON keeps every figure exact.
         try { snapshot = validateAccountsSnapshot(JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes))); }
         catch { throw error('Invalid public response', {code: 'INVALID_RESPONSE'}); }
-        const sent = response.headers.get('etag');
-        return {snapshot, etag: typeof sent === 'string' && ETAG.test(sent) ? sent : null, observedAtMs: snapshotObservedAt(response.headers)};
+        const sent = response.headers.get('etag'), sentTag = typeof sent === 'string' && ETAG.test(sent) ? sent : null;
+        const observedAtMs = snapshotObservedAt(response.headers);
+        if (sentTag) lastSnapshot = {etag: sentTag, observedAtMs};
+        return {snapshot, etag: sentTag, observedAtMs, ...snapshotFreshness(response.headers, observedAtMs)};
       } catch (cause) {
         if (reader) void reader.cancel().catch(() => {});
         throw cause instanceof ExplorerError ? cause

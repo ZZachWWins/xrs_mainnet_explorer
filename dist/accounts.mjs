@@ -79,8 +79,11 @@ export function accountFirstSeen(row) {
 // ---- The shared list of every Mainnet wallet (built on the server by src/accounts-snapshot.mjs) ----
 export const ACCOUNTS_SNAPSHOT_PATH = '/.netlify/functions/accounts';
 export const ACCOUNTS_SNAPSHOT_SCHEMA = 'xeris-accounts-snapshot-v2';
-/** unlisted: not in the archive's listing yet; rechecking: the balance may have changed since it was read. */
-export const SNAPSHOT_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8});
+/**
+ * unlisted: not in the archive's listing yet; rechecking: the balance may have changed since it was read; exposed: shown
+ * as current, but read before a transaction whose effects may reach wallets it does not name (tracking.unattributed_slot).
+ */
+export const SNAPSHOT_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8, exposed: 16});
 /** The most rows a list may hold: the server's limit (40,000) and its headroom for wallets only the node reports. */
 export const MAX_SNAPSHOT_ROWS = 41_000;
 const SNAPSHOT_COLUMNS = 'address,balance_raw,balance_slot,first_seen_slot,first_seen_timestamp_ms,flags';
@@ -92,19 +95,31 @@ const maybe = (value, check) => value === null || check(value);
  * The list as the browser uses it, checked field by field; anything else throws. Rows keep the
  * server's figures: `raw` is null while a balance is still being read, `slot` is the block it
  * was read at, and the counts the page shows are worked out here from the rows themselves.
+ * `recheckAfterMs`: how old a balance may be before it counts as re-checking (null when the
+ * server does not say). `unattributedSlot`: the last block with a transaction whose effects may
+ * reach wallets it does not name, while a balance shown as current was read before it (or null);
+ * those rows carry the exposed flag. `throughSlot`: every transaction up to this block has been
+ * matched to the wallets it names (null before the archive first answered). `checkedThroughMs`:
+ * when that block was made, on the server's clock, so every transaction made before then has been
+ * matched (null: not known since the list began); `matchClock` is false for an answer from before
+ * that field, which then says nothing about it.
  */
 export function validateAccountsSnapshot(value) {
   const bad = () => { throw Error('Invalid account list'); };
   if (!plainObject(value) || value.schema !== ACCOUNTS_SNAPSHOT_SCHEMA || value.network !== 'mainnet' || value.chain_id !== 'xeris-mainnet-v4' ||
       !integer(value.updated_at_ms)) bad();
-  const node = value.node, listing = value.listing, largest = value.largest, refresh = value.refresh, tracking = value.tracking;
+  const node = value.node, listing = value.listing, largest = value.largest, refresh = value.refresh, tracking = value.tracking, balances = value.balances;
   if (!plainObject(node) || ![node.slot, node.total_accounts, node.total_transactions, node.validator_count].every(integer)) bad();
   if (!plainObject(listing) || !LISTING_STATES.includes(listing.status) || !maybe(listing.tip_slot, integer) || !maybe(listing.through_slot, integer) ||
       !maybe(listing.count, integer) || typeof listing.truncated !== 'boolean' || !integer(listing.limit) || !maybe(listing.listed_at_ms, integer) ||
       typeof listing.stale !== 'boolean' || ['complete', 'relisting'].includes(listing.status) !== (listing.tip_slot !== null)) bad();
   if (!maybe(largest, item => plainObject(item) && integer(item.slot) && integer(item.count) && integer(item.excluded_entries) && item.excluded_entries <= item.count)) bad();
-  if (!plainObject(tracking) || !maybe(tracking.through_slot, integer) || !integer(tracking.gap_slot)) bad();
+  if (!plainObject(tracking) || !maybe(tracking.through_slot, integer) || !integer(tracking.gap_slot) ||
+      !(tracking.unattributed_slot === undefined || maybe(tracking.unattributed_slot, integer)) ||
+      !(tracking.checked_through_ms === undefined || maybe(tracking.checked_through_ms, integer))) bad();
   if (!plainObject(refresh) || !integer(refresh.poll_after_ms)) bad();
+  // Optional, so an answer from before these fields still reads.
+  if (!(balances === undefined || plainObject(balances) && (balances.recheck_after_ms === undefined || integer(balances.recheck_after_ms) && balances.recheck_after_ms > 0))) bad();
   if (value.columns?.join?.(',') !== SNAPSHOT_COLUMNS || !Array.isArray(value.rows) || value.rows.length > MAX_SNAPSHOT_ROWS) bad();
   const seen = new Set(), rows = [];
   let pending = 0, rechecking = 0, unlisted = 0, oldest = null, newest = null;
@@ -113,8 +128,10 @@ export function validateAccountsSnapshot(value) {
     const [address, raw, slot, firstSeenSlot, firstSeenMs, flags] = row;
     if (typeof address !== 'string' || !WALLET.test(address) || seen.has(address) || !maybe(raw, item => typeof item === 'string' && RAW.test(item) && BigInt(item) <= MAX) ||
         !maybe(slot, integer) || (raw === null) !== (slot === null) || !maybe(firstSeenSlot, integer) ||
-        !maybe(firstSeenMs, item => integer(item) && item >= 1 && item <= 8640000000000000) || !Number.isInteger(flags) || flags < 0 || flags > 15 ||
-        raw === null && flags & SNAPSHOT_FLAGS.rechecking || flags & SNAPSHOT_FLAGS.unlisted && (firstSeenSlot !== null || firstSeenMs !== null)) bad();
+        !maybe(firstSeenMs, item => integer(item) && item >= 1 && item <= 8640000000000000) || !Number.isInteger(flags) || flags < 0 || flags > 31 ||
+        raw === null && flags & (SNAPSHOT_FLAGS.rechecking | SNAPSHOT_FLAGS.exposed) ||
+        flags & SNAPSHOT_FLAGS.rechecking && flags & SNAPSHOT_FLAGS.exposed ||
+        flags & SNAPSHOT_FLAGS.unlisted && (firstSeenSlot !== null || firstSeenMs !== null)) bad();
     seen.add(address);
     if (raw === null) pending++;
     else { oldest = oldest === null ? slot : Math.min(oldest, slot); newest = newest === null ? slot : Math.max(newest, slot); }
@@ -129,6 +146,11 @@ export function validateAccountsSnapshot(value) {
       truncated: listing.truncated, limit: listing.limit, listedAtMs: listing.listed_at_ms, stale: listing.stale}),
     largest: largest ? Object.freeze({slot: largest.slot, count: largest.count, excluded: largest.excluded_entries}) : null,
     pollAfterMs: refresh.poll_after_ms,
+    recheckAfterMs: balances?.recheck_after_ms ?? null,
+    unattributedSlot: tracking.unattributed_slot ?? null,
+    throughSlot: tracking.through_slot,
+    checkedThroughMs: tracking.checked_through_ms ?? null,
+    matchClock: tracking.checked_through_ms !== undefined,
     counts: Object.freeze({listed: rows.length, pending, rechecking, unlisted, oldestSlot: oldest, newestSlot: newest}),
     rows: Object.freeze(rows),
   });

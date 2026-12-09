@@ -29,13 +29,17 @@ export const PAGE_SIZE = 25;
 /** Decimal places a list shows at most; the full figure is in the cell's title. */
 export const SHOWN_DECIMALS = 4;
 /** The shared list's row flags (SNAPSHOT_FLAGS in accounts.mjs, which a test holds this copy to). */
-export const LIST_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8});
+export const LIST_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8, exposed: 16});
 /** How often a page in view asks for the shared list again, at most and at least. */
 export const POLL_LIMITS = Object.freeze({min: 10_000, max: 120_000});
+/** How often a page showing the shared list is drawn again, so how old it is is judged against the time now. */
+export const TICK_MS = 20_000;
 // The system program's own address is part of the chain itself, not a wallet anyone holds.
 const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const XRS_DECIMALS = 9;
 const EMPTY = Symbol('empty watchlist');
+// Window events after which a page showing the shared list is drawn again at once (with 'visibilitychange' on the document).
+const WAKE_EVENTS = Object.freeze(['pageshow', 'focus', 'online']);
 const RAW = /^(?:0|[1-9]\d{0,19})$/;
 const U64_MAX = 18_446_744_073_709_551_615n;
 const attempt = (run, fallback = null) => { try { return run() ?? fallback; } catch { return fallback; } };
@@ -106,6 +110,51 @@ export function balanceParts(value, decimals = SHOWN_DECIMALS) {
   return {whole: written.slice(0, written.length - kept.length - 1), fraction: written.slice(written.length - kept.length - 1), full};
 }
 
+/** A list older than this says how old it is. */
+export const LIST_AGE_NOTE_MS = 300_000;
+/**
+ * How old the shared list is, from when the server wrote it (`observedAtMs`, the reader's clock):
+ * `text` once it is more than LIST_AGE_NOTE_MS old ("This list was last updated 7 minutes ago."),
+ * and `aged` once it is older than the server's limit for a balance (`recheckAfterMs`): every
+ * balance in it was then read longer ago than that, so each one counts as re-checking.
+ */
+export function listAge(observedAtMs, recheckAfterMs, nowMs) {
+  const ageMs = Number.isSafeInteger(observedAtMs) && Number.isSafeInteger(nowMs) ? nowMs - observedAtMs : NaN;
+  if (!Number.isFinite(ageMs)) return {text: null, aged: false};
+  const aged = Number.isSafeInteger(recheckAfterMs) && recheckAfterMs > 0 && ageMs > recheckAfterMs;
+  if (ageMs <= LIST_AGE_NOTE_MS) return {text: null, aged};
+  const minutes = Math.floor(ageMs / 60_000), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  const text = minutes < 120 ? `This list was last updated ${localCount(minutes)} minutes ago.`
+    : hours < 48 ? `This list was last updated ${localCount(hours)} hours ago.` : `This list was last updated ${localCount(days)} days ago.`;
+  return {text, aged};
+}
+
+/**
+ * Matching counts as behind once the newest block the server has checked for transactions was made more than this long
+ * ago (the server's DEFAULT_LIMITS.matchLagMs). Normally that block is one to three minutes old: the archive runs about
+ * one to two minutes behind the node, and the list is written again about every minute.
+ */
+export const MATCH_LAG_MS = 240_000;
+/**
+ * Whether the server's matching of new transactions to the wallets they name has fallen behind, judged now on the
+ * reader's clock: how long ago the newest block it has checked was made, counted as the list's own age (`observedAtMs`
+ * is when the server wrote it) plus how long before writing it that block was made (`meta.checkedThroughMs`, on the
+ * server's clock, as `meta.updatedAtMs`). So a list that is not refreshed (a node that cannot be read, a site nobody
+ * asked for a while) falls behind as surely as an archive that stops. Past MATCH_LAG_MS it is `behind`: the page says
+ * which transactions have not been checked (those after `meta.throughSlot`) and marks every balance read at or before
+ * that block, whose changes since then are all unchecked. The server marks the others it read more than MATCH_LAG_MS
+ * before it answers; once the list itself is that old every balance in it was, so each one counts as re-checking here
+ * too (`aged`). Null for an answer that does not say (an older server).
+ */
+export function matchState(meta, observedAtMs, nowMs) {
+  if (!meta || meta.matchClock !== true || !Number.isSafeInteger(observedAtMs) || !Number.isSafeInteger(nowMs)) return null;
+  const listAgeMs = Math.max(0, nowMs - observedAtMs);
+  const lagMs = Number.isSafeInteger(meta.checkedThroughMs) && Number.isSafeInteger(meta.updatedAtMs)
+    ? listAgeMs + Math.max(0, meta.updatedAtMs - meta.checkedThroughMs) : Infinity;
+  const behind = lagMs > MATCH_LAG_MS;
+  return {behind, aged: behind && listAgeMs > MATCH_LAG_MS, throughSlot: Number.isSafeInteger(meta.throughSlot) ? meta.throughSlot : null};
+}
+
 /**
  * Every fixed English string these views can show, for the page translator's catalog. The
  * sentences with a number in them are not here: each is one text a pattern answers
@@ -127,7 +176,8 @@ export const WALLETS_TEXT = Object.freeze([
   'The full list of wallets is still being put together, so some wallets are missing for now.',
   'Until every balance is read, the order of the list may change.', 'Newer balances are ready.', 'Show them',
   'Reading…', 'Re-checking', 'Not in the archive listing yet', 'Not listed yet', 'About these figures',
-  'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction has touched since its last read is marked Re-checking until it is read again, and so is a balance read more than an hour ago. Some changes come from the network itself, such as rewards and refunds, and show when the wallet is next read.',
+  'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction names is marked Re-checking until it is read again. Some changes reach a wallet without a transaction that names it, such as block rewards, refunds and payouts from contracts: they show when the wallet is next read, and every balance read more than an hour ago is marked Re-checking.',
+  'When new transactions have not been checked for more than four minutes, every balance read up to the last block checked, or more than four minutes ago, is marked Re-checking too.',
   'These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.',
 ]);
 
@@ -236,8 +286,10 @@ export function createWatchButton(React, tools = {}) {
 export function createWalletsViews(React, tools = {}) {
   const {Link = 'a', api = null, kit = null, network = 'mainnet', storage = null, now = () => Date.now(), events = globalThis.window ?? null,
     clipboard, document: page = globalThis.document ?? null} = tools;
-  // Timers of the shared list's polling; tests hand in their own. A Node timer never keeps a test run alive.
+  // Timers of the shared list's polling, and the ticker that draws a page showing it again every TICK_MS; tests hand in
+  // their own. A Node timer never keeps a test run alive.
   const timers = tools.timers || {set: (run, ms) => { const timer = setTimeout(run, ms); timer?.unref?.(); return timer; }, clear: timer => clearTimeout(timer)};
+  const ticker = tools.ticker || {set: (run, ms) => { const timer = setInterval(run, ms); timer?.unref?.(); return timer; }, clear: timer => clearInterval(timer)};
   const h = React.createElement;
   const K = kit || fallbackKit();
   const PK = createPageKit(React, {Link, kit: K, ...(clipboard ? {clipboard} : {})});
@@ -248,6 +300,7 @@ export function createWalletsViews(React, tools = {}) {
   const dash = (said = null) => h('span', {className: 'wallets-missing', title: said || undefined}, h('span', {'aria-hidden': 'true'}, '—'),
     h('span', {className: 'sr-only'}, said || 'Not available right now'));
   const spinner = () => h('span', {className: 'loading-circle', 'aria-hidden': 'true'});
+  const clockNow = () => { try { const value = now(); return Number.isSafeInteger(value) ? value : Date.now(); } catch { return Date.now(); } };
 
   // Where both lists come from. On Mainnet: the shared list of every wallet, asked for again while the page is in
   // view (its ETag makes an unchanged list a short answer), at the pace the server gives. Until it first answers, or
@@ -255,13 +308,24 @@ export function createWalletsViews(React, tools = {}) {
   // Testnet: one read of the node's balance map, as before. `retry` starts again. `onSettled` hears when the first
   // answer is in, whatever it was: the watchlist's token checks wait for it.
   // state.data: {source: 'snapshot', rows, meta, observedAtMs} | {source: 'largest', rows, reason} | null.
+  // state.checkedAtMs: when the list was last asked for, answered or not. Every answer, "unchanged" and a failure too,
+  // draws the page again (so it can say how old its list is) without replacing `data`, which would read as a newer list.
+  // While the server says it asked for a newer list (`refreshAsked`, whatever the client's minute of grace for the site's
+  // state), the next ask comes after POLL_LIMITS.min instead of the list's own pace, and twice that after an unchanged
+  // answer to such an ask: when a refresh failed, or waits out a backoff, the newer list is shown at the next ask after
+  // its writing. A ticker draws the page again every TICK_MS,
+  // so its age is judged against the time now while no answer comes in, and a page back in view, shown again from the
+  // back-forward cache, focused, back online or back from sleep is drawn again at once and asks at once if a read fell
+  // due meanwhile by the wall clock: a machine that sleeps holds its timers back.
   const snapshotOn = mainnet && typeof api?.accountsSnapshot === 'function';
   const visible = () => attempt(() => page?.visibilityState !== 'hidden', true);
   const clampPoll = ms => Math.min(POLL_LIMITS.max, Math.max(POLL_LIMITS.min, Number.isSafeInteger(ms) ? ms : POLL_LIMITS.max));
   function useWallets(onSettled = null) {
-    const [state, setState] = React.useState({status: 'loading', data: null}), [retry, setRetry] = React.useState(0);
+    const [state, setState] = React.useState({status: 'loading', data: null}), [retry, setRetry] = React.useState(0), [, setDrawn] = React.useState(0);
     React.useEffect(() => {
-      let alive = true, timer = null, etag = null, pace = POLL_LIMITS.max, settled = false, busy = false, overdue = false, fellBack = false, shown = false;
+      let alive = true, timer = null, etag = null, pace = POLL_LIMITS.max, settled = false, busy = false, overdue = false, fellBack = false, shown = false, quick = false;
+      // By the wall clock: when the wait for the next ask began and how long it is, and when the ticker last ran.
+      let waitFrom = clockNow(), wait = 0, tickedAt = clockNow(), ticking = null;
       setState(previous => previous.status === 'ready' ? previous : {status: 'loading', data: null});
       const settle = () => { if (!settled) { settled = true; attempt(() => onSettled?.()); } };
       // The node's balance map, never in place of a shared list already shown.
@@ -272,6 +336,7 @@ export function createWalletsViews(React, tools = {}) {
       const later = ms => {
         if (!alive) return;
         if (timer !== null) timers.clear(timer);
+        waitFrom = clockNow(); wait = ms;
         timer = timers.set(() => { timer = null; if (visible()) poll(); else overdue = true; }, ms);
       };
       async function poll() {
@@ -280,31 +345,73 @@ export function createWalletsViews(React, tools = {}) {
         try {
           const answer = await api.accountsSnapshot({etag});
           if (!alive) return;
+          const checkedAtMs = clockNow();
           if (!answer?.notModified) {
             etag = answer.etag ?? null; shown = true; pace = clampPoll(answer.snapshot.pollAfterMs);
-            setState({status: 'ready', data: {source: 'snapshot', rows: answer.snapshot.rows.filter(row => row.address !== SYSTEM_PROGRAM), meta: answer.snapshot,
+            setState({status: 'ready', checkedAtMs, data: {source: 'snapshot', rows: answer.snapshot.rows.filter(row => row.address !== SYSTEM_PROGRAM), meta: answer.snapshot,
               observedAtMs: answer.observedAtMs}});
-          }
+          } else setState(previous => previous.data?.source === 'snapshot' ? {...previous, checkedAtMs} : previous);
           // An unchanged list keeps the pace its last copy gave.
-          later(pace);
+          const asked = answer?.refreshAsked === true || answer?.refreshing === true;
+          later(!asked ? pace : Math.min(pace, quick && answer.notModified ? 2 * POLL_LIMITS.min : POLL_LIMITS.min));
+          quick = asked;
         } catch (cause) {
           if (!alive) return;
+          quick = false;
+          setState(previous => previous.data?.source === 'snapshot' ? {...previous, checkedAtMs: clockNow()} : previous);
           if (!shown && !fellBack && typeof api.balances === 'function') { fellBack = true; await largest(cause?.code === 'PREPARING' ? 'preparing' : 'unavailable'); }
           else if (!shown && typeof api.balances !== 'function') setState(previous => previous.status === 'ready' ? previous : {status: 'error', data: null});
           // A list still being built is asked for again soon; a site without the list (an older deploy) rarely.
           later(cause?.code === 'PREPARING' ? clampPoll(cause.retryAfterMs || 5000) : cause?.code === 'UNSUPPORTED_ENDPOINT' ? 300_000 : 60_000);
         } finally { busy = false; settle(); }
       }
-      // A page out of view asks nothing; once back in view it asks at once if a read fell due meanwhile.
-      const onVisible = () => { if (visible() && overdue) poll(); };
+      // A page out of view asks nothing. A read fell due when its timer fired out of view, or when its wait is over by the
+      // wall clock though its timer has not fired (the machine slept with it).
+      const late = () => overdue || timer !== null && clockNow() - waitFrom >= wait;
+      const redraw = () => setDrawn(value => value + 1);
+      const wake = () => { if (!alive) return; redraw(); if (visible() && !busy && late()) poll(); };
+      const onVisible = () => { if (visible()) wake(); };
+      // A tick far later than TICK_MS means the machine slept, or the page was frozen, in between: a missed interval.
+      const onTick = () => {
+        if (!alive) return;
+        const at = clockNow(), missed = at - tickedAt > 2 * TICK_MS;
+        tickedAt = at;
+        if (missed) wake(); else redraw();
+      };
       attempt(() => page?.addEventListener?.('visibilitychange', onVisible));
+      for (const type of WAKE_EVENTS) attempt(() => events?.addEventListener?.(type, wake));
+      ticking = attempt(() => ticker.set(onTick, TICK_MS));
       poll();
-      return () => { alive = false; if (timer !== null) timers.clear(timer); attempt(() => page?.removeEventListener?.('visibilitychange', onVisible)); };
+      return () => {
+        alive = false;
+        if (timer !== null) timers.clear(timer);
+        if (ticking !== null) attempt(() => ticker.clear(ticking));
+        attempt(() => page?.removeEventListener?.('visibilitychange', onVisible));
+        for (const type of WAKE_EVENTS) attempt(() => events?.removeEventListener?.(type, wake));
+      };
     }, [retry]);
     return [state, () => setRetry(value => value + 1)];
   }
   // Per list, worked out once: each wallet's row by address, and when each listed wallet was first recorded.
-  const byAddress = new WeakMap(), firstSeen = new WeakMap();
+  const byAddress = new WeakMap(), firstSeen = new WeakMap(), marked = new WeakMap();
+  // The same list with balances marked Re-checking: every balance read (`through` null), or every one read at or before
+  // block `through` (matching has fallen behind, so its changes since that block are all unchecked). One copy per list
+  // and rule, so the work above stays done once; `rechecking` counts the balances it shows as Re-checking.
+  const markedList = (data, through = null) => {
+    if (!marked.has(data)) marked.set(data, new Map());
+    const copies = marked.get(data), key = through ?? 'all';
+    if (!copies.has(key)) {
+      let rechecking = 0;
+      const rows = data.rows.map(row => {
+        if (row.raw === null) return row;
+        const mark = !(row.flags & LIST_FLAGS.rechecking) && (through === null || row.slot <= through);
+        if (mark || row.flags & LIST_FLAGS.rechecking) rechecking++;
+        return mark ? Object.freeze({...row, flags: (row.flags | LIST_FLAGS.rechecking) & ~LIST_FLAGS.exposed}) : row;
+      });
+      copies.set(key, {...data, rows, rechecking});
+    }
+    return copies.get(key);
+  };
   const rowsByAddress = data => { if (!byAddress.has(data)) byAddress.set(data, new Map(data.rows.map(row => [row.address, row]))); return byAddress.get(data); };
   const listAges = data => {
     if (!firstSeen.has(data)) firstSeen.set(data, new Map(data.rows.filter(row => row.firstSeenSlot !== null && !(row.flags & LIST_FLAGS.unlisted))
@@ -344,13 +451,18 @@ export function createWalletsViews(React, tools = {}) {
   }
   // A balance as read. In the shared list: "Reading…" until it is first read, and "Re-checking" under one that may have
   // changed since (its title says at which block it was read). A watched wallet the list does not hold has a dash.
+  // The title of a balance read at a known block says that block ("164,524,476.557855331 XRS · read at block 207,100"):
+  // that title is translated, so translate="no" sits on the figures themselves.
   function Balance({row}) {
     if (row.raw === null) return row.missing ? dash(row.missing === 'unlisted' ? 'Not listed yet' : null)
       : row.flags !== undefined ? h('span', {className: 'wallets-reading'}, 'Reading…') : dash();
     const parts = balanceParts(row.raw);
     if (!parts) return dash();
-    const amount = h('span', {className: 'wallets-amount', title: parts.full, translate: 'no'},
-      h('span', {className: 'wallets-whole'}, parts.whole), h('span', {className: 'wallets-fraction'}, parts.fraction));
+    const amount = Number.isSafeInteger(row.slot)
+      ? h('span', {className: 'wallets-amount', title: `${parts.full} · read at block ${localCount(row.slot)}`},
+        h('span', {className: 'wallets-whole', translate: 'no'}, parts.whole), h('span', {className: 'wallets-fraction', translate: 'no'}, parts.fraction))
+      : h('span', {className: 'wallets-amount', title: parts.full, translate: 'no'},
+        h('span', {className: 'wallets-whole'}, parts.whole), h('span', {className: 'wallets-fraction'}, parts.fraction));
     if (!(row.flags & LIST_FLAGS.rechecking)) return amount;
     return h(React.Fragment, null, amount,
       h('span', {className: 'wallets-recheck', title: Number.isSafeInteger(row.slot) ? `Read at block ${localCount(row.slot)}` : undefined}, 'Re-checking'));
@@ -427,20 +539,40 @@ export function createWalletsViews(React, tools = {}) {
       ...SWITCH.map(([name, to, label]) => h(Link, {key: name, to, className: 'wallets-switch-choice', ...(view === name ? {'aria-current': 'page'} : {})}, label)));
   }
 
-  // The lines above a list that say what it holds and how current it is. Each is one whole text.
-  function ListNotes({data, watch}) {
+  // The lines above a list that say what it holds and how current it is. Each is one whole text. `age` is listAge() of
+  // the shared list: its first line, on both lists, once the list is more than a few minutes old. `match` is
+  // matchState(): once the server's matching of new transactions has fallen behind, both lists say from which block on
+  // transactions have not been checked, at once, whatever the list's own age. `rows`: the watchlist's own rows. `data`
+  // is the list as drawn: with `rechecking`, its own count of balances shown as Re-checking (see markedList).
+  function ListNotes({data, watch, age = null, match = null, rows = []}) {
     const lines = [];
     if (data.source === 'largest' && data.reason) lines.push(data.reason === 'preparing'
       ? 'The full list of wallets is being put together. The largest wallets are shown until then.'
       : 'Showing the largest wallets only. The full list is not available right now.');
+    if (data.source === 'snapshot' && age?.text) lines.push(age.text);
+    if (data.source === 'snapshot' && match?.behind && match.throughSlot !== null)
+      lines.push(`Transactions after block ${localCount(match.throughSlot)} have not been checked yet.`);
+    // Every balance in the list counts as re-checking: it is older than the limit for a balance, or matching fell behind
+    // while the list itself is older than MATCH_LAG_MS.
+    const aged = Boolean(age?.aged || match?.aged);
+    const unattributedSlot = data.source === 'snapshot' ? data.meta.unattributedSlot ?? null : null;
+    // The server names this block only while a balance shown as current was read before a transaction whose effects it
+    // could not trace to the wallets they reach (a contract call, for one); those rows carry the exposed flag.
+    const traced = Number.isSafeInteger(unattributedSlot) && !aged
+      ? `Some balances read before block ${localCount(unattributedSlot)} may since have changed through contract activity.` : null;
     if (data.source === 'snapshot' && !watch) {
       const {listing, counts} = data.meta;
+      const rechecking = data.rechecking ?? counts.rechecking;
       if (listing.status === 'listing' || listing.status === 'unavailable') lines.push('The full list of wallets is still being put together, so some wallets are missing for now.');
       if (counts.oldestSlot !== null) lines.push(counts.oldestSlot === counts.newestSlot ? `Balances read at block ${localCount(counts.oldestSlot)}.`
         : `Balances read between block ${localCount(counts.oldestSlot)} and block ${localCount(counts.newestSlot)}.`);
       if (counts.pending) lines.push(`Balances still being read: ${localCount(counts.pending)}`, 'Until every balance is read, the order of the list may change.');
-      if (counts.rechecking) lines.push(`Balances being checked again: ${localCount(counts.rechecking)}`);
+      if (rechecking) lines.push(`Balances being checked again: ${localCount(rechecking)}`);
+      if (traced) lines.push(traced);
     }
+    // On the watchlist, while a watched wallet's balance is one of those.
+    if (data.source === 'snapshot' && watch && traced && rows.some(row => row.raw !== null && row.flags & LIST_FLAGS.exposed && !(row.flags & LIST_FLAGS.rechecking)))
+      lines.push(traced);
     if (!lines.length) return null;
     return h('div', {className: 'wallets-notes'}, ...lines.map((line, index) => h('p', {key: 'n' + index, className: 'wallets-note'}, line)));
   }
@@ -456,7 +588,8 @@ export function createWalletsViews(React, tools = {}) {
     if (counts.unlisted) extra.push(`Wallets the node reports that are not in the archive listing yet: ${localCount(counts.unlisted)}`);
     return h('details', {className: 'wallets-about'},
       h('summary', null, 'About these figures'),
-      h('p', null, 'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction has touched since its last read is marked Re-checking until it is read again, and so is a balance read more than an hour ago. Some changes come from the network itself, such as rewards and refunds, and show when the wallet is next read.'),
+      h('p', null, 'Each balance is read from the node one wallet at a time, at the block shown with it. A wallet that a transaction names is marked Re-checking until it is read again. Some changes reach a wallet without a transaction that names it, such as block rewards, refunds and payouts from contracts: they show when the wallet is next read, and every balance read more than an hour ago is marked Re-checking.'),
+      h('p', null, 'When new transactions have not been checked for more than four minutes, every balance read up to the last block checked, or more than four minutes ago, is marked Re-checking too.'),
       h('p', null, `Ledger entries on the node: ${localCount(node.totalAccounts)}`),
       h('p', null, `Wallets in this list: ${localCount(counts.listed)}`),
       h('p', null, 'These are two different counts. The ledger also holds entries that are not wallets, such as order escrows. This list holds every address seen in indexed transactions, including some that have never held XRS.'),
@@ -474,7 +607,16 @@ export function createWalletsViews(React, tools = {}) {
     // While the reader pages, the rows stay as they were: a newer list waits behind a notice, so no row moves to a page
     // already seen. The first page, a new order and "Show them" take the newest list.
     const [held, setHeld] = React.useState(null);
-    const data = index > 0 && held ? held : latest;
+    const kept = index > 0 && held ? held : latest;
+    // How old the shared list is, and whether the server's matching has fallen behind, worked out again at every drawing
+    // (each answer and each tick of the ticker). Once the list is older than the limit for a balance, or matching fell
+    // behind while the list is older than MATCH_LAG_MS, every balance in it shows Re-checking: none is shown as current.
+    // While matching is behind, every balance read up to the last block checked shows Re-checking from the first drawing
+    // on: after a quiet spell, the first view of a list written before it says so before any newer list comes.
+    const drawnAt = clockNow();
+    const age = kept?.source === 'snapshot' ? listAge(kept.observedAtMs, kept.meta.recheckAfterMs ?? null, drawnAt) : null;
+    const match = kept?.source === 'snapshot' ? matchState(kept.meta, kept.observedAtMs, drawnAt) : null;
+    const data = age?.aged || match?.aged ? markedList(kept) : match?.behind && match.throughSlot !== null ? markedList(kept, match.throughSlot) : kept;
     const ages = useAges(!watch && latest?.source === 'largest');
     // Where focus goes after Stop watching: the Stop watching button of a row still listed, kept by
     // address, or the empty state's heading once none is left. `pending` holds the choice until
@@ -532,7 +674,7 @@ export function createWalletsViews(React, tools = {}) {
         h('p', {className: 'activity-range', role: 'status'}, pages > 1 ? `Showing ${localCount(first)}–${localCount(last)} of ${localCount(sorted.length)} wallets`
           : sorted.length === 1 ? '1 wallet' : `${localCount(sorted.length)} wallets`),
         h(PhoneSort, {sort: order, setSort, ages: shownAges, watch})),
-      h(ListNotes, {data, watch}),
+      h(ListNotes, {data, watch, age, match, rows}),
       newer ? h('p', {className: 'wallets-update', role: 'status'}, h('span', null, 'Newer balances are ready.'), ' ',
         h('button', {type: 'button', className: 'wallets-stop', onClick: () => setHeld(latest)}, 'Show them')) : null,
       pager,
@@ -616,7 +758,6 @@ export function createWalletsViews(React, tools = {}) {
   // The checks can run only with a node client that reads a token's figures: Mainnet's exact read, Testnet's rows read.
   const canCheck = typeof api?.[mainnet ? 'token' : 'tokenRows'] === 'function' && typeof api?.poolState === 'function' &&
     (!mainnet || typeof api?.holdersPage === 'function');
-  const clockNow = () => { try { const value = now(); return Number.isSafeInteger(value) ? value : Date.now(); } catch { return Date.now(); } };
   // Before the page is painted where the platform allows it, so the lines of the new visit are the first ones drawn.
   const useEarlyEffect = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect;
 
