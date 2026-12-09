@@ -895,10 +895,10 @@ test('deploy previews keep a list of their own: only a production deploy opens t
   const opened = [], blobs = {getStore: options => { opened.push(['site', options]); return 'site-store'; },
     getDeployStore: options => { opened.push(['deploy', options]); return 'deploy-store'; }};
   const fetch = () => null;
-  assert.equal(await openAccountsStore({fetch, context: {deploy: {context: 'production'}}}, {blobs, environment: undefined}), 'site-store');
+  assert.equal(await openAccountsStore({fetch, context: {deploy: {context: 'production'}}}, {blobs, environment: null}), 'site-store');
   assert.equal(await openAccountsStore({fetch, context: {deploy: {context: 'deploy-preview'}}}, {blobs, environment: 'production'}), 'deploy-store');
   assert.equal(await openAccountsStore({fetch, context: undefined}, {blobs, environment: 'branch-deploy'}), 'deploy-store');
-  assert.equal(await openAccountsStore({fetch, context: undefined}, {blobs, environment: undefined}), 'deploy-store');
+  assert.equal(await openAccountsStore({fetch, context: undefined}, {blobs, environment: null}), 'deploy-store');
   assert.deepEqual(opened.map(([scope, options]) => [scope, options.name, options.consistency, options.fetch === fetch]),
     [['site', 'xeris-explorer-accounts', 'strong', true], ...Array(3).fill(['deploy', 'xeris-explorer-accounts', 'strong', true])]);
   // The log line says which store a refresh used.
