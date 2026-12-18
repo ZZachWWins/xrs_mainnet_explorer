@@ -1,0 +1,19 @@
+/* A signed input, its execution result and the minimum are separate facts. */
+.coin-trade-id,.coin-trade-status{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 20px;overflow-wrap:anywhere}
+#root .history-view .coin-trade-id h2{margin:0;font-size:18px}
+.coin-trade-id>span,.coin-trade-status,.coin-leg dt,.coin-limits dt{color:var(--x-text-dim);font-size:14px;line-height:1.5}
+.coin-trade-id>span{font-family:ui-monospace,monospace}
+.history-view .coin-flow{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);align-items:center;gap:16px;margin:18px 0;padding:20px;background:var(--x-bg-inset);border:1px solid var(--x-border-soft);border-radius:var(--x-radius)}
+.coin-leg,.coin-limits>div{min-width:0;overflow-wrap:anywhere}
+.history-view .coin-leg dd{font:700 clamp(18px,2.1vw,26px)/1.4 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.025em;color:var(--x-text);margin:5px 0 0;font-variant-numeric:tabular-nums}
+.coin-flow-arrow{font-size:26px;text-align:center;color:var(--x-accent);line-height:1}
+.history-view .coin-limits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0}
+.history-view .coin-limits dd{margin:4px 0 0;font-weight:600;font-variant-numeric:tabular-nums}
+.history-view .coin-trade-status{border-top:1px solid var(--x-border-soft);margin-top:16px;padding-top:12px}
+.coin-trade-status button{min-height:44px}
+@media(max-width:760px){
+ .history-view .coin-flow{grid-template-columns:minmax(0,1fr);padding:16px;gap:8px;margin:14px 0}
+ .coin-flow-arrow{transform:rotate(90deg);width:22px;font-size:21px}
+ .history-view .coin-limits{grid-template-columns:minmax(0,1fr)}
+ .history-view .coin-leg dd{font-size:clamp(17px,4.8vw,22px);margin-top:2px}
+}

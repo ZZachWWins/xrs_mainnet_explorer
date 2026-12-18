@@ -25,7 +25,7 @@ MANIFEST = 'build-manifest.json'
 # those import statically (token-ids.mjs comes in through explorer-api.mjs and navigation.mjs).
 # test/startup.test.mjs holds this list equal to that graph.
 CORE_MODULES = ('network.mjs', 'accounts.mjs', 'explorer-api.mjs', 'view-loaders.mjs', 'navigation.mjs', 'history-client.mjs',
-                'history-views.mjs', 'activity.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs', 'page-kit.mjs', 'token-ids.mjs')
+                'history-views.mjs', 'activity.mjs', 'trade-details.mjs', 'chain-time.mjs', 'numbers.mjs', 'experience.mjs', 'connection-recovery.mjs', 'page-kit.mjs', 'token-ids.mjs')
 # Experience modules are optional at runtime; the ones that exist are published.
 OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i18n.mjs', 'glossary.mjs', 'plain.mjs', 'labels.mjs',
                     'footer.mjs', 'site-links.mjs', 'currencies.mjs', 'languages.mjs')

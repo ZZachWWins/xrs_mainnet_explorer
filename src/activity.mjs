@@ -1,6 +1,7 @@
 // One transaction row model for every list (wallet, global, archive, live node).
 // The archive holds complete history; the live node only adds what is newer than
 // the archive tip. Rows are merged, never substituted, and never invented.
+import {liveContract, tradeAmount, tradeCall} from './trade-details.mjs';
 import {timestampMs} from './chain-time.mjs';
 
 const XRS_DECIMALS = 9;
@@ -38,7 +39,8 @@ export function typeTerm(kind) {
 }
 
 export function instructionLabel(decoded) {
-  return LABELS[decoded?.type] || 'Unparsed instruction';
+  const trade = tradeCall(decoded);
+  return trade ? (trade.src === 'curve' ? 'Launchpad ' : 'DEX ') + trade.side : LABELS[decoded?.type] || 'Unparsed instruction';
 }
 
 /** Kinds of instruction whose amount is in units of the token they name. */
@@ -119,6 +121,17 @@ export function direction(row, wallet) {
   return row.signer === wallet ? 'out' : null;
 }
 
+// The list can show signed inputs right away. It never treats a slippage
+// floor as received coins, or values a token quantity like native XRS.
+function withTrade(row, decoded) {
+  const trade = tradeCall(decoded);
+  if (!trade) return row;
+  const sell = trade.side === 'sell';
+  return {...row, trade, type:instructionLabel(decoded), kind:'contract_call',
+    to:trade.contract, toKind:'contract', token:trade.token, units:sell ? trade.input : null,
+    amount:tradeAmount(trade.input, sell ? trade.token : 'wXRS'), native:false, amountRaw:null};
+}
+
 /** Archive record: complete signed transaction with decoded instructions. */
 export function activityFromArchive(tx, wallet = null) {
   const instructions = archiveInstructions(tx);
@@ -149,7 +162,8 @@ export function activityFromArchive(tx, wallet = null) {
     units: tokenUnits(decoded)?.units ?? null,
     amount, native, amountRaw, status: tx.status,
   };
-  return {...row, direction: direction(row, wallet)};
+  const summary = instructions.length === 1 ? withTrade(row,decoded) : row;
+  return {...summary, direction: direction(summary, wallet)};
 }
 
 /** Live node row: a summary of one indexed receipt. */
@@ -169,8 +183,9 @@ export function activityFromLive(row, wallet = null) {
     status: row.status ?? (row.error ? 'failed' : undefined),
   };
   // The node tags each row for the wallet it was asked about; that wins unless the row is to itself.
-  const computed = direction(value, wallet);
-  return {...value, direction: wallet && hint && computed !== 'self' ? (hint === 'sent' ? 'out' : 'in') : computed};
+  const summary = withTrade(value, liveContract(row));
+  const computed = direction(summary, wallet);
+  return {...summary, direction: wallet && hint && computed !== 'self' ? (hint === 'sent' ? 'out' : 'in') : computed};
 }
 
 /** Newest first; an archive record always wins over the live summary of the same signature. */

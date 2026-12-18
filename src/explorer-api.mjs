@@ -1,4 +1,5 @@
 import {validateAccountAges, validateAccountPrice, validateStoredAccountPrice, validateAccountsSnapshot, ACCOUNTS_SNAPSHOT_PATH} from './accounts.mjs';
+import {matchTrade, COIN_ID, SIGNATURE} from './trade-details.mjs';
 import {NETWORKS, parsePublicJSON, verifyCheckpoint} from './network.mjs';
 import {cursorPast, isCursorText, isShownId, isTokenId, justBelow, searchText, sortsBefore} from './token-ids.mjs';
 
@@ -853,6 +854,17 @@ export function createExplorerAPI(network, {fetchImpl = fetch, onError = () => {
     },
     transactions: async (page = 1, pageSize = 20) => read(`/v2/transactions?page=${page}&page_size=${pageSize}`),
     // optional: a lookup whose "not held" answer is expected, so it is not reported to the page as a failure.
+    // Optional, display-only enrichment. Never replace a node or archive record.
+    indexedTrade: async (request, signal) => {
+      if (network !== 'mainnet' || !request || !COIN_ID.test(request.id) || !SIGNATURE.test(request.signature) ||
+          !Number.isSafeInteger(request.slot) || request.slot < 1) return null;
+      const query = new URLSearchParams({coin:request.id, slot:String(request.slot), signature:request.signature});
+      const response = await fetchImpl('/.netlify/functions/coin-trade?' + query,
+        {cache:'no-store',credentials:'omit',redirect:'error',signal});
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
+      const text = await response.text();
+      return text.length <= 16384 ? matchTrade(request,parsePublicJSON(text)) : null;
+    },
     transaction: async (signature, {optional = false} = {}) =>
       matchingRecord((await read(`/v2/tx/${encodeURIComponent(signature)}`, optional ? {reportError: false} : {})).data, 'signature', signature),
     account: async address => matchingRecord((await read(`/v2/account/${encodeURIComponent(address)}`)).data, 'address', address),

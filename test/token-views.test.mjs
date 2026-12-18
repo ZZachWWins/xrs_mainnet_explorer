@@ -1528,7 +1528,9 @@ test('the shared-symbol lines name the listed token only on another token\'s pag
   usdc.unmount();
   const copy = {token_id: 'copy_usdc', name: 'Xeris USD Coin', symbol: 'xUSDC', decimals: 6, current_supply: '1', max_supply: '1', mint_authority: OTHER, created_slot: 900};
   const other = await settle('token', {params: {id: 'copy_usdc'}, api: fakeApi({extra: [copy]}), history: fakeHistory({answers: {tokenRecord: envelope({data: {token: archiveRow(copy),
-    same_symbol_count: 3, created_time_ms: Date.UTC(2026, 0, 1)}})}})});
+    // The card renders in the reader's time zone. Use local noon so January 1
+    // stays January 1 in the Americas as well as on the UTC build worker.
+    same_symbol_count: 3, created_time_ms: new Date(2026, 0, 1, 12).getTime()}})}})});
   assert.match(words(other.tree), /The one on the Xeris list is xeris_usdc\./);
   assert.match(all(other.tree, cls('market-fact')).map(words).find(item => item.startsWith('Created')), /^CreatedBlock 900Jan 1, 2026/);
   other.unmount();

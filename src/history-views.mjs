@@ -1,3 +1,4 @@
+import {liveContract, tradeAmount, tradeCall, tradeIdentity} from './trade-details.mjs';
 import {transactionStatus} from './view-loaders.mjs';
 import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, archiveInstructions, createActivityFeed, typeTerm, tokenUnits, TOKEN_KINDS} from './activity.mjs';
 import {formatDateTime, formatUTC, isoTime, relativeAge, timestampMs, createBlockTimes} from './chain-time.mjs';
@@ -78,9 +79,10 @@ export function blockFromNode(value) {
 export function transactionFromNode(value) {
   if(!value||typeof value!=='object'||!nodeId(value.signature)||!Number.isSafeInteger(value.block_slot)||value.block_slot<0)return null;
   const details=value.details&&typeof value.details==='object'&&!Array.isArray(value.details)?value.details:{};
-  const decoded={type:typeof value.tx_type==='string'&&NODE_TYPE.test(value.tx_type)?value.tx_type:'unknown'};
+  const trade = liveContract(value);
+  const decoded=trade || {type:typeof value.tx_type==='string'&&NODE_TYPE.test(value.tx_type)?value.tx_type:'unknown'};
   for(const [field,read] of [['from',value.from],['to',value.to],['token_id',details.token_id],['contract_id',details.contract_id],['method',details.method]])if(nodeId(read))decoded[field]=read;
-  const amount=nodeRaw(value.amount);if(amount!==null)decoded.amount_raw=amount;
+  const amount=nodeRaw(value.amount);if(!trade&&amount!==null)decoded.amount_raw=amount;
   return{signature:value.signature,slot:value.block_slot,status:typeof value.status==='string'?value.status:null,block_time_ms:nodeTime(value.poh_timestamp),
     block_hash:nodeId(value.block_hash),instructions:[{index:0,program_id:null,decoded}]};
 }
@@ -875,6 +877,12 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(decoded.token_id)facts.push(['Token',h('span',{className:'history-identifier-stack'},link('/token/'+decoded.token_id,decoded.token_id,{translate:'no'}),h(K.NameTag,{address:decoded.token_id,type:'token'}))]);
     if(decoded.contract_id)facts.push(['Contract',h('span',{className:'history-identifier-stack'},link('/contract/'+decoded.contract_id,decoded.contract_id,{translate:'no'}),h(K.NameTag,{address:decoded.contract_id}))]);
     if(decoded.method)facts.push(['Method',h('code',{translate:'no'},decoded.method)]);
+    const call=tradeCall(decoded);
+    if(call){
+      const buy=call.side==='buy';
+      facts.push(['Signed input',tradeAmount(call.input,buy?'wXRS':call.token)]);
+      if(call.minimum!==null)facts.push(['Minimum output',tradeAmount(call.minimum,buy?call.token:'wXRS')]);
+    }
     if(!told){
       for(const side of ['from','to'])if(decoded[side])facts.push([side==='from'?'From':'To',h(Identifier,{value:decoded[side],to:'/account/'+decoded[side],compact:true,label:`Copy ${side} address`,tag:true})]);
       if(decoded.amount_raw)facts.push(['Amount',amountNode(instructionValue(decoded),amountFor)]);
@@ -945,7 +953,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       return()=>{showing=false;};
     },[language]);
     const said=attempt(()=>typeof K.describeActivity==='function'?K.describeActivity(row,{t:K.t,...(amountFor?{amountFor}:{})}):null);
-    const parts=Array.isArray(said?.parts)?said.parts.filter(part=>part&&typeof part.value==='string'&&part.value):[];
+    const parts=row.trade ? [{type:'text',value:row.type+' · '},{type:'contract', value:row.trade.contract}]
+      :Array.isArray(said?.parts)?said.parts.filter(part=>part&&typeof part.value==='string'&&part.value):[];
     return h('section',{className:'history-record-section tx-story'},
       // The sentence is the heading of this box. The outcome sits alone in the top right corner, with
       // the bubble that says what that outcome means; the line under the sentence says when and where.
@@ -985,6 +994,57 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     }
     return h(TransactionRecord,{value,raw,fromNode});
   }
+  // The signed inputs remain available while the optional trade index catches up.
+  // Key the component by transaction and input so navigation cannot reuse a result.
+  function TradeDetails({request,call,status}) {
+    const [state,setState]=React.useState({stage:request?'loading':'unavailable',result:null});
+    const [attemptNo,setAttempt]=React.useState(0);
+    const available=Boolean(request && typeof api?.indexedTrade==='function');
+    React.useEffect(()=>{
+      if(!available)return undefined;
+      let active=true,next=null,budget=3,deadline;
+      const controller=new AbortController();
+      async function load(){
+        let result=null;
+        deadline=setTimeout(()=>controller.abort(),6000);
+        try{result=await api.indexedTrade(request,controller.signal);}catch{/* Keep the signed call visible. */}
+        clearTimeout(deadline);
+        if(!active)return;
+        setState({stage:result?'ready':'unavailable',result});
+        if(!result?.final&&!controller.signal.aborted&&budget-- > 0)next=setTimeout(load,result?18000:6500);
+      }
+      load();
+      return()=>{active=false;clearTimeout(next);clearTimeout(deadline);controller.abort();};
+    },[available,attemptNo]);
+    const {result}=state, buy=call.side==='buy';
+    const pending=available&&state.stage==='loading';
+    const ticker=result?.ticker||call.token, pay=buy?'wXRS':ticker, receive=buy?ticker:'wXRS';
+    const failed=['failed','error','reverted','partial'].includes(status);
+    const note=failed?'The call did not complete. The signed amount is shown for reference.':
+      pending?'Checking the Launchpad trade record…':
+      !result?'No matching trade result yet. The minimum is the signed limit.':
+      result.final?'Matched to the final Launchpad trade by signature and block.':
+      'The Launchpad trade is provisional. Its amounts can change until final.';
+    const moneyLeg=(label,raw,symbol)=>h('div',{className:'coin-leg'},
+      h('dt',null,label),h('dd',null,raw===null?(pending?'Checking…':'Unavailable'):
+        h('bdi',{translate:'no'},shown(tradeAmount(raw,symbol)))));
+    return h('section',{className:'history-record-section coin-trade','aria-label':'Coin trade details'},
+      h('div',{className:'coin-trade-id'},
+        h('h2',null,link('/token/'+call.token,result?.name?result.name+' ('+result.ticker+')':ticker,{translate:'no'})),
+        result?h('span',{translate:'no'},call.token):null),
+      h('dl',{className:'coin-flow'},
+        moneyLeg(result?.final?'Paid':'Signed input',call.input,pay),
+        h('div',{className:'coin-flow-arrow','aria-hidden':true},'→'),
+        moneyLeg(result?.final?'Received':result?'Provisional output':'Trade output',result?.output??null,receive)),
+      h('dl',{className:'coin-limits'},
+        call.minimum!==null?details('Minimum output',h('bdi',{translate:'no'},shown(tradeAmount(call.minimum,receive)))):null,
+        result?details(call.src==='pool'&&!buy?'Fee impact in wXRS':'Trading fee included',h('bdi',{translate:'no'},shown(tradeAmount(result.fee,'wXRS')))):null),
+      h('div',{className:'coin-trade-status'},h('span',{role:'status'},note),
+        available&&!pending&&!result?.final?h('button',{type:'button',className:'activity-inline-action',onClick:()=>{
+          setState({stage:'loading',result:null});setAttempt(n=>n+1);
+        }},'Refresh trade'):null));
+  }
+
   // One transaction's body. The tokens it moves are read once, so its amounts are written as whole tokens.
   function TransactionRecord({value,raw,fromNode}) {
     value={...value,instructions:archiveInstructions(value)};
@@ -1000,13 +1060,15 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     })();
     return h(React.Fragment,null,
       h(TransactionStory,{value,row:summary,amountFor}),
+      summary.trade&&h(TradeDetails,{key:[value.signature,value.slot,summary.from,summary.trade.contract,summary.trade.side,summary.trade.input,summary.trade.minimum,value.status].join(':'),
+        call:summary.trade,status:value.status,request:mainnet?tradeIdentity(value,summary.trade):null}),
       // The heading is the kind of transaction, with the bubble that explains that kind.
       h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,term(typeTerm(instructions[0]?.decoded?.type),transactionType(value)))),
         h('dl',{className:'history-details'},
           // The sentence shortens both sides; their full addresses, with a copy button each, are here.
           details('From',summary.from?h(Identifier,{value:summary.from,to:'/account/'+summary.from,label:'Copy sender address',tag:true}):'—'),
           details('To',summary.to?h(Identifier,{value:summary.to,to:(summary.toKind==='contract'?'/contract/':'/account/')+summary.to,label:'Copy recipient',tag:true}):'—'),
-          (!told||effects.length>1)&&details('Amount',amountNode(amount,amountFor)),
+          !summary.trade&&(!told||effects.length>1)&&details('Amount',amountNode(amount,amountFor)),
           value.signer&&details('Signer',h(Identifier,{value:value.signer,to:'/account/'+value.signer,label:'Copy signer address',tag:true}),'signer'),
           details('Instructions',numeric(instructions.length),'instruction'))),
       effects.length>0&&h('section',{className:'history-record-section'},h('div',{className:'history-section-heading'},h('h2',null,'Results')),h(Effects,{effects,token,amountFor})),
