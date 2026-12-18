@@ -38,6 +38,8 @@ function recordedMonths() {
 const get = (handler, query = '?range=7d', init = {}) => handler(new Request('https://explorer.example/.netlify/functions/market-history' + query, init));
 async function served(response, {good = true} = {}) {
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get('access-control-allow-origin'), 'https://xerisweb.com');
+  assert.equal(response.headers.has('access-control-allow-credentials'), false);
   assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(response.headers.get('cache-control'), good ? 'public, max-age=60' : 'no-store');
@@ -116,6 +118,7 @@ test('anything but one known range on the function\'s own path is refused', asyn
   const other = await handler(new Request('https://explorer.example/.netlify/functions/market-history/extra?range=7d'));
   assert.equal(other.status, 400);
   const posted = await get(handler, '?range=7d', {method: 'POST', body: '{}'});
+  assert.equal(posted.headers.has('access-control-allow-origin'), false);
   assert.equal(posted.status, 405); assert.equal(posted.headers.get('allow'), 'GET'); assert.equal(posted.headers.get('cache-control'), 'no-store');
   assert.equal(blobs.calls.length, 0);
 });

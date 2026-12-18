@@ -29,6 +29,8 @@ function check(request) {
 }
 function respond(status, body, good) {
   return new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff',
+    // The public XRS chart on the main site reads this same series without credentials.
+    ...(status === 200 ? {'access-control-allow-origin': 'https://xerisweb.com'} : {}),
     // Only a whole answer may be kept, by browsers and the CDN, and only for a minute.
     'cache-control': good ? 'public, max-age=60' : 'no-store', ...(good ? {'netlify-vary': 'query=range'} : {}), ...(status === 405 ? {allow: 'GET'} : {})}});
 }
