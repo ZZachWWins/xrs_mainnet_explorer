@@ -59,3 +59,53 @@ test('no image for missing, mismatched, hidden, removed or malformed public reco
     assert.equal(res.status,400); assert.equal(called,false);
   }
 });
+
+import {visibleThumbnails,refreshThumbnail} from '../src/asset-mark.mjs';
+
+const src = tokenMark(h,'mainnet',data.token_id).child.props.src;
+function slot(url = src, top = 1, header = false) {
+  return {dataset:{thumbnail:url},isConnected:true,src:url,
+    closest:selector=>selector === '.record-tile' && header,
+    getBoundingClientRect:()=>({left:90,right:115,top,bottom:top+25,width:25,height:25}),
+    setAttribute(name,value){this[name]=value;}, getAttribute(name){return this[name];},
+    removeAttribute(name){delete this[name];}};
+}
+
+test('visible transfers share one thumbnail check, with a bounded batch and token header first',()=>{
+  const header = slot(src,5,true), copy = slot(), outside = slot(src,550);
+  const many = Array.from({length:8},(_,i)=>slot(src.replace('test','coin'+i)));
+  const batch=visibleThumbnails([...many,slot('/unknown'),outside,copy,header],{innerHeight:540,innerWidth:390},Date.now());
+  assert.equal(batch.length,3);
+  assert.equal(batch[0].src,src);
+  assert.deepEqual(batch[0].images,[copy,header]);
+  assert.equal(visibleThumbnails([slot(src,-50),outside,slot(src+'?other')],{innerHeight:540,innerWidth:390},Date.now()).length,0);
+});
+
+test('art can arrive after launch, be replaced or withdrawn without ever reaching another record',async()=>{
+  const img=slot(),left=slot(),changed=slot(),row={src,images:[img,left,changed]};
+  const read=async(url,options)=>{
+    assert.equal(url,src);
+    assert.equal(options.mode,'same-origin');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    left.isConnected=false;
+    changed.dataset.thumbnail=src.replace('test','next');
+    return new Response(webp,{headers:{'Content-Type':'image/webp'}});
+  };
+  await refreshThumbnail(row,read);
+  assert.equal(img.src,'data:image/webp;base64,'+webp.toString('base64'));
+  assert.equal(left.src,src);
+  assert.equal(changed.src,src);
+  const original=img.src;
+  for (const bad of [new Response('html'),new Response(null,{status:503}),new Response(Buffer.alloc(65537),{headers:{'Content-Type':'image/webp'}})]) {
+    await refreshThumbnail(row,async()=>bad);
+    assert.equal(img.src,original);
+  }
+  img.dataset.ready='true';
+  await refreshThumbnail(row,async()=>new Response(null,{status:204}));
+  assert.equal(img.dataset.ready,undefined);
+  assert.equal(img.src,undefined);
+  await refreshThumbnail(row,read);
+  assert.equal(img.src,original);
+  await refreshThumbnail({...row,src:'https://other.example'},async()=>assert.fail('foreign source'));
+});
