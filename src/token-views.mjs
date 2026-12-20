@@ -1926,6 +1926,18 @@ export function createTokenViews(React, tools = {}) {
     return quiet(`Largest 10 wallets: ${percentText(top)} of the total supply. In pools: ${percentText(inPools)}.`, {className: 'market-top-ten'});
   }
 
+  // The pool, contract and watchlist use the same decoration rules as the
+  // token record. A lone logo would misidentify a pair with an unknown side.
+  function coinArt(id) {
+    return tokenMark(h, network, id, attempt(() => trust.hidden(network, id), true));
+  }
+  function pairArt(pool) {
+    const a = coinArt(pool.token_a), b = coinArt(pool.token_b);
+    if (!a || !b || pool.token_a === pool.token_b) return null;
+    return h('span', {className: 'asset-duo', 'aria-hidden': true},
+      h('span', null, a), h('span', null, b));
+  }
+
   // ---- Pools, shared with the Pools list -------------------------------------------------
 
   /**
@@ -2001,7 +2013,7 @@ export function createTokenViews(React, tools = {}) {
           return h('tr', {key: pool.id},
             h('td', {'data-label': 'Pair', className: 'market-token-cell'},
               // The pair it shows is the link's name, so a reader hears the tokens and a voice user can say them.
-              link(`/contract/${enc(pool.id)}`, pairName(pool, meta, shared),
+              link(`/contract/${enc(pool.id)}`, h('span', null, pairArt(pool), pairName(pool, meta, shared)),
                 {className: 'market-token-link', state: {from}}),
               h('span', {className: 'market-quiet', translate: 'no', title: pool.id}, middleId(pool.id)),
               pool.is_active === false ? h('span', {className: 'market-quiet'}, 'Inactive') : null),
@@ -2014,6 +2026,6 @@ export function createTokenViews(React, tools = {}) {
   }
 
   return Object.freeze({TokensView, TokenView,
-    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, pairPart, pairName, pairText, sideName, sideNames, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId,
+    parts: Object.freeze({exactToken, metaOf, useMeta, useFocusAfter, PoolTable, coinArt, pairArt, pairPart, pairName, pairText, sideName, sideNames, Pager, cursorPaging, useRead, loading, failed, empty, page, quiet, translated, amount, figure, link, term, middleId,
       launchSection, moveAmount, walletLink, contractLink})});
 }

@@ -312,7 +312,7 @@ export function createMarketViews(React, tools = {}) {
   // They write a pool's last 24 hours beside a token's price with PoolDay, below.
   const tokenViews = createTokenViews(React, {...tools, PoolChart, PoolDay, PoolVolume});
   const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, sideNames, translated,
-    launchSection, moveAmount, walletLink, contractLink} = tokenViews.parts;
+    launchSection, moveAmount, walletLink, contractLink, coinArt, pairArt} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
@@ -436,7 +436,7 @@ export function createMarketViews(React, tools = {}) {
       return h('article', {className: 'market-card market-pool', 'aria-label': name},
         h('div', {className: 'market-pool-head'},
           h('div', {className: 'market-pool-name'},
-            h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no', dir: 'auto'}, name), {state: {from: 'pools'}})),
+            h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no', dir: 'auto'}, pairArt(pool), name), {state: {from: 'pools'}})),
             h('code', {className: 'market-id', translate: 'no'}, pool.id)),
           link(to, 'View pool', {className: 'market-action', state: {from: 'pools'}})),
         h('div', {className: 'market-boxes'}, ...poolFigures(pool, meta, money, {places: 2})));
@@ -512,7 +512,7 @@ export function createMarketViews(React, tools = {}) {
                   h('td', {'data-label': 'Contract', className: 'market-token-cell'},
                     readable ? link(`/contract/${encodeURIComponent(id)}`, h('code', {translate: 'no', title: id}, id), {className: 'market-contract-link', state: {from: 'contracts'}})
                       : h('code', {className: 'market-id is-odd', translate: 'no'}, id),
-                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairOf(pool, tokens)) : null),
+                    pool ? h('span', {className: 'market-quiet', translate: 'no'}, pairArt(pool), pairOf(pool, tokens)) : null),
                   h('td', {'data-label': 'Kind'}, kindText(typeOf(row))),
                   h('td', {'data-label': 'Owner'}, owner(row.owner)),
                   h('td', {'data-label': 'Status'}, status(row.is_active)));
@@ -577,11 +577,13 @@ export function createMarketViews(React, tools = {}) {
     // A launch contract: the Launch card first, then its facts. Its figures, when they are a copy the site kept, say when
     // the node was read for them.
     const launch = ready.launch;
+    const art = swap ? pairArt(swap)
+      : launch?.tokenId === 'lp_' + id && tokens.has(launch.tokenId) ? coinArt(launch.tokenId) : null;
     const launchCard = launch ? launchSection({launch, token: launch.tokenId ? tokens.get(launch.tokenId) ?? null : null,
       decimals: launch.tokenId ? decimalsOf(tokens, launch.tokenId) : null}, {selfContract: true, tokenLine: true,
       updated: contract.stale === true && Number.isSafeInteger(contract.observedAtMs) ? contract.observedAtMs : null}) : null;
     return page('contract',
-      h(RecordHeader, {back, icon: swap ? 'pool' : 'contract', title, id, copyLabel: 'Copy contract ID'}),
+      h(RecordHeader, {back, icon: swap ? 'pool' : 'contract', art, title, id, copyLabel: 'Copy contract ID'}),
       swap ? h('div', {className: 'market-cards'},
         h('section', {className: 'market-card market-lead', 'aria-label': 'Pool'}, h('div', {className: 'market-boxes is-stacked'}, ...poolFigures(swap, tokens, money, {headingLevel: 'h2'}))),
         h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)))

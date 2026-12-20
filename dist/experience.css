@@ -911,6 +911,19 @@ table .name-tag,.tx-party .name-tag,.wallet-party-address .name-tag{display:inli
   .record-tile.has-art ~ .record-head-aside {grid-column:1/-1}
 }
 
+/* A pair belongs to its link, not the prices or every reserve amount. */
+.asset-duo {
+  display:inline-block; position:relative; isolation:isolate; pointer-events:none;
+  width:2.25em; height:1.42em; vertical-align:-.35em; margin-inline-end:.44em;
+}
+.asset-duo > span {position:absolute; inset-block-start:0; inset-inline-start:0; width:1.42em; height:1.42em}
+.asset-duo > span:last-child {inset-inline-start:auto; inset-inline-end:0}
+.asset-duo .asset-mark {display:block;width:100%;height:100%;margin:0;outline:1.5px solid var(--x-bg)}
+.record-tile .asset-duo {width:100%; height:100%; margin:0}
+.record-tile .asset-duo > span {width:71%;height:71%}
+.record-tile .asset-duo > span:last-child {inset-block-start:auto;inset-block-end:0;width:56%;height:56%}
+.record-tile .asset-duo .asset-mark {outline-width:2px}
+
 /* Values in the reader's currency and name tags that ui_money.py adds to the
    recovered compiled views. Every colour is a design token, so the light and dark
    themes stay in step. Where there is no value the amount stands alone and still

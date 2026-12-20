@@ -1429,3 +1429,17 @@ test('each balance read at a known block says that block in its title, a text th
   assert.deepEqual([plain.props.title, plain.props.translate], ['164,524,476.557855331 XRS', 'no']);
   testnet.unmount();
 });
+
+test('watching two tokens with matching symbols keeps each picture bound to its own link', async () => {
+  const storage = memory(), tokens = followed(storage);
+  const ids = ['twax-0mjttf5aik','twax-15xqcbru2s'];
+  for (const id of ids) tokens.add({token_id:'lp_'+id, symbol:'TWAX', name:'Together', decimals:9, current_supply:'1000', holder_count:3});
+  const ui = page({view:'watchlist', storage});
+  const shows = all(await ui.settled(), cls('token-follow-link'));
+  assert.equal(shows.length, 2);
+  for (const id of ids) {
+    const link = shows.find(el=>el.props.to==='/token/lp_'+id);
+    assert.deepEqual(all(link,n=>n.type==='img').map(n=>n.props.src), ['/.netlify/functions/coin-icon?coin='+id]);
+  }
+  ui.unmount();
+});

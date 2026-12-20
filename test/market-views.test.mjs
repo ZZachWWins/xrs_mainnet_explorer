@@ -1237,3 +1237,30 @@ test('XRS volume switches periods, isolates networks and rejects incomplete or m
     finally { result.unmount(); }
   }
 });
+
+test('a launch record only wears its own public coin picture, including when another token shares the name', async () => {
+  const id = 'twax-0mjttf5aik', token = 'lp_' + id;
+  const hidden = createVerifiedTokens({networks:{mainnet:[]}, hidden:{mainnet:[{token_id:token, added:'2026-11-30'}]}});
+  for (const [tokenId, verified, visible] of [[token, undefined, true], [token, hidden, false], ['lp_twax-15xqcbru2s', undefined, false]]) {
+    const launch = {...LAUNCH_CONTRACT, contract_id:id, state:{Launchpad:{...LAUNCH_CONTRACT.state.Launchpad, token_id:tokenId}}};
+    const api = fakeApi({contract:async()=>launch, token:async()=>({...BIG, symbol:'TWAX', token_id:tokenId, mint_authority:id})});
+    const shown = await settleMore('contract', {params:{id}, api, verified});
+    const head = all(shown.tree, cls('record-head'))[0];
+    assert.deepEqual(all(head, n=>n.type==='img').map(n=>n.props.src), visible ? ['/.netlify/functions/coin-icon?coin='+id] : []);
+    assert.equal(words(all(head, cls('record-id'))[0]), id);
+    shown.unmount();
+  }
+});
+
+test('pool headers show a pair only when both assets have known artwork sources', async () => {
+  const token = 'lp_twax-0mjttf5aik';
+  const hidden = createVerifiedTokens({networks:{mainnet:[]},hidden:{mainnet:[{token_id:token,added:'2026-11-30'}]}});
+  for (const [id, verified, visible] of [[token, undefined, true], [token, hidden, false], ['fake_xrs', undefined, false]]) {
+    const api = fakeApi({contract:async()=>userPool(id), token:async key=>key===id ? {...BIG, token_id:id, symbol:'TWAX'} : TOKENS.find(t=>t.token_id===key)});
+    const shown = await settle('contract', {params:{id:'pool_'+id}, api, verified});
+    const head = all(shown.tree, cls('record-head'))[0];
+    assert.ok(head);
+    assert.deepEqual(all(head,n=>n.type==='img').map(n=>n.props.src), visible ? ['/.netlify/functions/coin-icon?coin=twax-0mjttf5aik','/logos/logodark.png'] : []);
+    shown.unmount();
+  }
+});

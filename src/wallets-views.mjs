@@ -22,6 +22,7 @@ import {planRound, checkRound} from './token-watch-check.mjs';
 import {unitPrice, ratioText, changeText} from './token-value.mjs';
 import {tokenAmount, tokenLabel, wholeTokens, shortTokenId} from './token-amounts.mjs';
 import {entryOf} from './verified-tokens.mjs';
+import {tokenMark} from './asset-mark.mjs';
 
 export {isWalletAddress};
 /** Rows on one page of either list, as on Transactions. */
@@ -701,7 +702,7 @@ export function createWalletsViews(React, tools = {}) {
     const idText = shortTokenId(item.token_id);
     return h('span', {className: 'token-follow-name'},
       h(Link, {to: '/token/' + encodeURIComponent(item.token_id), title: item.token_id, id: labelId, className: 'token-follow-link'},
-        label.symbol !== null ? chain(label.symbol) : h('code', {translate: 'no'}, idText)),
+        tokenMark(h, network, item.token_id, label.hidden), label.symbol !== null ? chain(label.symbol) : h('code', {translate: 'no'}, idText)),
       label.symbol !== null && label.showId ? h('code', {className: 'token-follow-id', translate: 'no', title: item.token_id}, idText) : null,
       label.hidden ? h('span', {className: 'token-follow-quiet'}, 'Name hidden by Xeris') : null);
   }
