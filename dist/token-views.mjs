@@ -13,6 +13,7 @@ import {createPageKit} from './page-kit.mjs';
 import {shortIdentifier} from './activity.mjs';
 import {numberLocale, localText, localCount} from './numbers.mjs';
 import {NETWORKS} from './network.mjs';
+import {tokenMark} from './asset-mark.mjs';
 import {isTokenId, isShownId, isCursorText, searchText} from './token-ids.mjs';
 import {fold} from './token-fold.mjs';
 import * as siteList from './verified-tokens.mjs';
@@ -729,7 +730,7 @@ export function createTokenViews(React, tools = {}) {
     const title = who.hidden ? null : who.symbol || who.name;
     const label = (title ? title + ' · ' : '') + id;
     const head = who.hidden ? h('span', {className: 'market-quiet'}, 'Name hidden by Xeris')
-      : h('span', {className: 'market-token-name'}, chain(title || middleId(id)));
+      : h('span', {className: 'market-token-name'}, tokenMark(h,network,id), chain(title || middleId(id)));
     return h('tr', {key: id},
       h('td', {'data-label': 'Token', className: 'market-token-cell'},
         readable ? link(tokenPath(id), head, {className: 'market-token-link', 'aria-label': label}) : head,
@@ -1400,7 +1401,7 @@ export function createTokenViews(React, tools = {}) {
       attempt(() => { if (globalThis.document) globalThis.document.title = `Token · ⁨${who.hidden ? middleId(id) : shortName(who)}⁩ · ${site}`; });
     }, [who ? shortName(who) + (who.hidden ? '#' : '') : null, id]);
     const back = {to: '/tokens', label: 'Back to Tokens'};
-    const header = (title, tag = null) => h(RecordHeader, {back, icon: 'token', title, id: readable ? id : null, copyLabel: 'Copy token ID', tag});
+    const header = (title, tag = null, art = null) => h(RecordHeader, {back, icon: 'token', art, title, id: readable ? id : null, copyLabel: 'Copy token ID', tag});
     if (!readable) return page('token', header('Token'), empty('This token\'s ID cannot be opened on its own page.',
       h('p', null, h('code', {className: 'market-id is-odd', translate: 'no'}, id))));
     if (!ready) return page('token', header('Token'), state.status === 'loading' ? loading() : failed('This token could not be loaded', retry, state.error));
@@ -1453,7 +1454,7 @@ export function createTokenViews(React, tools = {}) {
     // how many stand on the left. One alone leads across the page, the facts under it in two columns.
     const left = 1 + (launchCard ? 1 : 0) + (activity ? 1 : 0);
     return page('token',
-      header(title, WatchButton ? h(WatchButton, {token: watched}) : null),
+      header(title, WatchButton ? h(WatchButton, {token: watched}) : null, tokenMark(h,network,id,who.hidden)),
       who.hidden ? h('p', {className: 'market-token-subtitle market-quiet'}, 'Name hidden by Xeris')
         : who.name && who.name !== symbol ? h('p', {className: 'market-token-subtitle', translate: 'no', dir: 'auto'}, who.name) : null,
       notes.length ? h('div', {className: 'market-notes'}, ...notes) : null,

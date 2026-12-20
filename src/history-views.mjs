@@ -1,3 +1,4 @@
+import {nativeMark, tokenMark} from './asset-mark.mjs';
 import {liveContract, tradeAmount, tradeCall, tradeIdentity} from './trade-details.mjs';
 import {transactionStatus} from './view-loaders.mjs';
 import {shortIdentifier, formatRawXrs, instructionLabel, instructionAmount, activityFromArchive, archiveInstructions, createActivityFeed, typeTerm, tokenUnits, TOKEN_KINDS} from './activity.mjs';
@@ -275,6 +276,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // The value of a raw XRS amount in the reader's currency, shown plainly.
   const fiat=(raw,props={})=>h(K.Fiat,{raw,...props});
   const mainnet=client.network==='mainnet';
+  const mark=(id,hidden=false)=>tokenMark(h, client.network, id, hidden);
+  const amountMark=row=>row.native&&row.amount!=='—'?nativeMark(h):row.trade?.side==='buy'?mark('xrs_native'):null;
   // Archive first: it holds every block. The live node answers for blocks newer than the archive tip.
   const times=blockTimes||createBlockTimes({readers:[
     async slot=>client.network==='mainnet'?(await client.record('block',slot)).data.poh_timestamp:null,
@@ -336,7 +339,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const figure=(content,props={})=>h(strong?'strong':'span',props,...[].concat(content));
     if(!value||value.kind!=='tokens'){
       const raw=units==='1'?'1 raw unit':`${groupDigits(units)} raw units`;
-      return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},figure(shown(raw),{className:stack?'activity-amount-xrs':undefined}),
+      return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},figure([mark(token,value?.hidden),shown(raw)].filter(Boolean),{className:stack?'activity-amount-xrs':undefined}),
         token&&SAFE_ID.test(token)?quiet('id',idLink(value?.idText||shortId(token),{className:'token-amount-id','aria-label':token})):null);
     }
     const name=value.symbol!==null
@@ -346,7 +349,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       :value.worth==='usd'?h(K.Fiat,{usdMicros:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'}):null;
     return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},
       // The symbol is chain text in a <bdi>: a right-to-left or mixed symbol cannot move the figure, the words or the ID.
-      figure([sign+shown(value.number),' ',h('bdi',{key:'name',translate:'no'},name)],
+      figure([mark(token,value.hidden),sign+shown(value.number),' ',h('bdi',{key:'name',translate:'no'},name)],
         {className:stack?'activity-amount-xrs':undefined,...(value.cut?{title:shown(value.full)}:{})}),
       value.symbol!==null&&value.showId?quiet('id',value.idText,{translate:'no',title:token}):null,
       worth);
@@ -492,7 +495,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   };
   // An XRS amount with its value after it; a token amount as whole tokens; anything else as it is.
   const amountNode=(value,amountFor=null)=>value.units&&value.token?h(TokenAmount,{units:value.units,token:value.token,value:amountFor?.(value.units,value.token)??null})
-    :value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
+    :value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},nativeMark(h),shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
 
   function Party({value,kind='address'}) {
     if(!value)return h('span',{className:'activity-party is-empty'},'—');
@@ -545,7 +548,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
               h('td',{key:'to','data-label':'To',className:'activity-cell-to'},row.to?h(Party,{value:row.to,kind:row.toKind||'address'}):row.token?h(Party,{value:row.token,kind:'token'}):h(Party,{value:''}))]),
           h('td',{'data-label':'Amount',className:'history-number activity-amount activity-cell-amount'+(sign==='+'?' is-in':sign==='−'?' is-out':'')},
             typeof row.units==='string'&&typeof row.token==='string'?h(TokenAmount,{units:row.units,token:row.token,value:tokenAmount,sign,stack:true})
-              :h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},sign+shown(row.amount)),
+              :h('span',{className:'activity-amount-stack'},h('span',{className:'activity-amount-xrs',...(row.native?{translate:'no'}:{})},amountMark(row),sign+shown(row.amount)),
                 priced?fiat(row.amountRaw,{className:'activity-fiat'}):null)),
           h('td',{'data-label':'Outcome',className:'activity-cell-outcome'},statusBadge(row.status)));
       }))));
@@ -935,7 +938,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     }
     if(part.type==='amount'){
       const priced=part.native===true&&typeof part.raw==='string';
-      return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,shown(value)),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
+      return h('span',{key:index,className:'tx-amount'},h('strong',priced?{translate:'no'}:null,priced?nativeMark(h):null,shown(value)),priced?' ':null,priced?fiat(part.raw,{className:'fiat-secondary'}):null);
     }
     if(part.type==='note')return h('span',{key:index,className:'tx-note'},value);
     // Words already laid out in the reader's language are final; the page translator leaves them alone.
@@ -1025,17 +1028,17 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       !result?'No matching trade result yet. The minimum is the signed limit.':
       result.final?'Matched to the final Launchpad trade by signature and block.':
       'The Launchpad trade is provisional. Its amounts can change until final.';
-    const moneyLeg=(label,raw,symbol)=>h('div',{className:'coin-leg'},
+    const moneyLeg=(label,raw,symbol,token)=>h('div',{className:'coin-leg'},
       h('dt',null,label),h('dd',null,raw===null?(pending?'Checking…':'Unavailable'):
-        h('bdi',{translate:'no'},shown(tradeAmount(raw,symbol)))));
+        h('bdi',{translate:'no'},mark(token),shown(tradeAmount(raw,symbol)))));
     return h('section',{className:'history-record-section coin-trade','aria-label':'Coin trade details'},
       h('div',{className:'coin-trade-id'},
         h('h2',null,link('/token/'+call.token,result?.name?result.name+' ('+result.ticker+')':ticker,{translate:'no'})),
         result?h('span',{translate:'no'},call.token):null),
       h('dl',{className:'coin-flow'},
-        moneyLeg(result?.final?'Paid':'Signed input',call.input,pay),
+        moneyLeg(result?.final?'Paid':'Signed input',call.input,pay,buy?'xrs_native':call.token),
         h('div',{className:'coin-flow-arrow','aria-hidden':true},'→'),
-        moneyLeg(result?.final?'Received':result?'Provisional output':'Trade output',result?.output??null,receive)),
+        moneyLeg(result?.final?'Received':result?'Provisional output':'Trade output',result?.output??null,receive,buy?call.token:'xrs_native')),
       h('dl',{className:'coin-limits'},
         call.minimum!==null?details('Minimum output',h('bdi',{translate:'no'},shown(tradeAmount(call.minimum,receive)))):null,
         result?details(call.src==='pool'&&!buy?'Fee impact in wXRS':'Trading fee included',h('bdi',{translate:'no'},shown(tradeAmount(result.fee,'wXRS')))):null),
@@ -1359,7 +1362,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
             :h('span',{className:'recent-route',translate:'no'},h('span',{className:'recent-party'},row.from?shortIdentifier(row.from):'—'),' → ',h('span',{className:'recent-party'},row.to?shortIdentifier(row.to):'—'))),
         h('div',{className:'recent-value'},typeof row.units==='string'&&typeof row.token==='string'
             ?h(TokenAmount,{units:row.units,token:row.token,value:amountFor?.(row.units,row.token)??null,compact:true,strong:true})
-            :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,row.amount==='—'?row.type:shown(row.amount)),
+            :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,amountMark(row),row.amount==='—'?row.type:shown(row.amount)),
           h('span',{className:'recent-meta'},priced?fiat(row.amountRaw,{compact:true,className:'recent-fiat'}):null,
             value!==null?h('time',{dateTime:isoTime(value),title:formatDateTime(value)+' · '+formatUTC(value)},relativeAge(value,now)):h('span',null,`Block ${numeric(row.slot)}`))));
     })));

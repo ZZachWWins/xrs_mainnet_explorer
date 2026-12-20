@@ -225,6 +225,7 @@ test('the wallet table shows a value under XRS amounts, never under token amount
     const tree = await ui.ready(), rows = bodyRows(tree);
     assert.equal(rows.length, 3);
     const amount = row => find(row, withClass('activity-amount'))[0];
+    assert.deepEqual(find(amount(rows[0]), n => n.type === 'img').map(n=>n.props.src), ['/logos/logodark.png']);
     assert.equal(clean(amount(rows[0])), '−200 XRS $400.00', 'a dollar value is plain, with no "≈" before it');
     assert.equal(find(amount(rows[0]), withClass('fiat'))[0].props['data-currency'], 'USD');
     // A token whose symbol and decimals are not known keeps its raw units, grouped, with its ID after them.

@@ -113,6 +113,12 @@ export const server = http.createServer(async (request, response) => {
       response.writeHead(result.status, result.headers); response.end(result.body);
       return;
     }
+    if (url.pathname === '/.netlify/functions/coin-icon') {
+      const {default:handler} = await import('./netlify/functions/coin-icon.mjs');
+      const result = await settled(await handler(new Request(url, {method:request.method})));
+      response.writeHead(result.status, result.headers); response.end(result.body);
+      return;
+    }
     if (url.pathname === '/.netlify/functions/market-volume') {
       const {createVolumeFunction} = await import('./netlify/functions/market-volume.mjs');
       const read = createVolumeFunction({openStore: async () => ({getWithMetadata: async () => null})});

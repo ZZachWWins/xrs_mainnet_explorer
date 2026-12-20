@@ -863,6 +863,54 @@ table .name-tag,.tx-party .name-tag,.wallet-party-address .name-tag{display:inli
  .history-view .coin-leg dd{font-size:clamp(17px,4.8vw,22px);margin-top:2px}
 }
 
+/* Keep a compact optical baseline even inside a sentence, a table or
+   the phone activity stack. The inset edge keeps light logos legible. */
+.asset-mark {
+  --size: 1.3em;
+  display:inline-block; position:relative; isolation:isolate; vertical-align:-.29em;
+  width:var(--size); height:var(--size); flex:none; margin-inline-end:.42em;
+  overflow:hidden; background:var(--x-bg-hover);
+  box-shadow:inset 0 0 0 1px var(--x-border); pointer-events:none;
+}
+.asset-circle {border-radius:50%}
+.record-tile.has-art {background:transparent}
+.record-tile .asset-mark {width:100%;height:100%;margin:0;box-shadow:0 2px 7px var(--x-glow)}
+.record-tile .asset-mark.asset-launch {border-radius:var(--x-radius-card,10px)}
+.asset-mark::before,.asset-mark::after,.asset-mark img {position:absolute;inset:0;border-radius:inherit}
+.asset-mark::after {content:"";box-shadow:inset 0 0 0 1px #8599c42e}
+.asset-mark::before {content:"";inset:27%;border:1.5px solid var(--x-text-faint);transform:rotate(45deg);border-radius:22%}
+.asset-mark img {display:block;width:100%;height:100%;object-fit:cover;opacity:0}
+.asset-mark img[data-ready] {opacity:1}
+.asset-mark:has(img[data-ready])::before {display:none}
+.asset-xrs,.asset-wrapped {
+  background:radial-gradient(ellipse at 32% -10%,#9dadff 0,#4e66c5 29%,#223980 64%,#0b1746 95%);
+  box-shadow:inset 0 0 0 1px #819aff88,0 1px 3px #122d662e;
+}
+.asset-mark:is(.asset-xrs,.asset-wrapped) img {box-sizing:border-box;padding:15%;object-fit:contain}
+.asset-mark.asset-wrapped img {padding:23%}
+.asset-wrapped::after {inset:10%;border:1px dashed #e1ebff}
+.asset-usdc {background:#2775ca}
+.asset-mark.asset-usdc img {object-fit:contain}
+.asset-mark.asset-launch {border-radius:28%}
+.wallet-token-name .asset-mark,.market-token-name .asset-mark {--size:1.52em;vertical-align:-.38em}
+.coin-leg .asset-mark,.tx-amount .asset-mark {--size:1.22em;vertical-align:-.24em}
+@media (prefers-reduced-motion:no-preference) {
+  .asset-mark img {transition:opacity .14s ease-out}
+}
+
+/* Keep the picture beside the token on a phone, above the full-width
+   identifier and actions. Other record headings retain their layout. */
+@media (max-width: 540px) {
+  .record-head-main:has(> .record-tile.has-art) {
+    display:grid; grid-template-columns:48px minmax(0,1fr); gap:12px;
+  }
+  .record-tile.has-art {width:48px;height:48px}
+  .record-tile.has-art + .record-head-text {display:contents}
+  #root .record-head .record-tile.has-art + .record-head-text .record-title {margin:0;overflow-wrap:anywhere}
+  .record-tile.has-art + .record-head-text .record-identity,
+  .record-tile.has-art ~ .record-head-aside {grid-column:1/-1}
+}
+
 /* Values in the reader's currency and name tags that ui_money.py adds to the
    recovered compiled views. Every colour is a design token, so the light and dark
    themes stay in step. Where there is no value the amount stands alone and still

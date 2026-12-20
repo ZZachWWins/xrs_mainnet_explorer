@@ -13,6 +13,7 @@ import {markOf, entryOf, networkLookalikeOf} from './verified-tokens.mjs';
 import {holdersCheck, holdingValue, XRS_TOKEN, USDC_TOKEN} from './token-value.mjs';
 import {NO_PRICE_TEXT, SOME_POOLS_CHECKED} from './money-views.mjs';
 import {MANY_PROVENANCE} from './money.mjs';
+import {tokenMark} from './asset-mark.mjs';
 import {isTokenId} from './token-ids.mjs';
 
 /** The charts read at most this many of a wallet's newest transactions. */
@@ -993,7 +994,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     // The Xeris list's words only from the token's own record, read recently enough (verified-tokens.mjs decides).
     const mark = balance?.token ? attempt(() => markOf(balance.token, network, {tipSlot: balance.tipSlot})) : null;
     return h('span', {className: 'wallet-token-name'},
-      go('/token/' + encodeURIComponent(id), label.symbol !== null ? h('bdi', {translate: 'no'}, label.symbol) : h('code', {translate: 'no'}, idText),
+      go('/token/' + encodeURIComponent(id), label.symbol !== null ? h('bdi', {translate: 'no'}, tokenMark(h,network,id,label.hidden), label.symbol) : h('code', {translate: 'no'}, tokenMark(h,network,id,label.hidden), idText),
         {title: id, className: 'wallet-token-link'}),
       label.symbol !== null && label.showId ? h('code', {className: 'wallet-token-id', translate: 'no', title: id}, idText) : null,
       label.hidden ? h('span', {className: 'wallet-token-quiet'}, 'Name hidden by Xeris')

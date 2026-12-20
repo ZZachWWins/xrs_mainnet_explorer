@@ -3088,3 +3088,15 @@ test('the token cards keep reading order on a phone, and stand two columns wide 
   assert.match(phone, /grid-column:auto;grid-row:auto/);
   assert.doesNotMatch(css, /market-column/);
 });
+
+test('a new Launchpad coin gets a picture on its own record, by exact ID even with a shared ticker', async () => {
+  const ids = ['twax-0mjttf5aik','twax-15xqcbru2s'];
+  const extra = ids.map(id=>({...MVMNT, token_id:'lp_'+id, mint_authority:id, symbol:'TWAX'}));
+  for (const id of ids) {
+    const {tree,unmount} = await settle('token', {params:{id:'lp_'+id},api:fakeApi({extra})});
+    const head = all(tree,cls('record-head'))[0];
+    assert.deepEqual(all(head,n=>n.type==='img').map(n=>n.props.src), ['/.netlify/functions/coin-icon?coin='+id]);
+    assert.equal(words(all(head,cls('record-id'))[0]), 'lp_'+id);
+    unmount();
+  }
+});

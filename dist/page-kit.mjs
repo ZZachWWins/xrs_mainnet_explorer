@@ -69,10 +69,11 @@ export function createPageKit(React, {Link = 'a', kit = null, setTimeout: later 
    * `id` is its full identifier, shown in full with a copy button (`copyLabel`). `tag` is
    * anything shown beside the identifier, such as a name tag.
    */
-  function RecordHeader({back = null, icon = null, title, id = null, copyLabel = 'Copy', tag = null, aside = null}) {
+  function RecordHeader({back = null, icon = null, art = null, title, id = null, copyLabel = 'Copy', tag = null, aside = null}) {
     return h('header', {className: 'record-head'},
       back?.to ? h(Link, {to: back.to, className: 'record-back'}, stroke(BACK, 16), h('span', null, back.label)) : null,
       h('div', {className: 'record-head-main'},
+        art ? h('div', {className: 'record-tile has-art', 'aria-hidden': 'true'}, art) :
         Object.hasOwn(ICONS, icon) ? h('div', {className: 'record-tile', 'aria-hidden': 'true'}, stroke(ICONS[icon], 28)) : null,
         h('div', {className: 'record-head-text'},
           h('h1', {className: 'record-title'}, title),
