@@ -121,3 +121,57 @@ test('concurrent runs cannot double count and public GET returns only totals', a
   const r = await failed(new Request(path));
   assert.equal(r.status, 503); assert.doesNotMatch(await r.text(), /internal/);
 });
+
+function binarySwap(method, input, minimum) {
+  const args = Buffer.alloc(16);
+  args.writeBigUInt64LE(input);
+  args.writeBigUInt64LE(minimum,8);
+  const encoded = Buffer.alloc(4 + 8 + POOL_ID.length + 8 + method.length + 8 + args.length);
+  encoded.writeUInt32LE(4,0);
+  let pos = 4;
+  for (const field of [Buffer.from(POOL_ID), Buffer.from(method), args]) {
+    encoded.writeBigUInt64LE(BigInt(field.length),pos);
+    pos += 8;
+    pos += field.copy(encoded,pos);
+  }
+  const t = tx();
+  t.instructions[0] = {index:0,program_id:'1'.repeat(32),data_base64:encoded.toString('base64'),
+    decoded:{type:'contract_call',variant:4,contract_id:POOL_ID,method,args_base64:args.toString('base64')}};
+  return t;
+}
+
+test('binary XRS swap receipts reconcile in both directions and never use the limit as output', async () => {
+  for (const sell of [true,false]) {
+    const input = sell ? amount : 12345678n;
+    const output = sell ? out : swapOutput(BigInt(start.reserve_b),BigInt(start.reserve_a),input,30);
+    const target = sell ? end : {...end,reserve_a:String(BigInt(start.reserve_a)-output),reserve_b:String(BigInt(start.reserve_b)+input)};
+    const db = store(), read = archive([[binarySwap(sell ? 'swap_a_to_b' : 'swap_b_to_a',input,0n), prior]]);
+    assert.equal(await advanceVolume(db,target,read),'queued');
+    assert.equal(await advanceVolume(db,next,read),'recorded');
+    assert.equal(await advanceVolume(db,next,read),'confirming');
+    const total = (await volumeDocument(db)).volume.all;
+    assert.equal(total.trades,seed.all.trades+1);
+    assert.equal(BigInt(total.xrs_raw),BigInt(seed.all.xrs_raw)+(sell?input:output));
+    assert.equal(BigInt(total.xusdc_raw),BigInt(seed.all.xusdc_raw)+(sell?output:input));
+    const fee = sell ? 'fee_xrs_raw' : 'fee_xusdc_raw';
+    assert.equal(BigInt(total[fee]), BigInt(seed.all[fee])+input*30n/10000n);
+  }
+});
+
+test('invalid binary calls, incomplete confirmations and inconsistent outputs never change XRS volume', async () => {
+  for (const edit of [
+    i=>i.decoded.args_base64='wrong', i=>i.decoded.args_base64=Buffer.alloc(16).toString('base64'),
+    i=>i.data_base64='different', i=>i.decoded.type='transfer', i=>i.decoded.variant=3,
+    i=>i.program_id='other', i=>i.index=1, i=>i.decoded.method='add_liquidity', i=>i.decoded.method='swap_b_to_a',
+    i=>i.decoded.args_json={}, (i,t)=>t.receipt.evidence.meta.instructionOutcomes[0].ok=false,
+    i=>Object.assign(i,binarySwap('swap_a_to_b',amount,out+1n).instructions[0]),
+    i=>Object.assign(i,binarySwap('swap_a_to_b',amount+1n,0n).instructions[0])
+  ]) {
+    const t=binarySwap('swap_a_to_b',amount,0n);
+    edit(t.instructions[0],t);
+    const db=store(), read=archive([[t,prior]]);
+    await advanceVolume(db,end,read);
+    await assert.rejects(advanceVolume(db,next,read));
+    assert.deepEqual((await volumeDocument(db)).volume.all,seed.all);
+  }
+});

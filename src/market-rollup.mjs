@@ -38,6 +38,28 @@ async function archive(history, path) {
   return reply;
 }
 
+// The native pool accepts both JSON and a binary pair of little-endian u64s.
+// Only accept the binary form for these two swaps. Its complete instruction
+// must agree with the archive's method, contract and exact argument bytes.
+function swapArguments(ins, ix) {
+  const op = ins.decoded;
+  if (op.args_json != null) return op.args_json;
+  requireValid(op.type === 'contract_call' && op.variant === 4 && ins.index === ix &&
+    ins.program_id === '1'.repeat(32) && op.contract_id === POOL_ID &&
+    (op.method === 'swap_a_to_b' || op.method === 'swap_b_to_a') &&
+    typeof op.args_base64 === 'string' && op.args_base64.length === 24);
+  const args = Buffer.from(op.args_base64, 'base64');
+  requireValid(args.length === 16 && args.toString('base64') === op.args_base64);
+  const parts = [Buffer.from([4, 0, 0, 0])];
+  for (const bytes of [Buffer.from(POOL_ID), Buffer.from(op.method), args]) {
+    const size = Buffer.alloc(8);
+    size.writeBigUInt64LE(BigInt(bytes.length));
+    parts.push(size, bytes);
+  }
+  requireValid(Buffer.concat(parts).toString('base64') === ins.data_base64);
+  return {amount: String(args.readBigUInt64LE(0)), min_output: String(args.readBigUInt64LE(8))};
+}
+
 function confirmedCalls(t, rows) {
   requireValid(Array.isArray(t.instructions) && index(t.block_time_ms));
   for (const [ix, ins] of t.instructions.entries()) {
@@ -46,12 +68,13 @@ function confirmedCalls(t, rows) {
     const {canonical_block: block, meta} = t.receipt?.evidence ?? {};
     const outcomes = meta?.instructionOutcomes?.filter(item => item.index === ix);
     requireValid(t.status === 'confirmed' && block?.slot === t.slot && hash(t.block_hash) && block.hash === t.block_hash &&
-      meta?.err === null && outcomes?.length === 1 && outcomes[0].ok === true && op.args_json);
+      meta?.err === null && outcomes?.length === 1 && outcomes[0].ok === true);
+    const input = swapArguments(ins, ix);
     // Save only the arithmetic inputs. No addresses, wire data, messages or signatures.
     const args = {};
     for (const key of ['amount', 'min_output', 'amount_a', 'amount_b', 'min_amount_a', 'min_amount_b',
       'min_lp_shares', 'shares', 'lp_shares']) {
-      const val = op.args_json[key];
+      const val = input[key];
       if (val !== undefined) {
         requireValid(index(val) || (typeof val === 'string' && /^\d{1,20}$/.test(val)));
         args[key] = val;
