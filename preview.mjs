@@ -113,6 +113,13 @@ export const server = http.createServer(async (request, response) => {
       response.writeHead(result.status, result.headers); response.end(result.body);
       return;
     }
+    if (url.pathname === '/.netlify/functions/market-volume') {
+      const {createVolumeFunction} = await import('./netlify/functions/market-volume.mjs');
+      const read = createVolumeFunction({openStore: async () => ({getWithMetadata: async () => null})});
+      const result = await settled(await read(new Request(url, {method: request.method})));
+      response.writeHead(result.status, result.headers); response.end(result.body);
+      return;
+    }
     // The preview has no Blobs store, so the price history answers from the committed seed alone,
     // and the recorder can be run by hand: it reads and checks the node, then reports that it had nowhere to store.
     if (url.pathname === '/.netlify/functions/market-history' || url.pathname === '/.netlify/functions/market-record') {

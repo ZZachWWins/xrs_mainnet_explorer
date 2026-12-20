@@ -151,7 +151,7 @@ function XerisHomeMarket({stats,status}){
   }
   const supply=stats!=null&&stats.circulating_supply?XerisHomeCompactXrs(stats.circulating_supply):null;
   return[
-    h(XerisHomeStat,{key:"price",label:"XRS price",hint:"xrs-price",value:price,text:priceText,loading:loading&&!price}),
+    h(XerisHomeStat,{key:"price",label:"XRS price",hint:"xrs-price",value:price?h(A,{to:"/contract/xrs-xusdc-mainnet-v1",title:"Volume and fees"},price):null,text:priceText,loading:loading&&!price}),
     h(XerisHomeStat,{key:"cap",label:"Market cap",hint:"market-cap",value:cap,text:capText,loading}),
     h(XerisHomeStat,{key:"supply",label:"Circulating supply",hint:"circulating-supply",value:supply,unit:"XRS",
       title:!supply?void 0:late?"Delayed: the last verified figure is shown.":window.XerisExplorerFormat(stats.circulating_supply,9,9)+" XRS",loading})];

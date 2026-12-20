@@ -19,6 +19,21 @@ export {clean, shareFraction, percentText, feeFraction, ratioText};
 
 /** The pool the explorer's XRS price comes from, and the only one with a recorded price history. */
 export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
+
+// Display-only pool accounting. Never show unbound, future-dated or partial
+// totals as zeros. Raw totals can grow past an individual u64 swap.
+export function validVolume(v, now) {
+  const count = x => Number.isSafeInteger(x) && x >= 0;
+  const raw = x => typeof x === 'string' && /^(0|[1-9][0-9]{0,39})$/.test(x);
+  const keys = ['xrs_raw', 'xusdc_raw', 'fee_xrs_raw', 'fee_xusdc_raw'];
+  const totals = t => count(t?.trades) && keys.every(k => raw(t[k])) &&
+    BigInt(t.fee_xrs_raw) <= BigInt(t.xrs_raw) && BigInt(t.fee_xusdc_raw) <= BigInt(t.xusdc_raw) &&
+    (t.trades > 0 ? t.xrs_raw !== '0' && t.xusdc_raw !== '0' : keys.every(k => t[k] === '0'));
+  return v?.chain_id === 'xeris-mainnet-v4' && v.pool_id === PRICE_POOL && count(v.slot) && v.slot > 0 &&
+    count(v.as_of_ms) && v.as_of_ms > 0 && v.as_of_ms <= now + 60000 &&
+    v.day_end_ms === Math.floor(v.as_of_ms / 60000) * 60000 && totals(v.day) && totals(v.all) &&
+    v.day.trades <= v.all.trades && keys.every(k => BigInt(v.day[k]) <= BigInt(v.all[k]));
+}
 export const NATIVE_TOKEN = 'xrs_native', DOLLAR_TOKEN = 'xeris_usdc';
 const XRS_DECIMALS = 9, DOLLAR_DECIMALS = 6, U64_MAX = 18_446_744_073_709_551_615n;
 const RANGES = Object.freeze([['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['all', 'All']]);
@@ -295,13 +310,69 @@ export function createMarketViews(React, tools = {}) {
 
   // The token pages draw a pool's past prices with this module's chart (PoolChart, below).
   // They write a pool's last 24 hours beside a token's price with PoolDay, below.
-  const tokenViews = createTokenViews(React, {...tools, PoolChart, PoolDay});
+  const tokenViews = createTokenViews(React, {...tools, PoolChart, PoolDay, PoolVolume});
   const {PoolTable, Pager, cursorPaging, exactToken, useMeta, useFocusAfter, pairPart, pairName: pairOf, sideName, sideNames, translated,
     launchSection, moveAmount, walletLink, contractLink} = tokenViews.parts;
   const tokenPages = {TokensView: tokenViews.TokensView, TokenView: tokenViews.TokenView};
 
   function fact(label, value, key) {
     return h('div', {key: key ?? (typeof label === 'string' ? label : undefined), className: 'market-fact'}, h('dt', null, label), h('dd', null, value));
+  }
+
+  function PoolVolume() {
+    const [stats, setStats] = React.useState(null);
+    const [period, setPeriod] = React.useState('day');
+    React.useEffect(() => {
+      let alive = true, timer, controller;
+      const read = async () => {
+        controller = new AbortController();
+        const abort = setTimeout(() => controller.abort(), 6500);
+        try {
+          const res = await (fetchImpl ?? globalThis.fetch)('/.netlify/functions/market-volume',
+            {credentials: 'omit', redirect: 'error', signal: controller.signal});
+          if (!res.ok) throw new Error();
+          const v = await res.json();
+          if (!validVolume(v, now())) throw new Error();
+          if (alive) setStats(old => old?.slot > v.slot ? old : v);
+        } catch { if (alive) setStats(old => old || false); }
+        finally {
+          clearTimeout(abort);
+          if (alive) {
+            timer = setTimeout(read, 300000);
+            timer?.unref?.();
+          }
+        }
+      };
+      void read();
+      return () => { alive = false; controller?.abort(); clearTimeout(timer); };
+    }, []);
+    const current = stats?.[period];
+    const toggle = (id, label) => h('button', {type: 'button', 'aria-pressed': period === id,
+      onClick: () => setPeriod(id)}, label);
+    const value = (raw, places, unit) => {
+      const n = BigInt(raw), scale = 10n ** BigInt(places);
+      const whole = grouped(n / scale), rest = String(n % scale).padStart(places, '0').replace(/0+$/, '');
+      const exact = localText(whole + (rest ? '.' + rest : ''));
+      return h('span', {className: 'market-vol-value', translate: 'no'}, figure(exact), h('span', {className: 'market-unit'}, unit));
+    };
+    const pair = (title, a, b) => h('div', null, h('dt', {className: 'market-label'}, title),
+      h('dd', null, value(a, 9, 'XRS'), value(b, 6, 'xUSDC')));
+    return h('section', {className: 'market-card market-volume', 'aria-labelledby': 'pool-volume-heading'},
+      h('div', {className: 'market-vol-head'},
+        h('h2', {id: 'pool-volume-heading', className: 'market-section-title'}, say('Volume and fees'),
+          h('span', {className: 'market-id', translate: 'no'}, 'XRS / xUSDC')),
+        h('div', {className: 'market-vol-period'}, toggle('day', say('Last 24 hours')), toggle('all', say('All time')))),
+      !current ? h('p', {className:'market-quiet', role:'status'}, stats === null ? say('Loading…') : say('Unavailable')) :
+        h('div', null,
+          h('dl', {className:'market-vol-columns'},
+            pair(say('Swap volume'), current.xrs_raw, current.xusdc_raw),
+            pair(say('Pool fees earned'), current.fee_xrs_raw, current.fee_xusdc_raw),
+            h('div', null, h('dt', {className: 'market-label'}, say('Trades')),
+              h('dd', null, figure(localCount(current.trades), {className: 'market-vol-count'})))),
+          h('p', {className: 'market-quiet market-vol-date'},
+            say('Verified through'), ' ', blockLink(stats.slot), ' · ',
+            figure(new Date(period === 'day' ? stats.day_end_ms : stats.as_of_ms).toLocaleString(numberLocale(),
+              {dateStyle: 'medium', timeStyle: 'short'})))));
   }
 
   // ---- Pools -------------------------------------------------------------------------
@@ -373,6 +444,7 @@ export function createMarketViews(React, tools = {}) {
       h(PageHeader, {title: 'Pools', hint: 'pool', lede: 'Pools hold two tokens so people can swap one for the other. The price comes from what is in them.'}),
       state.status === 'loading' ? loading() : state.status === 'error' ? failed('Pools could not be loaded', retry, state.error) : h(React.Fragment ?? 'div', null,
         card,
+        card && network === 'mainnet' ? h(PoolVolume) : null,
         h('section', {className: 'market-section', 'aria-labelledby': 'market-all-pools'},
           h('h2', {className: 'market-section-title', id: 'market-all-pools', tabIndex: -1}, 'All pools'),
           !ready.pools.length && after === null ? empty('No pools yet') : h(React.Fragment ?? 'div', null,
@@ -514,6 +586,7 @@ export function createMarketViews(React, tools = {}) {
         h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)))
         : h('div', {className: 'market-cards'}, launchCard, h('section', {className: 'market-card', 'aria-label': 'Details'}, h('dl', {className: 'market-facts'}, ...details)),
           registryAddresses(contract)),
+      swap && id === PRICE_POOL && network === 'mainnet' ? h(PoolVolume) : null,
       // The XRS / xUSDC pool keeps its recorded history. With the archive's launch-day routes its trades take the place of
       // the table of changes, which comes back only when the trades cannot be read. While the archive is still asked
       // whether it lists them (`pending`), a loading line holds their place, so the table is never drawn and then taken away.

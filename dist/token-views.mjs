@@ -1469,6 +1469,7 @@ export function createTokenViews(React, tools = {}) {
           ready.slot !== null ? quiet(`Figures read at block ${count(ready.slot)}`, {className: 'market-read-at'}) : null),
         launchCard,
         activity),
+      mainnet && (id === XRS_TOKEN || id === USDC_TOKEN) && tools.PoolVolume ? h(tools.PoolVolume) : null,
       // The price over time in the pool that prices the token, rebuilt by the archive; drawn only where the archive answers.
       // A copy of the record kept from an earlier visit says the archive cannot answer now: no chart is drawn from then.
       charted ? h(PoolChart, {key: 'chart:' + chartPool.id, poolId: chartPool.id, live: chartPool, tokenId: id,

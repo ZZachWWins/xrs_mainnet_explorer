@@ -313,3 +313,28 @@
 }
 @media(prefers-reduced-motion:reduce){.market-card,.market-raw{transition:none}}
 @media print{.market-raw{display:none}}
+
+/* The full amounts share one row on desktops. A phone gets two legible
+   lines per asset pair, without column or digit truncation. */
+.market-volume{margin:24px 0;container-type:inline-size}
+.market-vol-head,.market-vol-period{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.market-vol-head{justify-content:space-between;gap:12px}
+.history-view .market-vol-head h2{display:grid;gap:5px;margin:0}
+.market-vol-period button{min-height:44px;padding:6px 14px;color:var(--x-text-body);border:1px solid var(--x-border-soft);border-radius:var(--x-radius,6px);background:transparent;font:600 14px/1.4 Inter,system-ui,sans-serif;cursor:pointer}
+.market-vol-period button[aria-pressed=true],.market-vol-period button:hover{color:var(--x-accent);border-color:currentColor;background:color-mix(in srgb,currentColor 6%,transparent)}
+.market-vol-period button:focus-visible{outline:2px solid var(--x-accent);outline-offset:3px}
+.market-vol-columns{display:grid;grid-template-columns:2fr 2fr 1fr;gap:16px;margin:18px 0 0;padding:18px 0 0;border-top:1px solid var(--x-border-soft)}
+.market-vol-columns>div{min-width:0}
+.market-vol-columns dd{display:grid;gap:5px;margin:0}
+.market-vol-value,.market-vol-count{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 6px;color:var(--x-text);font:650 19px/1.35 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.market-vol-value .market-unit,.market-vol-value+.market-vol-value{font-size:14px;font-weight:500;color:var(--x-text-dim)}
+.market-vol-date{margin-top:16px}
+@container (max-width:700px){
+  .market-vol-columns{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .market-vol-columns>div:last-child{grid-column:1/-1;display:flex;align-items:baseline;gap:12px}
+}
+@container (max-width:485px){
+  .market-vol-columns{grid-template-columns:minmax(0,1fr)}
+  .market-vol-period{width:100%}
+  .market-vol-period button{flex:1 1 auto}
+}

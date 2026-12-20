@@ -1206,3 +1206,34 @@ test('the 24-hour change line is in normal weight and the text colour, so the pr
   const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /\.market-day-change\{color:var\(--x-text\);font-weight:400\}/);
 });
+
+test('XRS volume switches periods, isolates networks and rejects incomplete or mismatched totals', async () => {
+  const day = {trades: 3, xrs_raw: '189000000001', xusdc_raw:'2600000', fee_xrs_raw:'1', fee_xusdc_raw:'1900'};
+  const doc = {chain_id: 'xeris-mainnet-v4', pool_id: PRICE_POOL, slot: 100, as_of_ms: NOW, day_end_ms: NOW,
+    day, all: {...day, trades: 700, xrs_raw:'9999000000000000000009'}};
+  let calls = 0;
+  const tools = {fetchImpl: async path => {
+    calls++; assert.equal(path, '/.netlify/functions/market-volume');
+    return Response.json(doc);
+  }};
+  for (const [view, params] of [['pools', {}], ['contract',{id:PRICE_POOL}], ['token',{id:'xrs_native'}]]) {
+    const result = await settle(view, {params, tools});
+    try {
+      const panel = all(result.tree, cls('market-volume'))[0];
+      assert.ok(panel, view);
+      assert.match(words(panel), /189\.000000001XRS/);
+      assert.match(words(panel), /0\.000000001XRS/);
+      all(panel, n => n.type === 'button')[1].props.onClick();
+      assert.match(words(all(result.render(), cls('market-volume'))[0]), /9,999,000,000,000\.000000009XRS/);
+    } finally { result.unmount(); }
+  }
+  assert.equal(calls, 3);
+  const other = await settle('pools', {network: 'testnet', tools});
+  other.unmount(); assert.equal(calls, 3);
+  for (const invalid of [{pool_id: 'other'}, {chain_id: 'other'}, {day: null}, {all: {...day, trades: 1}},
+    {day: {...day, fee_xrs_raw: 'NaN'}}, {day_end_ms: NOW - 1}]) {
+    const result = await settle('pools', {tools: {fetchImpl: async () => Response.json({...doc, ...invalid})}});
+    try { assert.match(words(all(result.tree, cls('market-volume'))[0]), /Unavailable/); }
+    finally { result.unmount(); }
+  }
+});
