@@ -1078,17 +1078,36 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 /* The activity rows belong to the shared recent-activity list. Here they are drawn like the blocks beside them:
    rows on the panel itself, divided by the same thin rule, with the same side padding and hover. */
 .home-activity>:not(.home-list-head){margin:0 12px 8px}
-/* One column that never grows past the panel: a row with a long amount wraps its addresses instead of pushing the
-   whole list, and the page with it, wider than a phone's screen. */
-.home-activity .recent-activity{grid-template-columns:minmax(0,1fr);gap:0;border-top:1px solid var(--x-border-soft)}
-.home-activity .recent-route{white-space:normal}
-.home-activity .recent-party{white-space:nowrap}
-.home-activity .recent-activity li{min-height:64px;box-sizing:border-box;padding:10px 12px;border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
+/* Use the list width, since this card can also be narrow on a laptop.
+   The token amount owns its fiat estimate. Keep them on separate lines
+   beside the route so neither can grow back over the signature. */
+.home-activity .recent-activity{container:transactions / inline-size;grid-template-columns:minmax(0,1fr);gap:0;border-top:1px solid var(--x-border-soft)}
+.home-activity .recent-activity li{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%);min-height:64px;box-sizing:border-box;padding:10px 12px;border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
 .home-activity .recent-activity li:last-child{border-bottom:0}
 .home-activity .recent-activity li:hover{background:var(--x-bg-hover)}
-.home-activity .recent-signature{font-size:14px;line-height:20px}
-.home-activity .recent-value strong{font-size:15px;line-height:20px}
+.home-activity .recent-route{white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
+.home-activity .recent-party{display:inline-block;max-width:100%}
+.home-activity .recent-signature{width:fit-content;max-width:100%;overflow-wrap:anywhere;font-size:14px;line-height:20px}
+.home-activity .recent-value strong{font-size:15px;line-height:20px;font-variant-numeric:tabular-nums}
 .home-activity .recent-route,.home-activity .recent-value time,.home-activity .recent-value span{font-size:13px;line-height:18px}
+.home-activity .recent-value .token-amount{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.home-activity .recent-value :is(strong,span,time){white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.home-activity .recent-value .fiat{color:var(--x-text-body);margin:0}
+.home-activity .recent-value .asset-mark{--size:18px;vertical-align:-.28em}
+
+/* ID and age, then the full route, then the amount and its conversion.
+   Long prices and IDs get another line without losing any digits. */
+@container transactions (max-width:450px){
+  .home-activity .recent-activity li{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;padding-block:12px}
+  .home-activity .recent-activity li>div,.home-activity .recent-value :is(.token-amount,.recent-meta){display:contents}
+  .home-activity .recent-value .recent-meta>*,.home-activity .recent-value .fiat{margin-inline-start:auto}
+  .home-activity .recent-route{flex:1 0 100%;order:1}
+  .home-activity .recent-value strong,.home-activity .recent-value .fiat{order:2}
+  .home-activity .recent-value .token-amount-quiet{order:3}
+}
+@container transactions (max-width:290px){
+  .home-activity .recent-value strong{font-size:14px}
+}
 .home-activity .recent-empty{font-size:15px;line-height:1.5}
 
 /* 5. The three Xeris sites ------------------------------------------------------ */
@@ -1112,7 +1131,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-table-wrap{padding-inline:16px}
   #root .home-table .data-table-header,#root .home-table tbody td{padding-inline:8px}
   #root .home-table .home-col-count{padding-inline-end:16px}
-  /* The narrower list keeps a transaction's value and age on one line by standing a little closer to its edge. */
+  /* Keep the activity panel aligned with the adjoining blocks table. */
   .home-activity .home-list-head{padding-inline:16px}
   .home-activity>:not(.home-list-head){margin-inline:8px}
   .home-activity .recent-activity li{padding-inline:8px}
@@ -1153,7 +1172,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
   .home-activity>:not(.home-list-head){margin:0 6px 6px}
   .home-activity .recent-activity li{padding-inline:10px}
-  /* The value and the time each take a line, so every row is the same height whatever its age reads. */
+  /* On a wide single-column card, keep the age under the native price. */
   .home-activity .recent-meta{flex-direction:column;align-items:flex-end}
   .home-activity .view-loading{min-height:521px}
   .home-next{margin:32px 0}

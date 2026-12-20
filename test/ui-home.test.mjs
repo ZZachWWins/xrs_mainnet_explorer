@@ -563,9 +563,19 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   // The shared transactions list is drawn like the blocks beside it: ruled rows, no box around each row.
   assert.match(css, /\.home-activity \.recent-activity li\{[^}]*border:0;border-bottom:1px solid var\(--x-border-soft\);border-radius:0;background:none/);
   // The shared transactions list is set at this page's sizes where it stands on the home page.
-  assert.match(css, /\.home-activity \.recent-signature\{font-size:14px;line-height:20px\}/);
-  assert.match(css, /\.home-activity \.recent-value strong\{font-size:15px;line-height:20px\}/);
+  assert.match(css, /\.home-activity \.recent-signature\{[^}]*font-size:14px;line-height:20px\}/);
+  assert.match(css, /\.home-activity \.recent-value strong\{font-size:15px;line-height:20px;/);
   assert.match(css, /\.home-activity \.recent-route,\.home-activity \.recent-value time,\.home-activity \.recent-value span\{font-size:13px;line-height:18px\}/);
+  // TokenAmount carries its own fiat estimate. Native XRS carries it in
+  // recent-meta. Both belong beside the amount in the narrow card.
+  assert.match(css, /\.home-activity \.recent-value \.token-amount\{display:flex;flex-direction:column/);
+  assert.match(css, /\.home-activity \.recent-value :is\(strong,span,time\)\{white-space:normal;overflow-wrap:anywhere;max-width:100%/);
+  assert.match(css, /\.home-activity \.recent-activity\{container:transactions \/ inline-size/);
+  const compact=css.slice(css.indexOf('@container transactions (max-width:450px)'),css.indexOf('@container transactions (max-width:290px)'));
+  assert.match(compact, /\.recent-activity li\{display:flex;flex-wrap:wrap/);
+  assert.match(compact, /:is\(\.token-amount,\.recent-meta\)\{display:contents/);
+  assert.match(compact, /\.recent-route\{flex:1 0 100%;order:1\}/);
+  assert.match(compact, /\.recent-value strong,\.home-activity \.recent-value \.fiat\{order:2\}/);
   // Targets a finger can hit.
   for (const target of [/\.home-more\{[^}]*min-height:44px/, /#root \.home-table td a\{[^}]*min-height:44px/, /\.home-next-links a\{[^}]*min-height:(?:4[4-9]|[5-9]\d)px/])
     assert.match(css, target);
