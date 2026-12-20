@@ -1155,6 +1155,112 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 }
 @media print{.home-next,.home-more{display:none}}
 
+/* Trading volume. Use the same grid, ink and numeric baselines as the block list. */
+.eco-stage,.ecosystem {
+  margin-top:20px; padding:16px 24px 6px; font:500 14px/1.45 Inter,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere; color:var(--x-text-body);
+}
+.ecosystem {
+  background:radial-gradient(ellipse at 10% 5%,color-mix(in srgb,var(--x-accent) 5%,transparent),transparent 54%),var(--x-bg-elevated);
+}
+#root :is(.ecosystem,.eco-stage) h2 {
+  margin:0; color:var(--x-text); font:700 19px/1.3 'Plus Jakarta Sans',Inter,system-ui,sans-serif;
+  letter-spacing:-.02em; text-transform:none;
+}
+.eco-stage,.eco-top,.eco-bottom,.eco-axis,.eco-venue {display:flex;align-items:center;justify-content:space-between;gap:8px 16px}
+.eco-stage {min-height:205px;justify-content:center;flex-wrap:wrap;padding-bottom:16px}
+.eco-stage:empty {background:var(--x-bg-elevated)}
+.eco-range {display:flex;align-items:stretch;gap:2px;color:var(--x-text-dim)}
+.eco-range button,.eco-stage button {
+  min-width:44px;min-height:44px;padding:6px 11px;border:1px solid transparent;
+  border-radius:var(--x-radius-small,6px);font:600 14px/1.2 Inter,system-ui,sans-serif;
+  color:inherit;cursor:pointer;letter-spacing:0;text-transform:none;
+}
+.eco-range button:hover,.eco-stage button:hover {background:var(--x-bg-hover);color:var(--x-text)}
+.eco-range button[aria-pressed=true],.eco-stage button {
+  background:var(--x-bg-hover);border-color:var(--x-border);color:var(--x-accent);
+}
+.eco-body {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1.25fr);
+  align-items:center;gap:clamp(22px,3vw,44px); margin:12px 0 17px;
+}
+.eco-total {display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap}
+.eco-total strong {
+  color:var(--x-text);font:800 clamp(26px,2.35vw,34px)/1.2 'Plus Jakarta Sans',Inter,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;letter-spacing:-.035em;text-wrap:balance;
+}
+.eco-total span,.eco-count {color:var(--x-text-dim)}
+.eco-count {margin-top:6px}
+.eco-count b {font-weight:600;color:var(--x-text);margin-inline-start:4px}
+.eco-bars {
+  display:flex;align-items:stretch;gap:0;cursor:crosshair;touch-action:pan-y pinch-zoom;
+  height:66px;position:relative; border-bottom:1px solid var(--x-border-soft);
+  background:repeating-linear-gradient(to top,transparent 0 21px,var(--x-border-soft) 21px 22px);
+}
+.eco-bars:focus-visible,.eco-range button:focus-visible,.eco-bottom summary:focus-visible {
+  outline:2px solid var(--x-focus);outline-offset:2px;
+}
+.eco-bars span {display:flex;align-items:end;flex:1;justify-content:center}
+.eco-bars i {width:72%;max-width:20px;border-radius:2px 2px 0 0;min-height:3px;
+  background:var(--x-accent);background:linear-gradient(to top,color-mix(in srgb,var(--x-accent) 42%,var(--x-bg-elevated)),var(--x-accent))}
+.eco-bars .is-active {background:var(--x-focus-halo)}
+.eco-bars .is-active i {background:var(--x-accent);box-shadow:0 0 9px var(--x-glow)}
+.eco-bars i.is-empty {background:transparent;min-height:0;box-shadow:none}
+.eco-axis {margin-top:5px;font-size:12px;line-height:18px;color:var(--x-text-dim);flex-wrap:wrap}
+.eco-axis strong {color:var(--x-text);font-weight:600}
+.eco-venues {margin:0;display:grid;gap:10px}
+.eco-venue {flex-wrap:wrap;gap:4px 12px}
+.eco-venue dt {display:flex;align-items:center;gap:9px}
+.eco-venue a {color:inherit;text-decoration:underline;text-decoration-color:var(--x-border);text-underline-offset:3px}
+.eco-venue a:hover {color:var(--x-accent)}
+.eco-venue dd {margin:0 0 0 auto;font-weight:650;color:var(--x-text)}
+.eco-xrs {--venue:var(--x-accent)}
+.eco-graduated {--venue:color-mix(in srgb,var(--x-accent) 53%,#b47aff)}
+.eco-curve {--venue:color-mix(in srgb,var(--x-positive) 54%,var(--x-accent))}
+.eco-venue i,.eco-share i {background:var(--venue,var(--x-accent))}
+.eco-venue i {width:8px;height:8px;border-radius:2px;flex:none}
+.eco-share {display:flex;gap:3px;min-width:0;align-items:center}
+.eco-share i {height:12px;flex-basis:0;border-radius:2px}
+.eco-bottom {
+  font:400 13px/1.5 Inter,system-ui,sans-serif;border-top:1px solid var(--x-border-soft);
+  color:var(--x-text-dim);gap:0 10px;flex-wrap:wrap;
+}
+.eco-bottom time {font-variant-numeric:tabular-nums}
+.eco-bottom details[open] {flex-basis:100%}
+.eco-bottom summary {
+  font-weight:600;cursor:pointer;color:var(--x-accent);line-height:20px;
+  padding:12px 0;min-height:44px;box-sizing:border-box;
+}
+.eco-bottom details p {color:var(--x-text-body);font-size:14px;margin:0 0 8px;max-width:80ch}
+.eco-bottom:has(details[open])>div {padding-top:12px}
+@media (max-width:1050px) {
+  .eco-body {grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px 32px}
+  .eco-venues {grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+  .eco-venue {display:block}
+  .eco-venue dd {margin:4px 0 0 17px}
+}
+@media (max-width:700px) {
+  .eco-stage,.ecosystem {margin-top:16px;padding:16px 16px 4px}
+  .eco-stage {min-height:260px}
+  .eco-top {flex-wrap:wrap;gap:12px}
+  .eco-range {flex:1;min-width:min(100%,240px)}
+  .eco-range button {flex-grow:1;padding-inline:6px}
+  .eco-body {grid-template-columns:1fr;gap:15px;margin:14px 0}
+  .eco-sum {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:0 12px}
+  .eco-total strong {font-size:clamp(24px,6vw,32px)}
+  .eco-count {margin-top:2px;font-size:13px}
+  .eco-venues {grid-template-columns:minmax(0,1fr)}
+  .eco-venue {display:flex}
+  .eco-venue dd {margin:0 0 0 auto}
+  .eco-bottom>div {padding-top:10px}
+  .eco-bars {height:66px}
+  .eco-share {min-height:28px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .eco-bars i {transition:height .26s ease,background-color .2s}
+  .eco-range button {transition:background-color .16s,border-color .16s}
+}
+
 /* Charts on the Network page (src/charts.mjs). The series colors are a fixed order
    starting from the brand blue, each checked for color-blind separation and for
    contrast on its theme's card surface (light #FFFFFF, dark #0C1333). A color is

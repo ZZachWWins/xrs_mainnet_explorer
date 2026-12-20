@@ -75,3 +75,19 @@ test('one fixed public read, no visitor inputs or provider text, bounded respons
     assert.deepEqual(await res.json(),{error:'unavailable'});
   }
 });
+
+import {validEcosystem} from '../src/ecosystem-views.mjs';
+test('the dashboard rejects stale or internally inconsistent money and chart data',()=>{
+  const good=ecosystemVolume(volume,feed,now);
+  assert.equal(validEcosystem(good,now),true);
+  assert.equal(validEcosystem(good,ms+3600000),false);
+  for (const change of [
+    x=>{x.end_ms+=1;},x=>{x.periods.all.trades=-1;},x=>{x.periods['24h'].total='190000';},
+    x=>{x.periods['24h'].bars[0]='30300';},x=>{x.periods['6h'].bars.splice(1,1);},
+    x=>{x.periods['1h'].xrs='4.5';},x=>{delete x.periods.all;},x=>{x.chain_id='testnet';}
+  ]){
+    const detail=structuredClone(good);
+    change(detail);
+    assert.equal(validEcosystem(detail,now),false);
+  }
+});

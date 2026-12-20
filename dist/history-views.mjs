@@ -1312,6 +1312,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         :h(ActivityPanel,{key:address,address,summary:true,onCount:count=>setListed(previous=>previous.address===address&&previous.count===count?previous:{address,count})})),
       mainnet&&h(WalletTokensView,{key:address,address}));
   };
+  // Fetch the optional volume card only when Mainnet's dashboard is open.
+  // Neither the block list nor a transaction page waits on a market request.
+  HistoryRoute.EcosystemVolume=function EcosystemVolume() {
+    const [View,setView]=React.useState(null);
+    React.useEffect(()=>{
+      let active=true;
+      importModule('./ecosystem-views.mjs').then(module=>{
+        if(active)setView(()=>module.createEcosystemView(React,{kit:K,Link}));
+      }).catch(()=>{if(active)setView(()=>()=>null);});
+      return ()=>{active=false;};
+    },[]);
+    return View?h(View):h('div',{className:'home-panel eco-stage','aria-hidden':true});
+  };
   // Dashboard card: the newest transactions on the network, each with its time.
   HistoryRoute.RecentActivity=function RecentActivity({limit=6}) {
     const [build,setBuild]=React.useState(0),returns=React.useRef(0);

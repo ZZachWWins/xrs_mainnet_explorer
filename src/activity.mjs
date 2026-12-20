@@ -40,7 +40,9 @@ export function typeTerm(kind) {
 
 export function instructionLabel(decoded) {
   const trade = tradeCall(decoded);
-  return trade ? (trade.src === 'curve' ? 'Launchpad ' : 'DEX ') + trade.side : LABELS[decoded?.type] || 'Unparsed instruction';
+  if (!trade) return LABELS[decoded?.type] || 'Unparsed instruction';
+  if (trade.src === 'curve') return trade.side === 'buy' ? 'Launchpad buy' : 'Launchpad sell';
+  return trade.side === 'buy' ? 'DEX buy' : 'DEX sell';
 }
 
 /** Kinds of instruction whose amount is in units of the token they name. */

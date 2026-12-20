@@ -35,7 +35,7 @@ OPTIONAL_MODULES = ('money.mjs', 'money-views.mjs', 'rates.mjs', 'theme.mjs', 'i
 # loads token-amounts.mjs only when a list shows a token amount. verified-tokens.mjs is published with
 # the checked data/verified-tokens.json written into it (publish_verified_tokens).
 PAGE_MODULES = ('network-views.mjs', 'telemetry.mjs', 'charts.mjs', 'wallet-views.mjs', 'wallet-insights.mjs',
-                'market-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'watchlist.mjs', 'price-history.mjs',
+                'market-views.mjs', 'ecosystem-views.mjs', 'validator-views.mjs', 'wallets-views.mjs', 'watchlist.mjs', 'price-history.mjs',
                 'token-fold.mjs', 'verified-tokens.mjs', 'token-value.mjs', 'token-views.mjs', 'token-amounts.mjs',
                 'pool-trades.mjs', 'token-watch-check.mjs')
 PATCH_MODULES = ('ui_money', 'ui_home', 'ui_text', 'ui_numbers')

@@ -246,7 +246,8 @@ def apply(code):
         # Six separate stat cards (one orphaned on its own row) become a welcome and one panel of figures.
         text = span(text, 'a.jsxs("div",{className:"grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-12",children:[',
             'color:"text-brand-vibrant",color:"text-text-dim"})]}),',
-            'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet}),',
+            'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet}),'
+                    'homeMainnet&&XerisHistoryRoute.EcosystemVolume&&a.jsx(XerisHistoryRoute.EcosystemVolume,{}),',
             'welcome and figures')
         text = one(text, 'a.jsxs("div",{className:"grid grid-cols-1 lg:grid-cols-3 gap-8",children:[a.jsxs("section",{className:"glass-card lg:col-span-2",children:[',
             'a.jsxs("div",{className:"home-lists",children:[a.jsxs("section",{className:"home-panel home-list home-blocks","aria-labelledby":"home-blocks-title",children:[',
