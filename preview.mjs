@@ -119,6 +119,15 @@ export const server = http.createServer(async (request, response) => {
       response.writeHead(result.status, result.headers); response.end(result.body);
       return;
     }
+    if (url.pathname === '/.netlify/functions/ecosystem-volume') {
+      // No live store in local preview. The browser gets the normal unavailable
+      // state until it is given a complete, time-aligned fixture by a test.
+      const {createEcosystemFunction} = await import('./netlify/functions/ecosystem-volume.mjs');
+      const read = createEcosystemFunction({openStore:async()=>null,get:async()=>Response.json({data:null})});
+      const result = await settled(await read(new Request(url, {method:request.method})));
+      response.writeHead(result.status, result.headers); response.end(result.body);
+      return;
+    }
     if (url.pathname === '/.netlify/functions/market-volume') {
       const {createVolumeFunction} = await import('./netlify/functions/market-volume.mjs');
       const read = createVolumeFunction({openStore: async () => ({getWithMetadata: async () => null})});
