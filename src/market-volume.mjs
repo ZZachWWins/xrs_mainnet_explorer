@@ -49,11 +49,15 @@ export function readVolume(v) {
 export function describeVolume(v) {
   const {through, minutes, all} = readVolume(v);
   const end = minute(through.ms);
-  const day = blank();
-  for (const [m, t] of minutes) if (m < end) add(day, t);
+  // Rolling hour bins end at exactly the same complete minute as the total.
+  const day = blank(), hours = Array(24).fill(0n);
+  for (const [m, t] of minutes) if (m < end) {
+    add(day, t);
+    hours[Math.floor((m - end + WINDOW) / 60)] += BigInt(t.xusdc_raw);
+  }
   const expose = t => Object.fromEntries(['trades', ...keys].map(k => [k, t[k]]));
   return {chain_id: CHAIN_ID, pool_id: POOL_ID, slot: through.slot, as_of_ms: through.ms,
-    day_end_ms: end * MINUTE, day: expose(day), all: expose(all)};
+    day_end_ms: end * MINUTE, hourly_xusdc_raw: hours.map(String), day: expose(day), all: expose(all)};
 }
 
 // A distinct input-asset fee for each successful swap. The two volume columns

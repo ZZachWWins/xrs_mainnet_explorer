@@ -58,8 +58,10 @@ test('UTC windows exclude the current partial minute and drop old trades without
     ({ms: at, inputA: Boolean(i % 2), input: 335n, output: 100n, feeBps: 30}));
   const v = aggregate(null, end, swaps);
   assert.deepEqual(describeVolume(v).day, {trades: 2, xrs_raw:'435', xusdc_raw:'435', fee_xrs_raw:'1', fee_xusdc_raw:'1'});
+  assert.deepEqual(describeVolume(v).hourly_xusdc_raw, ['100', ...Array(22).fill('0'), '335']);
   const later = describeVolume(aggregate(v, {...next, ms: ms + 90000000}, []));
   assert.equal(later.day.trades, 0);
+  assert.deepEqual(later.hourly_xusdc_raw, Array(24).fill('0'));
   assert.equal(later.all.trades, 4);
 });
 test('tiny buys round their own fees down. Liquidity changes do not add volume', () => {
@@ -112,7 +114,7 @@ test('concurrent runs cannot double count and public GET returns only totals', a
   const handle = createVolumeFunction({openStore: async () => db});
   const body = await (await handle(new Request(path))).json();
   assert.equal(body.all.trades, seed.all.trades + 1);
-  assert.deepEqual(Object.keys(body).sort(), ['all','as_of_ms','chain_id','day','day_end_ms','pool_id','slot']);
+  assert.deepEqual(Object.keys(body).sort(), ['all','as_of_ms','chain_id','day','day_end_ms','hourly_xusdc_raw','pool_id','slot']);
   assert.equal((await handle(new Request(path + '?range=24h'))).status, 400);
   assert.equal((await handle(new Request(path, {method:'POST'}))).status, 405);
   const failed = createVolumeFunction({openStore: async () => {throw new Error('internal error')}});

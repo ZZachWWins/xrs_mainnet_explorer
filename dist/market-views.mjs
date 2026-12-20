@@ -355,8 +355,9 @@ export function createMarketViews(React, tools = {}) {
       const exact = localText(whole + (rest ? '.' + rest : ''));
       return h('span', {className: 'market-vol-value', translate: 'no'}, figure(exact), h('span', {className: 'market-unit'}, unit));
     };
-    const pair = (title, a, b) => h('div', null, h('dt', {className: 'market-label'}, title),
-      h('dd', null, value(a, 9, 'XRS'), value(b, 6, 'xUSDC')));
+    const pair = (title, a, b, volume = false) => h('div', null, h('dt', {className: 'market-label'}, title),
+      h('dd', null, volume ? fiat({usdMicros:b, decimals:6, className:'market-vol-cash', fallback:null}) : null,
+        value(a, 9, 'XRS'), value(b, 6, 'xUSDC')));
     return h('section', {className: 'market-card market-volume', 'aria-labelledby': 'pool-volume-heading'},
       h('div', {className: 'market-vol-head'},
         h('h2', {id: 'pool-volume-heading', className: 'market-section-title'}, say('Volume and fees'),
@@ -365,7 +366,7 @@ export function createMarketViews(React, tools = {}) {
       !current ? h('p', {className:'market-quiet', role:'status'}, stats === null ? say('Loading…') : say('Unavailable')) :
         h('div', null,
           h('dl', {className:'market-vol-columns'},
-            pair(say('Swap volume'), current.xrs_raw, current.xusdc_raw),
+            pair(say('Swap volume'), current.xrs_raw, current.xusdc_raw, true),
             pair(say('Pool fees earned'), current.fee_xrs_raw, current.fee_xusdc_raw),
             h('div', null, h('dt', {className: 'market-label'}, say('Trades')),
               h('dd', null, figure(localCount(current.trades), {className: 'market-vol-count'})))),

@@ -1860,6 +1860,13 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   .market-vol-period button{flex:1 1 auto}
 }
 
+/* Quoted turnover counts the xUSDC side once. Both exact legs stay readable. */
+.market-volume .market-vol-cash{display:block;font:700 clamp(24px,3vw,34px)/1.16 Inter,system-ui,sans-serif;letter-spacing:-.035em;font-variant-numeric:tabular-nums;color:var(--x-text);overflow-wrap:anywhere}
+.market-vol-cash+.market-vol-value{font-size:14px;color:var(--x-text-dim);font-weight:500}
+.market-vol-columns>div:first-child{padding:14px;margin:-5px 0 0;border-radius:var(--x-radius,6px);background:linear-gradient(110deg,color-mix(in srgb,var(--x-accent) 9%,transparent),color-mix(in srgb,var(--x-accent) 2%,transparent))}
+.market-vol-columns>div:first-child dd{gap:4px}
+.market-vol-columns>div:first-child .market-vol-cash{margin:1px 0 4px}
+
 /* The validators list and one validator (src/validator-views.mjs). The page container, the
    headings and the figure boxes are the site's own (history-view, 26-page-kit.css, the
    overview's home-stat boxes); the table is the maintained lists' table. What is here is the
