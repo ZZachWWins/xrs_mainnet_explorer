@@ -4,6 +4,8 @@
 // price or reserves changed, or once an hour so a reader can tell "unchanged" from
 // "not recording". A run never throws and never stores anything that fails a check;
 // it logs one line saying what it did. Nothing a caller sends is read.
+import history from './history.mjs';
+import {advanceVolume} from '../../src/market-rollup.mjs';
 import {proxyResponse} from '../../src/proxy.mjs';
 import {parsePublicJSON} from '../../src/network.mjs';
 import {MARKET_STORE, appendSample, marketSample} from '../../src/market-samples.mjs';
@@ -35,7 +37,7 @@ async function deadline(operation, ms) {
   finally { clearTimeout(timer); }
 }
 
-export function createMarketRecorder({fetchImpl = fetch, now = Date.now, openStore = defaultStore, log = line => console.log(line), storeTimeoutMs = STORE_MS} = {}) {
+export function createMarketRecorder({fetchImpl = fetch, now = Date.now, openStore = defaultStore, log = line => console.log(line), storeTimeoutMs = STORE_MS, recordVolume = null} = {}) {
   async function run() {
     let feed, pools;
     try { [feed, pools] = await Promise.all([nodeRead('/market/supply', fetchImpl, now), nodeRead('/v2/pools', fetchImpl, now)]); }
@@ -46,8 +48,13 @@ export function createMarketRecorder({fetchImpl = fetch, now = Date.now, openSto
     let store;
     try { store = await deadline(() => openStore(), storeTimeoutMs); }
     catch { return {status: 'store_unavailable', slot: sample.slot}; }
-    try { return {...await deadline(() => appendSample(store, sample), storeTimeoutMs), slot: sample.slot}; }
-    catch { return {status: 'store_failed', slot: sample.slot}; }
+    // Both operations are independent. Archive lag must never delay or suppress a price write.
+    const volume = recordVolume ? deadline(() => recordVolume(store, sample, history,
+      {signal: AbortSignal.timeout(7400)}), 7500).catch(() => 'deferred') : null;
+    let result;
+    try { result = await deadline(() => appendSample(store, sample), storeTimeoutMs); }
+    catch { result = {status: 'store_failed'}; }
+    return {...result, slot: sample.slot, ...(volume ? {volume: await volume} : {})};
   }
   return async () => {
     let outcome;
@@ -57,6 +64,7 @@ export function createMarketRecorder({fetchImpl = fetch, now = Date.now, openSto
     if (outcome.kind) parts.push(outcome.kind);
     if (outcome.slot) parts.push(`slot ${outcome.slot}`);
     if (outcome.month) parts.push(`month ${outcome.month}`);
+    if (outcome.volume) parts.push('volume ' + outcome.volume);
     if (outcome.reason) parts.push(`(${outcome.reason})`);
     try { log(parts.join(' ')); } catch { /* logging is best effort */ }
     // The platform ignores what a scheduled run returns; the preview shows it to whoever calls the path by hand.
@@ -65,7 +73,7 @@ export function createMarketRecorder({fetchImpl = fetch, now = Date.now, openSto
   };
 }
 
-export default createMarketRecorder();
+export default createMarketRecorder({recordVolume: advanceVolume});
 
 // Netlify reads the schedule from here: every five minutes, on the published production deploy only.
 export const config = {schedule: '*/5 * * * *'};

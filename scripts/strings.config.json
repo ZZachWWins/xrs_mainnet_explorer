@@ -12,6 +12,8 @@
     {"text": "src/proxy.mjs", "note": "server side"},
     {"text": "src/archive-publisher.mjs", "note": "server side"},
     {"text": "src/accounts-snapshot.mjs", "note": "server side: the shared list of every Mainnet wallet; its error codes are never shown"},
+    {"text": "src/market-volume.mjs", "note": "server side"},
+    {"text": "src/market-rollup.mjs", "note": "server side"},
     {"text": "src/market-samples.mjs", "note": "server side"},
     {"text": "src/price-history.mjs", "note": "its error text is never shown"},
     {"text": "src/link-preview.mjs", "note": "server side: the page head that link previews and search results read; English for every visitor, never shown inside the page"},
