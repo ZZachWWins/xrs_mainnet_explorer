@@ -59,9 +59,9 @@ function usable(code, row, observed) {
   try { return validateRates({base: BASE_CURRENCY, as_of: row.date, rates: {[code]: decimalString(row.rate)}, observed_at_ms: observed, stale: false}, [code]).rates[code]; }
   catch { return null; }
 }
-function normalize(rows, codes, observed) {
+function normalize(rows, codes, observed, latestDay = day(observed)) {
   if (!Array.isArray(rows) || rows.length > MAX_ROWS) throw new Error('Unexpected rates response');
-  const latestDay = day(observed + 2 * DAY_MS), newest = new Map();
+  const newest = new Map();
   for (const row of rows) {
     // A row quoted against another base would make every figure wrong: refuse the whole answer.
     if (!row || typeof row !== 'object' || Array.isArray(row) || row.base !== BASE_CURRENCY) throw new Error('Unexpected rates response');
@@ -120,7 +120,15 @@ export function createRatesFunction({fetchImpl = fetch, clock = Date.now, timeou
         filtered = false;
         rows = await upstream(UPSTREAM, controller.signal);
       }
-      return normalize(rows, wanted, clock());
+      // A publishing time zone can put tomorrow's rate in the latest feed.
+      // The DEX and Launchpad reject the entire table if its date is ahead of
+      // the observation. Ask the same source for today's UTC table once,
+      // within this deadline. Never relabel a future rate as today's.
+      const observed = clock(), today = day(observed);
+      const latest = normalize(rows, wanted, observed, day(observed + 2 * DAY_MS));
+      if (latest.as_of <= today) return latest;
+      const dated = await upstream(UPSTREAM + '&date=' + today, controller.signal);
+      return normalize(dated, wanted, observed);
     }, timeoutMs, () => controller.abort());
   }
 

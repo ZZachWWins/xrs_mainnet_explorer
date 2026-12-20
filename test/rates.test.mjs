@@ -102,9 +102,30 @@ test('an unknown currency or an unusable rate is left out without losing the res
   // A rate two weeks older than the newest one is still shown; an older one is not passed off as recent.
   const lagging = [row('EUR', 0.9), row('GBP', 0.7, '2026-11-16'), row('JPY', 150, '2026-11-15')];
   assert.deepEqual((await served(await get(createRatesFunction({fetchImpl: source(() => reply(lagging)).fetchImpl, clock: () => NOON})))).rates, {EUR: '0.9', GBP: '0.7'});
-  // A date up to two days ahead of this clock is a time-zone difference, not an error.
+});
+
+test('a time zone rollover requests the UTC date once so all sites can use the table', async () => {
+  for (const ahead of ['2026-12-01', '2026-12-02']) {
+    const mock = source((url, init, call) => call === 1
+      ? reply([row('EUR', 9, ahead),row('GBP', 0.8)])
+      : reply([...ROWS, row('EUR', 8, ahead)]));
+    const handler = createRatesFunction({fetchImpl: mock.fetchImpl, clock: () => NOON});
+    assert.deepEqual(await served(await get(handler)), DOCUMENT);
+    assert.deepEqual(await served(await get(handler)), DOCUMENT);
+    assert.deepEqual(mock.calls.map(c => c.url), [LISTED, FULL + '&date=2026-11-30']);
+    assert.equal(mock.calls[0].init.signal, mock.calls[1].init.signal);
+    assert.equal(mock.calls[1].init.credentials, 'omit');
+  }
+});
+
+test('a dated fallback still refuses future-only, mismatched-base or failed responses', async () => {
   const ahead = [row('EUR', 0.9, '2026-12-02'), row('GBP', 0.7, '2026-12-03')];
-  assert.deepEqual(await served(await get(createRatesFunction({fetchImpl: source(() => reply(ahead)).fetchImpl, clock: () => NOON}))), {...DOCUMENT, as_of: '2026-12-02', rates: {EUR: '0.9'}});
+  for (const answer of [() => reply(ahead), () => reply([row('EUR', 0.91, '2026-11-30', 'JPY')]),
+    () => reply('unavailable',{status:503})]) {
+    const mock = source((url, init, call) => call === 1 ? reply(ahead) : answer());
+    await unavailable(await get(createRatesFunction({fetchImpl:mock.fetchImpl, clock:()=>NOON})));
+    assert.equal(mock.calls.length, 2);
+  }
 });
 
 test('a wrong base, a body that is not a list, too many rows or no usable rate refuses the whole answer', async () => {
