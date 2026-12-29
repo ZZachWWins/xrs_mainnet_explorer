@@ -131,6 +131,9 @@
     grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:9px 12px;margin:12px 0;
   }
   .home-volume .eco-total{gap:2px 4px}
+  /* A total, currency code and trade count fit alongside the 72px graph
+     even when the full price puts the currency code on a separate line. */
+  .home-volume .eco-count{margin-top:2px}
   .home-volume .eco-bars{height:52px}
   .home-volume .eco-axis{margin-top:2px;font-size:12px}
   .home-volume .eco-venues{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}

@@ -60,15 +60,34 @@ function swapArguments(ins, ix) {
   return {amount: String(args.readBigUInt64LE(0)), min_output: String(args.readBigUInt64LE(8))};
 }
 
+// Xeris commits each instruction independently. A non-null transaction error
+// identifies the first failure, even if another instruction changed the pool.
+// Match the history index's complete outcome vector before accepting any leg.
+function poolOutcomes(t) {
+  const {canonical_block: block, meta} = t.receipt?.evidence ?? {};
+  const outcomes = meta?.instructionOutcomes;
+  requireValid(block?.slot === t.slot && hash(t.block_hash) && block.hash === t.block_hash &&
+    Array.isArray(outcomes) && outcomes.length === t.instructions.length &&
+    outcomes.every((item, ix) => t.instructions[ix]?.index === ix && item?.index === ix && typeof item.ok === 'boolean'));
+  const first = outcomes.findIndex(item => !item.ok);
+  if (first === -1) requireValid(t.status === 'confirmed' && meta.err === null);
+  else {
+    const error = meta.err?.InstructionError;
+    requireValid(t.status === (outcomes.some(item => item.ok) ? 'partial' : 'failed') &&
+      Array.isArray(error) && error.length === 2 && error[0] === first && error[1] === 'ExecutionFailed' &&
+      Object.keys(meta.err).length === 1);
+  }
+  return outcomes;
+}
+
 function confirmedCalls(t, rows) {
   requireValid(Array.isArray(t.instructions) && index(t.block_time_ms));
+  let outcomes;
   for (const [ix, ins] of t.instructions.entries()) {
     const op = ins?.decoded;
-    if (op?.contract_id !== POOL_ID || t.status === 'failed') continue;
-    const {canonical_block: block, meta} = t.receipt?.evidence ?? {};
-    const outcomes = meta?.instructionOutcomes?.filter(item => item.index === ix);
-    requireValid(t.status === 'confirmed' && block?.slot === t.slot && hash(t.block_hash) && block.hash === t.block_hash &&
-      meta?.err === null && outcomes?.length === 1 && outcomes[0].ok === true);
+    if (op?.contract_id !== POOL_ID) continue;
+    outcomes ??= poolOutcomes(t);
+    if (!outcomes[ix].ok) continue;
     const input = swapArguments(ins, ix);
     // Save only the arithmetic inputs. No addresses, wire data, messages or signatures.
     const args = {};
@@ -85,8 +104,9 @@ function confirmedCalls(t, rows) {
 }
 
 async function collect(history, from, to, scan, maxPages) {
-  if (scan) requireValid(cursorOK(scan.cursor) && hash(scan.hash) && index(scan.slot) && Array.isArray(scan.rows));
-  const state = scan ?? {cursor: null, rows: [], last: null};
+  // Restart old, unsettled scans whose earlier pages used transaction status alone.
+  if (scan) requireValid(scan.version === 1 && cursorOK(scan.cursor) && hash(scan.hash) && index(scan.slot) && Array.isArray(scan.rows));
+  const state = scan ?? {version: 1, cursor: null, rows: [], last: null};
   for (let page = 0; page < maxPages; page++) {
     const r = await archive(history, 'transactions' + (state.cursor ? '?cursor=' + state.cursor : ''));
     const tip = r.snapshot_tip;

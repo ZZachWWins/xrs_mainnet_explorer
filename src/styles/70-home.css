@@ -94,13 +94,23 @@
   font-variant-numeric:tabular-nums;letter-spacing:-.03em;overflow:visible}
 .home-overview .home-figure,.home-overview .home-figure.has-unit{line-height:29px;row-gap:2px}
 .home-overview .home-unit{font-size:13px;font-weight:500}
-.home-overview .home-stat-sub{min-height:0;margin-top:1px;font-size:13px;line-height:18px}
+/* The block age and staked value each have a second line. Reserve it as
+   soon as the panel mounts, and let a translated line grow if it needs to.
+   Center the loader in the same line as the number it will become. */
+.home-overview .home-stat-sub{min-height:18px;margin-top:1px;font-size:13px;line-height:18px}
+.home-overview .home-skeleton{margin-block:0;vertical-align:middle}
+/* Supply has no caption of its own. A wrapped XRS unit can use the caption
+   row already reserved for the adjacent stake's currency equivalent. */
+.home-overview .is-mainnet .home-stat-value.has-unit:last-child{grid-row:span 2}
 .home-overview .home-stat-value a{display:inline-block;color:var(--x-accent);text-decoration:none}
 .home-overview .home-stat-value a:hover{text-decoration:underline;text-underline-offset:4px}
 .home-overview .home-stat-value .fiat{color:var(--x-text)}
 .home-overview .home-stat:first-child .home-stat-value .fiat{color:var(--x-accent)}
 .home-overview .fiat[data-stale=true]{text-decoration:underline dotted var(--x-warning);text-underline-offset:3px}
 @media(any-pointer:coarse){
+  /* Rows with a link use 32px of layout space for a 44px touch target.
+     The supply and stake rows contain plain XRS amounts, including on Testnet. */
+  .home-overview .home-stat-value:not(.has-unit){min-height:32px}
   .home-overview .home-stat-value a{min-height:44px;min-width:44px;margin-block:-6px;line-height:44px}
 }
 
@@ -235,9 +245,12 @@
 .home-next-links .home-arrow{grid-column:2;grid-row:1/span 2;color:var(--x-accent)}
 .home-next-links a:hover .home-arrow{transform:translate(1px,-1px)}
 
+@media(max-width:1240px){
+  .home-overview .home-stat{padding-inline:12px 7px}
+  .home-overview .home-figure.has-unit{column-gap:3px}
+}
 @media(max-width:1180px){
   .home-overview .home-stats.is-mainnet{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .home-overview .home-stat{padding-inline:12px 7px}
   .home-overview .home-stat-value{font-size:19px}
   .home-overview .home-unit{font-size:13px}
 }

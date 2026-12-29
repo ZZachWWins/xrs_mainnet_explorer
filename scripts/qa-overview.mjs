@@ -167,6 +167,40 @@ async function focusedFeed(page){
   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
 }
 
+// Release the live block before the stats. The age can arrive while the
+// surrounding values are still loaders. No timer decides which state we test.
+async function delayedFigures(browser,{width,height,network='mainnet'}){
+  const name='delayed-figures-'+width,phone=width<500;
+  const page=await browser.newPage({viewport:{width,height},isMobile:phone,hasTouch:phone,serviceWorkers:'block'});
+  const blocks=Promise.withResolvers(),stats=Promise.withResolvers();
+  try {
+    page.setDefaultTimeout(6000);
+    const respond=fixtures({network,reads:[]});
+    await page.route('**/*',async route=>{
+      const path=new URL(route.request().url()).pathname;
+      if(path.endsWith('/v2/blocks'))await blocks.promise;
+      if(path.endsWith('/v2/stats')||path.endsWith('/market/supply'))await stats.promise;
+      return respond(route);
+    });
+    await page.goto(origin+'/?network='+network,{waitUntil:'domcontentloaded'});
+    const loader=page.locator('.home-stat .home-skeleton').first();
+    await loader.waitFor({state:'visible'});
+    if(!phone)await page.locator('.eco-bars').waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    const top=()=>page.locator(phone?'.home-feed-tools':'.home-lists').evaluate(el=>el.getBoundingClientRect().top);
+    const initial=await top();
+    blocks.resolve();
+    await page.locator('.home-stat-value a[href*="/block/"]').waitFor();
+    const withAge=await top();
+    stats.resolve();
+    await loader.waitFor({state:'detached'});
+    const settled=await top();
+    assert.ok([initial,withAge].every(y=>Math.abs(y-settled)<1),[initial,withAge,settled].join(' → '));
+    return {name};
+  }catch(error){throw new Error(name+': '+error.message);}
+  finally{blocks.resolve();stats.resolve();await page.close();}
+}
+
 async function verify(browser,options){
   const {width,height=width<500?844:960,theme='dark',network='mainnet',language='en',currency='USD',stale=false,unavailable=false,failed=false}=options;
   const name=options.name||[width,theme,language,currency,network].join('-');
@@ -528,6 +562,9 @@ async function exactOverview(browser,{width,theme='dark',language='en'}){
 }
 
 const cases=[
+  {check:delayedFigures,width:393,height:580},
+  {check:delayedFigures,width:375,height:446,network:'testnet'},
+  {check:delayedFigures,width:1440,height:960},
   {check:walletSearch,width:375,height:446,keyboard:145},
   {check:walletSearch,width:393,height:580,keyboard:216,theme:'light'},
   {check:walletSearch,width:411,height:639,keyboard:327},

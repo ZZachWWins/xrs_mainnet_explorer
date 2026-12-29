@@ -20,9 +20,16 @@ export {clean, shareFraction, percentText, feeFraction, ratioText};
 /** The pool the explorer's XRS price comes from, and the only one with a recorded price history. */
 export const PRICE_POOL = 'xrs-xusdc-mainnet-v1';
 
-// Display-only pool accounting. Never show unbound, future-dated or partial
-// totals as zeros. Raw totals can grow past an individual u64 swap.
+// Use the same freshness limits as the overview's ecosystem volume. The
+// recorder can keep serving the last verified checkpoint during an archive gap.
+const VOLUME_DELAY = 20 * 60000, VOLUME_EXPIRY = 60 * 60000;
 export function validVolume(v, now) {
+  return volumeShape(v, now) && now - v.as_of_ms < VOLUME_EXPIRY;
+}
+
+// Never show unbound, future-dated or partial totals as zeros. Raw totals
+// can grow past an individual u64 swap.
+function volumeShape(v, now) {
   const count = x => Number.isSafeInteger(x) && x >= 0;
   const raw = x => typeof x === 'string' && /^(0|[1-9][0-9]{0,39})$/.test(x);
   const keys = ['xrs_raw', 'xusdc_raw', 'fee_xrs_raw', 'fee_xusdc_raw'];
@@ -74,7 +81,7 @@ export const MARKET_TEXT = Object.freeze([
   'Rebuilt from every confirmed trade in this pool.', 'Rebuilt from confirmed trades in this pool.', 'Past prices for this pool are not available.',
   // A pool's trades, the last 24 hours, and how far its history reaches; a launch contract's own page.
   'Trades', 'Into the pool', 'Out of the pool', 'Trades, 25 per page', 'Trade pages', 'No trades yet.',
-  'No trades in the last 24 hours', 'No change in the pool in the last 24 hours', 'Trades are still being counted',
+  'No trades in the last 24 hours', 'No change in the pool in the last 24 hours', 'Trades are still being counted', 'Last recorded',
   'Past prices and trades for this pool are not available.',
   'Past prices and trades for this pool are being checked against the node\'s figures. They are shown here only if they match exactly.',
   'Price after each change, newest first. The Trades table below lists each one.',
@@ -320,7 +327,7 @@ export function createMarketViews(React, tools = {}) {
   }
 
   function PoolVolume() {
-    const [stats, setStats] = React.useState(null);
+    const [state, setState] = React.useState({loading: true});
     const [period, setPeriod] = React.useState('day');
     React.useEffect(() => {
       let alive = true, timer, controller;
@@ -332,21 +339,35 @@ export function createMarketViews(React, tools = {}) {
             {credentials: 'omit', redirect: 'error', signal: controller.signal});
           if (!res.ok) throw new Error();
           const v = await res.json();
-          if (!validVolume(v, now())) throw new Error();
-          if (alive) setStats(old => old?.slot > v.slot ? old : v);
-        } catch { if (alive) setStats(old => old || false); }
+          if (!volumeShape(v, now())) throw new Error();
+          if (alive) setState(old => old.stats?.slot > v.slot ? {stats: old.stats, delayed: true} : {stats: v});
+        } catch { if (alive) setState(old => ({stats: old.stats, delayed: true})); }
         finally {
           clearTimeout(abort);
           if (alive) {
-            timer = setTimeout(read, 300000);
+            timer = setTimer(read, 300000);
             timer?.unref?.();
           }
         }
       };
       void read();
-      return () => { alive = false; controller?.abort(); clearTimeout(timer); };
+      return () => { alive = false; controller?.abort(); if (timer != null) clearTimer(timer); };
     }, []);
-    const current = stats?.[period];
+    const {stats} = state, time = now();
+    const expired = stats && !validVolume(stats, time);
+    const delayed = stats && (state.delayed || time - stats.as_of_ms > VOLUME_DELAY);
+    // Cross the two age limits even between polls or after a suspended tab
+    // resumes. Changing the displayed age never starts a network request.
+    React.useEffect(() => {
+      if (!stats || expired) return;
+      const redraw = () => setState(old => ({...old}));
+      const threshold = delayed ? VOLUME_EXPIRY : VOLUME_DELAY + 1;
+      const timer = setTimer(redraw, Math.max(0, stats.as_of_ms + threshold - now()));
+      timer?.unref?.();
+      doc?.addEventListener?.('visibilitychange', redraw);
+      return () => { clearTimer(timer); doc?.removeEventListener?.('visibilitychange', redraw); };
+    }, [stats?.as_of_ms, delayed, expired]);
+    const current = !expired && stats?.[period];
     const toggle = (id, label) => h('button', {type: 'button', 'aria-pressed': period === id,
       onClick: () => setPeriod(id)}, label);
     const value = (raw, places, unit) => {
@@ -358,22 +379,26 @@ export function createMarketViews(React, tools = {}) {
     const pair = (title, a, b, volume = false) => h('div', null, h('dt', {className: 'market-label'}, title),
       h('dd', null, volume ? fiat({usdMicros:b, decimals:6, className:'market-vol-cash', fallback:null}) : null,
         value(a, 9, 'XRS'), value(b, 6, 'xUSDC')));
+    const stamp = current && figure(new Date(period === 'day' ? stats.day_end_ms : stats.as_of_ms).toLocaleString(numberLocale(),
+      {dateStyle: 'medium', timeStyle: 'short'}));
+    const dayLabel = delayed ? new Intl.NumberFormat(numberLocale(), {style: 'unit', unit: 'hour', unitDisplay: 'long'}).format(24)
+      : say('Last 24 hours');
     return h('section', {className: 'market-card market-volume', 'aria-labelledby': 'pool-volume-heading'},
       h('div', {className: 'market-vol-head'},
         h('h2', {id: 'pool-volume-heading', className: 'market-section-title'}, say('Volume and fees'),
           h('span', {className: 'market-id', translate: 'no'}, 'XRS / xUSDC')),
-        h('div', {className: 'market-vol-period'}, toggle('day', say('Last 24 hours')), toggle('all', say('All time')))),
-      !current ? h('p', {className:'market-quiet', role:'status'}, stats === null ? say('Loading…') : say('Unavailable')) :
+        !expired && h('div', {className: 'market-vol-period'}, toggle('day', dayLabel), toggle('all', say('All time')))),
+      !current ? h('p', {className:'market-quiet', role:'status'}, say(state.loading ? 'Loading…' : expired ? 'Trades are still being counted' : 'Unavailable')) :
         h('div', null,
+          delayed && h('p', {className: 'market-quiet market-vol-date', role: 'status'},
+            say('Last recorded'), ' ', stamp, ' · ', blockLink(stats.slot)),
           h('dl', {className:'market-vol-columns'},
             pair(say('Swap volume'), current.xrs_raw, current.xusdc_raw, true),
             pair(say('Pool fees earned'), current.fee_xrs_raw, current.fee_xusdc_raw),
             h('div', null, h('dt', {className: 'market-label'}, say('Trades')),
               h('dd', null, figure(localCount(current.trades), {className: 'market-vol-count'})))),
-          h('p', {className: 'market-quiet market-vol-date'},
-            say('Verified through'), ' ', blockLink(stats.slot), ' · ',
-            figure(new Date(period === 'day' ? stats.day_end_ms : stats.as_of_ms).toLocaleString(numberLocale(),
-              {dateStyle: 'medium', timeStyle: 'short'})))));
+          !delayed && h('p', {className: 'market-quiet market-vol-date'},
+            say('Verified through'), ' ', blockLink(stats.slot), ' · ', stamp)));
   }
 
   // ---- Pools -------------------------------------------------------------------------

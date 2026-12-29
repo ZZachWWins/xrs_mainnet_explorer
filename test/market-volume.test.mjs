@@ -12,10 +12,19 @@ const out = swapOutput(BigInt(start.reserve_a), BigInt(start.reserve_b), amount,
 const end = {...start, ms, slot, block_hash: hash, reserve_a: String(BigInt(start.reserve_a) + amount),
   reserve_b: String(BigInt(start.reserve_b) - out)};
 const next = {...end, observed_at_ms: ms + 300000, slot: slot + 90};
-const op = {contract_id: POOL_ID, method: 'swap_a_to_b', args_json: {amount: String(amount), min_output: String(out)}};
+const op = {type: 'contract_call', variant: 4, contract_id: POOL_ID, method: 'swap_a_to_b',
+  args_json: {amount: String(amount), min_output: String(out)}};
 const tx = () => ({slot, position: 0, block_time_ms: ms - 1, block_hash: hash, status: 'confirmed',
-  instructions: [{decoded: structuredClone(op)}], receipt: {evidence: {canonical_block: {slot, hash},
+  instructions: [{index: 0, decoded: structuredClone(op)}], receipt: {evidence: {slot, canonical_block: {slot, hash},
     meta: {err: null, instructionOutcomes: [{index: 0, ok: true}]}}}});
+function outcomes(t, ...flags) {
+  assert.equal(t.instructions.length, flags.length);
+  const first = flags.indexOf(false);
+  t.status = first === -1 ? 'confirmed' : flags.includes(true) ? 'partial' : 'failed';
+  t.receipt.evidence.meta = {err: first === -1 ? null : {InstructionError:[first, 'ExecutionFailed']},
+    instructionOutcomes: flags.map((ok, index) => ({index, ok}))};
+  return t;
+}
 function store() {
   let data = null, version = 0;
   return {getWithMetadata: async k => {assert.equal(k, VOLUME_KEY); return data;},
@@ -78,7 +87,7 @@ test('tiny buys round their own fees down. Liquidity changes do not add volume',
 });
 test('resume pinned pages, exclude failed swaps, publish once after depth and reserve checks', async () => {
   const db = store();
-  const read = archive([[{...tx(), position: 1, status: 'failed'}, tx()], [prior]]);
+  const read = archive([[{...outcomes(tx(), false), position: 1}, tx()], [prior]]);
   assert.equal(await advanceVolume(db, end, read), 'queued');
   assert.equal(await advanceVolume(db, end, read), 'confirming');
   assert.equal(await advanceVolume(db, next, read, {maxPages: 1}), 'scanning');
@@ -139,6 +148,75 @@ function binarySwap(method, input, minimum) {
     decoded:{type:'contract_call',variant:4,contract_id:POOL_ID,method,args_base64:args.toString('base64')}};
   return t;
 }
+
+// Archive wire variants 13 and 14 bracket a pool call in single-approval XRS trades.
+function mixedSwap(sell, executed) {
+  const t = sell ? tx() : binarySwap('swap_b_to_a', 12345678n, 1n);
+  if (sell) {
+    t.instructions[0].index = 1;
+    t.instructions.unshift({index: 0, decoded: {type: 'wrap_xrs', variant: 13, amount_raw: String(amount)}});
+    return outcomes(t, !executed, executed);
+  }
+  t.instructions.push({index: 1, decoded: {type: 'unwrap_xrs', variant: 14, amount_raw: '1'}});
+  return outcomes(t, executed, !executed);
+}
+
+test('the committed pool leg alone determines volume when wrap or unwrap has a different outcome', async () => {
+  for (const sell of [true, false]) for (const executed of [true, false]) {
+    const input = sell ? amount : 12345678n;
+    const output = sell ? out : swapOutput(BigInt(start.reserve_b), BigInt(start.reserve_a), input, 30);
+    const target = !executed ? {...start, slot, ms, block_hash: hash} : sell ? end :
+      {...end, reserve_a: String(BigInt(start.reserve_a) - output), reserve_b: String(BigInt(start.reserve_b) + input)};
+    const db = store(), read = archive([[mixedSwap(sell, executed), prior]]);
+    assert.equal(await advanceVolume(db, target, read), 'queued');
+    assert.equal(await advanceVolume(db, next, read), 'recorded');
+    const {volume} = await volumeDocument(db);
+    assert.equal(volume.through.slot, slot);
+    if (!executed) assert.deepEqual(volume.all, seed.all);
+    else {
+      assert.equal(volume.all.trades, seed.all.trades + 1);
+      assert.equal(BigInt(volume.all.xrs_raw), BigInt(seed.all.xrs_raw) + (sell ? input : output));
+      assert.equal(BigInt(volume.all.xusdc_raw), BigInt(seed.all.xusdc_raw) + (sell ? output : input));
+      const fee = sell ? 'fee_xrs_raw' : 'fee_xusdc_raw';
+      assert.equal(BigInt(volume.all[fee]), BigInt(seed.all[fee]) + input * 30n / 10000n);
+    }
+  }
+});
+
+test('ambiguous receipts defer even when skipping the pool instruction would reconcile both reserves', async () => {
+  const unchanged = {...start, slot, ms, block_hash: hash};
+  for (const edit of [
+    t => t.status = 'failed', t => t.status = 'confirmed', t => t.receipt = null,
+    t => t.receipt.evidence.canonical_block.hash = 'f'.repeat(64),
+    t => t.instructions[1].index = 0, (_, m) => m.instructionOutcomes.pop(),
+    (_, m) => m.instructionOutcomes.reverse(), (_, m) => m.instructionOutcomes[0].index = 1,
+    (_, m) => m.instructionOutcomes[0].ok = 1, (_, m) => m.err = null,
+    (_, m) => m.err.InstructionError[0] = 0, (_, m) => m.err.InstructionError[1] = 'Other',
+    (_, m) => m.err.extra = true
+  ]) {
+    const t = mixedSwap(true, false);
+    edit(t, t.receipt.evidence.meta);
+    const db = store(), read = archive([[t, prior]]);
+    await advanceVolume(db, unchanged, read);
+    await assert.rejects(advanceVolume(db, next, read), /Volume history check failed/);
+    assert.deepEqual((await volumeDocument(db)).volume, seed);
+  }
+});
+
+test('a pre-outcome continuation is restarted once without changing settled totals', async () => {
+  const db = store(), read = archive([[mixedSwap(true, true)], [prior]]);
+  await advanceVolume(db, end, read);
+  assert.equal(await advanceVolume(db, next, read, {maxPages: 1}), 'scanning');
+  const {data, etag} = await db.getWithMetadata(VOLUME_KEY);
+  const old = JSON.parse(data);
+  delete old.scan.version;
+  old.scan.rows = [];
+  await db.set(VOLUME_KEY, JSON.stringify(old), {onlyIfMatch: etag});
+  assert.equal(await advanceVolume(db, next, read), 'rescan');
+  assert.deepEqual((await volumeDocument(db)).volume, seed);
+  assert.equal(await advanceVolume(db, next, read), 'recorded');
+  assert.equal((await volumeDocument(db)).volume.all.trades, seed.all.trades + 1);
+});
 
 test('binary XRS swap receipts reconcile in both directions and never use the limit as output', async () => {
   for (const sell of [true,false]) {

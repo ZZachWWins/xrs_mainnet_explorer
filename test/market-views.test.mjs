@@ -1103,7 +1103,8 @@ test('the XRS / xUSDC pool keeps its table of changes while its trades are still
   let ready = false;
   const rows = [trade(500, 'swap', [String(SWAP_STATE.reserve_a), String(SWAP_STATE.reserve_b)], {side: 'b', in_b: '1000000', out_a: '70000000000'})];
   const made = launchDay({trades: () => ready ? tradesPage({data: rows, complete_through_slot: 600}) : {notReady: {through: 150000, tip: 206548}}});
-  const shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule, tools: clock.tools});
+  const shown = await settleMore('contract', {params: {id: PRICE_POOL}, history: made.history, importModule: made.importModule,
+    tools: {...clock.tools, fetchImpl: async () => new Response(null, {status: 503})}});
   const check = tree => {
     assert.ok(all(tree, node => node.type === 'h2').map(words).includes('Pool history'));
     assert.doesNotMatch(words(tree), /still being counted/);
@@ -1111,9 +1112,10 @@ test('the XRS / xUSDC pool keeps its table of changes while its trades are still
   };
   check(shown.tree);
   assert.equal(made.asked.length, 1);
-  // Nothing would be redrawn, so nothing is asked again; a later ready answer would not swap the table for Trades.
-  assert.equal(clock.timers.length, 0);
+  // Only the separate volume panel polls. Its refresh must never request Trades again or replace the table.
+  assert.deepEqual(clock.timers.map(timer => timer.ms), [300000]);
   ready = true;
+  await clock.timers[0].run();
   for (let round = 0; round < 4; round++) { shown.render(); await flush(); }
   check(shown.render());
   assert.equal(made.asked.length, 1);
@@ -1207,10 +1209,14 @@ test('the 24-hour change line is in normal weight and the text colour, so the pr
   assert.match(css, /\.market-day-change\{color:var\(--x-text\);font-weight:400\}/);
 });
 
-test('XRS volume switches periods, isolates networks and rejects incomplete or mismatched totals', async () => {
+function volumeFixture() {
   const day = {trades: 3, xrs_raw: '189000000001', xusdc_raw:'2600000', fee_xrs_raw:'1', fee_xusdc_raw:'1900'};
-  const doc = {chain_id: 'xeris-mainnet-v4', pool_id: PRICE_POOL, slot: 100, as_of_ms: NOW, day_end_ms: NOW,
+  return {chain_id: 'xeris-mainnet-v4', pool_id: PRICE_POOL, slot: 100, as_of_ms: NOW, day_end_ms: NOW,
     day, all: {...day, trades: 700, xrs_raw:'9999000000000000000009'}};
+}
+
+test('XRS volume switches periods, isolates networks and rejects incomplete or mismatched totals', async () => {
+  const doc = volumeFixture(), {day} = doc;
   let calls = 0;
   const tools = {fetchImpl: async path => {
     calls++; assert.equal(path, '/.netlify/functions/market-volume');
@@ -1236,6 +1242,58 @@ test('XRS volume switches periods, isolates networks and rejects incomplete or m
     try { assert.match(words(all(result.tree, cls('market-volume'))[0]), /Unavailable/); }
     finally { result.unmount(); }
   }
+});
+
+test('the pool dates delayed figures before their amounts, expires both periods and recovers on a fresh checkpoint', async () => {
+  const clock = pageClock();
+  let time = NOW, response = volumeFixture(), reads = 0;
+  const tools = {...clock.tools, now: () => time, fetchImpl: async () => {
+    reads++;
+    return response ? Response.json(response) : new Response(null, {status: 503});
+  }};
+  const result = await settle('pools', {tools});
+  const panel = () => all(result.render(), cls('market-volume'))[0];
+  const poll = () => clock.timers.findLast(timer => timer.ms === 300000).run();
+  try {
+    time += 1200000;
+    assert.match(words(panel()), /Last 24 hours.*Swap volume.*Verified through/);
+    time++;
+    clock.timers.find(timer => timer.ms === 1200001).run();
+    assert.match(words(panel()), /Last recorded.*Swap volume.*189\.000000001XRS/);
+    assert.doesNotMatch(words(panel()), /Last 24 hours|Verified through/);
+    all(panel(), node => node.type === 'button')[1].props.onClick();
+    assert.match(words(panel()), /Last recorded.*9,999,000,000,000\.000000009XRS/);
+    time = NOW + 3600000;
+    clock.timers.find(timer => timer.ms === 2399999).run();
+    assert.equal(reads, 1);
+    assert.match(words(panel()), /Trades are still being counted/);
+    assert.equal(all(panel(), cls('market-vol-columns')).length, 0);
+    assert.equal(all(panel(), cls('market-vol-period')).length, 0);
+    response = null;
+    await poll();
+    assert.match(words(panel()), /Trades are still being counted/);
+    response = {...volumeFixture(), slot: 101, as_of_ms: time, day_end_ms: time};
+    await poll();
+    assert.match(words(panel()), /9,999,000,000,000\.000000009XRS.*Verified through/);
+    response = null;
+    await poll();
+    assert.match(words(panel()), /Last recorded.*9,999,000,000,000\.000000009XRS/);
+    response = volumeFixture();
+    await poll();
+    assert.ok(links(panel()).some(link => link.to === '/block/101'));
+  } finally { result.unmount(); }
+  assert.equal(clock.listeners.size, 0);
+  assert.ok(clock.timers.at(-1).cleared);
+});
+
+test('an expired first checkpoint never advertises a current zero or lifetime figure', async () => {
+  const tools = {fetchImpl: async () => Response.json(volumeFixture()), now: () => NOW + 2 * 86400000};
+  const result = await settle('pools', {tools});
+  try {
+    const panel = all(result.tree, cls('market-volume'))[0];
+    assert.match(words(panel), /Trades are still being counted/);
+    assert.doesNotMatch(words(panel), /Verified through|Swap volume|Last 24 hours|All time|Pool fees earned/);
+  } finally { result.unmount(); }
 });
 
 test('a launch record only wears its own public coin picture, including when another token shares the name', async () => {

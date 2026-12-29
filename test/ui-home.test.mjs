@@ -420,9 +420,18 @@ test('figures that are loading or unavailable are never shown as zero', async ()
     assert.equal(values().length, 8);
     for (const value of values()) assert.equal(value, 'Loading…');
     assert.equal(byClass(tree, 'home-skeleton').length, 8);
+    // Layout knows which values carry a unit and which have captions even
+    // before the supply, stake and last block time have arrived.
+    const slots = () => byClass(tree, 'home-stat').map(cell => [
+      byClass(cell, 'home-stat-value')[0].props.className.includes('has-unit'),
+      byClass(cell, 'home-stat-sub').length
+    ]);
+    const loadingSlots = slots();
+    assert.deepEqual(loadingSlots, [[false,0],[false,0],[true,0],[true,1],[false,1],[false,1],[false,0],[false,0]]);
     assert.equal(nodes(tree, node => node.props.className === 'view-loading' && /Loading recent blocks/.test(text(node))).length, 1);
 
     failStats(new Error('offline')); failBlocks(new Error('offline')); tree = await ui.settled();
+    assert.deepEqual(slots(), loadingSlots);
     for (const value of values()) assert.equal(value, '— Not available right now');
     for (const value of byClass(tree, 'home-stat-value')) assert.equal(text(one(byClass(value, 'home-missing'), 'dash')), '—');
     assert.doesNotMatch(byClass(tree, 'home-stats').map(text).join(' '), /[0-9]/, 'No digit stands in for a missing figure');
