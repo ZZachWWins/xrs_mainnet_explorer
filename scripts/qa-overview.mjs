@@ -428,7 +428,25 @@ async function walletSearch(browser,{width,height,keyboard,theme='dark'}){
     await input.tap();await page.setViewportSize({width,height:keyboard});
     await input.fill(value);await visible('.explorer-search-assist.is-ready',keyboard);
     await snapshot(tag+'-query');
-    if(tap)await submit.tap();else await input.press('Enter');
+    if(tap){
+      // Pin the real screen coordinates. Re-resolving the button locator
+      // after blur would hide a jump during keyboard dismissal.
+      const box=await submit.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+      await page.mouse.move(x,y);await page.mouse.down();
+      assert.ok(await input.evaluate(el=>el===document.activeElement),'a press must not dismiss the keyboard');
+      assert.equal((await submit.boundingBox()).y,box.y);
+      await page.mouse.move(3,3);await page.mouse.up();
+      assert.equal(new URL(page.url()).pathname,'/','dragging away should cancel activation');
+      await input.evaluate(el=>{
+        window.searchTrace=[];
+        for(const type of ['pointerdown','mousedown','click','submit','blur'])
+          el.form.addEventListener(type,event=>window.searchTrace.push(event.type),{capture:true,once:true});
+      });
+      await page.touchscreen.tap(x,y);
+      const sequence=await page.evaluate(()=>window.searchTrace);
+      assert.ok(sequence.includes('pointerdown')&&sequence.includes('click')&&sequence.includes('submit')
+        &&sequence.indexOf('blur')>sequence.indexOf('submit'),'keyboard closed before activation '+sequence);
+    }else await input.press('Enter');
     await page.setViewportSize({width,height});
     await visible(selector,height);
     await page.locator('.explorer-search-assist').waitFor({state:'hidden'});
@@ -443,18 +461,32 @@ async function walletSearch(browser,{width,height,keyboard,theme='dark'}){
     await page.route('**/*',fixtures({network:'mainnet',reads:[]}));
     await page.goto(origin+'/?network=mainnet');
     await page.locator('.recent-signature').first().waitFor();await page.evaluate(()=>document.fonts.ready);
-    await input.tap();await page.setViewportSize({width,height:keyboard});
+    const charts=page.locator('[aria-controls="home-volume"]');
+    await charts.tap();await focusedFeed(page);
+    await page.locator('.home-feed-search').tap();
+    await page.waitForFunction(()=>scrollY===0&&document.activeElement===document.querySelector('.explorer-search input'));
+    await page.setViewportSize({width,height:keyboard});
     for(const selector of ['.explorer-search input','.explorer-search select','.explorer-search button']){
       const box=await visible(selector,keyboard);assert.ok(box.width>=44&&box.height>=44,selector+' must remain touch-sized');
     }
     await visible('#network-status',keyboard);
     await visible('.explorer-search-assist.is-tip',keyboard);await snapshot('focus');
+    await page.keyboard.type('851302');
+    await page.touchscreen.tap(3,3);await page.setViewportSize({width,height});
+    assert.ok(await input.evaluate(el=>el!==document.activeElement),'tapping outside should dismiss the keyboard');
+    assert.equal(await input.inputValue(),'851302');
+    assert.equal(new URL(page.url()).pathname,'/');
+    await input.tap();await page.setViewportSize({width,height:keyboard});
     await input.fill('???');await submit.tap();
     await visible('.explorer-search-assist.is-error',keyboard);await snapshot('error');
     assert.ok(await input.evaluate(el=>el===document.activeElement),'correct an invalid query without reopening the keyboard');
     await lookup('851302','.block-sentence','block',true);
     await visible('.record-back',height);await visible('.record-head .page-copy',height);
     assert.equal(await page.locator('.record-id').innerText(),'a'.repeat(64));
+    await page.goBack();await page.locator('.home-volume').waitFor();
+    assert.equal(await charts.getAttribute('aria-pressed'),'true','Back should return to the original tab after a single tap');
+    assert.equal(await page.evaluate(()=>scrollY),0);
+    await page.goForward();await visible('.block-sentence',height);
     await lookup(identifier(0),'.wallet-balance','wallet');
     await lookup(identifier(1,88),'.tx-when','receipt');
     assert.equal(await page.locator('.record-id').innerText(),identifier(1,88));

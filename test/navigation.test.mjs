@@ -603,6 +603,26 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
 });
 
+test('a primary press keeps search focused until activation without submitting on pointer down',()=>{
+  const harness=navigationHarness(),tree=type(harness,'922689');
+  const field=one(tree,node=>node.type==='input'),submit=one(tree,node=>node.props.type==='submit');
+  const input=field.props.ref.current={},ownerDocument={activeElement:input};
+  const press=button=>{
+    let prevented=false;
+    submit.props.onMouseDown({button,currentTarget:{ownerDocument},preventDefault(){prevented=true;}});
+    return prevented;
+  };
+  assert.equal(press(0),true);
+  assert.equal(press(1),false);
+  assert.equal(press(2),false);
+  ownerDocument.activeElement={};assert.equal(press(0),false);
+  assert.deepEqual(harness.navigations,[]);
+  assert.equal(submit.type,'button');
+  assert.equal(submit.props['aria-label'],'Search');
+  one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});
+  assert.deepEqual(harness.navigations,['/block/922689']);
+});
+
 test('mobile submit restores input on error and clears button focus before showing a result',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
   try{

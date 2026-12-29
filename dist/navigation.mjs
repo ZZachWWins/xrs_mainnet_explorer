@@ -381,6 +381,13 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       if (!open) return;
       event.preventDefault();setOpen(false);menuButton.current?.focus();
     }
+    // On iOS WebKit a primary press on the magnifier can blur the input
+    // before click. That dismisses the keyboard and moves the button under
+    // the finger. Keep the field focused until the native form submit.
+    function keepSearchFocus(event) {
+      const input = searchInput.current;
+      if (event.button === 0 && input && input === event.currentTarget.ownerDocument.activeElement) event.preventDefault();
+    }
     function submit(event) {
       event.preventDefault();
       let destination;
@@ -445,7 +452,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
               h('select',{'aria-label':LABELS.searchType,value:scope,onChange:event=>{setScope(event.target.value);setError(null);}},
                 ...TYPES.map(([value,label])=>h('option',{key:value,value},label))),
               icon('chevron','explorer-search-type-icon')),
-            h('button',{type:'submit','aria-label':LABELS.search},icon('search','explorer-search-submit-icon'),h('span',null,LABELS.search))),
+            h('button',{type:'submit','aria-label':LABELS.search,onMouseDown:keepSearchFocus},icon('search','explorer-search-submit-icon'),h('span',null,LABELS.search))),
           h('div',{className:`explorer-search-assist is-${tip?'tip':state}`},
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
