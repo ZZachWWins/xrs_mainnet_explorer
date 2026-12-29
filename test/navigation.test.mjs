@@ -581,6 +581,43 @@ test('on the narrowest screens the closed type menu shows one short word, while 
   assert.match(css,/\.explorer-search-type-short\{display:none\}/);
 });
 
+test('a touch keyboard names Search for every ready destination without changing the route, errors or progress',()=>{
+  const touch={history:true,touch:true}, desktop={history:true};
+  for(const [value,scope,message] of [
+    ['27201','auto','Block number — tap Search'],[HASH,'block','Block hash — tap Search'],
+    [ADDRESS,'auto','Wallet address — tap Search'],[SIGNATURE,'tx','Transaction signature — tap Search'],
+    ['xeris_usdc','auto','Token ID — tap Search'],['xrs-xusdc-mainnet-v1','auto','Contract or pool ID — tap Search'],
+    ['plain','contract','Contract ID — tap Search'],['plain','pool','Pool ID — tap Search'],
+    ['Wrapped XRS','auto','Tap Search to find tokens by name.'],['PEPE','auto','Tap Search to find tokens by name.']
+  ]) {
+    const hint=searchHint(value,scope,desktop);
+    assert.match(hint.message,/Enter/);
+    assert.ok(HEADER_TEXT.includes(message));
+    assert.deepEqual(searchHint(value,scope,touch),{...hint,message});
+    assert.equal(searchDestination(value,scope,touch),searchDestination(value,scope,desktop));
+  }
+  for(const value of ['','???','12xx'])assert.deepEqual(searchHint(value,'block',touch),searchHint(value,'block',desktop));
+});
+
+test('the live search hint follows the primary pointer even in a narrow desktop window',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
+  const pointer={matches:true};
+  try {
+    Object.defineProperty(globalThis,'matchMedia',{value:q=>q==='(pointer: coarse)'?pointer:{matches:true},configurable:true});
+    const harness=navigationHarness('/','mainnet');
+    for(const touch of [true,false,true]){
+      pointer.matches=touch;
+      const tree=type(harness,'922689'),field=one(tree,node=>node.type==='input');
+      const message=one(tree,node=>node.props.role==='status');
+      assert.equal(field.props.enterKeyHint,'search');
+      assert.equal(field.props['aria-describedby'],message.props.id);
+      assert.equal(text(message),touch?'Block number — tap Search':'Block number — press Enter');
+      assert.equal(nodes(tree,node=>node.type==='kbd').length,touch?0:1);
+      assert.deepEqual(harness.navigations,[]);
+    }
+  } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+});
+
 test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
   const run=(matchMedia,value)=>{

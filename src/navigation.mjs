@@ -124,6 +124,14 @@ const READY = Object.freeze({
 });
 const TYPE_TIP = 'Looking for a token, contract or pool? Choose its type first.';
 const NAME_READY = 'Press Enter to look for tokens with this name.';
+// On a phone the keyboard and the button both offer Search, usually as a
+// magnifier. Keep these short so the action fits above the on-screen keyboard.
+const TOUCH_READY = Object.freeze({
+  account: 'Wallet address — tap Search', tx: 'Transaction signature — tap Search',
+  block: 'Block number — tap Search', hash: 'Block hash — tap Search',
+  token: 'Token ID — tap Search', contract: 'Contract ID — tap Search', pool: 'Pool ID — tap Search',
+  contractOrPool: 'Contract or pool ID — tap Search', name: 'Tap Search to find tokens by name.',
+});
 const PROBLEMS = Object.freeze({
   empty: ['Enter a wallet address, transaction signature or block number.'],
   'too-long': ['That is too long to be a wallet address, transaction signature or block number.'],
@@ -173,7 +181,8 @@ export function fittingHint(widths, room) {
 }
 /** Every English phrase the header can show or speak, for language catalogs to cover. */
 export const HEADER_TEXT = Object.freeze([...new Set([...Object.values(LABELS), ...SECTIONS.map(([, label]) => label), ...TYPES.map(([, label]) => label),
-  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(PROBLEMS).flat(), NAME_READY, SEARCH_FAILED])]);
+  ...Object.values(READY.detected), ...Object.values(READY.chosen), ...Object.values(TOUCH_READY),
+  ...Object.values(PROBLEMS).flat(), NAME_READY, SEARCH_FAILED])]);
 
 /**
  * The explorer page for an exact identifier, or a thrown Error whose message is a
@@ -195,13 +204,19 @@ export function searchDestination(value, scope = 'auto', options = {}) {
  */
 export function searchHint(value, scope = 'auto', options = {}) {
   const result = route(value, scope, options || {});
-  // Short partial text ("PEPE") is most likely a name: the hint first says what Enter does now. It may still be
+  const touch = options?.touch === true;
+  // Short partial text ("PEPE") is most likely a name: the hint first says what a search does now. It may still be
   // an address being typed, so the address length follows on a quieter line, with the count beside it.
-  if (result.kind === 'name' && result.partial) {
-    return Object.freeze({ready: true, kind: 'partial', message: NAME_READY, tip: PROBLEMS.partial[0], progress: Object.freeze({length: result.length, needed: NEEDED.partial})});
+  if (result.kind === 'name') {
+    const message = touch ? TOUCH_READY.name : NAME_READY;
+    if (result.partial) return Object.freeze({ready: true, kind: 'partial', message, tip: PROBLEMS.partial[0], progress: Object.freeze({length: result.length, needed: NEEDED.partial})});
+    return Object.freeze({ready: true, kind: 'name', message, tip: null, progress: null});
   }
-  if (result.kind === 'name') return Object.freeze({ready: true, kind: 'name', message: NAME_READY, tip: null, progress: null});
-  if (result.ok) return Object.freeze({ready: true, kind: result.kind, message: (result.detected ? READY.detected : READY.chosen)[result.kind], tip: null, progress: null});
+  if (result.ok) {
+    const message = touch ? TOUCH_READY[result.detected && result.kind === 'contract' ? 'contractOrPool' : result.kind]
+      : (result.detected ? READY.detected : READY.chosen)[result.kind];
+    return Object.freeze({ready: true, kind: result.kind, message, tip: null, progress: null});
+  }
   if (result.code === 'empty') return null;
   const [message, tip = null] = PROBLEMS[result.code], needed = NEEDED[result.code];
   return Object.freeze({ready: false, kind: result.code, message, tip, progress: needed ? Object.freeze({length: result.length, needed}) : null});
@@ -294,7 +309,12 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     try { origin = globalThis.location?.origin; } catch { origin = undefined; }
     return {history: mainnet, origin};
   };
-  const touchKeyboard = () => { try { return globalThis.matchMedia?.('(pointer: coarse)')?.matches === true; } catch { return false; } };
+  // A live pointer query also handles a keyboard in a narrow desktop window.
+  let pointer;
+  const touchKeyboard = () => {
+    try { pointer ??= globalThis.matchMedia?.('(pointer: coarse)'); return pointer?.matches === true; }
+    catch { return false; }
+  };
   // On a phone the full hint would be cut off mid-word, so the field shows a shorter one there.
   // The narrowest phones have room for one word only.
   const media = {};
@@ -417,8 +437,9 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       } catch { /* the browser pastes the text as usual */ }
     }
     // Guidance is optional: if it cannot be worked out the field still searches.
+    const touch = touchKeyboard();
     let hint = null;
-    try { hint = error ? null : searchHint(query, scope, searchOptions()); } catch { hint = null; }
+    try { hint = error ? null : searchHint(query, scope, {...searchOptions(), touch}); } catch { hint = null; }
     // Whatever Enter would open reads as ready, short partial text that Enter looks up as a name included; its
     // count still shows what an address needs.
     const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
@@ -461,7 +482,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
             !countOnTip&&count,
-            hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
+            hint?.ready&&!touch&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
             tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut),
             tip&&h('p',{className:'explorer-search-touch-tip','aria-hidden':'true'},LABELS.field)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},
