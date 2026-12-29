@@ -950,7 +950,7 @@ test('the dashboard card puts the value on the line that already holds the time'
     try {
       const items = find(await ui.ready(), node => node.type === 'li');
       assert.equal(items.length, 2);
-      assert.match(text(items[0]), /200 XRS/); assert.equal(/\$400\.00/.test(text(items[0])), valued); assert.doesNotMatch(text(items[0]), /≈/);
+      assert.match(clean(items[0]), /200 XRS/); assert.equal(/\$400\.00/.test(text(items[0])), valued); assert.doesNotMatch(text(items[0]), /≈/);
       assert.equal(find(items[0], node => node.type === 'time').length, 1);
       assert.match(text(items[1]), /Contract call/); assert.doesNotMatch(text(items[1]), /≈|\$/);
     } finally { ui.dispose(); }

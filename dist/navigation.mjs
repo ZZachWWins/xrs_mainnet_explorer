@@ -388,11 +388,13 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       catch (failure) {
         const known = typeof failure?.code === 'string';
         setError({message: known ? failure.message : SEARCH_FAILED, tip: known ? failure.tip : null});
+        if (touchKeyboard()) searchInput.current?.focus?.({preventScroll:true});
         return;
       }
+      // A tap can put focus on the submit button instead of the input.
+      // Clear either one so the guide will not cover the result's Back link.
+      if (touchKeyboard()) (event.currentTarget?.querySelector?.(':focus') || searchInput.current)?.blur?.();
       navigate(destination);setError(null);setQuery('');setOpen(false);
-      // On a phone the on-screen keyboard would cover the page that was just opened.
-      if (touchKeyboard()) searchInput.current?.blur?.();
     }
     // A pasted link to a page of this explorer becomes the identifier it names.
     function paste(event) {

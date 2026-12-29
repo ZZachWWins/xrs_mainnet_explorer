@@ -343,6 +343,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // The token-amounts module's shortTokenId rule, for the moments that module is not loaded (or never loads).
   const shortId=id=>id.length>28?id.slice(0,19)+'…'+id.slice(-8):id;
   const groupDigits=digits=>String(digits).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+  // Keep the exact figure intact. The asset mark belongs with the unit if
+  // the unit moves to a second line. Large values get their own row on phones.
+  const recentSize=digits=>digits.length>21?'max':digits.length>13?'long':undefined;
+  function recentFigure(digits,unit,art,title) {
+    return h('strong',{className:'recent-quantity','data-size':recentSize(digits),translate:'no',title},
+      h('bdi',{className:'recent-digits'},shown(digits)),' ',
+      h('bdi',{className:'recent-unit'},art,unit));
+  }
   /**
    * Every transaction surface shows the same exact units, including fractional
    * amounts below one ten-thousandth. Only the fiat equivalent can be compact.
@@ -351,15 +359,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
    * A hidden token's ID stands in place of its symbol. Without the token's symbol and decimals: its raw units,
    * with the token's ID in the quiet line. `stack` puts the quiet lines under the amount (lists).
    */
-  function TokenAmount({units,token,value=null,sign='',stack=false,compact=false,strong=false}) {
+  function TokenAmount({units,token,value=null,sign='',stack=false,compact=false,strong=false,recent=false}) {
     // The ID is quiet text (the dim small words used beside a party), never the value line's class.
     const quiet=(key,content,props={})=>h('span',{key,className:'activity-with-word token-amount-quiet',...props},stack?null:' ',content);
     const idLink=(text,props={})=>link('/token/'+token,text,{title:token,translate:'no',...props});
     const figure=(content,props={})=>h(strong?'strong':'span',props,...[].concat(content));
     if(!value||value.kind!=='tokens'){
-      const raw=units==='1'?'1 raw unit':`${groupDigits(units)} raw units`;
-      return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},figure([mark(token,value?.hidden),shown(raw)].filter(Boolean),{className:stack?'activity-amount-xrs':undefined}),
-        token&&SAFE_ID.test(token)?quiet('id',idLink(value?.idText||shortId(token),{className:'token-amount-id','aria-label':token})):null);
+      const digits=groupDigits(units);
+      const raw=units==='1'?'1 raw unit':`${digits} raw units`;
+      const linked=token&&SAFE_ID.test(token)?idLink(value?.idText||shortId(token),{className:'token-amount-id','aria-label':token}):null;
+      return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},
+        recent?h('strong',{'data-size':recentSize(digits)},shown(raw)):
+          figure([mark(token,value?.hidden),shown(raw)].filter(Boolean),{className:stack?'activity-amount-xrs':undefined}),
+        linked?quiet('id',recent?h('bdi',{className:'recent-unit'},mark(token,value?.hidden),linked):linked):null);
     }
     const name=value.symbol!==null
       ?idLink(value.symbol,{className:'token-amount-symbol','aria-label':`${value.symbol} ${token}`})
@@ -368,6 +380,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       :value.worth==='usd'?h(K.Fiat,{usdMicros:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'}):null;
     return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},
       // The symbol is chain text in a <bdi>: a right-to-left or mixed symbol cannot move the figure, the words or the ID.
+      recent?recentFigure(value.full,name,mark(token,value.hidden),value.cut?shown(value.full):undefined):
       figure([mark(token,value.hidden),sign+shown(value.full),' ',h('bdi',{key:'name',translate:'no'},name)],
         {className:stack?'activity-amount-xrs':undefined,...(value.cut?{title:shown(value.full)}:{})}),
       value.symbol!==null&&value.showId?quiet('id',value.idText,{translate:'no',title:token}):null,
@@ -1483,6 +1496,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       h('div',{className:'recent-columns','aria-hidden':'true'},h('span',null,'Transaction'),h('span',null,'Value'),h('span',null,'Time')),
       h('ol',{className:'recent-activity'},...state.rows.map(row=>{
         const value=row.timestamp??times.get(row.slot),priced=row.native===true&&typeof row.amountRaw==='string';
+        const native=(row.native||row.trade?.side==='buy')&&/^([\d,.]+) (w?XRS)$/.exec(row.amount);
         const single=['stake','unstake'].includes(row.kind);
         const sender=party(row.from||(single?row.to:null)),recipient=single?null:party(row.to,row.toKind);
         return h('li',{key:row.signature},
@@ -1497,7 +1511,8 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
           h('div',{className:'recent-value'},
             priced?fiat(row.amountRaw,{compact:true,className:'recent-fiat'}):null,
             typeof row.units==='string'&&typeof row.token==='string'
-              ?h(TokenAmount,{units:row.units,token:row.token,value:amountFor?.(row.units,row.token)??null,compact:true,strong:true})
+              ?h(TokenAmount,{units:row.units,token:row.token,value:amountFor?.(row.units,row.token)??null,compact:true,strong:true,recent:true})
+              :native?recentFigure(native[1],native[2],amountMark(row))
               :h('strong',row.native&&row.amount!=='—'?{translate:'no'}:null,amountMark(row),shown(row.amount))),
           h('span',{className:'recent-meta'},value!==null
             ?h('time',{dateTime:isoTime(value),title:formatDateTime(value)+' · '+formatUTC(value)},relativeAge(value,now))

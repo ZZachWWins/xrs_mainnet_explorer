@@ -603,6 +603,21 @@ test('after a search a phone keyboard is put away, while a desktop reader keeps 
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
 });
 
+test('mobile submit restores input on error and clears button focus before showing a result',()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
+  try{
+    Object.defineProperty(globalThis,'matchMedia',{value:()=>({matches:true}),configurable:true});
+    const harness=navigationHarness(),calls=[];
+    const button={blur(){calls.push('submit button blurred');}};
+    const event={preventDefault(){},currentTarget:{querySelector(selector){assert.equal(selector,':focus');return button;}}};
+    const input=one(harness.render(),node=>node.type==='input');
+    input.props.ref.current={focus(opts){assert.equal(opts.preventScroll,true);calls.push('input focused');}};
+    for(const value of ['???','851302'])one(type(harness,value),node=>node.type==='form').props.onSubmit(event);
+    assert.deepEqual(calls,['input focused','submit button blurred']);
+    assert.deepEqual(harness.navigations,['/block/851302']);
+  } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
+});
+
 test('the header keeps the hooks shared styles rely on and never marks chain data for translation',()=>{
   const harness=navigationHarness('/','mainnet');let tree=harness.render();
   assert.equal(tree.type,'header');assert.equal(tree.props.className,'explorer-header');

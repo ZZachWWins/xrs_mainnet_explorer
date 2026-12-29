@@ -723,6 +723,23 @@ html #network-status,html[data-freshness] #network-status{font-weight:600;font-s
  html #network-status,html[data-freshness] #network-status,html #network-freshness:not(:empty){font-size:12px}
 }
 
+/* With the soft keyboard open a wallet may leave only 145px for the page.
+   Keep the full input and submit target, with the feedback in reading order
+   below them. Longer translations can scroll with the page. */
+@media screen and (max-width:900px) and (max-height:240px){
+ .explorer-header-main:has(.explorer-search:focus-within){padding-block:4px}
+ .explorer-header-main:has(.explorer-search:focus-within)>:is(.explorer-wordmark,.explorer-menu){display:none}
+ .explorer-search-field:focus-within .explorer-search-assist:not(.is-idle){
+   position:static;margin-block-start:4px;padding:5px 9px;gap:6px;line-height:1.35;box-shadow:none;animation:none
+ }
+ .explorer-search-assist.is-error .explorer-search-error{line-height:inherit}
+}
+@media screen and (max-width:900px) and (max-height:175px){
+ body:has(.explorer-search:focus-within) :is(.network-bar,.network-identification){min-height:24px}
+ body:has(.explorer-search:focus-within) .network-bar .quick-controls:not(:empty){display:none}
+ .explorer-search-field:focus-within .explorer-search-assist:not(.is-idle){padding-block:3px;line-height:1.25}
+}
+
 /* Maintained transaction, wallet and block views (src/history-views.mjs).
    Every colour is a design token, so the light and dark themes stay in step.
    The base rules for these views live in explorer.css; this file adds the
@@ -1194,7 +1211,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-activity{container:transactions / inline-size}
 .home-activity .recent-activity{display:block;margin:0 8px 4px;padding:0}
 .home-activity .recent-columns,.home-activity .recent-activity li{
-  display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr) minmax(0,.6fr);
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(204px,34%,240px) minmax(0,14%);
   align-items:center;gap:12px;padding-inline:12px;
 }
 .home-activity .recent-columns{margin-inline:8px;min-height:41px;border-bottom:1px solid var(--x-border-soft);
@@ -1219,6 +1236,12 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-activity .recent-value .fiat{order:-1;color:var(--x-text);margin:0;font-size:15px;font-weight:650;line-height:21px}
 .home-activity .recent-value:has(.fiat) strong{color:var(--x-text-body);font-size:13px;font-weight:500}
 .home-activity .recent-value .asset-mark{--size:17px;vertical-align:-.28em}
+.home-activity .recent-quantity{display:flex;flex-flow:row wrap;align-items:center;justify-content:flex-end;gap:1px 5px}
+.home-activity .recent-digits{white-space:nowrap}
+.home-activity .recent-unit{display:inline-flex;align-items:center;min-width:0;max-width:100%}
+.home-activity .recent-unit a{min-width:0;overflow-wrap:anywhere}
+.home-activity .recent-value strong[data-size=long]{font-size:14px}
+.home-activity .recent-value strong[data-size=max]{font-size:13px}
 .home-activity .recent-empty{font-size:15px;line-height:1.5}
 .home-activity .activity-source{padding-inline:20px;color:var(--x-warning)}
 @container transactions (max-width:548px){
@@ -1236,6 +1259,16 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-activity .recent-value a{max-width:100%;overflow-wrap:anywhere}
   .home-activity .recent-activity li{padding-block:8px 3px;row-gap:0}
   .home-activity .recent-activity li:not(:has(.recent-route)){padding-bottom:13px}
+  /* A full-precision value can be wider than half a narrow phone. In that
+     case give it the entire row and keep the identifier and time together. */
+  .home-activity li:has(.recent-value strong[data-size]) .recent-meta{grid-area:1 / 2}
+  .home-activity li:has(.recent-value strong[data-size]) .recent-type{grid-column:1/-1}
+  .home-activity li:has(.recent-value strong[data-size]) .recent-value{
+    grid-area:3 / 1 / auto / -1;align-items:flex-start;text-align:start;gap:0
+  }
+  .home-activity li:has(.recent-value strong[data-size]) .recent-route{grid-row:4}
+  .home-activity .recent-value:has(strong[data-size]) .token-amount{align-items:flex-start}
+  .home-activity .recent-quantity[data-size]{justify-content:flex-start}
 }
 @container transactions (max-width:340px){
   .home-activity .recent-activity{margin-inline:5px}
@@ -2803,6 +2836,47 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   #root .wallet-page .wallet-value-amount{font-size:18px}
   .wallet-activity .has-tokens .wallet-view-switch{gap:0 12px}
   .wallet-activity .has-tokens button.wallet-view-choice{font-size:15px;padding-inline:0}
+}
+
+/* A block result keeps the number, full hash, copy action and adjacent
+   blocks together. Its timestamp and transaction count follow immediately. */
+@media screen and (max-width:767px){
+  #root main.history-view:has(>.block-summary){padding-top:6px!important}
+  #root .history-view:has(>.block-summary) .record-back{margin-bottom:4px}
+  .history-view:has(>.block-summary) .record-head{margin-bottom:8px}
+  .history-view:has(>.block-summary) .record-head-main{
+    display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 10px
+  }
+  .history-view:has(>.block-summary) .record-head-text{display:contents}
+  .history-view:has(>.block-summary) .record-tile{width:36px;height:36px;border-radius:var(--x-radius)}
+  .history-view:has(>.block-summary) .record-tile svg{width:22px;height:22px}
+  #root .history-view:has(>.block-summary) .record-title{font-size:22px;margin:0}
+  .history-view:has(>.block-summary) .record-identity{
+    grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:2px
+  }
+  .history-view:has(>.block-summary) .record-id{font-size:12px;line-height:1.4;padding:5px 7px;color:var(--x-text-body);user-select:all}
+  .history-view:has(>.block-summary) .record-identity .glossary-hint{justify-self:center;margin-inline:0}
+  .history-view:has(>.block-summary) .record-head-aside{grid-column:1/-1;margin:0}
+  .history-view:has(>.block-summary) .history-adjacent{justify-content:space-between;gap:0 8px}
+  .history-view:has(>.block-summary) :is(.history-adjacent-link,.history-adjacent-end){
+    font-size:14px;white-space:normal;overflow-wrap:anywhere
+  }
+  .history-view .block-summary{margin-block:8px 12px;padding:14px 16px}
+  .history-view .block-sentence{font-size:16px;line-height:1.45}
+}
+
+/* Leave room for a fee, a balance in the chosen currency or an extra
+   line of text in short in-app browsers. Preserve the full-size controls. */
+@media screen and (max-width:480px) and (max-height:510px){
+  #root main.history-view:has(>.tx-story),#explorer-content>.wallet-page.max-w-7xl{padding-top:0!important}
+  #root .history-view:has(>.tx-story) .record-back,#explorer-content>.wallet-page>a.inline-flex{margin-bottom:4px}
+  #root .wallet-page .wallet-head,.history-view:has(>.tx-story) .record-head{margin-bottom:8px!important}
+  #root .wallet-page .wallet-head{row-gap:5px}
+  #root .wallet-page .wallet-balance{padding-block:10px!important}
+  .history-view:has(>.tx-story)>.tx-story{margin-top:8px;padding-block:12px}
+  .tx-story .tx-story-top{gap:8px}
+  #root .history-view .tx-story .tx-headline{font-size:18px;line-height:1.45}
+  .tx-story .tx-when{margin-top:6px;row-gap:4px}
 }
 
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have

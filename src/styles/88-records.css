@@ -195,3 +195,44 @@
   .wallet-activity .has-tokens .wallet-view-switch{gap:0 12px}
   .wallet-activity .has-tokens button.wallet-view-choice{font-size:15px;padding-inline:0}
 }
+
+/* A block result keeps the number, full hash, copy action and adjacent
+   blocks together. Its timestamp and transaction count follow immediately. */
+@media screen and (max-width:767px){
+  #root main.history-view:has(>.block-summary){padding-top:6px!important}
+  #root .history-view:has(>.block-summary) .record-back{margin-bottom:4px}
+  .history-view:has(>.block-summary) .record-head{margin-bottom:8px}
+  .history-view:has(>.block-summary) .record-head-main{
+    display:grid;grid-template-columns:36px minmax(0,1fr);gap:4px 10px
+  }
+  .history-view:has(>.block-summary) .record-head-text{display:contents}
+  .history-view:has(>.block-summary) .record-tile{width:36px;height:36px;border-radius:var(--x-radius)}
+  .history-view:has(>.block-summary) .record-tile svg{width:22px;height:22px}
+  #root .history-view:has(>.block-summary) .record-title{font-size:22px;margin:0}
+  .history-view:has(>.block-summary) .record-identity{
+    grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:2px
+  }
+  .history-view:has(>.block-summary) .record-id{font-size:12px;line-height:1.4;padding:5px 7px;color:var(--x-text-body);user-select:all}
+  .history-view:has(>.block-summary) .record-identity .glossary-hint{justify-self:center;margin-inline:0}
+  .history-view:has(>.block-summary) .record-head-aside{grid-column:1/-1;margin:0}
+  .history-view:has(>.block-summary) .history-adjacent{justify-content:space-between;gap:0 8px}
+  .history-view:has(>.block-summary) :is(.history-adjacent-link,.history-adjacent-end){
+    font-size:14px;white-space:normal;overflow-wrap:anywhere
+  }
+  .history-view .block-summary{margin-block:8px 12px;padding:14px 16px}
+  .history-view .block-sentence{font-size:16px;line-height:1.45}
+}
+
+/* Leave room for a fee, a balance in the chosen currency or an extra
+   line of text in short in-app browsers. Preserve the full-size controls. */
+@media screen and (max-width:480px) and (max-height:510px){
+  #root main.history-view:has(>.tx-story),#explorer-content>.wallet-page.max-w-7xl{padding-top:0!important}
+  #root .history-view:has(>.tx-story) .record-back,#explorer-content>.wallet-page>a.inline-flex{margin-bottom:4px}
+  #root .wallet-page .wallet-head,.history-view:has(>.tx-story) .record-head{margin-bottom:8px!important}
+  #root .wallet-page .wallet-head{row-gap:5px}
+  #root .wallet-page .wallet-balance{padding-block:10px!important}
+  .history-view:has(>.tx-story)>.tx-story{margin-top:8px;padding-block:12px}
+  .tx-story .tx-story-top{gap:8px}
+  #root .history-view .tx-story .tx-headline{font-size:18px;line-height:1.45}
+  .tx-story .tx-when{margin-top:6px;row-gap:4px}
+}

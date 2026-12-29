@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {extname,resolve,sep} from 'node:path';
 import {NETWORKS} from '../src/network.mjs';
 import {LANGUAGE_CODES} from '../src/languages.mjs';
+import {localText} from '../src/numbers.mjs';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const root=resolve(fileURLToPath(new URL('../dist/',import.meta.url)));
@@ -39,7 +40,7 @@ function volumeFixture(slot,now) {
     as_of_ms:observed,end_ms:Math.floor(observed/60000)*60000,periods};
 }
 
-function fixtures({network,stale,unavailable,failed,reads}) {
+function fixtures({network,stale,unavailable,failed,reads,precision=false}) {
   const now=Date.now(),slot=851302;
   const amounts=['13000000000000','5941239000000','1234000000000','900000000','4789800000000','402000000000'];
   const kinds=['native_transfer','stake','contract_call','native_transfer','wrap_xrs','native_transfer'];
@@ -54,6 +55,20 @@ function fixtures({network,stale,unavailable,failed,reads}) {
     hash:'a'.repeat(64),transaction_count:[7,2,1,4,2,9][i]}));
   const coverage={chain_id:NETWORKS.mainnet.chainId,indexed_from:1,tip:{slot,hash:'b'.repeat(64)},
     counts:{blocks:slot,transactions:128743},gaps:[],block_shard_size:1000,list_page_size:100};
+  const tokens=[];
+  if(precision){
+    coverage.tokens={wire:{routes:2},mirror:'ready'};
+    for(const [index,token_id,symbol,decimals,amount_raw] of [
+      [1,'lp_gems-0123456789','GEMS',9,'10454930973565184'],
+      [2,'xeris_usdc','xUSDC',6,'4991299'],
+      [3,'qa_large','BIG',0,'18446744073709551615'],
+      [4,'qa_small','NANO',18,'1'],
+      [5,'xrs_native','wXRS',9,'18446744073709551615']
+    ]){
+      tokens.push({token_id,symbol,name:symbol,decimals,read_at_slot:slot});
+      records[index].instructions[0].decoded={type:'token_transfer',from:identifier(index),to:identifier(index+1),amount_raw,token_id};
+    }
+  }
   const history=data=>({generation:'a'.repeat(64),coverage,snapshot_tip:coverage.tip,cursor:null,data});
   const circulating='201870584986301008',volume=volumeFixture(slot,now);
   return async route=>{
@@ -81,8 +96,14 @@ function fixtures({network,stale,unavailable,failed,reads}) {
     if(p.endsWith('/v2/pools'))return json({pools:[]});
     if(p.endsWith('/v2/validators'))return ok([]);
     if(p.endsWith('/history/coverage'))return json(history(coverage));
+    if(p.includes('/history/tokens/meta'))return json(history(tokens));
+    if(p.endsWith('/v2/tokens'))return json({tokens});
     if(p.endsWith('/history/transactions'))return json(history(records));
     if(p.includes('/history/transaction/'))return json(history(records.find(record=>record.signature===p.split('/').at(-1))));
+    if(p.includes('/history/block/'))return json(history({...blocks[0],transactions:[records[0].signature],transaction_count:1,previous_hash:'c'.repeat(64)}));
+    if(p.includes('/v2/account/')&&p.endsWith('/transactions'))return json({success:true,data:rows,pagination:{page:1,page_size:25,total:rows.length,total_pages:1}});
+    if(p.includes('/v2/account/'))return ok({address:p.split('/').at(-1),balance:'109816123456789',stake:'0',blocks_proposed:0});
+    if(p.includes('/history/address/'))return json(history(records));
     if(p.includes('/v2/tx/'))return ok({...rows.find(row=>row.signature===p.split('/').at(-1)),fee:'1000000'});
     if(p.endsWith('/ecosystem-volume'))return json(volume);
     if(p.endsWith('/rates'))return json({base:'USD',as_of:new Date(now).toISOString().slice(0,10),
@@ -386,7 +407,100 @@ async function walletNavigation(browser) {
   } finally {await page.close();}
 }
 
+// The wallet keyboard resizes the actual webview. Simulate that change after
+// focus and restore the height on submit, including a tap on the search icon.
+async function walletSearch(browser,{width,height,keyboard,theme='dark'}){
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const name='search-'+width,errors=[];
+  const snapshot=async tag=>{if(shots)await page.screenshot({path:resolve(shots,name+'-'+tag+'.png')});};
+  const visible=async (selector,limit)=>{
+    const el=page.locator(selector);await el.waitFor({state:'visible'});
+    // Measure the settled page, after the existing route entrance animation.
+    await el.evaluate(node=>Promise.all(document.getAnimations()
+      .filter(animation=>animation.effect?.target?.contains(node)&&Number.isFinite(animation.effect.getComputedTiming().endTime))
+      .map(animation=>animation.finished.catch(()=>{}))));
+    const box=await el.boundingBox();
+    assert.ok(box.y>=0&&box.y+box.height<=limit+1,selector+' outside '+limit+'px at '+box.y+'–'+(box.y+box.height));
+    return box;
+  };
+  const input=page.locator('.explorer-search input'),submit=page.locator('.explorer-search button');
+  async function lookup(value,selector,tag,tap=false){
+    await input.tap();await page.setViewportSize({width,height:keyboard});
+    await input.fill(value);await visible('.explorer-search-assist.is-ready',keyboard);
+    await snapshot(tag+'-query');
+    if(tap)await submit.tap();else await input.press('Enter');
+    await page.setViewportSize({width,height});
+    await visible(selector,height);
+    await page.locator('.explorer-search-assist').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>window.scrollY),0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+    await snapshot(tag);
+  }
+  try{
+    page.setDefaultTimeout(6000);
+    page.on('pageerror',err=>errors.push(err.message));
+    await page.addInitScript(theme=>localStorage.setItem('xeris:explorer:theme',theme),theme);
+    await page.route('**/*',fixtures({network:'mainnet',reads:[]}));
+    await page.goto(origin+'/?network=mainnet');
+    await page.locator('.recent-signature').first().waitFor();await page.evaluate(()=>document.fonts.ready);
+    await input.tap();await page.setViewportSize({width,height:keyboard});
+    for(const selector of ['.explorer-search input','.explorer-search select','.explorer-search button']){
+      const box=await visible(selector,keyboard);assert.ok(box.width>=44&&box.height>=44,selector+' must remain touch-sized');
+    }
+    await visible('#network-status',keyboard);
+    await visible('.explorer-search-assist.is-tip',keyboard);await snapshot('focus');
+    await input.fill('???');await submit.tap();
+    await visible('.explorer-search-assist.is-error',keyboard);await snapshot('error');
+    assert.ok(await input.evaluate(el=>el===document.activeElement),'correct an invalid query without reopening the keyboard');
+    await lookup('851302','.block-sentence','block',true);
+    await visible('.record-back',height);await visible('.record-head .page-copy',height);
+    assert.equal(await page.locator('.record-id').innerText(),'a'.repeat(64));
+    await lookup(identifier(0),'.wallet-balance','wallet');
+    await lookup(identifier(1,88),'.tx-when','receipt');
+    assert.equal(await page.locator('.record-id').innerText(),identifier(1,88));
+    assert.deepEqual(errors,[]);return {name};
+  } catch(error){await snapshot('failure');throw new Error(name+': '+error.message);}
+  finally{await page.close();}
+}
+
+async function exactOverview(browser,{width,theme='dark',language='en'}){
+  const page=await browser.newPage({viewport:{width,height:960},isMobile:width<500,hasTouch:width<500,serviceWorkers:'block'});
+  const name='amounts-'+width+(language==='en'?'':'-'+language);
+  try{
+    page.setDefaultTimeout(6000);
+    await page.addInitScript(({theme,language})=>{
+      localStorage.setItem('xeris:explorer:theme',theme);
+      localStorage.setItem('xeris:explorer:language',language);
+    },{theme,language});
+    await page.route('**/*',fixtures({network:'mainnet',reads:[],precision:true}));
+    await page.goto(origin+'/?network=mainnet');
+    await page.locator('.recent-digits').nth(5).waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    if(width<500){
+      await page.locator('[aria-controls="home-activity"]').tap();await focusedFeed(page);
+    }
+    const values=await page.locator('.recent-digits').evaluateAll(nodes=>nodes.map(node=>{
+      const range=document.createRange();range.selectNodeContents(node);
+      const cell=node.closest('.recent-value').getBoundingClientRect(),number=range.getBoundingClientRect();
+      const unit=node.nextElementSibling, symbol=unit.querySelector('a'), icon=unit.querySelector('.asset-mark');
+      const aligned=!icon||!symbol||Math.abs(icon.getBoundingClientRect().y+icon.offsetHeight/2-symbol.getBoundingClientRect().y-symbol.offsetHeight/2)<2;
+      return [node.textContent,range.getClientRects().length===1&&number.left>=cell.left-1&&number.right<=cell.right+1,aligned];
+    }));
+    const amounts=['13,000','10,454,930.973565184','4.991299','18,446,744,073,709,551,615','0.000000000000000001','18,446,744,073.709551615'];
+    assert.deepEqual(values,amounts.map(amount=>[localText(amount,language),true,true]),'a number wrapped or its icon detached');
+    await layout(page,name);
+    if(shots)await page.screenshot({path:resolve(shots,name+'.png')});
+    return {name};
+  }catch(error){throw new Error(name+': '+error.message);}
+  finally{await page.close();}
+}
+
 const cases=[
+  {check:walletSearch,width:375,height:446,keyboard:145},
+  {check:walletSearch,width:393,height:580,keyboard:216,theme:'light'},
+  {check:walletSearch,width:411,height:639,keyboard:327},
+  ...[320,375,1140,1440].map((width,i)=>({check:exactOverview,width,theme:i%2?'dark':'light'})),
+  {check:exactOverview,width:1140,language:'hi'},
   {name:'desktop',width:1440},{name:'desktop-light',width:1440,theme:'light'},
   {name:'mobile',width:390},{name:'wallet',width:393,height:580},{name:'mobile-light',width:390,theme:'light'},
   {name:'wallet-se',width:375,height:446},{name:'wallet-se-light',width:375,height:446,theme:'light',reducedMotion:true},
@@ -408,7 +522,7 @@ try {
   catch(error){failures.push(error.message);console.error('wallet navigation',error.message);}
   for(let start=0;start<cases.length;start+=3){
     await Promise.all(cases.slice(start,start+3).map(async config=>{
-      try{results.push(await verify(browser,config));}
+      try{results.push(await (config.check||verify)(browser,config));}
       catch(error){failures.push(error.message);console.error(error.message);}
     }));
   }

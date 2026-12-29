@@ -156,7 +156,7 @@
 .home-activity{container:transactions / inline-size}
 .home-activity .recent-activity{display:block;margin:0 8px 4px;padding:0}
 .home-activity .recent-columns,.home-activity .recent-activity li{
-  display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr) minmax(0,.6fr);
+  display:grid;grid-template-columns:minmax(0,1fr) clamp(204px,34%,240px) minmax(0,14%);
   align-items:center;gap:12px;padding-inline:12px;
 }
 .home-activity .recent-columns{margin-inline:8px;min-height:41px;border-bottom:1px solid var(--x-border-soft);
@@ -181,6 +181,12 @@
 .home-activity .recent-value .fiat{order:-1;color:var(--x-text);margin:0;font-size:15px;font-weight:650;line-height:21px}
 .home-activity .recent-value:has(.fiat) strong{color:var(--x-text-body);font-size:13px;font-weight:500}
 .home-activity .recent-value .asset-mark{--size:17px;vertical-align:-.28em}
+.home-activity .recent-quantity{display:flex;flex-flow:row wrap;align-items:center;justify-content:flex-end;gap:1px 5px}
+.home-activity .recent-digits{white-space:nowrap}
+.home-activity .recent-unit{display:inline-flex;align-items:center;min-width:0;max-width:100%}
+.home-activity .recent-unit a{min-width:0;overflow-wrap:anywhere}
+.home-activity .recent-value strong[data-size=long]{font-size:14px}
+.home-activity .recent-value strong[data-size=max]{font-size:13px}
 .home-activity .recent-empty{font-size:15px;line-height:1.5}
 .home-activity .activity-source{padding-inline:20px;color:var(--x-warning)}
 @container transactions (max-width:548px){
@@ -198,6 +204,16 @@
   .home-activity .recent-value a{max-width:100%;overflow-wrap:anywhere}
   .home-activity .recent-activity li{padding-block:8px 3px;row-gap:0}
   .home-activity .recent-activity li:not(:has(.recent-route)){padding-bottom:13px}
+  /* A full-precision value can be wider than half a narrow phone. In that
+     case give it the entire row and keep the identifier and time together. */
+  .home-activity li:has(.recent-value strong[data-size]) .recent-meta{grid-area:1 / 2}
+  .home-activity li:has(.recent-value strong[data-size]) .recent-type{grid-column:1/-1}
+  .home-activity li:has(.recent-value strong[data-size]) .recent-value{
+    grid-area:3 / 1 / auto / -1;align-items:flex-start;text-align:start;gap:0
+  }
+  .home-activity li:has(.recent-value strong[data-size]) .recent-route{grid-row:4}
+  .home-activity .recent-value:has(strong[data-size]) .token-amount{align-items:flex-start}
+  .home-activity .recent-quantity[data-size]{justify-content:flex-start}
 }
 @container transactions (max-width:340px){
   .home-activity .recent-activity{margin-inline:5px}

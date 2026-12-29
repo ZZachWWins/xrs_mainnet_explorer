@@ -516,7 +516,7 @@ test('previously unparsed stakes show their label and amount in recent activity 
     try {
       const tree = await ui.ready();
       assert.match(text(tree), /Stake/);
-      assert.match(text(tree), /140,000\.000000007 XRS/);
+      assert.match(text(tree).replace(/\s+/g,' '), /140,000\.000000007 XRS/);
       if (detail) {
         const instruction = find(tree, node => node.props?.className === 'history-instruction')[0];
         assert.match(text(instruction), /Stake/);
@@ -1087,7 +1087,9 @@ test('a six-place token shows its full figure in the list as well as its title',
 
 test('mints and tiny transfers keep every decimal in both the wallet and overview', async () => {
   const cases = [['xeris_usdc', 'xUSDC', 6, '4991299', '4.991299'], ['xeris_usdc', 'xUSDC', 6, '1', '0.000001'],
-    ['qa_precise', 'NANO', 18, '1', '0.000000000000000001'], ['xrs_native', 'wXRS', 9, '1', '0.000000001']];
+    ['qa_precise', 'NANO', 18, '1', '0.000000000000000001'], ['xrs_native', 'wXRS', 9, '1', '0.000000001'],
+    ['lp_gems-0123456789','GEMS',9,'10454930973565184','10,454,930.973565184'],
+    ['qa_large','BIG',0,'18446744073709551615','18,446,744,073,709,551,615']];
   const records = cases.map(([token, , , amount], index) => {
     const tx = archived(index + 1, 990 - index, {type: index ? 'token_transfer' : 'token_mint', from: OTHER, to: WALLET, amount});
     tx.instructions[0].decoded.token_id = token;
@@ -1108,6 +1110,13 @@ test('mints and tiny transfers keep every decimal in both the wallet and overvie
       for (const [index, row] of rows.entries()) {
         const [, symbol, , , exact] = cases[index];
         assert.ok(text(row).replace(/\s+/g, ' ').trim().startsWith((wallet ? '+' : '') + exact + ' ' + symbol), text(row));
+        if (!wallet) {
+          const figure=find(row,node=>node.props?.className==='recent-digits');
+          const unit=find(row,node=>node.props?.className==='recent-unit');
+          assert.equal(figure.length,1);assert.equal(text(figure[0]),exact);
+          assert.equal(unit.length,1);assert.equal(text(unit[0]).trim(),symbol);
+          if(symbol==='GEMS')assert.equal(find(unit[0],node=>node.props?.className?.includes('asset-mark')).length,1);
+        }
       }
     } finally { ui.dispose(); }
   }
