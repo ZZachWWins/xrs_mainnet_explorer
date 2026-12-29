@@ -19,7 +19,9 @@
   border-radius:var(--x-radius-small,6px);font:600 14px/1.2 Inter,system-ui,sans-serif;
   color:inherit;cursor:pointer;letter-spacing:0;text-transform:none;
 }
-.eco-range button:hover,.eco-stage button:hover {background:var(--x-bg-hover);color:var(--x-text)}
+@media(hover:hover) and (min-width:640px){
+  .eco-range button:hover,.eco-stage button:hover {color:var(--x-text);text-decoration:underline;text-underline-offset:3px}
+}
 .eco-range button[aria-pressed=true],.eco-stage button {
   background:var(--x-bg-hover);border-color:var(--x-border);color:var(--x-accent);
 }
@@ -139,6 +141,24 @@
 }
 @media(max-width:639px){
   .home-volume .eco-stage,.home-volume .ecosystem{padding-inline:15px}
-  .home-volume .eco-top{min-height:51px}
-  #root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:17px}
+  /* Lead with the value, then place the range directly above its graph. */
+  .home-volume .ecosystem{
+    display:grid;grid-template-columns:minmax(0,1fr);padding-top:12px;
+    grid-template-areas:"heading" "total" "period" "graph" "venues" "cutoff";
+  }
+  .home-volume .eco-top,.home-volume .eco-body{display:contents}
+  #root .home-volume :is(.ecosystem,.eco-stage) h2{grid-area:heading;font-size:16px}
+  .home-volume .eco-sum{grid-area:total;gap:0 6px;margin:3px 0 6px}
+  .home-volume .eco-total{gap:2px 5px}
+  .home-volume .eco-total strong{font-size:25px}
+  .home-volume .eco-range{grid-area:period;min-width:0;gap:2px;margin:0 0 10px}
+  .home-volume .eco-range button{padding-inline:5px;overflow-wrap:anywhere}
+  .home-volume :is(.eco-graph,.eco-share){grid-area:graph;min-width:0}
+  .home-volume .eco-bars{height:clamp(56px,15vh,102px)}
+  .home-volume .eco-axis{margin-top:3px}
+  .home-volume .eco-venues{grid-area:venues;margin:10px 0;gap:6px 0}
+  .home-volume .eco-venue{font-size:14px;gap:2px 8px}
+  .home-volume .eco-venue a{display:inline-flex;align-items:center;min-height:44px;margin-block:-12px}
+  .home-volume .eco-bottom{grid-area:cutoff}
+  .home-volume .eco-bottom>div{padding-top:8px}
 }

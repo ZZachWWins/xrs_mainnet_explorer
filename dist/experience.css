@@ -1070,7 +1070,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-watchlist:hover,.home-more:hover{background:var(--x-bg-hover);color:var(--x-accent)}
 #root .home :is(button,a):focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
 #root .home :is(.home-stat-value,.recent-activity) a:focus-visible{outline-offset:-1px}
-.home-feed-picker{display:none}
+.home-feed-tools,.home-feed-picker{display:none}
 
 /* Base metric cells for the dashboard, network and validator pages. */
 .home-panel.home-figures{border:0;border-radius:0;background:none;box-shadow:none}
@@ -1297,12 +1297,21 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 /* A single active pane at narrow widths. All three stay mounted, so switching
    panes preserves the user's selected time range and the lists' refresh state. */
 @media screen and (max-width:1059px){
+  /* Keep network identity and freshness while reading the focused feed.
+     The normal page scroll and browser history still own the viewport. */
+  body:has(main.home) .network-bar{position:sticky;top:0}
+  html:has(main.home){scroll-padding-top:45px}
   #root main.home{grid-template-columns:minmax(0,1fr);gap:12px;padding-top:14px!important}
-  .home-feed-picker{display:flex;border-bottom:1px solid var(--x-border);align-items:stretch;gap:8px}
+  .home-feed-tools{display:flex;align-items:stretch;min-width:0;border-bottom:1px solid var(--x-border)}
+  .home-feed-picker{display:flex;flex:1;min-width:0;align-items:stretch;gap:8px}
   .home-feed-picker button{flex:1 1 auto;min-width:0;min-height:46px;color:var(--x-text-dim);font:600 14px/1.4 Inter,system-ui,sans-serif;
     border:0;border-bottom:2px solid transparent;margin:0 0 -1px;padding:6px 4px;cursor:pointer;overflow-wrap:anywhere}
   .home-feed-picker button[aria-pressed=true]{color:var(--x-accent);border-bottom-color:var(--x-accent)}
-  .home-feed-picker button:hover{background:var(--x-bg-hover)}
+  .home-feed-search:not([hidden]){display:inline-grid;place-items:center;flex:none;width:44px;min-height:44px;
+    background:none;color:var(--x-accent);cursor:pointer;border:0}
+  .home-feed-search svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.8}
+  @media(hover:hover){.home-feed-tools button:hover{background:var(--x-bg-hover)}}
+  @media(hover:none){#root .home-table .data-table-row:hover{background:transparent}}
   .home-lists{grid-template-columns:minmax(0,1fr)}
   .home:not([data-feed=volume]) .home-volume,
   .home[data-feed=volume] .home-lists,
@@ -1336,7 +1345,18 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   :lang(de) .home-watchlist{max-width:56%;flex:none}
 }
 @media screen and (max-width:430px){
+  .home-feed-picker{gap:2px}
+  .home-feed-picker button{padding-inline:2px}
+  .home-feed-tools:has(.home-feed-search:not([hidden])) .home-feed-picker button{font-size:13px}
+  #root .home-table tbody td{height:63px;padding-block:0 6px}
+  #root .home-table .data-table-header{padding-block:8px}
   .home-overview .home-stat-value a{white-space:nowrap}
+}
+@media screen and (max-width:430px) and (max-height:510px){
+  #root main.home{gap:8px;padding-top:10px!important}
+  #root .home-welcome{min-height:46px;padding-block:0}
+  .home-overview .home-stat{padding:7px 5px 7px 11px}
+  .home-overview .home-stat-value{margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){
   .home-watchlist,.home-more,.home-arrow,.home-next-links a,.home-activity .recent-activity li{transition:none}
@@ -1365,7 +1385,9 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   border-radius:var(--x-radius-small,6px);font:600 14px/1.2 Inter,system-ui,sans-serif;
   color:inherit;cursor:pointer;letter-spacing:0;text-transform:none;
 }
-.eco-range button:hover,.eco-stage button:hover {background:var(--x-bg-hover);color:var(--x-text)}
+@media(hover:hover) and (min-width:640px){
+  .eco-range button:hover,.eco-stage button:hover {color:var(--x-text);text-decoration:underline;text-underline-offset:3px}
+}
 .eco-range button[aria-pressed=true],.eco-stage button {
   background:var(--x-bg-hover);border-color:var(--x-border);color:var(--x-accent);
 }
@@ -1485,8 +1507,26 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 }
 @media(max-width:639px){
   .home-volume .eco-stage,.home-volume .ecosystem{padding-inline:15px}
-  .home-volume .eco-top{min-height:51px}
-  #root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:17px}
+  /* Lead with the value, then place the range directly above its graph. */
+  .home-volume .ecosystem{
+    display:grid;grid-template-columns:minmax(0,1fr);padding-top:12px;
+    grid-template-areas:"heading" "total" "period" "graph" "venues" "cutoff";
+  }
+  .home-volume .eco-top,.home-volume .eco-body{display:contents}
+  #root .home-volume :is(.ecosystem,.eco-stage) h2{grid-area:heading;font-size:16px}
+  .home-volume .eco-sum{grid-area:total;gap:0 6px;margin:3px 0 6px}
+  .home-volume .eco-total{gap:2px 5px}
+  .home-volume .eco-total strong{font-size:25px}
+  .home-volume .eco-range{grid-area:period;min-width:0;gap:2px;margin:0 0 10px}
+  .home-volume .eco-range button{padding-inline:5px;overflow-wrap:anywhere}
+  .home-volume :is(.eco-graph,.eco-share){grid-area:graph;min-width:0}
+  .home-volume .eco-bars{height:clamp(56px,15vh,102px)}
+  .home-volume .eco-axis{margin-top:3px}
+  .home-volume .eco-venues{grid-area:venues;margin:10px 0;gap:6px 0}
+  .home-volume .eco-venue{font-size:14px;gap:2px 8px}
+  .home-volume .eco-venue a{display:inline-flex;align-items:center;min-height:44px;margin-block:-12px}
+  .home-volume .eco-bottom{grid-area:cutoff}
+  .home-volume .eco-bottom>div{padding-top:8px}
 }
 
 /* Charts on the Network page (src/charts.mjs). The series colors are a fixed order

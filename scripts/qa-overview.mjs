@@ -136,6 +136,16 @@ async function layout(page,stage) {
   assert.deepEqual(report,[],stage+': '+report.join(', '));
 }
 
+async function focusedFeed(page){
+  await page.waitForFunction(()=>{
+    const status=document.querySelector('.network-bar').getBoundingClientRect();
+    const tabs=document.querySelector('.home-feed-tools').getBoundingClientRect();
+    return Math.abs(status.top)<1&&Math.abs(tabs.top-status.bottom)<2;
+  });
+  await page.locator('.home-feed-search').waitFor({state:'visible'});
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+}
+
 async function verify(browser,options){
   const {width,height=width<500?844:960,theme='dark',network='mainnet',language='en',currency='USD',stale=false,unavailable=false,failed=false}=options;
   const name=options.name||[width,theme,language,currency,network].join('-');
@@ -146,6 +156,7 @@ async function verify(browser,options){
   };
   try {
     page.setDefaultTimeout(6000);
+    if(options.reducedMotion)await page.emulateMedia({reducedMotion:'reduce'});
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',request=>{if(new URL(request.url()).origin!==origin)errors.push('external request');});
     await page.addInitScript(preferences=>{
@@ -154,7 +165,11 @@ async function verify(browser,options){
     await page.route('**/*',fixtures({network,stale,unavailable,failed,reads}));
     await page.goto(origin+'/?network='+network);
     const picker=page.locator('.home-feed-picker'),menu=page.locator('.explorer-menu'),home=page.locator('main.home');
-    const pick=id=>picker.locator('[aria-controls="home-'+id+'"]').click();
+    const pick=async id=>{
+      const tab=picker.locator('[aria-controls="home-'+id+'"]');
+      if(width<500)await tab.tap();else await tab.click();
+      await focusedFeed(page);
+    };
     const activity=home.locator('.recent-activity'),first=activity.locator('li').first();
     await first.waitFor({state:'visible'});
     await page.waitForFunction(lang=>document.documentElement.lang===lang,language);
@@ -188,7 +203,11 @@ async function verify(browser,options){
     if(failed)assert.equal(await activity.locator('.history-outcome.is-negative').count(),1);
     await layout(page,'initial');
     const firstRow=Math.round((await first.boundingBox()).y);
-    if(mainnet&&language==='en')assert.ok(firstRow<height,'initial record off screen at '+firstRow);
+    assert.equal(await page.evaluate(()=>scrollY),0,'a cold load moved the page');
+    if(mainnet&&language==='en'){
+      if(height>=580)assert.ok(firstRow<height,'initial record off screen at '+firstRow);
+      else {const button=await picker.boundingBox();assert.ok(button.y+button.height<=height,'picker is clipped at startup');}
+    }
     await screenshot();
     await screenshot('-page',true);
     if(width<=1059){
@@ -209,17 +228,37 @@ async function verify(browser,options){
       const producer=home.locator('.home-producer').first();
       assert.ok(await producer.isVisible(),'producer absent in compact blocks view');
       assert.equal(await route(producer),'/account/'+identifier(0));
+      if(width<500&&language==='en'){
+        const fourth=await home.locator('.home-blocks tbody tr').nth(3).boundingBox();
+        assert.ok(fourth.y+fourth.height<=height,'the first four blocks should fit after a deliberate selection');
+      }
       await screenshot('-blocks');
       if(mainnet){
         await pick('volume');
         await home.locator('.eco-bars').waitFor({state:'visible'});
         await layout(page,'chart');
+        if(width<500&&language==='en'){
+          const venues=await home.locator('.eco-venues').boundingBox();
+          assert.ok(venues.y+venues.height<=height,'the entire chart and breakdown should fit after selection');
+          const pool=await home.locator('.eco-venue a').boundingBox();
+          assert.ok(pool.height>=44,'the pool must have a touch-sized link');
+          assert.ok(await home.locator('.eco-range').evaluate(group=>{
+            const selected=group.querySelector('[aria-pressed=true]');
+            const fill=getComputedStyle(selected).backgroundColor;
+            return [...group.querySelectorAll('button')].every(btn=>btn===selected||getComputedStyle(btn).backgroundColor!==fill);
+          }),'only the selected range should be highlighted on a touch screen');
+        }
         await screenshot('-volume');
         const range=home.locator('.eco-range button').first();
         await range.click();await pick('activity');await pick('volume');
         assert.equal(await range.getAttribute('aria-pressed'),'true','time range lost on switch');
       } else assert.equal(await picker.locator('button').count(),2);
       await pick('activity');
+      const shortcut=home.locator('.home-feed-search');
+      await shortcut.click();
+      await page.waitForFunction(()=>scrollY===0&&document.activeElement===document.querySelector('.explorer-search input'));
+      await shortcut.waitFor({state:'hidden'});
+      await page.locator('.explorer-search input').blur();
     } else {
       assert.equal(await picker.isVisible(),false);
       assert.ok(await home.locator('.home-blocks').isVisible());
@@ -248,7 +287,9 @@ async function verify(browser,options){
     return {name,firstRow};
   } catch(error){
     if(shots)await page.screenshot({path:resolve(shots,'fail-'+name+'.png')}).catch(()=>{});
-    throw new Error(name+': '+error.message);
+    const state=await page.evaluate(()=>[scrollY,document.querySelector('main.home')?.dataset.feed,
+      document.querySelector('.network-bar')?.getBoundingClientRect().bottom,document.querySelector('.home-feed-tools')?.getBoundingClientRect().top]);
+    throw new Error(name+': '+error.message+' '+JSON.stringify(state));
   } finally {await page.close();}
 }
 
@@ -321,11 +362,17 @@ async function walletNavigation(browser) {
       await page.goBack();await signatures.first().waitFor();await check(y);
     }
     const pick=page.locator('[aria-controls="home-blocks"]');
-    await pick.tap();
-    await page.locator('.home-blocks .home-more').tap();
+    await pick.tap();await focusedFeed(page);
+    const more=page.locator('.home-blocks .home-more');
+    await more.scrollIntoViewIfNeeded();
+    const lastBlock=await page.evaluate(()=>scrollY);
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await check(lastBlock);
+    await more.tap();
     await page.waitForURL('**/history/blocks?network=mainnet');await check(0);
     await page.goBack();await page.locator('.home-blocks').waitFor();
     assert.equal(await pick.getAttribute('aria-pressed'),'true');
+    await check(lastBlock);
     await page.locator('.explorer-menu').tap();
     await page.locator('.explorer-preferences').tap();
     await page.waitForFunction(()=>location.hash==='#site-footer-preferences'&&window.scrollY>0);
@@ -342,6 +389,9 @@ async function walletNavigation(browser) {
 const cases=[
   {name:'desktop',width:1440},{name:'desktop-light',width:1440,theme:'light'},
   {name:'mobile',width:390},{name:'wallet',width:393,height:580},{name:'mobile-light',width:390,theme:'light'},
+  {name:'wallet-se',width:375,height:446},{name:'wallet-se-light',width:375,height:446,theme:'light',reducedMotion:true},
+  {name:'wallet-light',width:393,height:580,theme:'light'},
+  {name:'wallet-android',width:411,height:639},{name:'wallet-android-light',width:411,height:639,theme:'light'},
   {name:'tablet',width:820},{name:'delayed',width:390,stale:true},{name:'missing',width:390,unavailable:true},
   {name:'failed',width:390,failed:true},{name:'testnet',width:390,network:'testnet'},
   {name:'small',width:320,language:'pt',currency:'BRL'},{name:'translated',width:1060,theme:'light',language:'de',currency:'EUR'}

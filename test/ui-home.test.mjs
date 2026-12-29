@@ -101,7 +101,7 @@ function harness({network = 'mainnet', kit = () => fallbackKit(), api = {}} = {}
     },
     async settled() { await tick(); await tick(); await tick(); return this.render(); },
     timer(delay) { for (const timer of [...timers.values()]) if (timer.delay === delay) timer.callback(); },
-    page, show(visible) { page.hidden = !visible; for (const watcher of [...page.watchers]) watcher(); },
+    page, window:scope.window, show(visible) { page.hidden = !visible; for (const watcher of [...page.watchers]) watcher(); },
     dispose() { for (const self of instances.values()) for (const effect of self.effects) effect?.cleanup?.(); },
   };
 }
@@ -393,7 +393,7 @@ test('Testnet shows the network figures alone: no prices, no note and no fiat an
     // The lifetime count names the network it is counted on, and that is the only mention of it.
     assert.equal(page.match(/Testnet/g).length, 1); assert.match(page, /Lifetime transactions \? 9 On Xeris Testnet/);
     // No chart or chart control on Testnet. All five counts stay visible.
-    assert.deepEqual(Array.from(tree.children, node => node.props.className.split(' ').at(-1)), ['home-overview', 'home-feed-picker', 'home-lists', 'home-next']);
+    assert.deepEqual(Array.from(tree.children, node => node.props.className.split(' ').at(-1)), ['home-overview', 'home-feed-tools', 'home-lists', 'home-next']);
     assert.deepEqual(Array.from(one(byClass(tree, 'home-feed-picker'), 'feed picker').children,text), ['Transactions','Blocks']);
     assert.equal(byClass(tree, 'home-expand').length, 0);
     assert.equal(byClass(tree, 'home-note').length, 0); assert.equal(nodes(tree, node => node.type === 'p').length, 1, 'Only the stand-in list is a paragraph');
@@ -631,6 +631,45 @@ test('phone controls reveal the same figures and streams without restarting the 
     ]);
     assert.ok(jumps.every(node=>node.props.translate==='no'));
   } finally {ui.dispose();}
+});
+
+test('only deliberate feed selection scrolls, with a return to the search field and support for reduced motion', async()=>{
+  const ui=harness(), moves=[];
+  let notify,closed=false,reduce=false;
+  const input={focus:options=>moves.push(['focus',options.preventScroll])};
+  ui.page.querySelector=selector=>selector==='.network-bar'?{offsetHeight:45}:input;
+  Object.assign(ui.window,{
+    IntersectionObserver:class {
+      constructor(callback,options){notify=callback;assert.equal(options.rootMargin,'-45px 0px 0px');}
+      observe(element){assert.equal(element,input);}
+      disconnect(){closed=true;}
+    },
+    scrollBy:({top,behavior})=>moves.push([top,behavior]),
+    scrollTo:(x,y)=>moves.push([x,y]),
+    matchMedia:query=>({matches:reduce&&query==='(prefers-reduced-motion: reduce)'})
+  });
+  try {
+    ui.render();let tree=await ui.settled();
+    const shortcut=()=>one(byClass(tree,'home-feed-search'),'return to search');
+    const choose=(index,top)=>{
+      const tab=one(byClass(tree,'home-feed-picker'),'feed picker').children[index];
+      const controls={offsetHeight:46,getBoundingClientRect:()=>({top})};
+      tab.props.onClick({currentTarget:{closest:()=>controls}});
+      tree=ui.render();
+    };
+    assert.equal(shortcut().props.hidden,true);
+    assert.deepEqual(moves,[]);
+    choose(1,390);notify([{isIntersecting:false}]);tree=ui.render();
+    assert.equal(shortcut().props.hidden,false);
+    choose(2,45);
+    ui.timer(10000);ui.show(false);ui.show(true);tree=await ui.settled();
+    assert.deepEqual(moves,[[345,'smooth']]);
+    reduce=true;choose(0,156);
+    shortcut().props.onClick();notify([{isIntersecting:true}]);tree=ui.render();
+    assert.equal(shortcut().props.hidden,true);
+    assert.deepEqual(moves,[[345,'smooth'],[111,'auto'],[0,0],['focus',true]]);
+  } finally {ui.dispose();}
+  assert.equal(closed,true);
 });
 
 test('missing counts never generate a fake block or wallet link', async()=>{

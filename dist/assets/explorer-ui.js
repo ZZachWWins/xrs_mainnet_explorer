@@ -349,12 +349,41 @@ function XerisHomeWelcome(){
       h("span",null,"Watchlist")));
 }
 function XerisHomePicker({chart,selected,choose}){
-  const h=v.createElement;
+  const h=v.createElement,[shortcut,showShortcut]=v.useState(false);
+  const field=()=>document.querySelector?.(".explorer-search input");
+  v.useEffect(()=>{
+    const input=field();
+    if(!input)return;
+    if(!window.IntersectionObserver){showShortcut(true);return}
+    const header=document.querySelector(".network-bar");
+    const observer=new window.IntersectionObserver(([entry])=>showShortcut(!entry.isIntersecting),
+      {rootMargin:"-"+(header?.offsetHeight||0)+"px 0px 0px"});
+    observer.observe(input);
+    return()=>observer.disconnect();
+  },[]);
+  // Only an explicit choice brings the feed into view. Restoring a history
+  // entry or receiving new data must leave the reader's position alone.
+  function select(event,id){
+    choose(id);
+    const controls=event?.currentTarget?.closest?.(".home-feed-tools");
+    if(!controls||!controls.offsetHeight)return;
+    const status=document.querySelector?.(".network-bar");
+    const top=controls.getBoundingClientRect().top-(status?.offsetHeight||0);
+    if(Math.abs(top)>1)window.scrollBy?.({top,behavior:window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches?"auto":"smooth"});
+  }
+  function search(){
+    window.scrollTo?.(0,0);
+    field()?.focus({preventScroll:true});
+  }
   const choices=[["activity","Transactions"],["blocks","Blocks"]];
   if(chart)choices.push(["volume","Charts"]);
-  return h("div",{className:"home-feed-picker",role:"group","aria-label":"Activity"},
-    choices.map(([id,label])=>h("button",{key:id,type:"button","aria-pressed":selected===id,
-      "aria-controls":"home-"+id,onClick:()=>choose(id)},label)));
+  return h("div",{className:"home-feed-tools"},
+    h("div",{className:"home-feed-picker",role:"group","aria-label":"Activity"},
+      choices.map(([id,label])=>h("button",{key:id,type:"button","aria-pressed":selected===id,
+        "aria-controls":"home-"+id,onClick:event=>select(event,id)},label))),
+    h("button",{className:"home-feed-search",type:"button","aria-label":"Search",hidden:!shortcut,onClick:search},
+      h("svg",{viewBox:"0 0 20 20",width:20,height:20,"aria-hidden":"true",focusable:"false"},
+        h("path",{d:"M14 8.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0Zm-1.5 4 5 5"}))));
 }
 // Price, market cap and supply: Mainnet only, so Testnet never asks the money store for anything.
 function XerisHomeMarket({stats,status}){
