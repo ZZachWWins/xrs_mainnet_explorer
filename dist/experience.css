@@ -723,6 +723,30 @@ html #network-status,html[data-freshness] #network-status{font-weight:600;font-s
  html #network-status,html[data-freshness] #network-status,html #network-freshness:not(:empty){font-size:12px}
 }
 
+/* Keep the same search and brand positions on summary and detail pages. */
+.explorer-header{
+  background:radial-gradient(ellipse 44% 125% at 13% 0%,var(--x-glow),transparent),var(--x-bg-table)
+}
+.explorer-wordmark{gap:10px}
+.explorer-wordmark span span{letter-spacing:-.035em;margin-inline-start:2px}
+.explorer-search{background:var(--x-bg-elevated)}
+.explorer-search:not(:focus-within){box-shadow:var(--x-shadow)}
+.explorer-search-icon{color:var(--x-accent)}
+.explorer-search button{font-weight:650}
+@media(min-width:901px){
+ .explorer-header-main{padding-block:12px 4px}
+ .explorer-wordmark{font-size:23px}
+ .explorer-navigation a{min-height:44px}
+}
+@media(max-width:480px) and (min-height:241px){
+ .explorer-header-main{padding-block:3px 8px;row-gap:3px}
+ .explorer-menu:not(:hover,[aria-expanded=true]){border-color:transparent;color:var(--x-accent)}
+ .explorer-menu{margin-inline-end:-8px}
+}
+@media(max-width:430px) and (min-height:241px) and (max-height:510px){
+ .explorer-header-main{padding-block:1px 6px;row-gap:1px}
+}
+
 /* With the soft keyboard open a wallet may leave only 145px for the page.
    Keep the full input and submit target, with the feedback in reading order
    below them. Longer translations can scroll with the page. */
@@ -1059,9 +1083,10 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
    them in one ruled ledger. Its wide view presents this beside the volume chart
    and two streams below. On phones the streams share a selector. */
 
+html[data-theme="light"] body:has(main.home){background-image:none}
 #root main.home{
   display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);
-  align-items:start;gap:18px;color:var(--x-text-body);padding-top:22px!important;
+  align-items:start;gap:16px;color:var(--x-text-body);padding-top:16px!important;
 }
 .home-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
 .home-panel{box-sizing:border-box;min-width:0;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
@@ -1072,7 +1097,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-expand{display:none}
 #root .home-welcome,.home-list-head{
   display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;
-  min-height:60px;padding:8px 20px;margin:0;border-bottom:1px solid var(--x-border-soft);
+  min-height:53px;padding:4px 20px;margin:0;border-bottom:1px solid var(--x-border-soft);
 }
 #root .home-welcome h1,#root .home-list-head h2,#root .home-next h2{
   margin:0;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;
@@ -1081,7 +1106,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-watchlist,.home-more{display:inline-flex;align-items:center;gap:7px;min-height:44px;margin-inline-end:-8px;
   padding:0 8px;border-radius:var(--x-radius,6px);color:var(--x-accent);font:600 14px/1.35 Inter,system-ui,sans-serif;
   text-decoration:none;text-align:end;overflow-wrap:anywhere;transition:background-color .15s ease}
-.home-watchlist{color:var(--x-text-body);max-width:50%}
+.home-watchlist{color:var(--x-accent);max-width:50%}
 .home-more{flex:none;max-width:48%}
 .home-watchlist svg,.home-expand svg,.home-arrow{flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .home-arrow{transition:transform .15s ease}
@@ -1143,11 +1168,13 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   grid-template-columns:minmax(0,.90fr) minmax(0,1.12fr) minmax(0,.98fr) minmax(0,1fr);
 }
 .home-overview .home-stat{
-  padding:15px 12px 13px 20px;margin:0;background:none;box-shadow:none;border:0;border-radius:0;
+  padding:13px 12px 11px 20px;margin:0;background:none;box-shadow:none;border:0;border-radius:0;
 }
 .home-overview .home-stats.is-mainnet>.home-stat:nth-child(n+5){border-top:1px solid var(--x-border-soft)}
 .home-overview .home-stat-label{font-size:13px;line-height:20px;align-self:end}
-.home-overview .home-stat-value{min-height:29px;margin:4px 0 0;font:650 21px/29px Inter,system-ui,sans-serif;
+.home-panel.home-overview{background-image:radial-gradient(ellipse 85% 65% at 0 0,var(--x-glow),transparent)}
+.home-overview .home-stats.is-mainnet>.home-stat:first-child .home-stat-value{font-weight:700}
+.home-overview .home-stat-value{min-height:29px;margin:4px 0 0;font:650 22px/29px Inter,system-ui,sans-serif;
   font-variant-numeric:tabular-nums;letter-spacing:-.03em;overflow:visible}
 .home-overview .home-figure,.home-overview .home-figure.has-unit{line-height:29px;row-gap:2px}
 .home-overview .home-unit{font-size:13px;font-weight:500}
@@ -1168,18 +1195,19 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   /* Rows with a link use 32px of layout space for a 44px touch target.
      The supply and stake rows contain plain XRS amounts, including on Testnet. */
   .home-overview .home-stat-value:not(.has-unit){min-height:32px}
-  .home-overview .home-stat-value a{min-height:44px;min-width:44px;margin-block:-6px;line-height:44px}
+  .home-overview .home-stat-value:not(.has-unit) .home-figure{line-height:32px}
+  .home-overview .home-stat-value a{position:relative;min-height:44px;min-width:44px;margin-block:-6px;line-height:44px}
 }
 
 /* Both lists share column headings, row heights and alignment. */
-.home-lists{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:18px;align-items:stretch}
+.home-lists{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:16px;align-items:stretch}
 .home-list{display:flex;flex-direction:column}
 .home-table-wrap{container:blocks / inline-size;padding:0 8px 4px}
 #root .home-table{width:100%;border-collapse:collapse}
-#root .home-table .data-table-header{padding:10px 12px;border-bottom:1px solid var(--x-border-soft);color:var(--x-text-dim);font:500 13px/20px Inter,system-ui,sans-serif!important;letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
+#root .home-table .data-table-header{padding:7px 12px;background:var(--x-bg-inset);border-bottom:1px solid var(--x-border-soft);color:var(--x-text-dim);font:600 13px/20px Inter,system-ui,sans-serif!important;letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
 #root .home-table .data-table-row{border-bottom:1px solid var(--x-border-soft);cursor:auto}
 #root .home-table tbody tr:last-child{border-bottom:0}
-#root .home-table tbody td{height:70px;padding:8px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
+#root .home-table tbody td{height:64px;padding:6px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
 #root .home-table .home-col-count{text-align:right;padding-inline-end:12px}
 /* A block's date and its time each stay whole; where the cell is narrow the time takes the line under the date. */
 .home-when{white-space:nowrap}
@@ -1190,6 +1218,9 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table td a:hover{text-decoration:underline}
 #root .home-table td a:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px;border-radius:var(--x-radius-small,4px)}
 #root .home-table td a.home-producer{font-size:14px;font-weight:400;white-space:nowrap}
+#root .home-table .home-col-block a{font-family:Inter,system-ui,sans-serif;font-weight:650}
+#root .home-table tbody td:last-child{line-height:1.35}
+#root .home-table .home-when{font-size:13px}
 #root .home-table .home-col-hash{max-width:220px;font-size:13px!important}
 /* While a list loads it already has the height of its six rows, so the page below does not move. */
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
@@ -1226,17 +1257,18 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   display:grid;grid-template-columns:minmax(0,1fr) clamp(204px,34%,240px) minmax(0,14%);
   align-items:center;gap:12px;padding-inline:12px;
 }
-.home-activity .recent-columns{margin-inline:8px;min-height:41px;border-bottom:1px solid var(--x-border-soft);
-  font:500 13px/20px Inter,system-ui,sans-serif;color:var(--x-text-dim)}
+.home-activity .recent-columns{margin-inline:8px;min-height:35px;background:var(--x-bg-inset);border-bottom:1px solid var(--x-border-soft);
+  font:600 13px/20px Inter,system-ui,sans-serif;color:var(--x-text-dim)}
 .home-activity .recent-columns span:not(:first-child){text-align:end}
-.home-activity .recent-activity li{min-height:70px;box-sizing:border-box;padding-block:8px;
+.home-activity .recent-activity li{min-height:64px;box-sizing:border-box;padding-block:6px;
   border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
 .home-activity .recent-activity li:last-child{border-bottom:0}
 .home-activity .recent-activity li:hover,.home-activity .recent-activity li:focus-within{background:var(--x-bg-hover)}
 .home-activity .recent-id,.home-activity .recent-route{display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;white-space:normal}
-.home-activity .recent-type{display:flex;flex-wrap:wrap;gap:2px 7px;font:500 13px/20px Inter,system-ui,sans-serif;color:var(--x-text-body)}
+.home-activity .recent-type{order:-1;display:flex;flex-wrap:wrap;gap:2px 7px;font:600 14px/20px Inter,system-ui,sans-serif;color:var(--x-text)}
 .home-activity .recent-route{gap:0 8px;font:400 13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
 .home-activity .recent-route a{color:var(--x-accent)}
+.home-activity .recent-arrow{color:var(--x-text-dim);font:500 15px/20px Inter,system-ui,sans-serif}
 .home-activity .recent-party{display:inline-block;max-width:100%}
 .home-activity .recent-activity a:hover{text-decoration:underline;text-underline-offset:3px}
 .home-activity .recent-signature{width:fit-content;max-width:100%;overflow-wrap:anywhere;font-size:14px;line-height:20px}
@@ -1245,7 +1277,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-activity .recent-value span{font-size:13px;line-height:18px}
 .home-activity .recent-value .token-amount{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .home-activity .recent-value :is(strong,span,time){white-space:normal;overflow-wrap:anywhere;max-width:100%}
-.home-activity .recent-value .fiat{order:-1;color:var(--x-text);margin:0;font-size:15px;font-weight:650;line-height:21px}
+.home-activity .recent-value .fiat{order:-1;color:var(--x-text);margin:0;font-size:16px;font-weight:650;line-height:21px}
 .home-activity .recent-value:has(.fiat) strong{color:var(--x-text-body);font-size:13px;font-weight:500}
 .home-activity .recent-value .asset-mark{--size:17px;vertical-align:-.28em}
 .home-activity .recent-quantity{display:flex;flex-flow:row wrap;align-items:center;justify-content:flex-end;gap:1px 5px}
@@ -1259,24 +1291,25 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @container transactions (max-width:548px){
   .home-activity .recent-columns{display:none}
   .home-activity .recent-activity li{
-    grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:3px 10px;padding:10px 8px;
+    grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:0 10px;padding:9px 8px 2px;
   }
   .home-activity .recent-summary,.home-activity .recent-id{display:contents}
-  .home-activity .recent-signature{display:inline-flex;align-items:center;min-height:44px;grid-area:1 / 1}
-  .home-activity .recent-value{grid-area:1 / 2}
-  .home-activity .recent-type{grid-area:2 / 1}
-  .home-activity .recent-meta{grid-area:2 / 2}
+  .home-activity .recent-signature{display:inline-flex;align-items:center;min-height:44px;grid-area:2 / 1}
+  .home-activity .recent-type{grid-area:1 / 1;align-self:start;font-size:15px}
+  /* The amount uses the top of the 44px signature line. A wrapped unit
+     grows the first line; the time always clears the amount and its link. */
+  .home-activity .recent-value{grid-area:1 / 2;align-self:start;margin-bottom:-22px}
+  .home-activity .recent-meta{grid-area:2 / 2;align-self:start;margin-top:24px}
   .home-activity .recent-route{grid-area:3 / 1 / auto / -1;align-items:center}
   .home-activity .recent-party,.home-activity .recent-value a{display:inline-flex;align-items:center;min-height:44px}
   .home-activity .recent-value a{max-width:100%;overflow-wrap:anywhere}
-  .home-activity .recent-activity li{padding-block:8px 3px;row-gap:0}
   .home-activity .recent-activity li:not(:has(.recent-route)){padding-bottom:13px}
   /* A full-precision value can be wider than half a narrow phone. In that
      case give it the entire row and keep the identifier and time together. */
-  .home-activity li:has(.recent-value strong[data-size]) .recent-meta{grid-area:1 / 2}
+  .home-activity li:has(.recent-value strong[data-size]) .recent-meta{margin-top:0;align-self:center}
   .home-activity li:has(.recent-value strong[data-size]) .recent-type{grid-column:1/-1}
   .home-activity li:has(.recent-value strong[data-size]) .recent-value{
-    grid-area:3 / 1 / auto / -1;align-items:flex-start;text-align:start;gap:0
+    grid-area:3 / 1 / auto / -1;align-items:flex-start;text-align:start;gap:0;margin-bottom:0
   }
   .home-activity li:has(.recent-value strong[data-size]) .recent-route{grid-row:4}
   .home-activity .recent-value:has(strong[data-size]) .token-amount{align-items:flex-start}
@@ -1332,8 +1365,8 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-next-links{grid-template-columns:minmax(0,1fr);gap:8px}
   #root .home-welcome,.home-list-head{min-height:51px;padding:3px 15px}
   #root .home-welcome h1,#root .home-list-head h2{font-size:17px}
-  .home-overview .home-stat{padding:10px 8px 10px 15px}
-  .home-overview .home-stat-value{margin-top:2px;min-height:25px;font-size:19px;line-height:25px}
+  .home-overview .home-stat{padding:8px 8px 8px 15px}
+  .home-overview .home-stat-value{margin-top:2px;min-height:25px;font-size:20px;line-height:25px}
   .home-overview .home-figure,.home-overview .home-figure.has-unit{line-height:25px}
   .home-overview .home-stat-sub{margin-top:0}
 }
@@ -1350,15 +1383,19 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   body:has(main.home) .network-bar{position:sticky;top:0}
   html:has(main.home){scroll-padding-top:45px}
   #root main.home{grid-template-columns:minmax(0,1fr);gap:12px;padding-top:14px!important}
-  .home-feed-tools{display:flex;align-items:stretch;min-width:0;border-bottom:1px solid var(--x-border)}
+  .home-feed-tools{display:flex;align-items:stretch;min-width:0;padding:2px;border:1px solid var(--x-border-soft);
+    border-radius:var(--x-radius-card,10px);background:var(--x-bg-inset)}
   .home-feed-picker{display:flex;flex:1;min-width:0;align-items:stretch;gap:8px}
-  .home-feed-picker button{flex:1 1 auto;min-width:0;min-height:46px;color:var(--x-text-dim);font:600 14px/1.4 Inter,system-ui,sans-serif;
-    border:0;border-bottom:2px solid transparent;margin:0 0 -1px;padding:6px 4px;cursor:pointer;overflow-wrap:anywhere}
-  .home-feed-picker button[aria-pressed=true]{color:var(--x-accent);border-bottom-color:var(--x-accent)}
+  .home-feed-picker button{flex:1 1 auto;min-width:0;min-height:44px;color:var(--x-text-dim);font:600 14px/1.4 Inter,system-ui,sans-serif;
+    border:0;border-radius:var(--x-radius,6px);margin:0;padding:6px 4px;cursor:pointer;overflow-wrap:anywhere}
+  .home-feed-picker button[aria-pressed=true]{background:var(--x-brand);color:var(--x-on-brand);font-weight:650;box-shadow:var(--x-shadow)}
+  #root .home-feed-tools button:focus-visible{outline-offset:-3px}
+  #root .home-feed-tools button[aria-pressed=true]:focus-visible{outline-color:var(--x-on-brand)}
+  @media(forced-colors:active){.home-feed-picker button[aria-pressed=true]{text-decoration:underline}}
   .home-feed-search:not([hidden]){display:inline-grid;place-items:center;flex:none;width:44px;min-height:44px;
     background:none;color:var(--x-accent);cursor:pointer;border:0}
   .home-feed-search svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-width:1.8}
-  @media(hover:hover){.home-feed-tools button:hover{background:var(--x-bg-hover)}}
+  @media(hover:hover){.home-feed-tools button:not([aria-pressed=true]):hover{background:var(--x-bg-hover)}}
   @media(hover:none){#root .home-table .data-table-row:hover{background:transparent}}
   .home-lists{grid-template-columns:minmax(0,1fr)}
   .home:not([data-feed=volume]) .home-volume,
@@ -1382,6 +1419,10 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   #root .home-list-head h2{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .home-activity .recent-activity{margin-bottom:0}
   .home-watchlist{min-width:44px;justify-content:center}
+  /* A full-size hint stays on the last label line and clear of the number
+     link. Longer labels use the width of the cell and keep wrapping. */
+  .home-overview .home-stat-label.has-hint{position:relative;justify-self:start;min-width:min(100%,134px)}
+  .home-overview .home-stat-label .glossary-hint{position:absolute;inset-inline-end:0;bottom:0;margin:0}
 }
 @media screen and (max-width:359px){
   .home-watchlist span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -1393,6 +1434,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   :lang(de) .home-watchlist{max-width:56%;flex:none}
 }
 @media screen and (max-width:430px){
+  #root main.home{gap:9px;padding-top:10px!important}
   .home-feed-picker{gap:2px}
   .home-feed-picker button{padding-inline:2px}
   .home-feed-tools:has(.home-feed-search:not([hidden])) .home-feed-picker button{font-size:13px}
@@ -1401,9 +1443,10 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
   .home-overview .home-stat-value a{white-space:nowrap}
 }
 @media screen and (max-width:430px) and (max-height:510px){
-  #root main.home{gap:8px;padding-top:10px!important}
+  #root main.home{gap:6px;padding-top:6px!important}
   #root .home-welcome{min-height:46px;padding-block:0}
-  .home-overview .home-stat{padding:7px 5px 7px 11px}
+  .home-overview .home-stat{padding:6px 5px 5px 11px}
+  .home-overview .home-stat:nth-child(-n+2){padding-top:11px}
   .home-overview .home-stat-value{margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){
@@ -1523,26 +1566,26 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 /* In the overview the chart uses the right-hand column. The period selector
    stays attached to the data it changes, even if its heading wraps. */
 .home-volume .eco-stage,.home-volume .ecosystem{flex:1;margin-top:0;padding:0 20px 0;background:var(--x-bg-elevated)}
-.home-volume .eco-stage{min-height:260px}
+.home-volume .eco-stage{min-height:248px}
 .home-volume .ecosystem{display:flex;flex-direction:column}
 .home-volume .eco-body{flex:1}
-.home-volume .eco-top{min-height:61px;padding:8px 0;border-bottom:1px solid var(--x-border-soft);flex-wrap:wrap;gap:0 8px}
+.home-volume .eco-top{min-height:53px;padding:4px 0;border-bottom:1px solid var(--x-border-soft);flex-wrap:wrap;gap:0 8px}
 #root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:18px;line-height:1.35;letter-spacing:-.018em}
 .home-volume .eco-range{gap:0}
 .home-volume .eco-range button{padding:4px 8px;font-size:13px;position:relative}
-.home-volume .eco-range button[aria-pressed=true]{border-color:transparent;font-weight:700}
+.home-volume .eco-range button[aria-pressed=true]{border-color:transparent;font-weight:700;border-radius:var(--x-radius,6px)}
 .home-volume .eco-total strong{font:650 24px/1.25 Inter,system-ui,sans-serif;letter-spacing:-.035em}
 .home-volume .eco-total span,.home-volume .eco-count,.home-volume .eco-venue{font-size:13px}
 .home-volume .eco-venue i{width:6px;height:6px}
 .home-volume .eco-venue dt{gap:6px}
-.home-volume .eco-venue dd{font-weight:600}
+.home-volume .eco-venue dd{font-size:14px;font-weight:600}
 .home-volume .eco-bottom{line-height:1.4}
-.home-volume .eco-bars i{border-radius:2px 2px 0 0;width:70%;background:var(--x-accent)}
+.home-volume .eco-bars i{border-radius:2px 2px 0 0;width:70%;background:linear-gradient(0deg,var(--x-brand),var(--x-accent))}
 .home-volume .eco-bars i.is-empty{background:none}
 .home-volume .eco-bars .is-active i{background:var(--x-text)}
 @media(min-width:1060px){
   .home-volume .eco-body{
-    grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:9px 12px;margin:12px 0;
+    grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:7px 12px;margin:9px 0;
   }
   .home-volume .eco-total{gap:2px 4px}
   /* A total, currency code and trade count fit alongside the 72px graph

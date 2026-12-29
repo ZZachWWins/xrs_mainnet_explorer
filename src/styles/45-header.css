@@ -177,6 +177,30 @@ html #network-status,html[data-freshness] #network-status{font-weight:600;font-s
  html #network-status,html[data-freshness] #network-status,html #network-freshness:not(:empty){font-size:12px}
 }
 
+/* Keep the same search and brand positions on summary and detail pages. */
+.explorer-header{
+  background:radial-gradient(ellipse 44% 125% at 13% 0%,var(--x-glow),transparent),var(--x-bg-table)
+}
+.explorer-wordmark{gap:10px}
+.explorer-wordmark span span{letter-spacing:-.035em;margin-inline-start:2px}
+.explorer-search{background:var(--x-bg-elevated)}
+.explorer-search:not(:focus-within){box-shadow:var(--x-shadow)}
+.explorer-search-icon{color:var(--x-accent)}
+.explorer-search button{font-weight:650}
+@media(min-width:901px){
+ .explorer-header-main{padding-block:12px 4px}
+ .explorer-wordmark{font-size:23px}
+ .explorer-navigation a{min-height:44px}
+}
+@media(max-width:480px) and (min-height:241px){
+ .explorer-header-main{padding-block:3px 8px;row-gap:3px}
+ .explorer-menu:not(:hover,[aria-expanded=true]){border-color:transparent;color:var(--x-accent)}
+ .explorer-menu{margin-inline-end:-8px}
+}
+@media(max-width:430px) and (min-height:241px) and (max-height:510px){
+ .explorer-header-main{padding-block:1px 6px;row-gap:1px}
+}
+
 /* With the soft keyboard open a wallet may leave only 145px for the page.
    Keep the full input and submit target, with the feedback in reading order
    below them. Longer translations can scroll with the page. */

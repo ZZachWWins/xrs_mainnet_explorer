@@ -148,7 +148,8 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 #root .overflow-x-auto:focus-visible{outline:2px solid var(--x-focus);outline-offset:3px;border-radius:var(--x-radius,6px)}
 .history-record-section,.history-table-wrap,.history-state{animation:explorer-arrive .18s ease-out both}
 .accounts-refresh,.accounts-pagination button{min-height:44px}
-@keyframes explorer-arrive{from{opacity:.82;transform:translateY(3px)}to{opacity:1;transform:none}}
+/* Keep controls under the user's finger during the first frames of a receipt. */
+@keyframes explorer-arrive{from{opacity:.82}to{opacity:1}}
 
 @media(max-width:900px){
  .explorer-menu{display:block;margin-left:auto}

@@ -685,7 +685,7 @@ test('the header keeps the hooks shared styles rely on and never marks chain dat
   assert.equal(one(tree,node=>node.props.className==='explorer-menu').props['aria-controls'],'explorer-navigation');
   const wordmark=one(tree,node=>node.props.className==='explorer-wordmark');
   assert.equal(wordmark.props.to,'/');assert.equal(one(wordmark,node=>node.type==='img').props.alt,'');
-  assert.equal(wordmark.children[1].props.translate,'no');assert.equal(text(wordmark.children[1]),'XERIS  EXPLORER');
+  assert.equal(wordmark.children[1].props.translate,'no');assert.equal(text(wordmark.children[1]),'XERIS  Explorer');
   assert.equal(one(tree,node=>node.type==='form').props.role,'search');
   assert.equal(one(tree,node=>node.type==='button'&&node.props.type==='submit').props['aria-label'],'Search');
   // Decorative marks stay out of the accessibility tree.
@@ -738,14 +738,18 @@ test('the search hint is the longest wording that fits the field, whatever the l
   // Nothing measurable: the full hint, and the screen width decides elsewhere.
   for (const [widths, room] of [[[], 400], [null, 400], [[390, 150, 52], 0], [[390, 150, 52], NaN], [[NaN, NaN, NaN], 400]])
     assert.ok([0, 2].includes(fittingHint(widths, room)));
-  // The header keeps the three wordings beside the field, unseen, so the page translator can reword them.
+  // Use the full word for a transaction wherever it fits. The phone cue still
+  // includes all four types, with the familiar narrow fallbacks after it.
+  assert.equal(fittingHint([425,242,175,170,52],250),1);
+  assert.equal(fittingHint([425,242,175,170,52],178),2);
+  assert.equal(fittingHint([425,242,175,170,52],171),3);
+  assert.equal(fittingHint([425,242,175,170,52],140),4);
   const tree = navigationHarness().render();
   const copies = one(tree, node => node.props.className === 'explorer-search-hints');
   assert.equal(copies.props.hidden, true); assert.equal(copies.props['aria-hidden'], 'true');
-  assert.deepEqual(copies.children.map(text), ['Search by address, transaction, block number or token name', 'Address or token name', 'Search']);
-  // Both worded hints say a token can be found by its name, and the short one stays no longer than the phrase it replaced.
-  for (const hint of copies.children.slice(0, 2).map(text)) assert.match(hint, /token name/);
-  assert.ok(text(copies.children[1]).length <= 'Search the network'.length + 3);
+  assert.deepEqual(copies.children.map(text), ['Search by address, transaction, block number or token name',
+    'Wallet, transaction, block, token', 'Wallet, Tx, block, token', 'Address or token name', 'Search']);
+  assert.equal(one(tree,node=>node.type==='input').props['aria-label'],text(copies.children[0]));
 });
 
 // ---- Token names in the header search. Every name below is made up. ----

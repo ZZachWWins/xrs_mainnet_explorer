@@ -1232,6 +1232,8 @@
     "Wallet {wallet}",
     "Wallet ↑",
     "Wallet ↓",
+    "Wallet, Tx, block, token",
+    "Wallet, transaction, block, token",
     "Wallets",
     "Wallets and balances",
     "Wallets could not be loaded",

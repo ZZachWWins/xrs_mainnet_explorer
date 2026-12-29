@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "Dompet {wallet}",
     "Wallet ↑": "Dompet ↑",
     "Wallet ↓": "Dompet ↓",
+    "Wallet, Tx, block, token": "Alamat, tx, blok, token",
+    "Wallet, transaction, block, token": "Alamat, transaksi, blok, token",
     "Wallets": "Dompet",
     "Wallets and balances": "Dompet dan saldo",
     "Wallets could not be loaded": "Dompet tidak bisa dimuat",

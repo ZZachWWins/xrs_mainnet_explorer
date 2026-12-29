@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "ウォレット {wallet}",
     "Wallet ↑": "ウォレット ↑",
     "Wallet ↓": "ウォレット ↓",
+    "Wallet, Tx, block, token": "ID/Tx/ブロック/トークン",
+    "Wallet, transaction, block, token": "アドレス、取引、ブロック、トークン",
     "Wallets": "ウォレット",
     "Wallets and balances": "ウォレットと残高",
     "Wallets could not be loaded": "ウォレットを読み込めませんでした",

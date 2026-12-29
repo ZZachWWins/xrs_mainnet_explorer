@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "Il wallet {wallet}",
     "Wallet ↑": "Wallet ↑",
     "Wallet ↓": "Wallet ↓",
+    "Wallet, Tx, block, token": "Wallet, tx, blocco, token",
+    "Wallet, transaction, block, token": "Indirizzo, transazione, blocco, token",
     "Wallets": "Wallet",
     "Wallets and balances": "Wallet e saldi",
     "Wallets could not be loaded": "Impossibile caricare i wallet",

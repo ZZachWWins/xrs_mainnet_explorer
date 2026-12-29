@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "Cüzdan {wallet}",
     "Wallet ↑": "Cüzdan ↑",
     "Wallet ↓": "Cüzdan ↓",
+    "Wallet, Tx, block, token": "Adres, işlem, blok, token",
+    "Wallet, transaction, block, token": "Cüzdan, işlem, blok, token",
     "Wallets": "Cüzdanlar",
     "Wallets and balances": "Cüzdanlar ve bakiyeler",
     "Wallets could not be loaded": "Cüzdanlar yüklenemedi",

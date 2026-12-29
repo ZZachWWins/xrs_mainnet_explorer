@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "A carteira {wallet}",
     "Wallet ↑": "Carteira ↑",
     "Wallet ↓": "Carteira ↓",
+    "Wallet, Tx, block, token": "Conta, tx, bloco, token",
+    "Wallet, transaction, block, token": "Endereço, transação, bloco, token",
     "Wallets": "Carteiras",
     "Wallets and balances": "Carteiras e saldos",
     "Wallets could not be loaded": "Não foi possível carregar as carteiras",

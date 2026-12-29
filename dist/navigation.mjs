@@ -165,6 +165,7 @@ const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactio
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
 const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type', preferences:'Preferences',
   field: 'Search by address, transaction, block number or token name', fieldShort: 'Address or token name',
+  fieldKinds: 'Wallet, transaction, block, token', fieldCompact: 'Wallet, Tx, block, token',
   // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
   typeShort: 'Type',
   // Said in the help under the field while it is empty, on a device with a keyboard.
@@ -172,7 +173,7 @@ const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sec
 // The width at and under which the type menu is named by its short word.
 const NARROW_TYPE = 480;
 // The search field's hint, from the full sentence down to one word.
-const HINTS = Object.freeze([LABELS.field, LABELS.fieldShort, LABELS.search]);
+const HINTS = Object.freeze([LABELS.field, LABELS.fieldKinds, LABELS.fieldCompact, LABELS.fieldShort, LABELS.search]);
 /** Index of the first (longest) hint whose drawn width fits the room; the last one when none does. */
 export function fittingHint(widths, room) {
   if (!Array.isArray(widths) || !widths.length || !(room > 0)) return 0;
@@ -330,7 +331,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       [scope, setScope] = React.useState('auto'), [error, setError] = React.useState(null);
     const menuButton = React.useRef(null), keyboardNavigation = React.useRef(false), searchInput = React.useRef(null);
     const [fieldHint, setFieldHint] = React.useState(hintFor()), [narrow, setNarrow] = React.useState(narrowType());
-    // The three hints are also kept, unseen, beside the field. The page translator rewrites them like any
+    // The hints are also kept, unseen, beside the field. The page translator rewrites them like any
     // other text, so what is measured is the reader's own language, and the field shows the longest one that fits it.
     const hintCopies = React.useRef(null);
     React.useEffect(() => {
@@ -454,7 +455,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       h('div', {className:'explorer-header-main'},
         h(Link, {to:'/',className:'explorer-wordmark','aria-label':LABELS.home,onClick:event=>markNavigation(event,'/')},
           h('img',{src:'/logos/logodark.png',alt:'',width:32,height:32}),
-          h('span',{translate:'no'},'XERIS ',h('span',null,'EXPLORER'))),
+          h('span',{translate:'no'},'XERIS ',h('span',null,'Explorer'))),
         h('button',{className:'explorer-menu',type:'button',ref:menuButton,'aria-controls':'explorer-navigation','aria-expanded':open,
           onClick:()=>setOpen(!open)},icon(open?'close':'menu','explorer-menu-icon'),h('span',null,LABELS.menu)),
         h('div',{className:'explorer-search-field'},

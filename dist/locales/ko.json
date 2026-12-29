@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "지갑 {wallet}",
     "Wallet ↑": "지갑 ↑",
     "Wallet ↓": "지갑 ↓",
+    "Wallet, Tx, block, token": "주소, 거래, 블록, 토큰명",
+    "Wallet, transaction, block, token": "지갑 주소, 거래, 블록, 토큰 이름",
     "Wallets": "지갑",
     "Wallets and balances": "지갑과 잔액",
     "Wallets could not be loaded": "지갑을 불러오지 못했어요",

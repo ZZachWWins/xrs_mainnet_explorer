@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "钱包 {wallet}",
     "Wallet ↑": "钱包 ↑",
     "Wallet ↓": "钱包 ↓",
+    "Wallet, Tx, block, token": "地址、交易、区块、代币",
+    "Wallet, transaction, block, token": "地址、交易、区块号或代币名",
     "Wallets": "钱包",
     "Wallets and balances": "钱包与余额",
     "Wallets could not be loaded": "无法加载钱包",

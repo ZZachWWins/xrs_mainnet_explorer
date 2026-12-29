@@ -1233,6 +1233,8 @@
   "Wallet {wallet}": "Ví {wallet}",
   "Wallet ↑": "Ví ↑",
   "Wallet ↓": "Ví ↓",
+  "Wallet, Tx, block, token": "Địa chỉ, GD, khối, token",
+  "Wallet, transaction, block, token": "Địa chỉ, giao dịch, khối, token",
   "Wallets": "Ví",
   "Wallets and balances": "Ví và số dư",
   "Wallets could not be loaded": "Không tải được ví",

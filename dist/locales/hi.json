@@ -1233,6 +1233,8 @@
   "Wallet {wallet}": "वॉलेट {wallet}",
   "Wallet ↑": "वॉलेट ↑",
   "Wallet ↓": "वॉलेट ↓",
+  "Wallet, Tx, block, token": "पता, लेनदेन, ब्लॉक, टोकन",
+  "Wallet, transaction, block, token": "वॉलेट, ट्रांज़ैक्शन, ब्लॉक, टोकन",
   "Wallets": "वॉलेट",
   "Wallets and balances": "वॉलेट और बैलेंस",
   "Wallets could not be loaded": "वॉलेट लोड नहीं हो सके",

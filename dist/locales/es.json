@@ -1233,6 +1233,8 @@
     "Wallet {wallet}": "La billetera {wallet}",
     "Wallet ↑": "Billetera ↑",
     "Wallet ↓": "Billetera ↓",
+    "Wallet, Tx, block, token": "Wallet, tx, bloque, token",
+    "Wallet, transaction, block, token": "Dirección, transacción, bloque, token",
     "Wallets": "Billeteras",
     "Wallets and balances": "Billeteras y saldos",
     "Wallets could not be loaded": "No se pudieron cargar las billeteras",

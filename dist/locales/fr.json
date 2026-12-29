@@ -1233,6 +1233,8 @@
   "Wallet {wallet}": "Le portefeuille {wallet}",
   "Wallet ↑": "Portefeuille ↑",
   "Wallet ↓": "Portefeuille ↓",
+  "Wallet, Tx, block, token": "Adresse, tx, bloc, token",
+  "Wallet, transaction, block, token": "Adresse, transaction, bloc, token",
   "Wallets": "Portefeuilles",
   "Wallets and balances": "Portefeuilles et soldes",
   "Wallets could not be loaded": "Impossible de charger les portefeuilles",

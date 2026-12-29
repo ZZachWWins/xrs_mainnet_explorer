@@ -1233,6 +1233,8 @@
   "Wallet {wallet}": "Кошелёк {wallet}",
   "Wallet ↑": "Кошелёк ↑",
   "Wallet ↓": "Кошелёк ↓",
+  "Wallet, Tx, block, token": "Адрес, TX, блок, токен",
+  "Wallet, transaction, block, token": "Адрес, транзакция, блок, токен",
   "Wallets": "Кошельки",
   "Wallets and balances": "Кошельки и балансы",
   "Wallets could not be loaded": "Не удалось загрузить кошельки",
