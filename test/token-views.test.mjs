@@ -374,7 +374,7 @@ test('an ID typed in the search opens that token at once', async () => {
 
 test('Mainnet name search before the archive counts tokens: listed matches, or a plain "not available"', async () => {
   let made = await settle('tokens', {search: '?q=Pepe%20Coin'});
-  assert.match(words(made.tree), /Tokens named Pepe CoinName search is not available right nowYou can still open a token by its full ID\./);
+  assert.match(words(made.tree), /Results for Pepe CoinName search is not available right nowYou can still open a token by its full ID\./);
   made.unmount();
   made = await settle('tokens', {search: '?q=xusdc'});
   const rows = all(made.tree, node => node.type === 'tr').slice(1).map(words);
@@ -404,7 +404,7 @@ test('Testnet search that takes too long, and one that finds nothing', async () 
   assert.match(words(made.tree), /The search took too longTestnet is slow to answer\. Try again in a minute\.Try again/);
   made.unmount();
   made = await settle('tokens', {network: 'testnet', search: '?q=Pepe', api: fakeApi({network: 'testnet'})});
-  assert.match(words(made.tree), /No token found with this nameNames can be spelled many ways\. Try the symbol or the token's ID\./);
+  assert.match(words(made.tree), /No matching tokensNames can be spelled many ways\. Try the symbol or the token's ID\./);
   made.unmount();
 });
 
@@ -960,7 +960,7 @@ test('a sent search moves focus to its results\' heading; its states are h3 unde
     assert.deepEqual(focused.map(item => item[0]), ['market-search-title']);
     const section = all(tree, cls('market-search'))[0];
     assert.deepEqual(all(section, node => /^h\d$/.test(node.type)).map(node => node.type + ' ' + words(node)),
-      ['h2 Tokens named Pepe', 'h3 Name search is not available right now']);
+      ['h2 Results for Pepe', 'h3 Name search is not available right now']);
     assert.equal(all(section, cls('history-state'))[0].props.role, 'status');
     made.unmount();
   });
@@ -972,6 +972,47 @@ test('a sent search moves focus to its results\' heading; its states are h3 unde
   all(made.render(), node => node.type === 'form')[0].props.onSubmit({preventDefault() {}});
   assert.deepEqual(sent, [['/tokens?q=PEPE', {state: {searched: true}}]]);
   made.unmount();
+});
+
+test('a result keeps one editable query and returns to the matches after another search', async () => {
+  const sent = [], location = {key: '1', search: '?q=gEmS'};
+  const made = liveView('tokens', {location, navigate: (to, options) => sent.push([to, options])});
+  const button = tree => all(tree, cls('market-refine'))[0];
+  const form = tree => all(tree, cls('market-form'))[0];
+  const input = tree => all(form(tree), node => node.type === 'input')[0];
+  let tree = await made.settle();
+  assert.equal(button(tree).props['aria-expanded'], false);
+  assert.equal(button(tree).props['aria-controls'], form(tree).props.id);
+  assert.equal(input(tree).props.value, 'gEmS');
+  button(tree).props.onClick(); tree = await made.settle();
+  assert.equal(button(tree).props['aria-expanded'], true);
+  input(tree).props.onChange({target: {value: 'Gem Tools'}});
+  tree = await made.settle();
+  assert.deepEqual(sent, []);
+  form(tree).props.onSubmit({preventDefault() {}});
+  assert.deepEqual(sent, [['/tokens?q=Gem%20Tools', {state: {searched: true}}]]);
+  Object.assign(location, {key: '2', search: '?q=Gem%20Tools'});
+  tree = await made.settle();
+  assert.equal(button(tree).props['aria-expanded'], false);
+  assert.equal(input(tree).props.value, 'Gem Tools');
+  Object.assign(location, {key: '3', search: ''});
+  tree = await made.settle();
+  assert.equal(button(tree), undefined);
+  assert.ok(form(tree));
+  made.unmount();
+});
+
+test('tokens with matching symbols and matching ends show the full distinct IDs', async () => {
+  const ids = ['a', 'b'].map(letter => 'lp_' + 'x'.repeat(28) + letter + 'y'.repeat(20));
+  assert.equal(middleId(ids[0]), middleId(ids[1]));
+  const rows = ids.map((token_id, i) => ({...bulkRow(i), token_id, name: 'Gem', symbol: 'GEMS'}));
+  const api = fakeApi({network: 'testnet', overrides: {searchTokens: async () => ({rows, more: false})}});
+  const {tree, unmount} = await settle('tokens', {api, network: 'testnet', search: '?q=GEMS'});
+  const visible = all(tree, cls('market-id-link'));
+  assert.deepEqual(visible.map(words), ids);
+  assert.deepEqual(visible.map(link => link.props.to), ids.map(id => '/token/' + id));
+  assert.match(words(tree), /Only the ID tells them apart/);
+  unmount();
 });
 
 test('the order sentence is under the form only when a list is shown, never over search results', async () => {
@@ -1266,7 +1307,7 @@ test('Mainnet name search: the Xeris list entry first, then the archive\'s match
 
 test('Mainnet name search with no match says how far the archive counted; without the archive, that search is not available', async () => {
   let made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: envelope({data: [], swept_through_slot: 206600, cycle_started_slot: 206548})}}), search: '?q=Pepe'});
-  assert.match(words(made.tree), /No token found with this nameTokens counted up to block 206,548\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
+  assert.match(words(made.tree), /No matching tokensTokens counted up to block 206,548\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
   made.unmount();
   for (const answer of [null, {notReady: {through: 1, tip: 2}}]) {
     made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: answer}}), search: '?q=Pepe'});
@@ -2046,7 +2087,7 @@ test('"Tokens counted up to block N" names the block the archive\'s registry is 
   assert.match(words(made.tree), /Tokens counted up to block 211,500\./);
   made.unmount();
   made = await settle('tokens', {history: fakeHistory({answers: {tokenSearch: envelope({data: [], ...bounds})}}), search: '?q=Pepe'});
-  assert.match(words(made.tree), /No token found with this nameTokens counted up to block 212,000\. A token made since then may not be counted yet\./);
+  assert.match(words(made.tree), /No matching tokensTokens counted up to block 212,000\. A token made since then may not be counted yet\./);
   made.unmount();
   // A page reached by a cursor lists no token made after the cursor's tip.
   forgetTrails();
@@ -2639,10 +2680,11 @@ test('a maker\'s tokens keep the Xeris list column when a token of the page is o
   unmount();
 });
 
-test('a maker\'s tokens and a search keep each ID and each block on one line from a tablet up, an ID too long for its column ending in "…"', () => {
+test('a maker\'s list keeps short IDs while searches let the full ID wrap', () => {
   const css = readFileSync(new URL('../src/styles/84-market.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const wide = css.split('@media(min-width:768px){')[1].split('\n}')[0];
-  assert.match(wide, /\.market-tokens\.is-maker \.market-id:not\(\.is-odd\),\.market-tokens\.is-search \.market-id:not\(\.is-odd\)\{[^}]*white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis\}/);
+  assert.match(wide, /\.market-tokens\.is-maker \.market-id:not\(\.is-odd\)\{[^}]*white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis\}/);
+  assert.doesNotMatch(wide, /\.is-search \.market-id[^{}]*\{[^}]*text-overflow:ellipsis/);
   assert.match(wide, /\.market-tokens\.is-maker \.market-block-link,\.market-tokens\.is-search \.market-block-link\{white-space:nowrap\}/);
   const tablet = css.split('@media(min-width:768px) and (max-width:1023px){')[1].split('\n}')[0];
   assert.match(tablet, /\.market-tokens\.is-maker\.no-list\.has-receivers \.market-col-id,\.market-tokens\.is-search\.no-list\.has-receivers \.market-col-id\{width:27%\}/);
@@ -2855,7 +2897,7 @@ test('every token with a symbol keeps its heading: before launch day name search
   made.unmount();
   made = await settle('tokens', {history: fakeHistory({launchDayOn: true, answers: {tokensBySymbol: SYMBOL_PAGE({data: [], next: null, total: 0})}}), search: '?symbol=PEPE'});
   assert.match(words(section(made.tree, 'market-symbol')),
-    /No token found with this nameTokens counted up to block 212,950\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
+    /No matching tokensTokens counted up to block 212,950\. A token made since then may not be counted yet\.You can still open a token by its full ID\./);
   made.unmount();
 });
 
@@ -2870,7 +2912,7 @@ test('a symbol the search cannot take opens All tokens; Testnet shows the search
   const api = fakeApi({network: 'testnet'});
   made = await settle('tokens', {network: 'testnet', api, search: '?symbol=PEPE'});
   assert.deepEqual(api.calls.filter(call => call[0] === 'searchTokens'), [['searchTokens', 'PEPE']]);
-  assert.equal(words(all(made.tree, node => node.type === 'h2')[0]), 'Tokens named PEPE');
+  assert.equal(words(all(made.tree, node => node.type === 'h2')[0]), 'Results for PEPE');
   made.unmount();
 });
 

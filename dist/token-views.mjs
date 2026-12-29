@@ -60,13 +60,13 @@ const RESULT_WORDS = Object.freeze({confirmed: 'Confirmed', failed: 'Failed', un
 
 /** Every fixed English string these pages can show, for the page translator's catalog. */
 export const TOKEN_TEXT = Object.freeze([
-  'Tokens', 'Tokens on the Xeris list', 'All tokens on the Xeris list', 'All tokens', 'Find a token', 'Name, symbol or ID', 'Show',
+  'Tokens', 'Tokens on the Xeris list', 'All tokens on the Xeris list', 'All tokens', 'Find a token', 'Name, symbol or ID', 'Show', 'Search again',
   'In order of token ID.', 'The newest tokens, with the network\'s own first.', 'Xeris list', 'Made by the Xeris network', 'Checked by Xeris',
   'Not on the Xeris list', 'Name hidden by Xeris', 'Token', 'ID', 'Total supply', 'None yet', 'Created', 'At the start of the chain',
   'Supply limit', 'Decimals', 'Right to issue more', 'Issuing rule', 'No one', 'Price', 'Launch', 'What the maker wrote',
   'The launch is still open.', 'Pools found', 'Pair', 'Price in the pool', 'In the pool', 'Fee', 'Holders', 'Wallet', 'Balance',
   'Share of supply', 'Holds the right to issue more', 'Started its launch', 'Every token on Xeris. Look one up by name, symbol or ID.',
-  'No tokens yet', 'Tokens could not be loaded', 'No token found with this name', 'Name search is not available right now',
+  'No tokens yet', 'Tokens could not be loaded', 'No matching tokens', 'Name search is not available right now',
   'You can still open a token by its full ID.', 'Names can be spelled many ways. Try the symbol or the token\'s ID.',
   'More than 25 match. Add more letters.', 'Only the ID tells them apart: get it from the project itself, then compare.', 'None exists yet.',
   'Total supply has reached the limit.', 'This token\'s name contains a web address.', 'This token\'s description contains a web address.',
@@ -719,7 +719,7 @@ export function createTokenViews(React, tools = {}) {
    * symbol (the wallet that started each launch in place of the supply). `who` is the row's identity() when the table
    * has already worked it out; `list` false leaves out the Xeris list cell.
    */
-  function TokenRow({row, entry = null, added = false, tipSlot, receivers = false, variant = null, who: known = null, list = true}) {
+  function TokenRow({row, entry = null, added = false, tipSlot, receivers = false, variant = null, who: known = null, list = true, fullId = false}) {
     const id = typeof row?.token_id === 'string' ? row.token_id : entry?.token_id;
     // A token whose ID the routes cannot carry (Testnet has some with spaces) is written out, with no link.
     const readable = row ? !oddRow(row) : isTokenId(id);
@@ -738,7 +738,7 @@ export function createTokenViews(React, tools = {}) {
       // Empty when the token is not on the list; a phone card then leaves the cell and its label out.
       list ? h('td', {'data-label': 'Xeris list', className: 'market-list-cell' + (who.mark ? '' : ' is-empty')}, who.mark ? MARK_TEXT[who.mark] : null) : null,
       h('td', {'data-label': 'ID'}, readable
-        ? link(tokenPath(id), h('code', {className: 'market-id', translate: 'no', title: id}, middleId(id)), {className: 'market-id-link', 'aria-label': id})
+        ? link(tokenPath(id), h('code', {className: 'market-id', translate: 'no', title: id}, fullId ? id : middleId(id)), {className: 'market-id-link', 'aria-label': id})
         : h('code', {className: 'market-id is-odd', translate: 'no', title: JSON.stringify(id)}, id)),
       variant ? null : h('td', {'data-label': 'Total supply', className: 'is-numeric'}, row ? amount(row.current_supply, decimals, null, {zero: 'None yet'}) : figure('—')),
       h('td', {'data-label': 'Created'}, slot === null ? figure('—') : slot === 0 ? 'At the start of the chain' : h(React.Fragment ?? 'span', null,
@@ -789,9 +789,10 @@ export function createTokenViews(React, tools = {}) {
    * A table of tokens. `receivers` adds the archive's "Lifetime receiving wallets" (its rows carry the count);
    * `variant` ('maker' or 'search', see TokenRow) puts its own column in place of "Total supply", and leaves out the
    * Xeris list column when no row on the page is on the list. The lists' own table always keeps it, so tables stacked
-   * on one page line up.
+   * on one page line up. A search shows each ID in full: two tokens can
+   * share the same symbol and even the same visible ends of a shortened ID.
    */
-  function TokenTable({rows, caption = 'Tokens, 25 per page', added = false, receivers = false, variant = null}) {
+  function TokenTable({rows, caption = 'Tokens, 25 per page', added = false, receivers = false, variant = null, fullId = variant === 'search'}) {
     const whos = variant ? rows.map(item => item.row ? identity(item.row, item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot}) : null) : [];
     const list = !variant || whos.some(who => who?.mark);
     const columns = (variant ? VARIANT_COLUMNS[variant] : TOKEN_COLUMNS).filter(name => list || name !== 'market-col-list');
@@ -810,7 +811,7 @@ export function createTokenViews(React, tools = {}) {
           receivers ? h('th', {scope: 'col', className: 'is-numeric'}, term('receiving-wallets', 'Lifetime receiving wallets')) : null,
           added ? h('th', {scope: 'col'}, 'Added to the list') : null)),
         h('tbody', null, ...rows.map((item, index) => h(TokenRow, {key: item.row?.token_id ?? item.entry?.token_id, row: item.row, entry: item.entry, added,
-          receivers, variant, list, who: whos[index] ?? null, ...(item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot})})))));
+          receivers, variant, list, fullId, who: whos[index] ?? null, ...(item.tipSlot === undefined ? {} : {tipSlot: item.tipSlot})})))));
   }
 
   /**
@@ -859,7 +860,7 @@ export function createTokenViews(React, tools = {}) {
       else if (orders && !value && (sort !== 'receivers' || drawn === 'late')) params.push('order=' + sort);
       attempt(() => navigate('/tokens' + (params.length ? '?' + params.join('&') : ''), {state: {searched: true}}));
     };
-    return h('form', {className: 'market-form', method: 'get', action: '/tokens', role: 'search', 'aria-label': 'Find a token', onSubmit: submit},
+    return h('form', {className: 'market-form', id: 'market-token-form', method: 'get', action: '/tokens', role: 'search', 'aria-label': 'Find a token', onSubmit: submit},
       mainnet ? null : h('input', {type: 'hidden', name: 'network', value: network}),
       h('label', {className: 'market-field market-field-text'}, h('span', {className: 'market-field-label'}, 'Find a token'),
         h('input', {type: 'search', name: 'q', value: text, placeholder: 'Name, symbol or ID', maxLength: 128, autoComplete: 'off', spellCheck: false,
@@ -896,8 +897,14 @@ export function createTokenViews(React, tools = {}) {
     const [drawnState, setDrawn] = React.useState(null);
     const allTokens = !query.q && !listing && !maker && !symbol;
     const drawn = allTokens && drawnState?.key === allKey ? drawnState.mode : null;
+    // On phones the results come first. The same form, including the
+    // current query and list choice, stays available directly above them.
+    const [editing, setEditing] = React.useState(false);
+    React.useEffect(() => { setEditing(false); }, [location.key, searched]);
+    const edit = searched ? h('button', {type: 'button', className: 'market-refine', 'aria-controls': 'market-token-form',
+      'aria-expanded': editing, onClick: () => setEditing(open => !open)}, 'Search again') : null;
     return page('tokens',
-      h(PageHeader, {title: 'Tokens', hint: 'token', lede: 'Every token on Xeris. Look one up by name, symbol or ID.'}),
+      h(PageHeader, {title: 'Tokens', hint: 'token', lede: 'Every token on Xeris. Look one up by name, symbol or ID.', aside: edit}),
       h(TokensForm, {q: searched, show: query.show, order: query.order, routes, drawn, list: allTokens}),
       searched ? h(SearchResults, {key: 'q:' + searched, q: searched})
         : listing ? h(ListedTokens, {key: 'list:' + (query.page ?? 1), pageNumber: query.page ?? 1, all: true})
@@ -1131,7 +1138,7 @@ export function createTokenViews(React, tools = {}) {
     const shown = answer.data.filter(row => plain(row) && isShownId(row.token_id));
     if (!shown.length && cursor === null) {
       const counted = countedThrough(answer, 'newest');
-      return section(heading(title), h('section', {className: 'history-state', role: 'status'}, h('h3', null, 'No token found with this name'),
+      return section(heading(title), h('section', {className: 'history-state', role: 'status'}, h('h3', null, 'No matching tokens'),
         counted !== null ? h('p', null, `Tokens counted up to block ${count(counted)}. A token made since then may not be counted yet.`) : null,
         h('p', null, 'You can still open a token by its full ID.')));
     }
@@ -1223,7 +1230,7 @@ export function createTokenViews(React, tools = {}) {
     }, [state.status, state.value?.open]);
     // A search is sent with the form, so the address changes only in its query: the results' heading takes focus.
     useFocusAfter('market-search-title', state.status !== 'loading' && !state.value?.open, q, 'searched');
-    const heading = h('h2', {className: 'market-section-title', id: 'market-search-title', tabIndex: -1}, translated('Tokens named {q}', {q: chain(clean(q, 64))}));
+    const heading = h('h2', {className: 'market-section-title', id: 'market-search-title', tabIndex: -1}, translated('Results for {q}', {q: chain(clean(q, 64))}));
     // Each state sits under the results' own heading, one level down, and is read out when it appears.
     const none = (title, ...lines) => h('section', {className: 'history-state', role: 'status'}, h('h3', null, title), ...lines);
     let body;
@@ -1232,13 +1239,13 @@ export function createTokenViews(React, tools = {}) {
     else if (state.value.timeout) body = h('section', {className: 'history-state', role: 'alert'}, h('h3', null, 'The search took too long'),
       h('p', null, 'Testnet is slow to answer. Try again in a minute.'), h('button', {type: 'button', onClick: retry}, 'Try again'));
     else if (!state.value.rows.length) body = !mainnet && state.value.searched
-      ? none('No token found with this name', h('p', null, 'Names can be spelled many ways. Try the symbol or the token\'s ID.'))
+      ? none('No matching tokens', h('p', null, 'Names can be spelled many ways. Try the symbol or the token\'s ID.'))
       // The archive searched every token it has counted: it says how far that is, and that an ID still opens any token.
-      : mainnet && state.value.searched ? none('No token found with this name',
+      : mainnet && state.value.searched ? none('No matching tokens',
         state.value.counted !== null ? h('p', null, `Tokens counted up to block ${count(state.value.counted)}. A token made since then may not be counted yet.`) : null,
         h('p', null, 'You can still open a token by its full ID.'))
       : mainnet && text !== null ? none('Name search is not available right now', h('p', null, 'You can still open a token by its full ID.'))
-        : none('No token found with this name', h('p', null, 'You can still open a token by its full ID.'));
+        : none('No matching tokens', h('p', null, 'You can still open a token by its full ID.'));
     else {
       const {rows, launchDayOn, sameSymbol, more} = state.value, folded = fold(text ?? '');
       const sharing = rows.filter(item => fold(item.row?.symbol ?? item.entry?.symbol ?? '') === folded);
@@ -1253,7 +1260,7 @@ export function createTokenViews(React, tools = {}) {
           onList ? note(translated('The one on the Xeris list is {id}.', {id: listedLink(onList.entry?.token_id ?? onList.row.token_id)}), 'listed') : null) : null,
         // How equal matches are ordered, said only where they are ordered oldest first (Testnet's filter always is).
         state.value.oldest && rows.length > 1 ? quiet(term('search-order', 'Xeris list first, then exact matches, oldest first.'), {className: 'market-order-line'}) : null,
-        h(TokenTable, {rows, caption: 'Tokens found', ...(launchDayOn ? {variant: 'search', receivers: state.value.receivers} : {})}),
+        h(TokenTable, {rows, caption: 'Tokens found', fullId: true, ...(launchDayOn ? {variant: 'search', receivers: state.value.receivers} : {})}),
         more ? quiet('More than 25 match. Add more letters.') : null,
         // Every token sharing the symbol, oldest first, past the 25 a search shows.
         launchDayOn && sameSymbol !== null && sameSymbol > 1 ? h('p', {className: 'market-more'}, link('/tokens?symbol=' + enc(text), 'All tokens with this symbol')) : null);

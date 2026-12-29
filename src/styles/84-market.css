@@ -240,10 +240,10 @@
   .market-boxes.is-stacked>.market-box:last-child{grid-column:auto}
 }
 @media(min-width:768px){
-  /* A maker's tokens and a search keep each ID and each block on one line, never broken inside. An ID longer than its
-     column ends in "…"; the whole ID is in its title and its name. */
+  /* In search results the complete ID wraps, so any two namesakes can be compared.
+     A maker's list keeps its shorter ID on one line. */
   .market-tokens.is-maker a.market-id-link,.market-tokens.is-search a.market-id-link{display:block;min-width:0}
-  .market-tokens.is-maker .market-id:not(.is-odd),.market-tokens.is-search .market-id:not(.is-odd){display:block;overflow:hidden;white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis}
+  .market-tokens.is-maker .market-id:not(.is-odd){display:block;overflow:hidden;white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis}
   .market-tokens.is-maker .market-block-link,.market-tokens.is-search .market-block-link{white-space:nowrap}
 }
 @media(min-width:768px) and (max-width:1023px){
@@ -310,6 +310,46 @@
   #root .market-trades td.market-trade-when,#root .market-trades td.market-trade-what{display:none}
   .market-id-row{justify-content:flex-start}
   .history-view a.market-pager-link{width:100%}
+}
+/* A submitted search on a phone should start with the matches. Keep the
+   standard form expanded on desktop, on the lists and without :has(). */
+.page-head-aside:has(.market-refine){display:none}
+.market-search .market-section-title{overflow-wrap:anywhere}
+@media(max-width:767px){
+  #root main.market-view:has(>.market-search){padding-top:10px!important}
+  .market-view:has(>.market-search) .page-head{align-items:center;gap:4px 8px;margin-bottom:10px}
+  .market-view:has(>.market-search) .page-head-text{flex:1 1 auto}
+  #root .market-view:has(>.market-search) .page-title{margin:0;font-size:24px}
+  .market-view:has(>.market-search) .page-lede{display:none}
+  .page-head-aside:has(.market-refine){display:block;max-width:100%}
+  .history-view button.market-refine{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;
+    color:var(--x-accent);border:1px solid var(--x-border);background:var(--x-bg-elevated);font:600 14px/1.3 Inter,system-ui,sans-serif}
+  .history-view .market-refine::after{content:'';flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+  .history-view .market-refine[aria-expanded=true]::after{transform:translateY(2px) rotate(-135deg)}
+  .history-view .market-refine:is(:hover,[aria-expanded=true]){background:var(--x-bg-hover)}
+  .page-head:has(.market-refine[aria-expanded=false])+.market-form{display:none}
+  .page-head:has(.market-refine)+.market-form{margin-bottom:20px}
+  .market-search{margin-top:0}
+  .market-search .market-section-title{margin-bottom:10px}
+  .market-search .market-notes{gap:4px;margin-bottom:6px}
+  .market-search .market-note,.market-search .market-order-line{font-size:14px;line-height:1.4}
+  .market-search .market-note:first-child{font-weight:600}
+  /* Keep the token name and full ID together. Long names, IDs and labels
+     wrap in their own cells without shrinking the tap targets. */
+  .market-search .market-table tr{grid-template-columns:minmax(0,1fr);gap:0;padding:6px 14px 10px}
+  #root .market-search .market-table td[data-label]{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+    gap:0 12px;min-height:36px;grid-column:1/-1}
+  .market-search .market-table td[data-label]::before{margin:0;font-size:13px}
+  #root .market-search .market-table td.market-token-cell{max-width:none}
+  .market-search .market-table .market-quiet{margin:0}
+  .market-search .market-table time.market-quiet{flex-basis:100%;text-align:end;margin-block:-5px 6px}
+  .market-search .market-table :is(a,.market-token-name,.market-id){min-width:0}
+  .market-search .market-table a{display:inline-flex;align-items:center;max-width:100%;min-height:44px}
+  .market-search .market-id-link{color:var(--x-accent)}
+}
+@media(max-width:359px){
+  /* Leave room for the title's 44px help target even with a long translation. */
+  .history-view button.market-refine{padding-inline:7px;gap:6px}
 }
 @media(prefers-reduced-motion:reduce){.market-card,.market-raw{transition:none}}
 @media print{.market-raw{display:none}}

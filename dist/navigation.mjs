@@ -91,7 +91,7 @@ const NAME_SCOPES = Object.freeze(['auto', 'token']);
 /**
  * inspect(), plus the name search: text it cannot open as an identifier but that passes the name-search
  * rule (src/token-ids.mjs searchText) opens /tokens?q=<text>. Returns inspect()'s shape; a name search
- * is {ok: true, kind: 'name', path, q} and, for short partial text, also keeps the partial code.
+ * is {ok: true, kind: 'name', path, q}.
  */
 function route(value, scope = 'auto', options = {}) {
   let result = inspect(value, scope, options);
@@ -110,8 +110,7 @@ function route(value, scope = 'auto', options = {}) {
   const q = searchText(typeof value === 'string' ? value : '');
   // At least one letter or digit, as the rule's step 5 says: "_", "-" and spaces alone ("$_", "_ _") are no name.
   if (q === null || !/[\p{L}\p{N}]/u.test(q)) return result;
-  return {ok: true, kind: 'name', scope, detected: scope === 'auto', linked: false, q, path: `/tokens?q=${encodeURIComponent(q)}`,
-    ...(partial ? {partial: true, length: result.length} : {})};
+  return {ok: true, kind: 'name', scope, detected: scope === 'auto', linked: false, q, path: `/tokens?q=${encodeURIComponent(q)}`};
 }
 
 // Every sentence the search box can say. Each is one complete phrase so it can be translated whole.
@@ -123,14 +122,14 @@ const READY = Object.freeze({
     hash: 'Block hash — press Enter', token: 'Token ID — press Enter', contract: 'Contract ID — press Enter', pool: 'Pool ID — press Enter'}),
 });
 const TYPE_TIP = 'Looking for a token, contract or pool? Choose its type first.';
-const NAME_READY = 'Press Enter to look for tokens with this name.';
+const NAME_READY = 'Token name or symbol — press Enter';
 // On a phone the keyboard and the button both offer Search, usually as a
 // magnifier. Keep these short so the action fits above the on-screen keyboard.
 const TOUCH_READY = Object.freeze({
   account: 'Wallet address — tap Search', tx: 'Transaction signature — tap Search',
   block: 'Block number — tap Search', hash: 'Block hash — tap Search',
   token: 'Token ID — tap Search', contract: 'Contract ID — tap Search', pool: 'Pool ID — tap Search',
-  contractOrPool: 'Contract or pool ID — tap Search', name: 'Tap Search to find tokens by name.',
+  contractOrPool: 'Contract or pool ID — tap Search', name: 'Token name or symbol — tap Search',
 });
 const PROBLEMS = Object.freeze({
   empty: ['Enter a wallet address, transaction signature or block number.'],
@@ -206,13 +205,9 @@ export function searchDestination(value, scope = 'auto', options = {}) {
 export function searchHint(value, scope = 'auto', options = {}) {
   const result = route(value, scope, options || {});
   const touch = options?.touch === true;
-  // Short partial text ("PEPE") is most likely a name: the hint first says what a search does now. It may still be
-  // an address being typed, so the address length follows on a quieter line, with the count beside it.
-  if (result.kind === 'name') {
-    const message = touch ? TOUCH_READY.name : NAME_READY;
-    if (result.partial) return Object.freeze({ready: true, kind: 'partial', message, tip: PROBLEMS.partial[0], progress: Object.freeze({length: result.length, needed: NEEDED.partial})});
-    return Object.freeze({ready: true, kind: 'name', message, tip: null, progress: null});
-  }
+  // A short ticker can also be the start of an address. Only show progress
+  // when the wallet or signature rules actually prevent opening a page.
+  if (result.kind === 'name') return Object.freeze({ready: true, kind: 'name', message: touch ? TOUCH_READY.name : NAME_READY, tip: null, progress: null});
   if (result.ok) {
     const message = touch ? TOUCH_READY[result.detected && result.kind === 'contract' ? 'contractOrPool' : result.kind]
       : (result.detected ? READY.detected : READY.chosen)[result.kind];
@@ -364,11 +359,14 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
       };
     }, []);
     const section = activeSection(location.pathname, {blocks: mainnet, from: location.state?.from});
-    const firstPage = React.useRef(true);
+    const previousPath = React.useRef(null);
     React.useEffect(() => {
+      // A second search can change only the query, or repeat the same URL.
+      // Leave ordinary filter, pager and history changes to their own views.
+      if (previousPath.current === location.pathname && !keyboardNavigation.current) return;
       setOpen(false);setError(null);
-      const page = globalThis.document, first = firstPage.current;
-      firstPage.current = false;
+      const page = globalThis.document, first = previousPath.current === null;
+      previousPath.current = location.pathname;
       // The browser tab names the page. Both parts are written in English; the page's translator rewrites them.
       try { const label = pageTitle(location.pathname, {count: localCount}); if (page) page.title = label ? `${label} · ${siteTitle}` : siteTitle; } catch { /* the tab keeps its title */ }
       // After a page change, focus that was on a control the old page took with it moves to the new content,
@@ -379,7 +377,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         keyboardNavigation.current = false;
         try { page?.getElementById('explorer-content')?.focus({preventScroll:true}); } catch { /* focus is a nicety */ }
       }
-    }, [location.pathname]);
+    }, [location.pathname, location.key]);
     React.useEffect(()=>{
       const target=globalThis.document;
       if(!target?.addEventListener)return;
@@ -419,9 +417,11 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
         if (touchKeyboard()) searchInput.current?.focus?.({preventScroll:true});
         return;
       }
-      // A tap can put focus on the submit button instead of the input.
-      // Clear either one so the guide will not cover the result's Back link.
+      // Dismiss the software keyboard on activation. On all devices, hand
+      // focus to the new content once the route changes so the shortcut hint
+      // does not cover the navigation or results. A failed search stays put.
       if (touchKeyboard()) (event.currentTarget?.querySelector?.(':focus') || searchInput.current)?.blur?.();
+      keyboardNavigation.current = true;
       navigate(destination);setError(null);setQuery('');setOpen(false);
     }
     // A pasted link to a page of this explorer becomes the identifier it names.
@@ -441,13 +441,8 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     const touch = touchKeyboard();
     let hint = null;
     try { hint = error ? null : searchHint(query, scope, {...searchOptions(), touch}); } catch { hint = null; }
-    // Whatever Enter would open reads as ready, short partial text that Enter looks up as a name included; its
-    // count still shows what an address needs.
     const state = error ? 'error' : !hint ? 'idle' : hint.ready ? 'ready' : 'help';
-    // The count measures an address. When the first line is the name search ("PEPE"), the address length is the
-    // quieter second line, so the count ends that line; elsewhere it stands beside the whole hint.
     const count = hint?.progress ? h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`) : null;
-    const countOnTip = Boolean(count && hint.ready && hint.tip);
     // On focus, show the keyboard shortcut or the full guide to supported identifiers on touch screens.
     const tip = state === 'idle' && !query.trim();
     return h('header', {className:'explorer-header',onKeyDown:closeMenu,
@@ -479,10 +474,10 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
             state!=='idle'&&icon(state,'explorer-search-assist-icon'),
             // The polite region is always present so its first words are announced; an error arrives as its own alert.
             h('p',{id:'explorer-search-hint',className:'explorer-search-hint',role:'status','aria-live':'polite'},
-              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip,countOnTip&&' ',countOnTip&&count)),
+              hint&&h('span',null,hint.message),hint?.tip&&h('span',{className:'explorer-search-tip'},hint.tip)),
             error&&h('p',{id:'explorer-search-error',className:'explorer-search-error',role:'alert'},
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
-            !countOnTip&&count,
+            count,
             hint?.ready&&!touch&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
             tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut),
             tip&&h('p',{className:'explorer-search-touch-tip','aria-hidden':'true'},LABELS.field)))),

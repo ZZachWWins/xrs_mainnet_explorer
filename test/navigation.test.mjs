@@ -588,7 +588,7 @@ test('a touch keyboard names Search for every ready destination without changing
     [ADDRESS,'auto','Wallet address — tap Search'],[SIGNATURE,'tx','Transaction signature — tap Search'],
     ['xeris_usdc','auto','Token ID — tap Search'],['xrs-xusdc-mainnet-v1','auto','Contract or pool ID — tap Search'],
     ['plain','contract','Contract ID — tap Search'],['plain','pool','Pool ID — tap Search'],
-    ['Wrapped XRS','auto','Tap Search to find tokens by name.'],['PEPE','auto','Tap Search to find tokens by name.']
+    ['Wrapped XRS','auto','Token name or symbol — tap Search'],['PEPE','auto','Token name or symbol — tap Search']
   ]) {
     const hint=searchHint(value,scope,desktop);
     assert.match(hint.message,/Enter/);
@@ -618,7 +618,7 @@ test('the live search hint follows the primary pointer even in a narrow desktop 
   } finally {if(original)Object.defineProperty(globalThis,'matchMedia',original);else delete globalThis.matchMedia;}
 });
 
-test('after a search a phone keyboard is put away, while a desktop reader keeps the field for the next lookup',()=>{
+test('a phone keyboard closes on successful submit, while desktop focus follows the route',()=>{
   const original=Object.getOwnPropertyDescriptor(globalThis,'matchMedia');
   const run=(matchMedia,value)=>{
     if(matchMedia===undefined)delete globalThis.matchMedia;else Object.defineProperty(globalThis,'matchMedia',{value:matchMedia,configurable:true,writable:true});
@@ -753,7 +753,7 @@ test('the search hint is the longest wording that fits the field, whatever the l
 });
 
 // ---- Token names in the header search. Every name below is made up. ----
-const NAME_HINT='Press Enter to look for tokens with this name.';
+const NAME_HINT='Token name or symbol — press Enter';
 test('names, names with spaces, a leading $ and any script go to the Tokens name search',()=>{
   for(const [value,q] of [['Wrapped XRS','Wrapped XRS'],['  Pepe Coin ','Pepe Coin'],['$MVMNT','MVMNT'],['$PEPE','PEPE'],['$ pepe','pepe'],['ペペ','ペペ'],
     ['Пепе','Пепе'],['хUSDC','хUSDC'],['ＰＥＰＥ','PEPE'],['MVMNT','MVMNT'],['usdc','usdc'],['plain','plain'],['MVMNT0','MVMNT0'],['Moon_Dog 2','Moon_Dog 2'],
@@ -857,39 +857,59 @@ test('the header follows every shared case of the name-search rule',async t=>{
   }
 });
 
-test('short partial text first says Enter looks for a name, then the address length on a quieter line, with its count',()=>{
+test('the ready hint describes just the destination, switching to wallet progress only when appropriate',()=>{
   const WALLET_LENGTH='Wallet addresses are 32–44 characters.';
-  const hint=searchHint('PEPE');
-  assert.deepEqual({...hint,progress:{...hint.progress}},{ready:true,kind:'partial',message:NAME_HINT,tip:WALLET_LENGTH,progress:{length:4,needed:32}});
-  assert.equal(searchHint(ADDRESS.slice(0,19)).message,NAME_HINT);assert.equal(searchHint(ADDRESS.slice(0,19)).tip,WALLET_LENGTH);
-  // Text that can only be an address, a signature or a block number reads as before.
-  assert.deepEqual({...searchHint(ADDRESS.slice(0,20)),progress:null},{ready:false,kind:'partial',message:WALLET_LENGTH,tip:'Looking for a token, contract or pool? Choose its type first.',progress:null});
-  assert.equal(searchHint(ADDRESS.slice(0,10),'account').message,WALLET_LENGTH);assert.equal(searchHint(ADDRESS.slice(0,10),'account').tip,null);
-  assert.equal(searchHint('27201').message,'Block number — press Enter');
-  const harness=navigationHarness();let tree=type(harness,'PEPE');
-  const assist=one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||''));
-  assert.equal(assist.props.className,'explorer-search-assist is-ready');
-  const status=one(tree,node=>node.props.role==='status');
-  // The address line is the quieter one.
-  assert.deepEqual(status.children.map(span=>[span.props.className??null,text(span.children[0])]),[[null,NAME_HINT],['explorer-search-tip',WALLET_LENGTH]]);
-  // The sentence stays its own text, apart from the count, so it is translated whole.
-  assert.deepEqual(status.children[1].children.slice(0,2),[WALLET_LENGTH,' ']);
-  // The count measures the address, so it ends the address line, not the name line: "4 / 32" beside
-  // "Press Enter to look for tokens with this name." would read as "the name needs 32 characters".
-  const tipLine=status.children[1],count=one(tree,node=>node.props.className==='explorer-search-count');
-  assert.equal(text(count),'4 / 32');assert.equal(tipLine.children.at(-1),count);
-  assert.equal(count.props.translate,'no');assert.equal(count.props['aria-hidden'],'true');
-  assert.equal(nodes(assist,node=>node.props.className==='explorer-search-count').length,1);
-  assert.ok(!assist.children.includes(count));
+  for(const value of ['GEMS','gEmS','PEPE','ＧＥＭＳ','$GEMS','Wrapped XRS','ペペ','xUSDC',ADDRESS.slice(0,19)]) {
+    for(const touch of [false,true])assert.deepEqual(searchHint(value,'auto',{touch}),
+      {ready:true,kind:'name',message:touch?'Token name or symbol — tap Search':NAME_HINT,tip:null,progress:null},value);
+  }
+  assert.equal(searchDestination('gEmS'),'/tokens?q=gEmS');
+  assert.equal(searchDestination('GEMS','token'),'/token/GEMS');
+  assert.equal(searchHint('GEMS','token').kind,'token');
+  assert.equal(searchHint('lp_gems-0123456789').kind,'token');
+  assert.deepEqual(searchHint(ADDRESS.slice(0,20)),{ready:false,kind:'partial',message:WALLET_LENGTH,
+    tip:'Looking for a token, contract or pool? Choose its type first.',progress:{length:20,needed:32}});
+  const harness=navigationHarness();let tree=type(harness,'GEMS');
+  const status=()=>one(tree,node=>node.props.role==='status');
+  const counter=()=>nodes(tree,node=>node.props.className==='explorer-search-count');
+  assert.equal(text(status()),NAME_HINT);
+  assert.equal(status().props['aria-live'],'polite');
+  assert.equal(counter().length,0);
   assert.equal(nodes(tree,node=>node.type==='kbd').length,1);
-  // Typing on into an address leaves the name behind and keeps the count.
+  for(const [scope,length] of [['account',32],['tx',85],['auto',null]]) {
+    one(tree,node=>node.type==='select').props.onChange({target:{value:scope}});tree=harness.render();
+    assert.deepEqual(counter().map(text),length?['4 / '+length]:[]);
+    if(!length)assert.equal(text(status()),NAME_HINT);
+  }
   tree=type(harness,ADDRESS.slice(0,25));
-  assert.equal(text(one(tree,node=>node.props.role==='status')),WALLET_LENGTH+' Looking for a token, contract or pool? Choose its type first.');
+  assert.equal(text(status()),WALLET_LENGTH+' Looking for a token, contract or pool? Choose its type first.');
   assert.equal(one(tree,node=>/^explorer-search-assist is-/.test(node.props.className||'')).props.className,'explorer-search-assist is-help');
-  assert.equal(text(one(tree,node=>node.props.className==='explorer-search-count')),'25 / 32');
-  tree=type(harness,'PEPE');
+  assert.equal(text(counter()[0]),'25 / 32');
+  assert.equal(counter()[0].props.translate,'no');assert.equal(counter()[0].props['aria-hidden'],'true');
+  tree=type(harness,'GEMS');
+  assert.equal(counter().length,0);
   one(tree,node=>node.type==='form').props.onSubmit({preventDefault(){}});tree=harness.render();
-  assert.deepEqual(harness.navigations,['/tokens?q=PEPE']);
+  assert.deepEqual(harness.navigations,['/tokens?q=GEMS']);
+});
+
+test('successful header searches hand focus to content once, including a second query on the same page',()=>{
+  const original=globalThis.document,calls=[],input={isConnected:true};
+  globalThis.document={body:{},activeElement:input,getElementById:id=>({focus:opts=>calls.push([id,opts])})};
+  try {
+    const harness=navigationHarness('/','mainnet');harness.render();
+    const submit=value=>one(type(harness,value),node=>node.type==='form').props.onSubmit({preventDefault(){}});
+    submit('???');harness.render();assert.deepEqual(calls,[]);
+    for(const [key,value] of ['GEMS','gEmS','gEmS','851302'].entries()){
+      submit(value);assert.equal(calls.length,key);
+      const url=new URL(harness.navigations.at(-1),ORIGIN);
+      Object.assign(harness.location,{pathname:url.pathname,search:url.search,key:String(key)});
+      harness.render();harness.render();
+      assert.equal(calls.length,key+1);
+      assert.deepEqual(calls.at(-1),['explorer-content',{preventScroll:true}]);
+    }
+    harness.location.key='unrelated';harness.render();
+    assert.equal(calls.length,4);
+  } finally {if(original===undefined)delete globalThis.document;else globalThis.document=original;}
 });
 
 test('typing a name reads nothing; Enter opens the name search with focus and aria as before',()=>{

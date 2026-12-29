@@ -216,6 +216,4 @@ html #network-status,html[data-freshness] #network-status{font-weight:600;font-s
  body:has(.explorer-search:focus-within) :is(.network-bar,.network-identification){min-height:24px}
  body:has(.explorer-search:focus-within) .network-bar .quick-controls:not(:empty){display:none}
  .explorer-search-field:focus-within .explorer-search-assist:not(.is-idle){padding-block:3px;line-height:1.25}
- /* Keep the character count on the same baseline as a wrapped address tip. */
- .explorer-search-tip .explorer-search-count{line-height:inherit}
 }
