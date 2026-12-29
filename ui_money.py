@@ -95,6 +95,11 @@ def apply(code):
 
     # 1) Wallet page: the balance with its value under it, and plain labels. Help stays on the two staking terms.
     def wallet(text):
+        # Scope the record layout to this address. Other recovered views use the same utility classes.
+        text = one(text, 'className:"max-w-7xl mx-auto px-10 pt-10 animate-in fade-in duration-500"',
+            'className:"wallet-page max-w-7xl mx-auto px-10 pt-10 animate-in fade-in duration-500"', 'wallet page')
+        text = one(text, 'className:"flex flex-col md:flex-row items-center gap-6 mb-12"',
+            'className:"wallet-head flex flex-col md:flex-row items-center gap-6 mb-12"', 'wallet heading')
         text = one(text, 'children:"Account Details"', 'children:"Wallet"', 'wallet title')
         text = one(text, '," Back to Accounts"]', '," Back to Wallets"]', 'wallet return link')
         address = ('a.jsxs("div",{className:"flex items-center justify-center md:justify-start gap-2 bg-brand-deep/30 py-2 px-4 rounded-full '
@@ -125,7 +130,7 @@ def apply(code):
         text = one(text, 'return i||lastAddress.current!==e?', 'return!XerisOwnerAddress(e)||walletMissing===e?a.jsx(XerisWalletMissing,{address:e}):i||lastAddress.current!==e?', 'wallet that does not exist')
         # The stake card is drawn only when it has something to say; then it has a heading like the balance card and starts at the top.
         text = one(text, 'a.jsxs("div",{className:"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12",children:[a.jsxs("div",{className:"glass-card relative overflow-hidden group"',
-            'a.jsxs("div",{className:XerisWalletFacts(t)?"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12":"grid grid-cols-1 gap-8 mb-12",children:[a.jsxs("div",{className:"glass-card relative overflow-hidden group"', 'wallet cards in one or two columns')
+            'a.jsxs("div",{className:XerisWalletFacts(t)?"grid grid-cols-1 md:grid-cols-2 gap-8 mb-12":"grid grid-cols-1 gap-8 mb-12",children:[a.jsxs("div",{className:"glass-card wallet-balance relative overflow-hidden group"', 'wallet cards in one or two columns')
         text = one(text, 'a.jsxs("div",{className:"glass-card flex flex-col justify-center gap-4",children:[',
             'XerisWalletFacts(t)&&a.jsxs("div",{className:"glass-card wallet-facts flex flex-col gap-4",children:[a.jsx("h2",{className:"text-sm font-bold text-text-dim uppercase tracking-widest",children:"Staking"}),', 'wallet stake card only when it says something')
         return text

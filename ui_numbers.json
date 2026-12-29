@@ -16,8 +16,8 @@
  },
  {
   "label": "overview figure",
-  "before": "function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){",
-  "after": "function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){if(typeof value===\"string\")value=(window.XerisExplorerNumbers?.text?.(value)??(value));if(typeof title===\"string\")title=(window.XerisExplorerNumbers?.text?.(title)??(title));"
+  "before": "function XerisHomeStat({label,hint,value,text,unit,sub,title,loading,to}){",
+  "after": "function XerisHomeStat({label,hint,value,text,unit,sub,title,loading,to}){if(typeof value===\"string\")value=(window.XerisExplorerNumbers?.text?.(value)??(value));if(typeof title===\"string\")title=(window.XerisExplorerNumbers?.text?.(title)??(title));"
  },
  {
   "label": "overview block number",

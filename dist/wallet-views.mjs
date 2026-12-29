@@ -1058,7 +1058,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     return row ? Boolean(attempt(() => networkLookalikeOf(row, network))) : false;
   };
 
-  function WalletTokens({address}) {
+  function WalletTokens({address, onAvailable}) {
     // The money layer: whether an XRS price exists decides the Value column, and only a fresh one lets pools be read.
     const money = attempt(() => typeof K.useMoney === 'function' ? K.useMoney() : K.money ?? null);
     const snapshot = attempt(() => money?.snapshot?.()) || {};
@@ -1141,6 +1141,16 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     if (current.status === 'ready') shown.current = {address, place, value: current};
     const kept = current.status === 'loading' && shown.current?.address === address ? shown.current : null;
     const view = current.status === 'ready' ? current : kept?.value ?? null;
+    // The wallet can offer the token view as soon as it has content. Keep it available
+    // while counting, changing pages or retrying, without another read of this address.
+    const countingNow = current.status === 'counting' || current.status === 'loading' && counting.current.now && counting.current.address === address;
+    const hasRows = Boolean(view && (place.index > 0 || view.rows.length || view.next));
+    const available = countingNow || hasRows || current.status === 'error';
+    React.useEffect(() => {
+      if (!available || typeof onAvailable !== 'function') return;
+      onAvailable(address);
+      return () => onAvailable(null);
+    }, [available, address, onAvailable]);
     const turn = to => { moved.current = true; setPages(previous => {
       const base = previous.address === address ? previous : {address, stack: [null], index: 0};
       if (to < base.index) return {...base, index: to};
@@ -1156,7 +1166,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     const framed = (valuing, ...children) => h('section', {className: 'history-view activity-embedded wallet-tokens', 'aria-labelledby': 'wallet-tokens-title'}, titled, lede(valuing), ...children);
 
     // While the archive is asked again, the counting sentence stays.
-    if (current.status === 'counting' || current.status === 'loading' && counting.current.now && counting.current.address === address) return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
+    if (countingNow) return frame(h('p', {className: 'wallet-tokens-state', role: 'status'}, 'This wallet\'s tokens are still being counted.'));
     // A later page that cannot be read (its cursor cut, or no longer valid after the chain changed) offers the first page too.
     const restart = () => { moved.current = true; setPages({address, stack: [null], index: 0}); };
     if (current.status === 'error') return frame(h('div', {className: 'history-state', role: 'alert'},
@@ -1165,7 +1175,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
         h('button', {type: 'button', onClick: () => setRetry(value => value + 1)}, 'Try again'),
         place.index > 0 ? h('button', {type: 'button', onClick: restart}, 'First') : null)));
     // Nothing is said on Testnet, without the archive's token tables, before the first page, or for a wallet with no tokens.
-    if (!view || (place.index === 0 && !view.rows.length && !view.next)) return null;
+    if (!hasRows) return null;
     const busy = view !== current, index = busy ? kept.place.index : place.index;
     const shared = attempt(() => sharedSymbols([...view.meta.values()]), new Set());
     const total = view.total;

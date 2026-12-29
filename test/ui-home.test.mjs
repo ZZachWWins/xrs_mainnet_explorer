@@ -77,6 +77,7 @@ function harness({network = 'mainnet', kit = () => fallbackKit(), api = {}} = {}
   const selected = {network, blocks: async () => [], stats: async () => { throw new Error('offline'); }, transactions: async () => ({data: []}),
     block: async () => null, accountPrice: async () => null, ...api};
   const History = () => null;
+  History.EcosystemVolume = () => jsx('div', {className: 'volume-stub'});
   History.RecentActivity = function RecentActivity(props) { return jsx('p', {className: 'recent-stub', 'data-props': JSON.stringify(props), children: 'Recent activity list'}); };
   // The page itself: only whether the tab is hidden, and who listens for that changing.
   const page = {hidden: false, watchers: new Set(),
@@ -144,8 +145,10 @@ const NOTES = /≈|estimat|approx|pool price|delayed|no value|practice|refreshes
 test('every asserted home patch is present in the built bundle', () => {
   for (const expected of [
     'homeMainnet=window.XerisExplorerAPI.network==="mainnet"', 'homeBlocks=Array.isArray(e)?e.slice(0,',
-    'a.jsxs("main",{className:"home max-w-7xl mx-auto px-10 pt-16",children:[',
-    'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet}),',
+    'a.jsxs("main",{className:"home max-w-7xl mx-auto px-10 pt-16","data-feed":homeFeed,children:[',
+    'a.jsxs("div",{className:"home-panel home-overview",children:[',
+    'a.jsx(XerisHomePicker,{chart:homeChart,selected:homeFeed,choose:setHomeFeed})',
+    'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet})]}),',
     'a.jsxs("div",{className:"home-lists",children:[a.jsxs("section",{className:"home-panel home-list home-blocks"',
     'a.jsxs("div",{className:"home-list-head",children:[a.jsx("h2",{id:"home-blocks-title",children:"Latest blocks"}),homeMainnet&&',
     'homeMainnet&&a.jsxs(A,{to:"/history/blocks",className:"home-more","aria-label":"View all blocks",children:["View all"',
@@ -168,7 +171,7 @@ test('every asserted home patch is present in the built bundle', () => {
     'window.XerisExplorerViews.dashboardLoader(window.XerisExplorerAPI,',
   ]) assert.ok(homeSource.includes(expected), 'Missing home patch: ' + expected);
   const components = [...homeSource.matchAll(/function XerisHome([A-Za-z]+)\(/g)].map(match => match[1]);
-  assert.deepEqual(components, ['Arrow', 'Money', 'CompactXrs', 'Count', 'Width', 'Stat', 'When', 'Welcome', 'Market', 'Figures', 'Producer', 'Next']);
+  assert.deepEqual(components, ['Arrow', 'Money', 'CompactXrs', 'Count', 'Width', 'Stat', 'When', 'Welcome', 'Picker', 'Market', 'Figures', 'Producer', 'Next']);
   // The confusing pieces are gone: the ten-block sum, the orphan card and the duplicate panel.
   for (const removed of ['TXS (10 Blocks)', 'Live Chain', 'POH SLOT', 'OBSERVED', 'Recorded TXS', 'Current Slot', 'XRS Market Cap', '"Recent Activity"', 'a.jsx(er,', 'animate-in fade-in', 'overflow-x-auto'])
     assert.ok(!homeSource.includes(removed), 'Still on the home page: ' + removed);
@@ -214,11 +217,12 @@ test('Mainnet home shows the coin and the chain as plain figures, priced through
   try {
     ui.render(); const tree = await ui.settled(), page = text(tree);
     assert.equal(tree.type, 'main'); assert.match(tree.props.className, /(^| )home( |$)/);
-    assert.equal(text(one(nodes(tree, node => node.type === 'h1'), 'page heading')), 'Explore the Xeris network');
-    assert.equal(text(one(byClass(tree, 'home-lede'), 'welcome sentence')), 'Look up any wallet, transaction or block with the search above, and follow the network as it happens.');
+    assert.equal(text(one(nodes(tree, node => node.type === 'h1'), 'page heading')), 'Network figures');
+    assert.equal(byClass(tree, 'home-lede').length, 0, 'No second explanation of the search field');
+    assert.equal(one(byClass(tree, 'home-watchlist'), 'watchlist shortcut').props.to, '/watchlist');
     assert.equal(nodes(tree, node => node.type === 'input' || node.type === 'form').length, 0, 'The header owns the only search box');
 
-    // One panel of figures with no title of its own: four for the coin, then four for the chain.
+    // One labelled panel with four market figures and four network figures.
     const figures = figuresOf(tree);
     assert.equal(figures.props['aria-label'], 'Network figures');
     assert.match(one(byClass(figures, 'home-stats'), 'figures grid').props.className, /(^| )is-mainnet( |$)/);
@@ -388,9 +392,11 @@ test('Testnet shows the network figures alone: no prices, no note and no fiat an
     assert.doesNotMatch(page, /XRS price|Market cap|Circulating supply|prices/);
     // The lifetime count names the network it is counted on, and that is the only mention of it.
     assert.equal(page.match(/Testnet/g).length, 1); assert.match(page, /Lifetime transactions \? 9 On Xeris Testnet/);
-    // The welcome is followed directly by the figures: nothing is put where the prices would be.
-    assert.deepEqual(Array.from(tree.children, node => node.props.className.split(' ').at(-1)), ['home-welcome', 'home-figures', 'home-lists', 'home-next']);
-    assert.equal(byClass(tree, 'home-note').length, 0); assert.equal(nodes(tree, node => node.type === 'p').length, 2, 'Only the welcome sentence and the stand-in list are paragraphs');
+    // No chart or chart control on Testnet. All five counts stay visible.
+    assert.deepEqual(Array.from(tree.children, node => node.props.className.split(' ').at(-1)), ['home-overview', 'home-feed-picker', 'home-lists', 'home-next']);
+    assert.deepEqual(Array.from(one(byClass(tree, 'home-feed-picker'), 'feed picker').children,text), ['Transactions','Blocks']);
+    assert.equal(byClass(tree, 'home-expand').length, 0);
+    assert.equal(byClass(tree, 'home-note').length, 0); assert.equal(nodes(tree, node => node.type === 'p').length, 1, 'Only the stand-in list is a paragraph');
     assert.deepEqual([kit.calls.useMoney, kit.calls.unitPrice, kit.calls.fromUsdMicros.length, kit.calls.fiat.length], [0, 0, 0, 0], 'Testnet never asks for a price');
     assert.equal(byClass(tree, 'fiat').length, 0); assert.doesNotMatch(everyString(tree), /[≈$€]/); assert.doesNotMatch(page, NOTES);
     assert.equal(statValue(figures, 'Latest block'), '187,447'); assert.equal(statValue(figures, 'Lifetime transactions'), '9');
@@ -399,7 +405,7 @@ test('Testnet shows the network figures alone: no prices, no note and no fiat an
     assert.deepEqual(hintsOf(tree), ['lifetime-transactions', 'total-staked']);
     // The full archive is Mainnet only, so Testnet offers no link into it.
     assert.equal(nodes(tree, node => node.type === 'Link' && node.props.to === '/history/blocks').length, 0);
-    assert.equal(nodes(tree, node => node.type === 'Link' && node.props.to === '/transactions').length, 1);
+    assert.equal(nodes(tree, node => node.type === 'Link' && node.props.to === '/transactions').length, 2, 'The count and the full list both open transactions');
     assert.deepEqual(kinds(byClass(one(byClass(tree, 'home-blocks'), 'blocks panel'), 'home-list-head')[0]), ['h2']);
   } finally { ui.dispose(); }
 });
@@ -524,9 +530,10 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   const corners = [...css.matchAll(/border(?:-[a-z]+){0,2}-radius:([^;}]+)/g)].map(match => match[1]);
   assert.ok(corners.length >= 5);
   for (const corner of corners) assert.match(corner, /^(?:0|var\(--x-radius(?:-small)?,[46]px\)|var\(--x-radius-card,10px\))$/, 'Unexpected corner: ' + corner);
-  // The figures are separate rounded boxes, not cells of one table.
+  // Keep the shared stat boxes on Network and Validators. On the dashboard they share one surface.
   assert.ok(corners.filter(corner => corner === 'var(--x-radius-card,10px)').length >= 3);
   assert.match(css, /\.home-stat\{[^}]*border:1px solid var\(--x-border-soft\);border-radius:var\(--x-radius-card,10px\)/);
+  assert.match(css, /\.home-overview \.home-stat\{[^}]*background:none;box-shadow:none;border:0;border-radius:0/);
   // No drawn marks (a dot before a label, say), no capitals forced on a label and no wide letter-spacing.
   assert.doesNotMatch(css, /::?(?:before|after)\b|[{;\s]content:/);
   assert.doesNotMatch(css, /text-transform:(?!none)/);
@@ -540,7 +547,7 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   const fitted = '@supports(width:1cqw){.home-figure{font-size:min(1em,max(15px,calc(100cqw/(var(--home-chars,1)*.62))))}}';
   assert.equal(css.split(fitted).length, 2, 'Expected the fitted figure rule exactly once');
   assert.doesNotMatch(css.replace(fitted, ''), /font(?:-size)?:[^;}]*\d(?:em|rem|%|cqw)[,)/;}]/, 'Every other size is a fixed pixel value');
-  assert.match(css, /#root \.home-welcome h1\{[^}]*font:800 clamp\(28px,3\.4vw,40px\)\/1\.15/, 'The headline scales between two fixed sizes');
+  assert.match(css, /#root \.home-welcome h1,[^{]+\{[^}]*font:700 18px\/1\.35/, 'The ledger and activity headings share a baseline');
   assert.match(css, /\.home-stat-value\{[^}]*container-type:inline-size[^}]*white-space:nowrap;text-overflow:ellipsis\}/);
   const figure = /\.home-stat-value\{[^}]*font:700 (\d+)px\/(\d+)px/.exec(css), label = /\.home-stat-label\{[^}]*font:500 (\d+)px\/([\d.]+)/.exec(css);
   assert.ok(Number(figure[1]) >= 24 && Number(figure[2]) >= Number(figure[1]) * 1.3); assert.ok(Number(label[1]) >= 13 && Number(label[2]) >= 1.4);
@@ -565,18 +572,72 @@ test('home styles draw no dot, pill, badge or shouting label, and stay readable 
   // The shared transactions list is set at this page's sizes where it stands on the home page.
   assert.match(css, /\.home-activity \.recent-signature\{[^}]*font-size:14px;line-height:20px\}/);
   assert.match(css, /\.home-activity \.recent-value strong\{font-size:15px;line-height:20px;/);
-  assert.match(css, /\.home-activity \.recent-route,\.home-activity \.recent-value time,\.home-activity \.recent-value span\{font-size:13px;line-height:18px\}/);
-  // TokenAmount carries its own fiat estimate. Native XRS carries it in
-  // recent-meta. Both belong beside the amount in the narrow card.
+  assert.match(css, /\.home-activity \.recent-value span\{font-size:13px;line-height:18px\}/);
+  assert.match(css, /\.home-activity \.recent-meta\{font:400 13px\/18px/);
+  // Native XRS and TokenAmount put the selected-currency figure first. Token units
+  // and the pair of participants can wrap without being clipped.
   assert.match(css, /\.home-activity \.recent-value \.token-amount\{display:flex;flex-direction:column/);
   assert.match(css, /\.home-activity \.recent-value :is\(strong,span,time\)\{white-space:normal;overflow-wrap:anywhere;max-width:100%/);
-  assert.match(css, /\.home-activity \.recent-activity\{container:transactions \/ inline-size/);
-  const compact=css.slice(css.indexOf('@container transactions (max-width:450px)'),css.indexOf('@container transactions (max-width:290px)'));
-  assert.match(compact, /\.recent-activity li\{display:flex;flex-wrap:wrap/);
-  assert.match(compact, /:is\(\.token-amount,\.recent-meta\)\{display:contents/);
-  assert.match(compact, /\.recent-route\{flex:1 0 100%;order:1\}/);
-  assert.match(compact, /\.recent-value strong,\.home-activity \.recent-value \.fiat\{order:2\}/);
+  assert.match(css, /\.home-activity \.recent-value \.fiat\{order:-1;/);
+  assert.match(css, /\.home-activity\{container:transactions \/ inline-size/);
+  const compact=css.slice(css.indexOf('@container transactions (max-width:548px)'),css.indexOf('@container transactions (max-width:340px)'));
+  assert.match(compact, /\.recent-summary,\.home-activity \.recent-id\{display:contents/);
+  assert.match(compact, /\.recent-route\{grid-area:3 \/ 1 \/ auto \/ -1/);
+  assert.match(compact, /\.recent-value\{grid-area:1 \/ 2/);
+  assert.match(compact, /\.recent-signature\{[^}]*min-height:44px/);
+  assert.match(compact, /\.recent-party,[^{]+\{[^}]*min-height:44px/);
   // Targets a finger can hit.
   for (const target of [/\.home-more\{[^}]*min-height:44px/, /#root \.home-table td a\{[^}]*min-height:44px/, /\.home-next-links a\{[^}]*min-height:(?:4[4-9]|[5-9]\d)px/])
     assert.match(css, target);
+});
+
+test('phone controls reveal the same figures and streams without restarting the loaders', async () => {
+  const reads={blocks:0,stats:0};
+  const ui=harness({kit:stubKit().create,api:{
+    blocks:async()=>{reads.blocks++;return blockRows(6);},
+    stats:async()=>{reads.stats++;return liveStats;}
+  }});
+  try {
+    ui.render();let tree=await ui.settled();
+    const picker=()=>one(byClass(tree,'home-feed-picker'),'feed picker');
+    const expand=()=>one(byClass(tree,'home-expand'),'more figures control');
+    const selected=()=>Array.from(picker().children.filter(button=>button.props['aria-pressed']),text);
+    assert.equal(picker().props.role,'group');
+    assert.deepEqual(Array.from(picker().children,text),['Transactions','Blocks','Charts']);
+    assert.deepEqual(selected(),['Transactions']);
+    assert.equal(expand().props['aria-expanded'],false);
+    for (const node of [...picker().children,expand()]) {
+      assert.equal(node.type,'button');
+      assert.equal(node.props.type,'button');
+      assert.equal(nodes(tree,n=>n.props.id===node.props['aria-controls']).length,1);
+    }
+    for (const id of ['blocks','volume','activity']) {
+      const button=one(picker().children.filter(node=>node.props['aria-controls']==='home-'+id),id);
+      button.props.onClick();tree=ui.render();
+      assert.equal(tree.props['data-feed'],id);
+      assert.deepEqual(selected(),[text(button)]);
+      assert.equal(byClass(tree,'volume-stub').length,1);
+      assert.equal(byClass(tree,'recent-stub').length,1);
+    }
+    for (const expanded of [true,false]) {
+      expand().props.onClick();tree=ui.render();
+      assert.equal(expand().props['aria-expanded'],expanded);
+      assert.equal(one(byClass(tree,'home-welcome'),'metric header').props['data-expanded'],expanded);
+    }
+    assert.deepEqual(reads,{blocks:1,stats:1});
+    const jumps=byClass(tree,'home-stat-link');
+    assert.deepEqual(jumps.map(node=>[text(node),node.props.to]),[
+      ['187,447','/block/187447'],['113','/transactions'],['30','/balances'],['3','/validators']
+    ]);
+    assert.ok(jumps.every(node=>node.props.translate==='no'));
+  } finally {ui.dispose();}
+});
+
+test('missing counts never generate a fake block or wallet link', async()=>{
+  const ui=harness();
+  try {
+    ui.render();const tree=await ui.settled();
+    assert.equal(byClass(tree,'home-stat-link').length,0);
+    assert.equal(one(byClass(tree,'home-watchlist'),'watchlist').props.to,'/watchlist');
+  } finally {ui.dispose();}
 });

@@ -1,27 +1,26 @@
-/* Xeris design tokens. Dark is the brand's existing palette, unchanged. Light keeps
-   the same blue accents on white with near-black text. Every maintained style reads
-   these, so the two themes can never drift apart. */
+/* The browser chrome uses the two canvas colours below. Keep panel borders
+   quieter than controls and reserve green and red for semantic states. */
 :root{
   color-scheme:dark;
-  --x-bg:#010414;--x-bg-elevated:#0C1333;--x-bg-inset:#0A0F2A;--x-bg-table:#080E27;--x-bg-hover:#111A45;
-  --x-border:#4E5BA6;--x-border-soft:rgba(78,91,166,.45);--x-border-strong:#4E5BA6;
-  --x-text:#F0F2F5;--x-text-body:#C5D0E6;--x-text-dim:#94A3B8;--x-text-faint:#7C8AA8;
-  --x-accent:#8FA3FF;--x-brand:#0019A5;--x-brand-hover:#0A1550;--x-on-brand:#F0F2F5;
-  --x-positive:#8FE3B4;--x-positive-bg:#0B2A22;--x-positive-border:#2E6B52;
-  --x-negative:#F0B7C0;--x-negative-bg:#2A1119;--x-negative-border:#7A3F4C;
-  --x-warning:#F2D28B;--x-focus:#8FA3FF;--x-focus-halo:#8FA3FF26;
-  --x-shadow:0 0 0 rgba(0,0,0,0);--x-grid-line:rgba(10,18,61,.5);--x-glow:rgba(0,25,165,.15);
+  --x-bg:#010414;--x-bg-elevated:#0E172B;--x-bg-inset:#091224;--x-bg-table:#0B1427;--x-bg-hover:#172949;
+  --x-border:#364967;--x-border-soft:#25344F;--x-border-strong:#576C90;
+  --x-text:#F2F6FF;--x-text-body:#CDD9ED;--x-text-dim:#A2B1CB;--x-text-faint:#8D9FBF;
+  --x-accent:#90B5FF;--x-brand:#315BDE;--x-brand-hover:#264BCB;--x-on-brand:#FFFFFF;
+  --x-positive:#70DFBB;--x-positive-bg:#0B2A22;--x-positive-border:#2E6B52;
+  --x-negative:#FFAFB9;--x-negative-bg:#2A1119;--x-negative-border:#7A3F4C;
+  --x-warning:#F2D28B;--x-focus:#9FBEFF;--x-focus-halo:rgba(126,168,255,.18);
+  --x-shadow:0 1px 2px rgba(0,0,0,.09);--x-grid-line:rgba(10,18,61,.5);--x-glow:rgba(0,25,165,.15);
 }
 html[data-theme="light"]{
   color-scheme:light;
-  --x-bg:#F5F7FC;--x-bg-elevated:#FFFFFF;--x-bg-inset:#F0F3FA;--x-bg-table:#FFFFFF;--x-bg-hover:#EAF0FF;
-  --x-border:#C7D1EC;--x-border-soft:#DDE4F5;--x-border-strong:#7684B4;
-  --x-text:#05070F;--x-text-body:#141B2E;--x-text-dim:#46516B;--x-text-faint:#5C6783;
-  --x-accent:#0019A5;--x-brand:#0019A5;--x-brand-hover:#0A2BD6;--x-on-brand:#FFFFFF;
-  --x-positive:#0A7A4A;--x-positive-bg:#E5F6ED;--x-positive-border:#9BD8B9;
+  --x-bg:#F5F7FC;--x-bg-elevated:#FFFFFF;--x-bg-inset:#F7F9FD;--x-bg-table:#FFFFFF;--x-bg-hover:#EDF3FF;
+  --x-border:#BCCAE2;--x-border-soft:#DCE4F1;--x-border-strong:#788AAC;
+  --x-text:#101B34;--x-text-body:#273855;--x-text-dim:#52627D;--x-text-faint:#596B88;
+  --x-accent:#174AC1;--x-brand:#2452D7;--x-brand-hover:#193EB8;--x-on-brand:#FFFFFF;
+  --x-positive:#096C4C;--x-positive-bg:#E5F6ED;--x-positive-border:#9BD8B9;
   --x-negative:#B3213A;--x-negative-bg:#FDECEF;--x-negative-border:#F0B3BE;
-  --x-warning:#8A5A00;--x-focus:#0019A5;--x-focus-halo:rgba(0,25,165,.18);
-  --x-shadow:0 1px 2px rgba(10,20,60,.06),0 8px 24px rgba(10,20,60,.06);--x-grid-line:rgba(0,25,165,.045);--x-glow:rgba(0,25,165,.07);
+  --x-warning:#8A5A00;--x-focus:#174AC1;--x-focus-halo:rgba(27,81,212,.16);
+  --x-shadow:0 1px 3px rgba(20,41,81,.045);--x-grid-line:rgba(0,25,165,.045);--x-glow:rgba(0,25,165,.07);
 }
 /* A change of theme (sunrise, sunset or the reader's choice) fades like the sky does. */
 html.theme-transition,html.theme-transition *,html.theme-transition *::before,html.theme-transition *::after{
@@ -538,29 +537,29 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 
 /* Header: wordmark, guided search and the section links. Loaded after explorer.css
    and refines its header rules; every colour is a palette token so day and night match. */
-.explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border)}
-.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px var(--x-gutter,40px) 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border-soft)}
+.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:16px var(--x-gutter,40px) 6px;display:flex;align-items:center;justify-content:space-between;gap:clamp(24px,4vw,64px)}
 
 .explorer-wordmark{flex:0 0 auto;min-height:44px;color:var(--x-text);border-radius:var(--x-radius,6px)}
 .explorer-wordmark span span{color:var(--x-accent)}
 
 /* Search: the text box leads, the type choice is a quiet second step. */
-.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:780px}
-.explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:48px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:none}
+.explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:54px;padding:4px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius-card,10px);background:var(--x-bg-inset)}
 .explorer-search:focus-within{border-color:var(--x-focus);box-shadow:0 0 0 3px var(--x-focus-halo)}
 .explorer-search:has(input[aria-invalid=true]){border-color:var(--x-negative)}
 .explorer-search:has(input[aria-invalid=true]):focus-within{box-shadow:0 0 0 1px var(--x-negative);box-shadow:0 0 0 3px color-mix(in srgb,var(--x-negative) 24%,transparent)}
-.explorer-search-icon{flex:0 0 auto;margin-left:14px;color:var(--x-text-dim)}
-.explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
-  font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
+.explorer-search-icon{flex:0 0 auto;margin-left:12px;color:var(--x-text-dim)}
+.explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:44px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
+  font:400 16px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
 /* Unseen copies of the field's hints, kept only so their width can be measured in the reader's language. */
 .explorer-search-hints{display:none!important}
-.explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
+.explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:44px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
 .explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}
 /* The type menu is as wide as the type it shows, not its longest option, so the text box keeps the room. */
-.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
+.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:44px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
@@ -569,8 +568,8 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 .explorer-search-type-short{display:none}
 .explorer-search-type.is-short .explorer-search-type-short{display:block;padding:0 26px 0 10px;font:500 16px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 .explorer-search-type.is-short select{position:absolute;inset:0;width:100%;max-width:none;color:transparent}
-.explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:46px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 18px;
-  border:0;border-radius:0 calc(var(--x-radius,6px) - 1px) calc(var(--x-radius,6px) - 1px) 0;background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
+.explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:44px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 24px;
+  border:0;border-radius:var(--x-radius,6px);background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .explorer-search button:hover{background:var(--x-brand-hover);color:var(--x-on-brand)}
 .explorer-search button::after{content:none}
 .explorer-search-submit-icon{display:none}
@@ -606,10 +605,10 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 
 /* Section links. Longer words in other languages wrap onto a second row instead of scrolling out of sight. */
 /* A link's words start on the gutter: the link's own 10px of padding is taken from it. */
-.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 6px;overflow:visible}
+.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 clamp(4px,1.4vw,24px);overflow:visible}
 .explorer-navigation a{position:relative;min-height:48px;padding:0 10px;border-bottom:0;border-radius:var(--x-radius,6px);color:var(--x-text-dim);font:500 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.005em}
 .explorer-navigation a:hover{color:var(--x-text)}
-.explorer-navigation a[aria-current]{color:var(--x-text);font-weight:500}
+.explorer-navigation a[aria-current]{color:var(--x-accent);font-weight:600}
 .explorer-navigation a[aria-current]::after{content:'';position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--x-accent)}
 .explorer-navigation a:focus-visible{outline-offset:-3px}
 
@@ -622,7 +621,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
 @media(min-width:901px){.explorer-search-assist:not(.is-idle){min-height:58px;align-items:center}}
 /* Tablet and phone: the links fold into a menu and the search takes its own full row, always in view. */
 @media(max-width:900px){
- .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px var(--x-gutter,40px) 18px}
+ .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:10px var(--x-gutter,40px) 14px}
  .explorer-menu{display:inline-flex;margin-left:auto}
  .explorer-search-field{flex-basis:100%;max-width:none}
  .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px var(--x-gutter,40px) 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
@@ -634,7 +633,7 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  .explorer-navigation a[aria-current]::after{content:none}
 }
 @media(max-width:767px){
- .explorer-header-main{padding-block:12px 16px}
+ .explorer-header-main{padding-block:8px 12px}
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
@@ -644,19 +643,73 @@ html[data-theme="light"] .site-footer-mark.is-on-light{display:block}
  .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding-block:8px 14px}
 }
 @media(max-width:480px){
- .explorer-header-main{padding-block:10px 14px}
+ .explorer-header-main{padding-block:6px 12px;row-gap:6px}
  .explorer-navigation{padding-block:8px 12px}
  .explorer-search-icon{display:none}
- .explorer-search input{padding-left:12px}
- .explorer-search button{width:46px;min-width:46px;margin-left:0;padding:0}
+ .explorer-search input{padding-left:9px}
+ .explorer-search button{width:44px;min-width:44px;margin-left:0;padding:0}
  .explorer-search button>span{display:none}
  .explorer-search-submit-icon{display:block}
 }
-/* The keyboard shortcut is told only where there is a keyboard to press it on. */
-@media(hover:none){.explorer-search-enter,.explorer-search-field .explorer-search-assist.is-tip{display:none}}
+/* Small touch fields show a short placeholder. On focus they explain all the accepted identifiers. */
+.explorer-search-touch-tip,.explorer-navigation .explorer-preferences{display:none}
+@media(max-width:900px){.explorer-navigation.is-open .explorer-preferences{display:inline-flex;color:var(--x-accent)}}
+@media(hover:none),(max-width:480px){
+ .explorer-search-enter,.explorer-search-shortcut-tip{display:none}
+ .explorer-search-touch-tip{display:block}
+}
+.explorer-search-assist:not(.is-idle){box-shadow:0 10px 28px color-mix(in srgb,var(--x-text) 8%,transparent)}
+.explorer-search-submit-icon,.explorer-search-icon{width:21px;height:21px}
+.explorer-search-field{z-index:1}
+.explorer-menu{border-color:var(--x-border);padding-inline:12px}
+@media(max-width:359px){
+ .explorer-wordmark{gap:8px;font-size:16px}
+ .explorer-menu{padding-inline:9px;gap:5px}
+}
+@media(max-width:335px){
+ .explorer-wordmark img{width:24px;height:24px}
+ .explorer-menu{font-size:13px}
+}
 /* Where the system replaces colours, the open section is marked by an underline instead of a tint. */
 @media(forced-colors:active){.explorer-navigation a[aria-current]{text-decoration:underline;text-underline-offset:6px}.explorer-navigation a[aria-current]::after{content:none}}
 @media(prefers-reduced-motion:reduce){.explorer-search-assist{animation:none}}
+
+/* Network, quote and preferences share one utility row. The actual status and
+   its age come from bootstrap. Never apply a healthy colour to an old reading. */
+.network-bar{min-height:45px;padding-block:0;row-gap:0;background:var(--x-bg-inset)}
+html[data-freshness="live"] #network-status{color:var(--x-positive)}
+html #network-status,html[data-freshness] #network-status{font-weight:600;font-size:13px}
+.network-price strong{font:650 14px/1.45 Inter,system-ui,sans-serif}
+.quick-controls{gap:4px}
+.quick-controls .site-field{
+  display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:44px;
+  margin:0;padding:0 29px 0 12px;border:0;border-radius:var(--x-radius,6px);background:none;
+}
+.quick-controls .site-field[hidden]{display:none}
+.quick-controls .site-field-value{font-size:13px}
+.quick-controls .site-field-label{font-size:13px;letter-spacing:0}
+.quick-controls .site-field:hover{background:var(--x-bg-hover)}
+.quick-controls .site-field::after{width:6px;height:6px;inset-inline-end:12px;margin-block-start:-4px}
+.quick-controls .site-field:has(select:focus-visible){outline-offset:-3px}
+.quick-controls .site-field:last-child{margin-inline-end:-10px}
+@media(max-width:960px){
+ .quick-controls .site-field-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@media(max-width:767px){
+ .network-bar{flex-wrap:nowrap;justify-content:space-between;column-gap:8px}
+ .network-identification{gap:0 12px;min-height:44px;overflow:visible}
+ .network-identification>*{white-space:normal;overflow-wrap:anywhere}
+ html #network-status::after{content:none}
+ .network-bar .network-price{display:none}
+ html #network-freshness:not(:empty){display:block;white-space:normal;font-size:13px}
+ .network-bar .quick-controls:not(:empty){display:flex;padding-inline-start:0}
+ .quick-controls .site-field.is-language{display:none}
+ .quick-controls .site-field.is-currency{padding-inline-start:8px;margin-inline-end:-9px}
+}
+@media(max-width:379px){
+ .network-identification{gap:0 8px}
+ html #network-status,html[data-freshness] #network-status,html #network-freshness:not(:empty){font-size:12px}
+}
 
 /* Maintained transaction, wallet and block views (src/history-views.mjs).
    Every colour is a design token, so the light and dark themes stay in step.
@@ -971,32 +1024,43 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .glass-card .grid>.flex-col{min-width:0}
 #root .glass-card .grid>.flex-col>span.font-mono{overflow-wrap:anywhere}
 
-/* The home page (the "/" view; its markup comes from ui_home.py). One calm column:
-   a welcome, the figures, the two latest lists, then the three Xeris sites. Every
-   colour is a design token, so the light and dark themes stay in step and the
-   brand blue is the only accent. Corners use the site's shape tokens. Figures
-   sit in reserved line boxes with tabular numerals, so nothing moves when a value
-   arrives or changes. */
+/* Shared metrics also appear on Network and Validators. The dashboard combines
+   them in one ruled ledger. Its wide view presents this beside the volume chart
+   and two streams below. On phones the streams share a selector. */
 
-.home{color:var(--x-text-body)}
-/* Read aloud, not shown: what a dash or a waiting bar means. */
+#root main.home{
+  display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);
+  align-items:start;gap:18px;color:var(--x-text-body);padding-top:22px!important;
+}
 .home-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
-
-/* 1. Welcome ------------------------------------------------------------------ */
-#root .home-welcome{max-width:760px;margin:0 0 32px}
-#root .home-welcome h1{margin:0 0 12px;color:var(--x-text);font:800 clamp(28px,3.4vw,40px)/1.15 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.035em;text-transform:none;text-wrap:balance}
-.home-lede{margin:0;color:var(--x-text-body);font:400 18px/1.6 Inter,system-ui,sans-serif;text-wrap:balance}
-
-/* 2. Panels ------------------------------------------------------------------- */
 .home-panel{box-sizing:border-box;min-width:0;border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow)}
+.home-overview{grid-column:1/-1;align-self:stretch;display:flex;flex-direction:column}
+.home-overview:has(~ .home-volume:not(:empty)){grid-column:1}
+.home-volume{min-width:0;align-self:stretch;display:flex}
+.home:has(.eco-bottom details[open]) .home-overview{align-self:start}
+.home-expand{display:none}
+#root .home-welcome,.home-list-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;
+  min-height:60px;padding:8px 20px;margin:0;border-bottom:1px solid var(--x-border-soft);
+}
+#root .home-welcome h1,#root .home-list-head h2,#root .home-next h2{
+  margin:0;color:var(--x-text);font:700 18px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;
+  letter-spacing:-.018em;text-transform:none;overflow-wrap:anywhere;text-wrap:balance;
+}
+.home-watchlist,.home-more{display:inline-flex;align-items:center;gap:7px;min-height:44px;margin-inline-end:-8px;
+  padding:0 8px;border-radius:var(--x-radius,6px);color:var(--x-accent);font:600 14px/1.35 Inter,system-ui,sans-serif;
+  text-decoration:none;text-align:end;overflow-wrap:anywhere;transition:background-color .15s ease}
+.home-watchlist{color:var(--x-text-body);max-width:50%}
+.home-more{flex:none;max-width:48%}
+.home-watchlist svg,.home-expand svg,.home-arrow{flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.home-arrow{transition:transform .15s ease}
+.home-more:hover .home-arrow{transform:translateX(2px)}
+.home-watchlist:hover,.home-more:hover{background:var(--x-bg-hover);color:var(--x-accent)}
+#root .home :is(button,a):focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+#root .home :is(.home-stat-value,.recent-activity) a:focus-visible{outline-offset:-1px}
+.home-feed-picker{display:none}
 
-/* 3. Figures ------------------------------------------------------------------
-   No title: each figure is named by its own label and stands in its own rounded
-   box. Mainnet is four over four (the coin, then the chain); Testnet is the
-   chain's five in one row. Label, figure and second line share the row's own
-   tracks, so the figures in a row stay level even when one label needs two lines
-   (a narrow phone, a longer language). The space between two rows of boxes is each
-   box's own top margin, because the rows inside a box share the grid's tracks. */
+/* Base metric cells for the dashboard, network and validator pages. */
 .home-panel.home-figures{border:0;border-radius:0;background:none;box-shadow:none}
 .home-stats{--home-gap:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));column-gap:var(--home-gap);row-gap:0;margin:calc(var(--home-gap)*-1) 0 0;padding:0}
 .home-stats.is-mainnet{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -1010,7 +1074,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 .home-stat-label{margin:0;color:var(--x-text-dim);font:500 14px/24px Inter,system-ui,sans-serif;overflow-wrap:break-word;text-wrap:balance}
 /* Only a long word ("Marktkapitalisierung") may be hyphenated, and only where it cannot fit whole. */
 .home-stat-label{hyphens:auto;hyphenate-limit-chars:14 6 6}
-:is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1,.home-lede){line-break:strict;word-break:auto-phrase}
+:is(:lang(ja),:lang(zh),:lang(ko)) :is(.home-stat-label,.home-list-head h2,.home-next h2,.home-welcome h1){line-break:strict;word-break:auto-phrase}
 /* A Japanese label breaks only where its translation marks a break (a zero-width space between two words), never
    inside a katakana word; a label with no such mark still breaks rather than overflow. */
 :lang(ja) .home-stat-label{word-break:keep-all;text-wrap:wrap}
@@ -1040,27 +1104,42 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @keyframes home-waiting{0%,100%{opacity:.45}50%{opacity:1}}
 @media(prefers-reduced-motion:no-preference){.home-skeleton{animation:home-waiting 1.6s ease-in-out infinite}}
 
-/* 4. Latest blocks beside latest transactions ---------------------------------- */
-.home-lists{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px;align-items:stretch;margin-top:20px}
-.home-list{display:flex;flex-direction:column}
-/* A heading keeps its height with or without its link, so the two lists start level. */
-.home-list-head{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;min-height:66px;padding:14px 24px 8px}
-#root .home-list-head h2{margin:0;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
-/* "View all": a quiet link with a full-size target. */
-.home-more{display:inline-flex;flex:none;align-items:center;gap:6px;box-sizing:border-box;min-height:44px;margin-inline-end:-10px;padding:0 10px;border-radius:var(--x-radius,6px);
-  color:var(--x-accent);font:600 15px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;text-decoration:none;transition:background-color .15s ease}
-.home-more:hover{background:var(--x-bg-hover)}
-#root .home-more:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
-.home-arrow{flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s ease}
-.home-more:hover .home-arrow{transform:translateX(2px)}
+/* One uninterrupted surface makes the counts comparable. The first row
+   covers the native asset, the next the network itself. */
+.home-overview .home-figures{flex:auto;display:flex}
+.home-overview .home-stats{flex:auto;gap:0;margin:0;align-items:stretch}
+.home-overview .home-stats.is-mainnet{
+  grid-template-columns:minmax(0,.90fr) minmax(0,1.12fr) minmax(0,.98fr) minmax(0,1fr);
+}
+.home-overview .home-stat{
+  padding:15px 12px 13px 20px;margin:0;background:none;box-shadow:none;border:0;border-radius:0;
+}
+.home-overview .home-stats.is-mainnet>.home-stat:nth-child(n+5){border-top:1px solid var(--x-border-soft)}
+.home-overview .home-stat-label{font-size:13px;line-height:20px;align-self:end}
+.home-overview .home-stat-value{min-height:29px;margin:4px 0 0;font:650 21px/29px Inter,system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;letter-spacing:-.03em;overflow:visible}
+.home-overview .home-figure,.home-overview .home-figure.has-unit{line-height:29px;row-gap:2px}
+.home-overview .home-unit{font-size:13px;font-weight:500}
+.home-overview .home-stat-sub{min-height:0;margin-top:1px;font-size:13px;line-height:18px}
+.home-overview .home-stat-value a{display:inline-block;color:var(--x-accent);text-decoration:none}
+.home-overview .home-stat-value a:hover{text-decoration:underline;text-underline-offset:4px}
+.home-overview .home-stat-value .fiat{color:var(--x-text)}
+.home-overview .home-stat:first-child .home-stat-value .fiat{color:var(--x-accent)}
+.home-overview .fiat[data-stale=true]{text-decoration:underline dotted var(--x-warning);text-underline-offset:3px}
+@media(any-pointer:coarse){
+  .home-overview .home-stat-value a{min-height:44px;min-width:44px;margin-block:-6px;line-height:44px}
+}
 
-.home-table-wrap{padding:0 12px 8px}
+/* Both lists share column headings, row heights and alignment. */
+.home-lists{display:grid;grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:18px;align-items:stretch}
+.home-list{display:flex;flex-direction:column}
+.home-table-wrap{container:blocks / inline-size;padding:0 8px 4px}
 #root .home-table{width:100%;border-collapse:collapse}
-#root .home-table .data-table-header{padding:10px 12px;border-bottom:1px solid var(--x-border-soft);color:var(--x-text-dim);font:500 14px/1.4 Inter,system-ui,sans-serif!important;letter-spacing:0;text-transform:none;white-space:nowrap}
+#root .home-table .data-table-header{padding:10px 12px;border-bottom:1px solid var(--x-border-soft);color:var(--x-text-dim);font:500 13px/20px Inter,system-ui,sans-serif!important;letter-spacing:0;text-transform:none;white-space:normal;overflow-wrap:anywhere}
 #root .home-table .data-table-row{border-bottom:1px solid var(--x-border-soft);cursor:auto}
 #root .home-table tbody tr:last-child{border-bottom:0}
-#root .home-table tbody td{height:44px;padding:10px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
-#root .home-table .home-col-count{text-align:right;padding-inline-end:28px}
+#root .home-table tbody td{height:70px;padding:8px 12px;border-color:var(--x-border-soft)!important;font-size:15px;line-height:1.5;vertical-align:middle;font-variant-numeric:tabular-nums}
+#root .home-table .home-col-count{text-align:right;padding-inline-end:12px}
 /* A block's date and its time each stay whole; where the cell is narrow the time takes the line under the date. */
 .home-when{white-space:nowrap}
 /* The same count as a phrase, used where the column has no room (see the narrow layout). */
@@ -1075,117 +1154,182 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 #root .home-table .view-loading{box-sizing:border-box;min-height:369px}
 .home-activity .view-loading{box-sizing:border-box;min-height:413px}
 
-/* The activity rows belong to the shared recent-activity list. Here they are drawn like the blocks beside them:
-   rows on the panel itself, divided by the same thin rule, with the same side padding and hover. */
-.home-activity>:not(.home-list-head){margin:0 12px 8px}
-/* Use the list width, since this card can also be narrow on a laptop.
-   The token amount owns its fiat estimate. Keep them on separate lines
-   beside the route so neither can grow back over the signature. */
-.home-activity .recent-activity{container:transactions / inline-size;grid-template-columns:minmax(0,1fr);gap:0;border-top:1px solid var(--x-border-soft)}
-.home-activity .recent-activity li{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%);min-height:64px;box-sizing:border-box;padding:10px 12px;border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
+/* Give the full local date and clock room to break onto separate lines. */
+@container blocks (max-width:610px){
+  #root .home-table .data-table-header,#root .home-table tbody td{padding-inline:8px}
+}
+@container blocks (max-width:487px){
+  #root .home-table .home-col-count{display:none}
+  .home-count-phrase{display:block;margin-top:-7px;color:var(--x-text-dim);font:400 13px/20px Inter,system-ui,sans-serif}
+}
+@container blocks (max-width:430px){
+  /* Keep the producer link and relative age. The full timestamp remains
+     available to assistive technology and on the block's own page. */
+  #root .home-table:not(:has(.home-producer)) .home-col-wide{display:none}
+  #root .home-table:has(.home-producer) .home-when{
+    position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;
+  }
+  #root .home-table :is(.data-table-header,tbody td){padding-inline:5px;overflow-wrap:anywhere}
+  #root .home-table tbody td{height:74px;padding-block:5px 10px}
+  #root .home-table td a.home-producer{font-size:13px}
+  #root .home-table .home-col-block a{white-space:nowrap}
+  #root .home-table .home-count-phrase{hyphens:auto}
+}
+
+/* A row groups the transaction and its participants. A separate value column
+   leads with the chosen currency when available and retains the exact asset
+   amount directly below. The time column never takes space from the amount. */
+.home-activity{container:transactions / inline-size}
+.home-activity .recent-activity{display:block;margin:0 8px 4px;padding:0}
+.home-activity .recent-columns,.home-activity .recent-activity li{
+  display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr) minmax(0,.6fr);
+  align-items:center;gap:12px;padding-inline:12px;
+}
+.home-activity .recent-columns{margin-inline:8px;min-height:41px;border-bottom:1px solid var(--x-border-soft);
+  font:500 13px/20px Inter,system-ui,sans-serif;color:var(--x-text-dim)}
+.home-activity .recent-columns span:not(:first-child){text-align:end}
+.home-activity .recent-activity li{min-height:70px;box-sizing:border-box;padding-block:8px;
+  border:0;border-bottom:1px solid var(--x-border-soft);border-radius:0;background:none;transition:background-color .16s ease}
 .home-activity .recent-activity li:last-child{border-bottom:0}
-.home-activity .recent-activity li:hover{background:var(--x-bg-hover)}
-.home-activity .recent-route{white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
+.home-activity .recent-activity li:hover,.home-activity .recent-activity li:focus-within{background:var(--x-bg-hover)}
+.home-activity .recent-id,.home-activity .recent-route{display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;white-space:normal}
+.home-activity .recent-type{display:flex;flex-wrap:wrap;gap:2px 7px;font:500 13px/20px Inter,system-ui,sans-serif;color:var(--x-text-body)}
+.home-activity .recent-route{gap:0 8px;font:400 13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.home-activity .recent-route a{color:var(--x-accent)}
 .home-activity .recent-party{display:inline-block;max-width:100%}
+.home-activity .recent-activity a:hover{text-decoration:underline;text-underline-offset:3px}
 .home-activity .recent-signature{width:fit-content;max-width:100%;overflow-wrap:anywhere;font-size:14px;line-height:20px}
-.home-activity .recent-value strong{font-size:15px;line-height:20px;font-variant-numeric:tabular-nums}
-.home-activity .recent-route,.home-activity .recent-value time,.home-activity .recent-value span{font-size:13px;line-height:18px}
+.home-activity .recent-meta{font:400 13px/18px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:end;color:var(--x-text-dim);overflow-wrap:anywhere}
+.home-activity .recent-value strong{font-size:15px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.home-activity .recent-value span{font-size:13px;line-height:18px}
 .home-activity .recent-value .token-amount{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
 .home-activity .recent-value :is(strong,span,time){white-space:normal;overflow-wrap:anywhere;max-width:100%}
-.home-activity .recent-value .fiat{color:var(--x-text-body);margin:0}
-.home-activity .recent-value .asset-mark{--size:18px;vertical-align:-.28em}
-
-/* ID and age, then the full route, then the amount and its conversion.
-   Long prices and IDs get another line without losing any digits. */
-@container transactions (max-width:450px){
-  .home-activity .recent-activity li{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;padding-block:12px}
-  .home-activity .recent-activity li>div,.home-activity .recent-value :is(.token-amount,.recent-meta){display:contents}
-  .home-activity .recent-value .recent-meta>*,.home-activity .recent-value .fiat{margin-inline-start:auto}
-  .home-activity .recent-route{flex:1 0 100%;order:1}
-  .home-activity .recent-value strong,.home-activity .recent-value .fiat{order:2}
-  .home-activity .recent-value .token-amount-quiet{order:3}
+.home-activity .recent-value .fiat{order:-1;color:var(--x-text);margin:0;font-size:15px;font-weight:650;line-height:21px}
+.home-activity .recent-value:has(.fiat) strong{color:var(--x-text-body);font-size:13px;font-weight:500}
+.home-activity .recent-value .asset-mark{--size:17px;vertical-align:-.28em}
+.home-activity .recent-empty{font-size:15px;line-height:1.5}
+.home-activity .activity-source{padding-inline:20px;color:var(--x-warning)}
+@container transactions (max-width:548px){
+  .home-activity .recent-columns{display:none}
+  .home-activity .recent-activity li{
+    grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:3px 10px;padding:10px 8px;
+  }
+  .home-activity .recent-summary,.home-activity .recent-id{display:contents}
+  .home-activity .recent-signature{display:inline-flex;align-items:center;min-height:44px;grid-area:1 / 1}
+  .home-activity .recent-value{grid-area:1 / 2}
+  .home-activity .recent-type{grid-area:2 / 1}
+  .home-activity .recent-meta{grid-area:2 / 2}
+  .home-activity .recent-route{grid-area:3 / 1 / auto / -1;align-items:center}
+  .home-activity .recent-party,.home-activity .recent-value a{display:inline-flex;align-items:center;min-height:44px}
+  .home-activity .recent-value a{max-width:100%;overflow-wrap:anywhere}
+  .home-activity .recent-activity li{padding-block:8px 3px;row-gap:0}
+  .home-activity .recent-activity li:not(:has(.recent-route)){padding-bottom:13px}
 }
-@container transactions (max-width:290px){
+@container transactions (max-width:340px){
+  .home-activity .recent-activity{margin-inline:5px}
+  .home-activity .recent-activity li{column-gap:6px}
+  .home-activity .recent-route{gap:0 4px}
   .home-activity .recent-value strong{font-size:14px}
 }
-.home-activity .recent-empty{font-size:15px;line-height:1.5}
 
-/* 5. The three Xeris sites ------------------------------------------------------ */
-.home-next{margin:40px 0}
-#root .home-next h2{margin:0 0 14px;color:var(--x-text);font:700 19px/1.35 'Plus Jakarta Sans',Inter,system-ui,sans-serif;letter-spacing:-.02em;text-transform:none}
-.home-next-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none}
+/* External destinations belong in a single row after the chain data. */
+.home-next{grid-column:1/-1;margin:10px 0}
+.home-next-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:10px 0 0;padding:0;list-style:none}
 .home-next-links li{display:flex;min-width:0}
-.home-next-links a{position:relative;display:grid;flex:1;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-content:center;align-items:center;box-sizing:border-box;min-width:0;min-height:76px;padding:14px 20px;
-  border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-elevated);box-shadow:var(--x-shadow);color:var(--x-text-body);text-decoration:none;transition:border-color .15s ease,background-color .15s ease}
+.home-next-links a{display:grid;flex:1;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-content:center;align-items:center;box-sizing:border-box;min-width:0;min-height:70px;padding:10px 15px;
+  border:1px solid var(--x-border-soft);border-radius:var(--x-radius-card,10px);background:var(--x-bg-table);color:var(--x-text-body);text-decoration:none;transition:border-color .15s ease,background-color .15s ease}
 .home-next-links a:hover{border-color:var(--x-accent);background:var(--x-bg-hover)}
-#root .home-next-links a:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
-.home-next-name{grid-column:1;color:var(--x-text);font:600 16px/1.4 Inter,system-ui,sans-serif}
+.home-next-name{grid-column:1;color:var(--x-text);font:600 15px/1.4 Inter,system-ui,sans-serif}
 .home-next-text{grid-column:1;color:var(--x-text-dim);font:400 14px/1.5 Inter,system-ui,sans-serif;text-wrap:balance}
 .home-next-links .home-arrow{grid-column:2;grid-row:1/span 2;color:var(--x-accent)}
 .home-next-links a:hover .home-arrow{transform:translate(1px,-1px)}
 
-/* Narrower screens ------------------------------------------------------------- */
-@media(min-width:1024px) and (max-width:1179px){
-  /* Still side by side on a small laptop or a tablet held wide: the table gives up some padding so a block's
-     date stays on one line. */
-  .home-table-wrap{padding-inline:16px}
-  #root .home-table .data-table-header,#root .home-table tbody td{padding-inline:8px}
-  #root .home-table .home-col-count{padding-inline-end:16px}
-  /* Keep the activity panel aligned with the adjoining blocks table. */
-  .home-activity .home-list-head{padding-inline:16px}
-  .home-activity>:not(.home-list-head){margin-inline:8px}
-  .home-activity .recent-activity li{padding-inline:8px}
+@media(max-width:1180px){
+  .home-overview .home-stats.is-mainnet{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .home-overview .home-stat{padding-inline:12px 7px}
+  .home-overview .home-stat-value{font-size:19px}
+  .home-overview .home-unit{font-size:13px}
 }
 @media(max-width:1023px){
-  .home-lists{grid-template-columns:minmax(0,1fr)}
   .home-stat{padding-inline:18px}
   .home-stat-value{font-size:24px}
 }
 @media(max-width:899px){
-  /* Testnet's five: two to a row, and the odd one out takes the last row. */
   .home-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .home-stats>.home-stat:last-child:nth-child(odd){grid-column:1/-1}
 }
 @media(max-width:767px){
-  /* Mainnet's eight: four rows of two. */
   .home-stats.is-mainnet{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .home-overview .home-stats.is-mainnet{grid-template-columns:minmax(0,.97fr) minmax(0,1.03fr)}
+  .home-overview .home-stats>.home-stat:nth-child(n+3){border-top:1px solid var(--x-border-soft)}
 }
 @media(max-width:639px){
-  /* A Japanese, Chinese or Korean label is often one long word with no space to break at ("累計トランザクション").
-     In a phone's half-width box it is set a size smaller; where it still does not fit beside its "?", it takes a
-     second line by the language's own line-breaking rules, and the "?" stays beside its last characters, never
-     alone on a line. */
   :is(:lang(ja),:lang(zh),:lang(ko)) .home-stat-label{font-size:13px}
-  #root .home-welcome{margin-bottom:24px}
-  .home-lede{font-size:17px}
   .home-stats{--home-gap:12px}
   .home-stat{padding:16px 16px 18px}
   .home-stat-value{font-size:22px}
-  .home-lists{gap:16px;margin-top:16px}
-  .home-list-head{min-height:62px;padding:12px 16px 6px}
-  .home-table-wrap{padding:0 6px 6px}
-  #root .home-table .data-table-header,#root .home-table tbody td{padding:10px}
-  /* Two columns: the block with its transaction count under it, and when. The producer waits for a wider screen. */
-  #root .home-table .home-col-wide,#root .home-table .home-col-count{display:none}
-  #root .home-table tbody td{padding-block:6px}
-  #root .home-table .view-loading{min-height:401px}
-  .home-count-phrase{display:block;margin-top:-8px;color:var(--x-text-dim);font:400 14px/20px Inter,system-ui,sans-serif;white-space:nowrap}
-  .home-activity>:not(.home-list-head){margin:0 6px 6px}
-  .home-activity .recent-activity li{padding-inline:10px}
-  /* On a wide single-column card, keep the age under the native price. */
-  .home-activity .recent-meta{flex-direction:column;align-items:flex-end}
-  .home-activity .view-loading{min-height:521px}
-  .home-next{margin:32px 0}
-  .home-next-links{grid-template-columns:minmax(0,1fr);gap:12px}
+  .home-next-links{grid-template-columns:minmax(0,1fr);gap:8px}
+  #root .home-welcome,.home-list-head{min-height:51px;padding:3px 15px}
+  #root .home-welcome h1,#root .home-list-head h2{font-size:17px}
+  .home-overview .home-stat{padding:10px 8px 10px 15px}
+  .home-overview .home-stat-value{margin-top:2px;min-height:25px;font-size:19px;line-height:25px}
+  .home-overview .home-figure,.home-overview .home-figure.has-unit{line-height:25px}
+  .home-overview .home-stat-sub{margin-top:0}
 }
 @media(max-width:359px){
   .home-stat{padding-inline:12px}
+  .home-overview .home-stat{padding-inline:11px 6px}
+  .home-overview .home-stat-value{font-size:18px}
+}
+/* A single active pane at narrow widths. All three stay mounted, so switching
+   panes preserves the user's selected time range and the lists' refresh state. */
+@media screen and (max-width:1059px){
+  #root main.home{grid-template-columns:minmax(0,1fr);gap:12px;padding-top:14px!important}
+  .home-feed-picker{display:flex;border-bottom:1px solid var(--x-border);align-items:stretch;gap:8px}
+  .home-feed-picker button{flex:1 1 auto;min-width:0;min-height:46px;color:var(--x-text-dim);font:600 14px/1.4 Inter,system-ui,sans-serif;
+    border:0;border-bottom:2px solid transparent;margin:0 0 -1px;padding:6px 4px;cursor:pointer;overflow-wrap:anywhere}
+  .home-feed-picker button[aria-pressed=true]{color:var(--x-accent);border-bottom-color:var(--x-accent)}
+  .home-feed-picker button:hover{background:var(--x-bg-hover)}
+  .home-lists{grid-template-columns:minmax(0,1fr)}
+  .home:not([data-feed=volume]) .home-volume,
+  .home[data-feed=volume] .home-lists,
+  .home[data-feed=blocks] .home-activity,
+  .home[data-feed=activity] .home-blocks{display:none}
+}
+@media screen and (max-width:767px){
+  /* The title and its chevron make one full-size control. Closed, the
+     summary keeps the quote, cap, latest block and transaction count. */
+  .home-title{position:relative;display:flex;align-items:center;min-height:44px}
+  .home-title:has(.home-expand){padding-inline-end:24px}
+  .home-expand{display:flex;align-items:center;justify-content:end;position:absolute;inset:0;min-width:44px;min-height:44px;
+    border:0;padding:0;background:transparent;color:var(--x-accent);cursor:pointer}
+  .home-expand[aria-expanded=true] svg{transform:rotate(180deg)}
+  .home-welcome[data-expanded=false]+.home-figures .home-stats.is-mainnet>
+    .home-stat:is(:nth-child(3),:nth-child(4),:nth-child(7),:nth-child(8)){display:none}
+  .home-list-head{order:1;border-top:1px solid var(--x-border-soft);border-bottom:0;justify-content:center}
+  .home-list-head .home-more{margin:0;max-width:100%;width:100%;justify-content:center}
+  .home-list-head:not(:has(.home-more)){min-height:0;padding:0;border:0}
+  #root .home-list-head h2{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .home-activity .recent-activity{margin-bottom:0}
+  .home-watchlist{min-width:44px;justify-content:center}
+}
+@media screen and (max-width:359px){
+  .home-watchlist span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .home-watchlist svg{width:20px;height:20px}
+}
+/* Keep a long, unbroken translation of the bookmark link intact. */
+@media screen and (min-width:360px) and (max-width:475px){
+  .home-watchlist{padding-inline:4px;margin-inline-end:-4px;gap:5px;font-size:13px}
+  :lang(de) .home-watchlist{max-width:56%;flex:none}
+}
+@media screen and (max-width:430px){
+  .home-overview .home-stat-value a{white-space:nowrap}
 }
 @media(prefers-reduced-motion:reduce){
-  .home-more,.home-arrow,.home-next-links a,.home-activity .recent-activity li{transition:none}
+  .home-watchlist,.home-more,.home-arrow,.home-next-links a,.home-activity .recent-activity li{transition:none}
   .home-more:hover .home-arrow,.home-next-links a:hover .home-arrow{transform:none}
 }
-@media print{.home-next,.home-more{display:none}}
+@media print{.home-next,.home-more,.home-watchlist{display:none}}
 
 /* Trading volume. Use the same grid, ink and numeric baselines as the block list. */
 .eco-stage,.ecosystem {
@@ -1291,6 +1435,45 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @media (prefers-reduced-motion:no-preference) {
   .eco-bars i {transition:height .26s ease,background-color .2s}
   .eco-range button {transition:background-color .16s,border-color .16s}
+}
+
+/* In the overview the chart uses the right-hand column. The period selector
+   stays attached to the data it changes, even if its heading wraps. */
+.home-volume .eco-stage,.home-volume .ecosystem{flex:1;margin-top:0;padding:0 20px 0;background:var(--x-bg-elevated)}
+.home-volume .eco-stage{min-height:260px}
+.home-volume .ecosystem{display:flex;flex-direction:column}
+.home-volume .eco-body{flex:1}
+.home-volume .eco-top{min-height:61px;padding:8px 0;border-bottom:1px solid var(--x-border-soft);flex-wrap:wrap;gap:0 8px}
+#root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:18px;line-height:1.35;letter-spacing:-.018em}
+.home-volume .eco-range{gap:0}
+.home-volume .eco-range button{padding:4px 8px;font-size:13px;position:relative}
+.home-volume .eco-range button[aria-pressed=true]{border-color:transparent;font-weight:700}
+.home-volume .eco-total strong{font:650 24px/1.25 Inter,system-ui,sans-serif;letter-spacing:-.035em}
+.home-volume .eco-total span,.home-volume .eco-count,.home-volume .eco-venue{font-size:13px}
+.home-volume .eco-venue i{width:6px;height:6px}
+.home-volume .eco-venue dt{gap:6px}
+.home-volume .eco-venue dd{font-weight:600}
+.home-volume .eco-bottom{line-height:1.4}
+.home-volume .eco-bars i{border-radius:2px 2px 0 0;width:70%;background:var(--x-accent)}
+.home-volume .eco-bars i.is-empty{background:none}
+.home-volume .eco-bars .is-active i{background:var(--x-text)}
+@media(min-width:1060px){
+  .home-volume .eco-body{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:9px 12px;margin:12px 0;
+  }
+  .home-volume .eco-total{gap:2px 4px}
+  .home-volume .eco-bars{height:52px}
+  .home-volume .eco-axis{margin-top:2px;font-size:12px}
+  .home-volume .eco-venues{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+  .home-volume .eco-venue{display:block}
+  .home-volume .eco-venue dt{font-size:13px;color:var(--x-text-dim)}
+  .home-volume .eco-venue dd{margin:3px 0 0 12px}
+  .home-volume .eco-top{margin-inline:-20px;padding-inline:20px}
+}
+@media(max-width:639px){
+  .home-volume .eco-stage,.home-volume .ecosystem{padding-inline:15px}
+  .home-volume .eco-top{min-height:51px}
+  #root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:17px}
 }
 
 /* Charts on the Network page (src/charts.mjs). The series colors are a fixed order
@@ -2364,6 +2547,200 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:1/-1}
 }
 @media print{.wallet-tokens-pager{display:none}}
+
+/* Transaction receipts and wallets. Keep the identifier and its action together
+   even if a signature wraps. These rules do not affect other record headings. */
+#root main.history-view:has(>.tx-story),#explorer-content>.wallet-page.max-w-7xl{padding-top:18px!important}
+.history-view:has(>.tx-story) .record-head,#root .wallet-page .wallet-head,#root .wallet-head+.grid{margin-bottom:20px!important}
+#root .history-view:has(>.tx-story) .record-back,#explorer-content>.wallet-page>a.inline-flex{min-height:44px;margin:0 0 8px}
+.history-view:has(>.tx-story) .record-identity{
+  display:grid;grid-template-columns:minmax(0,max-content) 44px auto;align-items:center;gap:6px;justify-content:start
+}
+.history-view:has(>.tx-story) .record-id,.wallet-identity>div:first-child{
+  background:var(--x-bg-inset);border-color:var(--x-border-soft);color:var(--x-text-body);text-align:start;user-select:all
+}
+.history-view:has(>.tx-story) .record-id{font-size:13px}
+.history-view .record-identity>.page-copy{width:44px;justify-content:center;padding:0}
+.history-view:has(>.tx-story)>:is(.history-record-section,.history-raw){margin-block:12px}
+.history-view .tx-story{border-color:var(--x-border);padding-block:20px}
+#root .history-view .tx-story .tx-headline{font-size:clamp(20px,1.7vw,24px);line-height:1.5;letter-spacing:-.012em}
+.history-view .tx-story .tx-party a{font-size:.8em;text-decoration:none}
+.history-view .tx-story .tx-party a:hover{text-decoration:underline}
+.tx-story .tx-amount,.tx-story .tx-requested .token-amount{display:inline-block;vertical-align:baseline;max-width:100%;white-space:normal}
+.tx-story .tx-amount strong,.tx-story .tx-requested .xrs-amount{display:inline-block;max-width:100%;vertical-align:baseline;font-variant-numeric:tabular-nums}
+.history-view :is(.tx-story,.tx-disclosure,.tx-participants) .xrs-amount{white-space:normal;overflow-wrap:anywhere}
+.tx-story .tx-amount .fiat-secondary,.tx-story .tx-requested .fiat-secondary{font:500 .78em/1.4 Inter,system-ui,sans-serif;color:var(--x-text-body)}
+.tx-story .tx-note{font-size:.75em;font-weight:500;color:var(--x-text-body)}
+.tx-story .history-outcome{font-size:16px;font-weight:700}
+.tx-story .tx-story-note{margin:6px 0 0;font-size:15px;color:var(--x-text-body)}
+.tx-story .tx-when{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;font-variant-numeric:tabular-nums}
+.tx-when>a{white-space:nowrap}
+.tx-fee{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.tx-fee-amount{color:var(--x-text);font-weight:600}
+.tx-fee-amount .fiat-secondary{font-size:13px;font-weight:400}
+.history-view .coin-leg .fiat-secondary{display:block;margin:2px 0 0;font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0}
+.history-view .tx-participants{padding-block:16px 8px}
+.tx-participants .history-details{margin-top:10px}
+.tx-participants .history-detail{padding-block:10px;border-color:var(--x-border-soft)}
+.tx-participants .history-detail dt{font-size:14px}
+.tx-participants .history-detail dd{margin-top:2px}
+.tx-participants .history-identifier-row>a{font-size:14px;line-height:1.55;user-select:all}
+.tx-participants .history-identifier-stack,.tx-participants .history-identifier-row{gap:2px}
+.history-view .tx-disclosure{padding-block:4px;box-shadow:none}
+.tx-disclosure>summary,.history-view:has(>.tx-story)>.history-raw>summary{
+  display:flex;gap:14px;justify-content:space-between;align-items:center;list-style:none;line-height:1.5
+}
+.tx-disclosure>summary::-webkit-details-marker,.history-view:has(>.tx-story)>.history-raw>summary::-webkit-details-marker{display:none}
+.tx-disclosure>summary::after,.history-view:has(>.tx-story)>.history-raw>summary::after{
+  content:"";flex:none;width:9px;height:9px;margin-inline-end:5px;transform:rotate(45deg);border:solid var(--x-text-dim);border-width:0 2px 2px 0
+}
+.tx-disclosure[open]>summary::after,.history-view:has(>.tx-story)>.history-raw[open]>summary::after{transform:rotate(225deg)}
+.history-view:has(>.tx-story) summary:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+#root .history-view .tx-disclosure>summary h2{font-size:16px;letter-spacing:0;margin:0}
+.tx-disclosure>.history-table-wrap{margin:4px 0 14px}
+.tx-disclosure .history-table td{white-space:normal;overflow-wrap:anywhere}
+.tx-disclosure .history-table .history-number{font-size:14px}
+.tx-disclosure .history-table .history-number>span{max-width:100%;min-width:0}
+.tx-disclosure .history-facts{margin-top:8px}
+.tx-disclosure .history-instruction-heading{align-items:center}
+
+/* Account identity, native balance and price. The portfolio view keeps the
+   existing token coverage and per-page valuation explanations visible. */
+#root .wallet-page .wallet-head{gap:16px}
+.wallet-head>div:first-child{display:grid;place-items:center;width:56px;height:56px;padding:0;flex:none;border-radius:var(--x-radius-card);background:var(--x-brand);box-shadow:none}
+.wallet-head>div:first-child svg{height:28px;width:28px}
+.wallet-identity>div:first-child{padding:0 4px 0 12px;gap:4px}
+.wallet-identity>div:first-child button{flex:none;display:grid;place-items:center;min-width:44px;min-height:44px;color:var(--x-text-dim)}
+.wallet-identity>div:first-child button svg{width:17px;height:17px}
+#root .wallet-page .wallet-head+.grid{gap:16px!important}
+#root .wallet-page :is(.wallet-balance,.wallet-facts){min-width:0;padding:18px 22px!important;background:var(--x-bg-elevated)!important}
+#root .wallet-balance>.relative{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 24px}
+#root .wallet-balance .mb-4{flex-basis:100%;margin:0 0 4px;gap:8px}
+#root .wallet-balance .mb-4 h2{margin:0}
+#root .wallet-page .wallet-balance .text-4xl{margin:0;font-size:clamp(23px,2.2vw,32px)!important;line-height:1.35}
+.wallet-page .wallet-value{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;min-height:0}
+#root .wallet-page .wallet-value-amount{font-size:21px;line-height:1.4;color:var(--x-text-body);font-variant-numeric:tabular-nums}
+.wallet-page .wallet-facts{gap:4px}
+.wallet-facts>div{gap:10px;flex-wrap:wrap}
+.wallet-activity>.history-section-heading.has-tokens{border-bottom:1px solid var(--x-border-soft)}
+.wallet-activity .has-tokens .wallet-view-switch{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 18px;max-width:100%}
+.wallet-activity .has-tokens button.wallet-view-choice{
+  padding:4px 2px 12px;min-width:0;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--x-text-dim);
+  font-size:16px;font-weight:600;line-height:1.45;white-space:normal;overflow-wrap:anywhere
+}
+.wallet-activity .has-tokens button.wallet-view-choice:hover{color:var(--x-text)}
+.wallet-activity .has-tokens button.wallet-view-choice[aria-pressed="true"]{color:var(--x-text);border-color:var(--x-accent);background:transparent}
+.wallet-activity .has-tokens button.wallet-view-choice[aria-pressed="true"]::before{content:none}
+.wallet-activity .wallet-tokens.activity-embedded{padding:16px 0 0;border:0;background:transparent;box-shadow:none;margin:0}
+.wallet-activity .activity-summary{border-radius:var(--x-radius);overflow:hidden;border-color:var(--x-border-soft);background:var(--x-border-soft)}
+.wallet-activity .activity-summary>div{padding:12px 14px}
+.wallet-activity .activity-summary dt{font-size:13px}
+.wallet-activity .activity-summary dd{margin-top:4px}
+.wallet-activity .activity-summary dd:not(.activity-fact-note){line-height:1.4}
+.history-view .wallet-overview-toggle{display:none}
+
+/* Give transaction descriptions and amounts independent space. In the narrow
+   layout the signature, copy action and block are accessible without opening
+   the transaction, even for a long raw amount or a translated action. */
+.activity-panel .activity-cell-signature .history-identifier-row{gap:2px}
+.activity-panel .activity-cell-signature .history-copy{display:inline-flex}
+.activity-panel .activity-cell-signature a{font-size:13px}
+.activity-panel .activity-table .activity-amount-xrs{white-space:normal;overflow-wrap:anywhere}
+.activity-panel .activity-table .activity-amount-stack{max-width:100%;min-width:0}
+.activity-panel .activity-table .activity-amount-stack>*{min-width:0;max-width:100%}
+.activity-panel .activity-table .history-outcome{white-space:normal}
+@container activity (min-width:1061px){
+  .activity-panel .activity-table td:is(.activity-cell-time,.activity-cell-type,.activity-cell-party,.activity-cell-amount,.activity-cell-outcome){white-space:normal}
+  .activity-panel .activity-table .activity-cell-amount{max-width:22ch;overflow-wrap:anywhere}
+}
+@container activity (max-width:1060px){
+  #root .activity-panel .activity-table tbody tr{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"type amount" "from to" "time outcome" "signature signature";gap:6px 12px
+  }
+  #root .activity-panel .activity-table td.activity-cell-signature{display:block;grid-area:signature;justify-self:start}
+  #root .activity-panel .activity-table td.activity-cell-party{grid-column:1/-1;grid-row:2}
+  #root .activity-panel .activity-table td.activity-cell-to{align-items:center;justify-content:flex-end}
+  .activity-panel .activity-table .activity-card-block::before{content:none}
+}
+@container activity (max-width:620px){
+  .history-view button.wallet-overview-toggle{
+    display:flex;align-items:center;gap:8px;width:100%;padding:8px 4px 8px 0;min-height:48px;
+    background:transparent;border:0;color:var(--x-text);font-size:14px;text-align:start
+  }
+  .wallet-overview-toggle>span:first-child{margin-inline-end:auto}
+  .wallet-overview-toggle>span+span{font-size:13px;font-weight:400;color:var(--x-text-dim);text-align:end}
+  .wallet-overview-toggle::after{content:"";flex:none;width:8px;height:8px;margin-block-end:4px;transform:rotate(45deg);border:solid var(--x-text-dim);border-width:0 2px 2px 0}
+  .wallet-overview-toggle[aria-expanded="true"]::after{transform:rotate(225deg);margin-block:4px 0}
+  .wallet-overview-toggle[aria-expanded="false"]+.activity-summary{display:none}
+  .wallet-overview-toggle[aria-expanded="true"]+.activity-summary{margin-top:0}
+  .wallet-activity .activity-actions{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px}
+  .wallet-activity .activity-filters{grid-template-columns:minmax(0,.8fr) minmax(0,1.35fr) minmax(0,1fr)}
+  .wallet-activity .activity-filter-label{display:none}
+  .wallet-activity .activity-filter{padding:5px;gap:2px 4px;font-size:13px;overflow-wrap:anywhere}
+  .wallet-activity .activity-download{padding:0}
+  .wallet-activity .activity-download span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .wallet-activity .activity-summary{margin:12px 0}
+  .wallet-activity .activity-summary>div{padding:10px}
+  .wallet-activity .activity-summary dt{font-size:12px}
+  .wallet-activity .activity-summary dd:not(.activity-fact-note){font-size:14px}
+  .activity-toolbar{margin:12px 0 6px}
+  #root .activity-panel .activity-table tbody tr{
+    grid-template-columns:minmax(0,1fr) minmax(136px,1fr);
+    grid-template-areas:"type outcome" "amount amount" "from to" "time signature";align-items:baseline;gap:3px 8px;padding:14px 12px 8px
+  }
+  #root .wallet-activity .activity-panel .activity-table :is(tbody,thead) tr{padding-inline:0}
+  #root .activity-panel .activity-table td.activity-cell-party{grid-row:3}
+  #root .activity-panel .activity-table td.activity-cell-amount{text-align:start;font-size:16px}
+  #root .activity-panel .activity-table td.activity-cell-amount .activity-amount-stack{justify-content:flex-start}
+  #root .activity-panel .activity-table td.activity-cell-time{align-self:center;flex-direction:column}
+  #root .activity-panel .activity-table td.activity-cell-signature{justify-self:end;margin-inline-end:-8px}
+  .activity-panel .activity-table .activity-cell-signature a{font-size:12px;flex:none}
+  .activity-panel .activity-table .activity-cell-type a{color:var(--x-accent);font-size:15px}
+  .activity-panel .activity-table .activity-party{line-height:2.35;font-size:12px}
+  .activity-panel .activity-table .activity-age{color:var(--x-text-dim)}
+}
+@media(max-width:959px){
+  .tx-disclosure>.history-table-wrap{overflow:visible;box-shadow:none;border:0}
+  .tx-disclosure .history-effects-table,.tx-disclosure .history-effects-table tbody{display:block}
+  .tx-disclosure .history-effects-table thead{display:none}
+  .tx-disclosure .history-effects-table tr{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--x-border);border-radius:var(--x-radius)}
+  .tx-disclosure .history-effects-table tr+tr{margin-top:10px}
+  #root .tx-disclosure .history-effects-table td{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;border:0;padding:0;min-width:0}
+  #root .tx-disclosure .history-effects-table td::before{content:attr(data-label);margin:0;font-size:13px;color:var(--x-text-dim)}
+}
+@media(max-width:767px){
+  #root main.history-view:has(>.tx-story),#explorer-content>.wallet-page.max-w-7xl{padding-top:6px!important}
+  #root .wallet-page .wallet-head,.history-view:has(>.tx-story) .record-head,#root .wallet-head+.grid{margin-bottom:14px!important}
+  .history-view:has(>.tx-story) .record-head-main,#root .wallet-page .wallet-head{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px 10px}
+  .history-view:has(>.tx-story) .record-head-text,.wallet-head>div:last-child,.wallet-head .wallet-identity{display:contents}
+  .history-view:has(>.tx-story) .record-tile,.wallet-page .wallet-head>div:first-child{width:36px;height:36px;border-radius:var(--x-radius)}
+  .history-view:has(>.tx-story) .record-tile svg,.wallet-head>div:first-child svg{width:22px;height:22px}
+  #root .history-view:has(>.tx-story) .record-title,#root .wallet-page .wallet-head h1{font-size:clamp(19px,5.65vw,26px)!important;line-height:1.35;margin:0;text-align:start}
+  .history-view:has(>.tx-story) .record-identity,.wallet-head .wallet-identity>div:first-child{grid-column:1/-1}
+  .history-view:has(>.tx-story) .record-identity{gap:2px}
+  .history-view:has(>.tx-story) .record-id,.wallet-head .wallet-identity>div:first-child span{font-size:12px;line-height:1.45}
+  .history-view .tx-story{padding-block:14px}
+  .tx-story .tx-story-top{flex-direction:column-reverse;align-items:stretch;gap:6px}
+  .tx-story .tx-story-status{align-self:flex-start}
+  .tx-story .tx-when{font-size:13px;gap:6px 14px}
+  .tx-story .tx-when time,.tx-story .activity-time.is-missing{flex-basis:100%}
+  .tx-participants .history-details{gap:0}
+  .tx-participants .history-detail{padding-block:8px}
+  .tx-participants .history-detail:last-child{display:flex;gap:10px;align-items:center;justify-content:space-between}
+  .tx-participants .history-identifier-row{width:100%;justify-content:space-between}
+  .tx-participants .history-identifier-row>a{font-size:13px}
+  .tx-disclosure .history-instruction-heading{align-items:flex-start;gap:4px}
+  #root .wallet-page .wallet-head{grid-template-columns:36px minmax(0,1fr) auto}
+  .wallet-head .watch-toggle-wrap{grid-row:1;grid-column:3;max-width:44vw}
+  .wallet-head .watch-toggle{padding-inline:10px}
+  .wallet-head .wallet-identity>div:first-child{grid-row:2;width:100%;justify-content:space-between}
+  .wallet-head .wallet-identity .name-tag{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere;text-align:start}
+  #root .wallet-page :is(.wallet-balance,.wallet-facts){padding:14px 16px!important}
+  #root .wallet-page .wallet-head+.grid{gap:12px!important}
+  #root .wallet-page .wallet-value-amount{font-size:18px}
+  .wallet-activity .has-tokens .wallet-view-switch{gap:0 12px}
+  .wallet-activity .has-tokens button.wallet-view-choice{font-size:15px;padding-inline:0}
+}
 
 /* Shape rule for the whole site: no pill shapes. Fields, chips, tags and badges have
    small corners; boxes that hold content (a figure, a panel, a record) are rounded

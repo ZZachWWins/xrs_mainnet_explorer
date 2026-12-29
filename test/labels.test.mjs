@@ -297,7 +297,8 @@ test('the site\'s tag sources are the validators and the first page of pools, ne
 test('the token id in an instruction and in a transaction sentence asks for a token tag', async () => {
   const {readFile} = await import('node:fs/promises');
   const views = await readFile(new URL('../src/history-views.mjs', import.meta.url), 'utf8');
-  assert.match(views, /h\(K\.NameTag,\{address:decoded\.token_id,type:'token'\}\)/);
+  assert.match(views, /h\(Identifier,\{value:decoded\.token_id,to:'\/token\/'\+decoded\.token_id,label:'Copy token ID',tag:'token'\}\)/);
+  assert.match(views, /h\(K\.NameTag,\{address:value,type:tag==='token'\?'token':null\}\)/);
   assert.match(views, /h\(K\.NameTag,\{address:id,type:part\.type==='token'\?'token':null\}\)/);
 });
 

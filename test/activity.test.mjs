@@ -572,8 +572,10 @@ test('the wallet page lists every transaction with its date and time, direction 
     // One column names the other side: "To" for money sent, "From" for money received. No row says "This wallet".
     assert.deepEqual(rows.map(row => text(find(row, n => n.props.className === 'activity-with-word')[0])), ['To', 'To', 'From', 'To']);
     assert.doesNotMatch(text(tree), /This wallet|\bOut\b/);
-    assert.match(text(rows[2]), /\+5 XRS/); assert.match(text(rows[0]), /−2 XRS/);
+    // Keep the requested amount visible without claiming a credit or debit for an uncertain outcome.
+    assert.match(text(rows[2]), /5 XRS/); assert.match(text(rows[0]), /−2 XRS/);
     for (const [row, status] of [[rows[2], 'partial'], [rows[3], 'unrecognized']]) {
+      assert.doesNotMatch(text(row), /[+−]\d+ XRS/);
       const badge = find(row, n => String(n.props.className).startsWith('history-outcome'))[0];
       assert.equal(text(badge), transactionStatus(status).label); assert.ok(!badge.props.className.includes('is-positive'));
     }
@@ -1195,7 +1197,8 @@ test('a transaction page says "transferred 100 XRS fake_xrs" in its sentence and
     assert.deepEqual(asked, ['fake_xrs'], 'one read for the one token the transaction moves');
     // The results name no token; the transaction's one token is theirs, so they read as whole tokens too.
     const cells = find(tree, n => n.type === 'td' && n.props['data-label'] === 'Amount').map(cell => text(cell).replace(/\s+/g, ' ').trim());
-    assert.deepEqual(cells, ['100 XRS fake_xrs', '<0.0001 XRS fake_xrs']);
+    // The receipt exposes the exact figure without requiring a hover on touch screens.
+    assert.deepEqual(cells, ['100 XRS fake_xrs', '0.000000001 XRS fake_xrs']);
   } finally { ui.dispose(); }
 });
 

@@ -5,9 +5,9 @@ bundle. No original source is claimed: the view keeps its hooks, its loader and
 every honest state it already had (loading, updating, unavailable never shown
 as zero). The transforms below only change what a visitor reads:
 
-  welcome -> the figures (price, market cap and supply on Mainnet only, then the
-  network's own counts) -> latest blocks beside latest transactions -> the three
-  Xeris sites.
+  Network figures and Mainnet volume share a row. Below them, blocks and
+  transactions are both visible on wide screens. The phone picker changes
+  what is visible without remounting a read or resetting a chart.
 
 The page shows what is on the chain and says each thing once: a value in money is
 a plain figure, and where its price comes from stays in its hover title.
@@ -15,7 +15,7 @@ a plain figure, and where its price comes from stays in its hover title.
 Discipline is the same as ui_reliability.py: every replacement is scoped to the
 text between "function tv(" and "function nv(" and asserts that its anchor
 occurs exactly once, raising RuntimeError with a clear label otherwise.
-Layout and colour live in src/styles/70-home.css.
+The shared figures and the dashboard layout live in src/styles/70-home.css.
 """
 
 import re
@@ -101,7 +101,7 @@ function XerisHomeWidth(text){
 // The number keeps its full size. Where the number and its unit do not fit on one line together, the unit
 // moves to the line under the number instead of the number shrinking; only a number too long for the
 // cell on its own is set smaller.
-function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){
+function XerisHomeStat({label,hint,value,text,unit,sub,title,loading,to}){
   const h=v.createElement;
   return h("div",{className:"home-stat"},
     h("dt",{className:"home-stat-label"+(hint?" has-hint":"")},label,hint?h(XerisKit.Hint,{id:hint}):null),
@@ -109,7 +109,7 @@ function XerisHomeStat({label,hint,value,text,unit,sub,title,loading}){
       loading?h("span",{className:"home-skeleton"},h("span",{className:"home-sr"},"Loading…")):
       value==null?[h("span",{key:"mark",className:"home-missing","aria-hidden":"true"},"—"),h("span",{key:"text",className:"home-sr"},"Not available right now")]:
       h("span",{className:"home-figure"+(unit?" has-unit":""),style:{"--home-chars":XerisHomeWidth(text==null?value:text)}},
-        h("span",{className:"home-figure-number"},value),unit?h("span",{className:"home-unit",translate:"no"},unit):null)),
+        h("span",{className:"home-figure-number"},to?h(A,{to,className:"home-stat-link",translate:"no"},value):value),unit?h("span",{className:"home-unit",translate:"no"},unit):null)),
     sub===void 0?null:h("dd",{className:"home-stat-sub"},loading?null:sub));
 }
 // A block's date and its time as two pieces that each stay whole, so a line can break only between them:
@@ -126,10 +126,27 @@ function XerisHomeWhen(value){
   return[v.createElement("span",{key:"date",className:"home-when",translate:"no"},date)," ",v.createElement("span",{key:"time",className:"home-when",translate:"no"},time)];
 }
 function XerisHomeWelcome(){
+  const h=v.createElement,[expanded,setExpanded]=v.useState(false);
+  return h("header",{className:"home-welcome","data-expanded":expanded},
+    h("div",{className:"home-title"},
+      h("h1",{id:"home-overview-title"},"Network figures"),
+      window.XerisExplorerAPI.network==="mainnet"&&h("button",{type:"button",className:"home-expand",
+        "aria-expanded":expanded,"aria-controls":"home-stats","aria-labelledby":"home-overview-title",
+        onClick:()=>setExpanded(before=>!before)},
+        h("svg",{viewBox:"0 0 20 20",width:20,height:20,"aria-hidden":"true",focusable:"false"},
+          h("path",{d:"M5 8l5 5 5-5"})))),
+    h(A,{to:"/watchlist",className:"home-watchlist"},
+      h("svg",{viewBox:"0 0 20 20",width:17,height:17,"aria-hidden":"true",focusable:"false"},
+        h("path",{d:"M5 3.25h10v13.5L10 13l-5 3.75Z"})),
+      h("span",null,"Watchlist")));
+}
+function XerisHomePicker({chart,selected,choose}){
   const h=v.createElement;
-  return h("header",{className:"home-welcome"},
-    h("h1",null,"Explore the Xeris network"),
-    h("p",{className:"home-lede"},"Look up any wallet, transaction or block with the search above, and follow the network as it happens."));
+  const choices=[["activity","Transactions"],["blocks","Blocks"]];
+  if(chart)choices.push(["volume","Charts"]);
+  return h("div",{className:"home-feed-picker",role:"group","aria-label":"Activity"},
+    choices.map(([id,label])=>h("button",{key:id,type:"button","aria-pressed":selected===id,
+      "aria-controls":"home-"+id,onClick:()=>choose(id)},label)));
 }
 // Price, market cap and supply: Mainnet only, so Testnet never asks the money store for anything.
 function XerisHomeMarket({stats,status}){
@@ -166,6 +183,8 @@ function XerisHomeFigures({stats,status,blocks,blocksStatus,mainnet}){
   // The newest block is the one the list below starts with, unless the list is behind the network's own report.
   const listed=top!==null&&(reported===null||blocksStatus==="ready"||top.slot>=reported);
   const slot=count(listed?top.slot:reported),age=listed?views.relativeAge(top.poh_timestamp):"—";
+  // Only a reported number is a link. Use the raw slot in the URL, never the
+  // locale-specific grouping characters in the reader's copy of the number.
   const transactions=count(stats&&stats.total_transactions),wallets=count(stats&&stats.total_accounts),validators=count(stats&&stats.num_validators);
   const exact=stats&&stats.total_staked!=null?format(stats.total_staked,9,0):"—";
   // Whole XRS in full; only a figure too long for its cell is shortened, with the exact amount kept in the title.
@@ -174,15 +193,16 @@ function XerisHomeFigures({stats,status,blocks,blocksStatus,mainnet}){
     title:staked&&staked!==exact?exact+" XRS":void 0,
     sub:!mainnet?void 0:staked?h(XerisKit.Fiat,{raw:String(stats.total_staked),compact:true}):null,loading});
   return h("section",{className:"home-panel home-figures","aria-label":"Network figures"},
-    h("dl",{className:"home-stats"+(mainnet?" is-mainnet":"")},
+    h("dl",{className:"home-stats"+(mainnet?" is-mainnet":""),id:"home-stats"},
       mainnet?h(XerisHomeMarket,{key:"market",stats,status}):null,
       mainnet?stake:null,
-      h(XerisHomeStat,{key:"block",label:"Latest block",value:slot,
+      h(XerisHomeStat,{key:"block",label:"Latest block",value:slot,to:"/block/"+(listed?top.slot:reported),
         sub:age==="—"?null:h("span",{title:views.formatUTC(top.poh_timestamp)},age),loading:slot===null&&(loading||blocksStatus==="loading")}),
       // A count since the first block says so, and names the network it is counted on.
-      h(XerisHomeStat,{key:"transactions",label:"Lifetime transactions",hint:"lifetime-transactions",value:transactions,sub:mainnet?"On Xeris Mainnet Beta":"On Xeris Testnet",loading}),
-      h(XerisHomeStat,{key:"wallets",label:"Wallets",value:wallets,loading}),
-      h(XerisHomeStat,{key:"validators",label:"Validators",value:validators,loading}),
+      h(XerisHomeStat,{key:"transactions",label:"Lifetime transactions",hint:"lifetime-transactions",value:transactions,to:"/transactions",
+        sub:h("span",{className:"home-sr"},mainnet?"On Xeris Mainnet Beta":"On Xeris Testnet"),loading}),
+      h(XerisHomeStat,{key:"wallets",label:"Wallets",value:wallets,to:"/balances",loading}),
+      h(XerisHomeStat,{key:"validators",label:"Validators",value:validators,to:"/validators",loading}),
       mainnet?null:stake));
 }
 function XerisHomeProducer({address}){
@@ -240,24 +260,28 @@ def apply(code):
         # Values the layout needs. The ten-block transaction sum is gone with its card.
         text = one(text, 'const S=Array.isArray(e)?e.reduce((b,C)=>b+(C.tx_count||0),0):0;',
             'const homeMainnet=window.XerisExplorerAPI.network==="mainnet",homeBlocks=Array.isArray(e)?e.slice(0,%d):[],'
-            'homeProducers=homeBlocks.length===0||homeBlocks.some(b=>b&&XerisOwnerAddress(b.proposer));' % BLOCK_ROWS, 'derived values')
+            'homeProducers=homeBlocks.length===0||homeBlocks.some(b=>b&&XerisOwnerAddress(b.proposer)),'
+            'homeChart=!!(homeMainnet&&XerisHistoryRoute.EcosystemVolume);'
+            'const [homeFeed,setHomeFeed]=v.useState("activity");' % BLOCK_ROWS, 'derived values')
         text = one(text, 'a.jsxs("main",{className:"max-w-7xl mx-auto px-10 pt-16 animate-in fade-in duration-700",children:[',
-            'a.jsxs("main",{className:"home max-w-7xl mx-auto px-10 pt-16",children:[', 'page container')
+            'a.jsxs("main",{className:"home max-w-7xl mx-auto px-10 pt-16","data-feed":homeFeed,children:[', 'page container')
         # Six separate stat cards (one orphaned on its own row) become a welcome and one panel of figures.
         text = span(text, 'a.jsxs("div",{className:"grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-12",children:[',
             'color:"text-brand-vibrant",color:"text-text-dim"})]}),',
-            'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet}),'
-                    'homeMainnet&&XerisHistoryRoute.EcosystemVolume&&a.jsx(XerisHistoryRoute.EcosystemVolume,{}),',
+            'a.jsxs("div",{className:"home-panel home-overview",children:['
+            'a.jsx(XerisHomeWelcome,{}),a.jsx(XerisHomeFigures,{stats:l,status:statsStatus,blocks:e,blocksStatus:blocksStatus,mainnet:homeMainnet})]}),'
+            'a.jsx(XerisHomePicker,{chart:homeChart,selected:homeFeed,choose:setHomeFeed}),'
+            'homeChart&&a.jsx("div",{id:"home-volume",className:"home-volume",children:a.jsx(XerisHistoryRoute.EcosystemVolume,{})}),',
             'welcome and figures')
         text = one(text, 'a.jsxs("div",{className:"grid grid-cols-1 lg:grid-cols-3 gap-8",children:[a.jsxs("section",{className:"glass-card lg:col-span-2",children:[',
-            'a.jsxs("div",{className:"home-lists",children:[a.jsxs("section",{className:"home-panel home-list home-blocks","aria-labelledby":"home-blocks-title",children:[',
+            'a.jsxs("div",{className:"home-lists",children:[a.jsxs("section",{className:"home-panel home-list home-blocks",id:"home-blocks","aria-labelledby":"home-blocks-title",children:[',
             'two-column lists')
         text = one(text, 'a.jsxs("div",{className:"flex justify-between items-center mb-8",children:[a.jsx("h2",{className:"text-xl",children:"Latest Blocks"}),'
             'x&&a.jsxs("span",{className:"text-[10px] text-text-dim",children:["Updated ",g<5?"just now":`${g}s ago`]})]})',
             'a.jsxs("div",{className:"home-list-head",children:[a.jsx("h2",{id:"home-blocks-title",children:"Latest blocks"}),'
             'homeMainnet&&a.jsxs(A,{to:"/history/blocks",className:"home-more","aria-label":"View all blocks",children:["View all",a.jsx(XerisHomeArrow,{})]})]})',
             'blocks heading and archive link')
-        # The table fits every supported width (its second column steps aside on a phone), so it is not a scroll region
+        # The table fits every supported width (counts tuck under the block on phones), so it is not a scroll region
         # and the keyboard does not stop on an empty scroller.
         text = one(text, 'a.jsx("div",{className:"w-full overflow-x-auto",children:a.jsxs("table",{className:"w-full text-left border-collapse",children:[',
             'a.jsx("div",{className:"home-table-wrap",children:a.jsxs("table",{className:"home-table w-full text-left border-collapse",children:[',
@@ -291,7 +315,7 @@ def apply(code):
         # "Live Chain" repeated the slot, transaction and account figures; the figures panel now holds them once.
         text = span(text, 'a.jsxs("div",{className:"space-y-6",children:[a.jsxs("section",{className:"glass-card bg-brand-blue/5 border-brand-blue/20",children:[',
             'a.jsx("h2",{className:"text-sm",children:"Recent Activity"}),',
-            'a.jsxs("section",{className:"home-panel home-list home-activity","aria-labelledby":"home-activity-title",children:[a.jsxs("div",{className:"home-list-head",children:['
+            'a.jsxs("section",{className:"home-panel home-list home-activity",id:"home-activity","aria-labelledby":"home-activity-title",children:[a.jsxs("div",{className:"home-list-head",children:['
             'a.jsx("h2",{id:"home-activity-title",children:"Latest transactions"}),',
             'duplicate live panel removed')
         text = one(text, 'a.jsx(A,{to:"/transactions",className:"text-brand-vibrant text-[10px] font-bold uppercase hover:underline",children:"All transactions"})',

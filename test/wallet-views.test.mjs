@@ -651,7 +651,7 @@ test('every word the view shows is a listed string or one listed phrase', async 
 /* ---- the switch on the wallet page -------------------------------------------- */
 
 const coverage = {chain_id: 'xeris-mainnet-v4', first_slot: 1, tip_slot: 1000, tip_hash: 'b'.repeat(64)};
-function walletPage({network = 'mainnet', search = '', importModule, transactions = 2} = {}) {
+function walletPage({network = 'mainnet', search = '', importModule, transactions = 2, addressTokens} = {}) {
   const imports = [];
   const archived = n => ({signature: signature(n), slot: 100 + n, signer: WALLET, status: 'confirmed', wire_base64: 'AA==', block_time_ms: NOW - n * 3_600_000,
     instructions: [{index: 0, program_id: '1'.repeat(32), decoded: {type: 'native_transfer', from: WALLET, to: FRIEND, amount_raw: xrs(1)}}]});
@@ -660,6 +660,7 @@ function walletPage({network = 'mainnet', search = '', importModule, transaction
     page: async () => ({data: records, cursor: null, coverage, snapshot_tip: {slot: 1000, hash: 'b'.repeat(64)}}), record: async () => { throw Object.assign(new Error('none'), {code: 'NOT_INDEXED'}); }};
   const api = {accountTransactions: async () => ({data: [], pagination: {total: 0, page: 1, page_size: 25, total_pages: 1}}), block: async () => null, account: async () => ({balance: '0'})};
   const location = {pathname: '/account/' + WALLET, search};
+  if (addressTokens) Object.assign(client, {tokenRoutesAvailable: async () => true, addressTokens});
   const ui = mount(React => {
     const View = createHistoryViews(React, 'Link', () => location, client, {api, blockTimes: createBlockTimes({minIntervalMs: 0, sleep: async () => {}, readers: []}),
       importModule: path => { imports.push(path); return importModule ? importModule(path) : import('../src/wallet-views.mjs'); }});
@@ -705,6 +706,39 @@ test('a Mainnet wallet offers List and Charts; the charts are fetched only when 
       assert.deepEqual(page.imports, ['./wallet-views.mjs']);
     });
   } finally { page.dispose(); }
+});
+
+test('tokens are one tap from the transaction list and can be linked without losing a filter or reading balances twice', async () => {
+  const calls = [], addressTokens = async (address, cursor) => {
+    calls.push([address, cursor]);
+    return {data: [{token_id: 'xeris_usdc', first_slot: 900, last_slot: 990}], total: 1, counted_through_slot: 1000};
+  };
+  const page = walletPage({addressTokens});
+  try {
+    let tree = await page.ready();
+    assert.deepEqual(pressed(tree), [['Transactions', true], ['Tokens', false], ['Charts', false]]);
+    const panes = value => find(value, n => n.type === 'div' && typeof n.props.hidden === 'boolean').map(n => n.props.hidden);
+    assert.deepEqual(panes(tree), [false, true]);
+    await withBrowserAddress('https://explorer.example/account/' + WALLET + '?network=mainnet#top', async replaced => {
+      button(tree, 'Sent 2').props.onClick();
+      tree = await page.ready();
+      button(tree, 'Tokens').props.onClick();
+      tree = await page.ready();
+      assert.deepEqual(pressed(tree), [['Transactions', false], ['Tokens', true], ['Charts', false]]);
+      assert.deepEqual(panes(tree), [true, false]);
+      assert.equal(replaced.at(-1)[1], '/account/' + WALLET + '?network=mainnet&view=tokens#top');
+      button(tree, 'Transactions').props.onClick();
+      tree = await page.ready();
+      assert.equal(button(tree, 'Sent 2').props['aria-pressed'], true);
+      assert.deepEqual(panes(tree), [false, true]);
+      assert.equal(replaced.at(-1)[1], '/account/' + WALLET + '?network=mainnet#top');
+    });
+    assert.deepEqual(calls, [[WALLET, null]]);
+  } finally { page.dispose(); }
+  const linked = walletPage({addressTokens, search: '?view=tokens'});
+  try { assert.deepEqual(pressed(await linked.ready()), [['Transactions', false], ['Tokens', true], ['Charts', false]]); } finally { linked.dispose(); }
+  const empty = walletPage({addressTokens: async () => ({data: [], total: 0}), search: '?view=tokens'});
+  try { assert.deepEqual(pressed(await empty.ready()), [['List', true], ['Charts', false]]); } finally { empty.dispose(); }
 });
 
 test('a link with ?view=charts opens the charts, and Testnet has no Charts view', async () => {

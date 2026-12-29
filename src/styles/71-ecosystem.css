@@ -103,3 +103,42 @@
   .eco-bars i {transition:height .26s ease,background-color .2s}
   .eco-range button {transition:background-color .16s,border-color .16s}
 }
+
+/* In the overview the chart uses the right-hand column. The period selector
+   stays attached to the data it changes, even if its heading wraps. */
+.home-volume .eco-stage,.home-volume .ecosystem{flex:1;margin-top:0;padding:0 20px 0;background:var(--x-bg-elevated)}
+.home-volume .eco-stage{min-height:260px}
+.home-volume .ecosystem{display:flex;flex-direction:column}
+.home-volume .eco-body{flex:1}
+.home-volume .eco-top{min-height:61px;padding:8px 0;border-bottom:1px solid var(--x-border-soft);flex-wrap:wrap;gap:0 8px}
+#root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:18px;line-height:1.35;letter-spacing:-.018em}
+.home-volume .eco-range{gap:0}
+.home-volume .eco-range button{padding:4px 8px;font-size:13px;position:relative}
+.home-volume .eco-range button[aria-pressed=true]{border-color:transparent;font-weight:700}
+.home-volume .eco-total strong{font:650 24px/1.25 Inter,system-ui,sans-serif;letter-spacing:-.035em}
+.home-volume .eco-total span,.home-volume .eco-count,.home-volume .eco-venue{font-size:13px}
+.home-volume .eco-venue i{width:6px;height:6px}
+.home-volume .eco-venue dt{gap:6px}
+.home-volume .eco-venue dd{font-weight:600}
+.home-volume .eco-bottom{line-height:1.4}
+.home-volume .eco-bars i{border-radius:2px 2px 0 0;width:70%;background:var(--x-accent)}
+.home-volume .eco-bars i.is-empty{background:none}
+.home-volume .eco-bars .is-active i{background:var(--x-text)}
+@media(min-width:1060px){
+  .home-volume .eco-body{
+    grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:9px 12px;margin:12px 0;
+  }
+  .home-volume .eco-total{gap:2px 4px}
+  .home-volume .eco-bars{height:52px}
+  .home-volume .eco-axis{margin-top:2px;font-size:12px}
+  .home-volume .eco-venues{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:start}
+  .home-volume .eco-venue{display:block}
+  .home-volume .eco-venue dt{font-size:13px;color:var(--x-text-dim)}
+  .home-volume .eco-venue dd{margin:3px 0 0 12px}
+  .home-volume .eco-top{margin-inline:-20px;padding-inline:20px}
+}
+@media(max-width:639px){
+  .home-volume .eco-stage,.home-volume .ecosystem{padding-inline:15px}
+  .home-volume .eco-top{min-height:51px}
+  #root .home-volume :is(.ecosystem,.eco-stage) h2{font-size:17px}
+}

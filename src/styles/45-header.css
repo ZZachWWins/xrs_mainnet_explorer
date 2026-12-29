@@ -1,28 +1,28 @@
 /* Header: wordmark, guided search and the section links. Loaded after explorer.css
    and refines its header rules; every colour is a palette token so day and night match. */
-.explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border)}
-.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:18px var(--x-gutter,40px) 14px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.explorer-header{position:relative;z-index:60;background:var(--x-bg-table);border-bottom:1px solid var(--x-border-soft)}
+.explorer-header-main{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:16px var(--x-gutter,40px) 6px;display:flex;align-items:center;justify-content:space-between;gap:clamp(24px,4vw,64px)}
 
 .explorer-wordmark{flex:0 0 auto;min-height:44px;color:var(--x-text);border-radius:var(--x-radius,6px)}
 .explorer-wordmark span span{color:var(--x-accent)}
 
 /* Search: the text box leads, the type choice is a quiet second step. */
-.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:780px}
-.explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:48px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius,6px);background:var(--x-bg-inset)}
+.explorer-search-field{position:relative;flex:1 1 auto;min-width:0;max-width:none}
+.explorer-search{box-sizing:border-box;width:100%;max-width:none;min-height:54px;padding:4px;overflow:visible;border:1px solid var(--x-border-strong);border-radius:var(--x-radius-card,10px);background:var(--x-bg-inset)}
 .explorer-search:focus-within{border-color:var(--x-focus);box-shadow:0 0 0 3px var(--x-focus-halo)}
 .explorer-search:has(input[aria-invalid=true]){border-color:var(--x-negative)}
 .explorer-search:has(input[aria-invalid=true]):focus-within{box-shadow:0 0 0 1px var(--x-negative);box-shadow:0 0 0 3px color-mix(in srgb,var(--x-negative) 24%,transparent)}
-.explorer-search-icon{flex:0 0 auto;margin-left:14px;color:var(--x-text-dim)}
-.explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:46px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
-  font:400 15px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
+.explorer-search-icon{flex:0 0 auto;margin-left:12px;color:var(--x-text-dim)}
+.explorer-search input{flex:1 1 auto;box-sizing:border-box;min-width:0;width:100%;height:44px;margin:0;padding:0 10px;border:0;outline:none;background:none;color:var(--x-text);
+  font:400 16px/1.4 Inter,system-ui,sans-serif;text-overflow:ellipsis}
 .explorer-search input::placeholder{color:var(--x-text-dim);opacity:1}
 /* Unseen copies of the field's hints, kept only so their width can be measured in the reader's language. */
 .explorer-search-hints{display:none!important}
-.explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:46px;color:var(--x-text-dim);
+.explorer-search-type{position:relative;flex:0 0 auto;display:flex;align-items:center;height:44px;color:var(--x-text-dim);
   background:linear-gradient(var(--x-border-soft),var(--x-border-soft)) left center/1px 22px no-repeat}
 .explorer-search-type:hover,.explorer-search-type.is-chosen{color:var(--x-text)}
 /* The type menu is as wide as the type it shows, not its longest option, so the text box keeps the room. */
-.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:46px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
+.explorer-search select{field-sizing:content;-webkit-appearance:none;appearance:none;box-sizing:border-box;height:44px;min-height:0;min-width:0;max-width:140px;margin:0;padding:0 30px 0 12px;border:0;border-radius:0;
   background:transparent;color:inherit;font:500 13px/1.2 Inter,system-ui,sans-serif;text-overflow:ellipsis;cursor:pointer}
 .explorer-search-type-icon{position:absolute;top:50%;right:9px;width:16px;height:16px;margin-top:-8px;pointer-events:none}
 .explorer-search select option{background:var(--x-bg-elevated);color:var(--x-text)}
@@ -31,8 +31,8 @@
 .explorer-search-type-short{display:none}
 .explorer-search-type.is-short .explorer-search-type-short{display:block;padding:0 26px 0 10px;font:500 16px/1.2 Inter,system-ui,sans-serif;white-space:nowrap;pointer-events:none}
 .explorer-search-type.is-short select{position:absolute;inset:0;width:100%;max-width:none;color:transparent}
-.explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:46px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 18px;
-  border:0;border-radius:0 calc(var(--x-radius,6px) - 1px) calc(var(--x-radius,6px) - 1px) 0;background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
+.explorer-search button{flex:0 0 auto;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;height:44px;min-height:0;min-width:48px;margin:0 0 0 8px;padding:0 24px;
+  border:0;border-radius:var(--x-radius,6px);background:var(--x-brand);color:var(--x-on-brand);font:600 14px/1 Inter,system-ui,sans-serif;cursor:pointer}
 .explorer-search button:hover{background:var(--x-brand-hover);color:var(--x-on-brand)}
 .explorer-search button::after{content:none}
 .explorer-search-submit-icon{display:none}
@@ -68,10 +68,10 @@
 
 /* Section links. Longer words in other languages wrap onto a second row instead of scrolling out of sight. */
 /* A link's words start on the gutter: the link's own 10px of padding is taken from it. */
-.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 6px;overflow:visible}
+.explorer-navigation{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:0 calc(var(--x-gutter,40px) - 10px);flex-wrap:wrap;gap:0 clamp(4px,1.4vw,24px);overflow:visible}
 .explorer-navigation a{position:relative;min-height:48px;padding:0 10px;border-bottom:0;border-radius:var(--x-radius,6px);color:var(--x-text-dim);font:500 14px/1.2 Inter,system-ui,sans-serif;letter-spacing:.005em}
 .explorer-navigation a:hover{color:var(--x-text)}
-.explorer-navigation a[aria-current]{color:var(--x-text);font-weight:500}
+.explorer-navigation a[aria-current]{color:var(--x-accent);font-weight:600}
 .explorer-navigation a[aria-current]::after{content:'';position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--x-accent)}
 .explorer-navigation a:focus-visible{outline-offset:-3px}
 
@@ -84,7 +84,7 @@
 @media(min-width:901px){.explorer-search-assist:not(.is-idle){min-height:58px;align-items:center}}
 /* Tablet and phone: the links fold into a menu and the search takes its own full row, always in view. */
 @media(max-width:900px){
- .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:14px var(--x-gutter,40px) 18px}
+ .explorer-header-main{flex-wrap:wrap;gap:12px 16px;padding:10px var(--x-gutter,40px) 14px}
  .explorer-menu{display:inline-flex;margin-left:auto}
  .explorer-search-field{flex-basis:100%;max-width:none}
  .explorer-navigation{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 12px;padding:8px var(--x-gutter,40px) 16px;overflow:visible;border-top:1px solid var(--x-border-soft)}
@@ -96,7 +96,7 @@
  .explorer-navigation a[aria-current]::after{content:none}
 }
 @media(max-width:767px){
- .explorer-header-main{padding-block:12px 16px}
+ .explorer-header-main{padding-block:8px 12px}
  /* 16px text keeps phones from zooming the page when the field is tapped. */
  .explorer-search input,.explorer-search select{font-size:16px}
  .explorer-search input{padding:0 8px}
@@ -106,16 +106,70 @@
  .explorer-navigation{grid-template-columns:repeat(2,minmax(0,1fr));padding-block:8px 14px}
 }
 @media(max-width:480px){
- .explorer-header-main{padding-block:10px 14px}
+ .explorer-header-main{padding-block:6px 12px;row-gap:6px}
  .explorer-navigation{padding-block:8px 12px}
  .explorer-search-icon{display:none}
- .explorer-search input{padding-left:12px}
- .explorer-search button{width:46px;min-width:46px;margin-left:0;padding:0}
+ .explorer-search input{padding-left:9px}
+ .explorer-search button{width:44px;min-width:44px;margin-left:0;padding:0}
  .explorer-search button>span{display:none}
  .explorer-search-submit-icon{display:block}
 }
-/* The keyboard shortcut is told only where there is a keyboard to press it on. */
-@media(hover:none){.explorer-search-enter,.explorer-search-field .explorer-search-assist.is-tip{display:none}}
+/* Small touch fields show a short placeholder. On focus they explain all the accepted identifiers. */
+.explorer-search-touch-tip,.explorer-navigation .explorer-preferences{display:none}
+@media(max-width:900px){.explorer-navigation.is-open .explorer-preferences{display:inline-flex;color:var(--x-accent)}}
+@media(hover:none),(max-width:480px){
+ .explorer-search-enter,.explorer-search-shortcut-tip{display:none}
+ .explorer-search-touch-tip{display:block}
+}
+.explorer-search-assist:not(.is-idle){box-shadow:0 10px 28px color-mix(in srgb,var(--x-text) 8%,transparent)}
+.explorer-search-submit-icon,.explorer-search-icon{width:21px;height:21px}
+.explorer-search-field{z-index:1}
+.explorer-menu{border-color:var(--x-border);padding-inline:12px}
+@media(max-width:359px){
+ .explorer-wordmark{gap:8px;font-size:16px}
+ .explorer-menu{padding-inline:9px;gap:5px}
+}
+@media(max-width:335px){
+ .explorer-wordmark img{width:24px;height:24px}
+ .explorer-menu{font-size:13px}
+}
 /* Where the system replaces colours, the open section is marked by an underline instead of a tint. */
 @media(forced-colors:active){.explorer-navigation a[aria-current]{text-decoration:underline;text-underline-offset:6px}.explorer-navigation a[aria-current]::after{content:none}}
 @media(prefers-reduced-motion:reduce){.explorer-search-assist{animation:none}}
+
+/* Network, quote and preferences share one utility row. The actual status and
+   its age come from bootstrap. Never apply a healthy colour to an old reading. */
+.network-bar{min-height:45px;padding-block:0;row-gap:0;background:var(--x-bg-inset)}
+html[data-freshness="live"] #network-status{color:var(--x-positive)}
+html #network-status,html[data-freshness] #network-status{font-weight:600;font-size:13px}
+.network-price strong{font:650 14px/1.45 Inter,system-ui,sans-serif}
+.quick-controls{gap:4px}
+.quick-controls .site-field{
+  display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:44px;
+  margin:0;padding:0 29px 0 12px;border:0;border-radius:var(--x-radius,6px);background:none;
+}
+.quick-controls .site-field[hidden]{display:none}
+.quick-controls .site-field-value{font-size:13px}
+.quick-controls .site-field-label{font-size:13px;letter-spacing:0}
+.quick-controls .site-field:hover{background:var(--x-bg-hover)}
+.quick-controls .site-field::after{width:6px;height:6px;inset-inline-end:12px;margin-block-start:-4px}
+.quick-controls .site-field:has(select:focus-visible){outline-offset:-3px}
+.quick-controls .site-field:last-child{margin-inline-end:-10px}
+@media(max-width:960px){
+ .quick-controls .site-field-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@media(max-width:767px){
+ .network-bar{flex-wrap:nowrap;justify-content:space-between;column-gap:8px}
+ .network-identification{gap:0 12px;min-height:44px;overflow:visible}
+ .network-identification>*{white-space:normal;overflow-wrap:anywhere}
+ html #network-status::after{content:none}
+ .network-bar .network-price{display:none}
+ html #network-freshness:not(:empty){display:block;white-space:normal;font-size:13px}
+ .network-bar .quick-controls:not(:empty){display:flex;padding-inline-start:0}
+ .quick-controls .site-field.is-language{display:none}
+ .quick-controls .site-field.is-currency{padding-inline-start:8px;margin-inline-end:-9px}
+}
+@media(max-width:379px){
+ .network-identification{gap:0 8px}
+ html #network-status,html[data-freshness] #network-status,html #network-freshness:not(:empty){font-size:12px}
+}

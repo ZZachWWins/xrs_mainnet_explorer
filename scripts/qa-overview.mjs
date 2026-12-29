@@ -1,0 +1,277 @@
+#!/usr/bin/env node
+// Standalone offline dashboard test. Run python3 build.py, then
+// NODE_PATH=<directory containing playwright> node scripts/qa-overview.mjs [--all] [--shots <directory>]
+// No server, profile, live endpoints, wallet or account access. Every request is intercepted.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {extname,resolve,sep} from 'node:path';
+import {NETWORKS} from '../src/network.mjs';
+import {LANGUAGE_CODES} from '../src/languages.mjs';
+
+const {chromium}=createRequire(import.meta.url)('playwright');
+const root=resolve(fileURLToPath(new URL('../dist/',import.meta.url)));
+const origin='https://overview.invalid';
+const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css',
+  '.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.ico':'image/x-icon','.json':'application/json'};
+const args=process.argv.slice(2);
+const shots=args.includes('--shots')?args[args.indexOf('--shots')+1]:null;
+if(shots)await mkdir(shots,{recursive:true});
+
+function identifier(index,length=44) {
+  const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  return String(index%3+2)+Array.from({length:length-1},(_,i)=>alphabet[(i*i*index+i*3+index*(i%7)+7)%58]).join('');
+}
+
+function volumeFixture(slot,now) {
+  const periods={};
+  for(const [key,n,multiplier] of [['1h',12,1],['6h',24,4],['24h',24,17],['all',0,120]]){
+    const bars=[17,43,9,24,31,51,32,44,63,18,10,8,15,54,22,28,34,46,20,29,18,25,31,38]
+      .slice(0,n).map(value=>String(value*2340000*multiplier+1000000));
+    const total=n?bars.reduce((sum,value)=>sum+Number(value),0):91000000000;
+    const xrs=Math.floor(total*.56),graduated=Math.floor(total*.16);
+    periods[key]={total:String(total),trades:58*multiplier,xrs:String(xrs),graduated:String(graduated),
+      curve:String(total-xrs-graduated),...(n?{bars}:{})};
+  }
+  const observed=now-120000;
+  return {chain_id:NETWORKS.mainnet.chainId,pool_id:'xrs-xusdc-mainnet-v1',slot,
+    as_of_ms:observed,end_ms:Math.floor(observed/60000)*60000,periods};
+}
+
+function fixtures({network,stale,unavailable,failed,reads}) {
+  const now=Date.now(),slot=851302;
+  const amounts=['13000000000000','5941239000000','1234000000000','900000000','4789800000000','402000000000'];
+  const kinds=['native_transfer','stake','contract_call','native_transfer','wrap_xrs','native_transfer'];
+  const rows=Array.from({length:6},(_,i)=>({signature:identifier(i+1,88),block_slot:slot-i,from:identifier(i),
+    to:i===2?'xrs-xusdc-mainnet-v1':identifier(i+1),amount:amounts[i],status:i===3&&failed?'failed':'confirmed',
+    tx_type:kinds[i],timestamp:now-i*12000-5000}));
+  const records=rows.map((row,i)=>({signature:row.signature,slot:row.block_slot,signer:row.from,status:row.status,
+    wire_base64:'AA==',block_time_ms:row.timestamp,instructions:[{index:0,decoded:i===2
+      ?{type:row.tx_type,contract_id:row.to,method:'swap'}
+      :{type:row.tx_type,from:row.from,to:row.to,amount_raw:row.amount}}]}));
+  const blocks=rows.map((row,i)=>({slot:row.block_slot,proposer:identifier((i*3)%7),poh_timestamp:row.timestamp,
+    hash:'a'.repeat(64),transaction_count:[7,2,1,4,2,9][i]}));
+  const coverage={chain_id:NETWORKS.mainnet.chainId,indexed_from:1,tip:{slot,hash:'b'.repeat(64)},
+    counts:{blocks:slot,transactions:128743},gaps:[],block_shard_size:1000,list_page_size:100};
+  const history=data=>({generation:'a'.repeat(64),coverage,snapshot_tip:coverage.tip,cursor:null,data});
+  const circulating='201870584986301008',volume=volumeFixture(slot,now);
+  return async route=>{
+    const request=route.request(),url=new URL(request.url()),p=url.pathname;
+    if(request.method()!=='GET'||url.origin!==origin)return route.abort();
+    const old=Boolean(stale)&&p.endsWith('/market/supply');
+    const headers={'x-xeris-network':network,...(NETWORKS[network].chainId?{'x-xeris-chain-id':NETWORKS[network].chainId}:{}),
+      'x-xeris-observed-at':String(Date.now()-(old?23000:0)),age:old?'23':'0','x-xeris-data-state':old?'stale':'live'};
+    const json=(value,status=200)=>route.fulfill({json:value,status,headers});
+    const ok=data=>json({success:true,data});
+    if(p.startsWith('/networks/')||p.startsWith('/.netlify/'))reads.push(p);
+    if(p.endsWith('/identity/checkpoint')||p.endsWith('/v2/block/slot/27201'))
+      return ok({slot:NETWORKS[network].checkpointSlot,hash:NETWORKS[network].checkpointHash});
+    if(p.endsWith('/v2/stats'))return ok({current_slot:slot,total_transactions:128743,
+      total_accounts:4832,validator_count:24,total_staked:'2848251890000000'});
+    if(p.endsWith('/market/supply'))return unavailable?json({status:'unavailable'}):json({
+      schema_version:'2',chain_id:NETWORKS.mainnet.chainId,status:'ready',
+      supply:{basis:'unlocked_on_chain_v2',circulating_raw:circulating},
+      observed_at_ms:String(Date.now()-(old?23000:500)),expires_at_ms:String(Date.now()+(old?-4000:19000)),
+      market:{token_id:'native_xrs',quote_token_id:'xeris_usdc',valuation_basis:'circulating_supply',price_basis:'pool_spot',
+        price_pool_id:'xrs-xusdc-mainnet-v1',circulating_raw:circulating,market_cap_quote_raw:String(BigInt(circulating)*14680n/1000000000n),
+        price_quote_raw_numerator:'14680',price_xrs_raw_denominator:'1000000000',quote_decimals:'6',decimals:'9'}});
+    if(p.endsWith('/v2/blocks'))return ok(blocks);
+    if(p.endsWith('/v2/transactions'))return ok(rows);
+    if(p.endsWith('/v2/pools'))return json({pools:[]});
+    if(p.endsWith('/v2/validators'))return ok([]);
+    if(p.endsWith('/history/coverage'))return json(history(coverage));
+    if(p.endsWith('/history/transactions'))return json(history(records));
+    if(p.endsWith('/ecosystem-volume'))return json(volume);
+    if(p.endsWith('/rates'))return json({base:'USD',as_of:new Date(now).toISOString().slice(0,10),
+      rates:{EUR:'0.95',JPY:'153.6',BRL:'5.6',VND:'26000',BTC:'0.000012'},observed_at_ms:now,stale:false});
+    const file=resolve(root,p==='/'?'index.html':'.'+p);
+    return file.startsWith(root+sep)&&types[extname(file)]
+      ?route.fulfill({path:file,contentType:types[extname(file)]}):route.abort();
+  };
+}
+
+// Inspect the rendered glyphs, including variable-length translations and money.
+async function layout(page,stage) {
+  const report=await page.evaluate(()=>{
+    const errors=[];
+    if(document.documentElement.scrollWidth>innerWidth)errors.push('document scrolls horizontally');
+    const rects=node=>[...node.getClientRects()].filter(rect=>rect.width&&rect.height);
+    const selectors=['.home-stat-label','.home-stat-value','.home-stat-sub','.home-feed-picker button',
+      '.home-list-head a','.recent-value','.recent-id','.recent-route','.recent-meta','.eco-total','.eco-venue',
+      '.home-col-block','.home-table th','.home-when','.explorer-wordmark','.explorer-menu','#network-status','#network-freshness'];
+    for(const element of document.querySelectorAll(selectors.join(','))){
+      const box=element.getBoundingClientRect();
+      if(!box.width||!box.height)continue;
+      // Compact blocks keep the absolute timestamp for screen readers.
+      if(element.matches('.home-when')&&box.width===1&&box.height===1&&getComputedStyle(element).clipPath!=='none')continue;
+      if(box.left<-.5||box.right>innerWidth+.5)errors.push(element.className+' out of frame');
+      if(element.classList.contains('home-stat-label')){
+        // Transparent padding on the info control can extend past its drawn
+        // edge. Check each line of type and the visible icon against the cell.
+        const range=document.createRange(), cell=element.closest('.home-stat').getBoundingClientRect();
+        range.selectNodeContents(element);
+        for(const line of rects(range)){
+          if(line.right>cell.right+1||line.left<cell.left-1)errors.push('stat label leaves cell '+element.textContent);
+        }
+      } else if(element.clientWidth&&element.scrollWidth>element.clientWidth+2)
+        errors.push(element.className+' exceeds width '+element.scrollWidth+'/'+element.clientWidth);
+    }
+    for(const row of document.querySelectorAll('.recent-activity li')){
+      const targets=[...row.querySelectorAll('a')].flatMap(rects);
+      for(const [i,a] of targets.entries())for(const b of targets.slice(i+1)){
+        if(Math.min(a.right,b.right)>Math.max(a.left,b.left)+1&&Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1)
+          errors.push('overlapping record links');
+      }
+    }
+    const input=document.querySelector('.explorer-search input'),style=getComputedStyle(input);
+    const width=input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-16;
+    const pen=document.createElement('canvas').getContext('2d');
+    pen.font=style.font||[style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+    if(pen.measureText(input.placeholder).width>width+1)errors.push('clipped placeholder '+input.placeholder);
+    return errors;
+  });
+  assert.deepEqual(report,[],stage+': '+report.join(', '));
+}
+
+async function verify(browser,options){
+  const {width,height=width<500?844:960,theme='dark',network='mainnet',language='en',currency='USD',stale=false,unavailable=false,failed=false}=options;
+  const name=options.name||[width,theme,language,currency,network].join('-');
+  const page=await browser.newPage({viewport:{width,height},isMobile:width<500,hasTouch:width<500,serviceWorkers:'block'});
+  const errors=[],reads=[];
+  const screenshot=async(suffix='',fullPage=false)=>{
+    if(shots&&options.name)await page.screenshot({path:resolve(shots,name+suffix+'.png'),fullPage});
+  };
+  try {
+    page.setDefaultTimeout(6000);
+    page.on('pageerror',error=>errors.push(error.message));
+    page.on('request',request=>{if(new URL(request.url()).origin!==origin)errors.push('external request');});
+    await page.addInitScript(preferences=>{
+      for(const [key,value] of Object.entries(preferences))localStorage.setItem('xeris:explorer:'+key,value);
+    },{theme,language,currency});
+    await page.route('**/*',fixtures({network,stale,unavailable,failed,reads}));
+    await page.goto(origin+'/?network='+network);
+    const picker=page.locator('.home-feed-picker'),menu=page.locator('.explorer-menu'),home=page.locator('main.home');
+    const pick=id=>picker.locator('[aria-controls="home-'+id+'"]').click();
+    const activity=home.locator('.recent-activity'),first=activity.locator('li').first();
+    await first.waitFor({state:'visible'});
+    await page.waitForFunction(lang=>document.documentElement.lang===lang,language);
+    await page.evaluate(()=>document.fonts.ready);
+    const mainnet=network==='mainnet';
+    if(mainnet)await home.locator('.eco-bars').waitFor({state:'attached'});
+    if(mainnet&&!unavailable){
+      await first.locator('.fiat[data-currency="'+currency+'"]').waitFor({state:'visible'});
+      assert.ok((await first.locator('.recent-value').innerText()).includes('XRS'));
+      const currencies=await first.locator('.recent-value').evaluate(el=>{
+        const primary=el.querySelector('.fiat'),secondary=el.querySelector('strong');
+        return primary.getBoundingClientRect().top<secondary.getBoundingClientRect().top;
+      });
+      assert.ok(currencies,'fiat before precise token amount');
+    } else {
+      assert.equal(await first.locator('.fiat').count(),0);
+      if(mainnet)assert.equal(await home.locator('.home-stat .home-missing').count(),3);
+      else assert.equal(reads.some(path=>/market\/supply|ecosystem-volume/.test(path)),false);
+    }
+    assert.equal(await page.locator('html').getAttribute('data-theme'),theme);
+    assert.equal(await page.locator('html').getAttribute('data-freshness'),stale?'delayed':'live');
+    if(stale)assert.equal(await first.locator('.fiat[data-stale=true]').count(),1);
+    assert.equal(await first.locator('a.recent-party').count(),2);
+    assert.equal(await first.locator('.recent-route .home-sr').count(),2,'participants need accessible direction labels');
+    const route=async link=>new URL(await link.getAttribute('href'),origin).pathname;
+    assert.equal(await route(first.locator('.recent-signature')),'/tx/'+identifier(1,88));
+    assert.equal(await route(first.locator('a.recent-party').first()),'/account/'+identifier(0));
+    assert.equal(await route(first.locator('a.recent-party').last()),'/account/'+identifier(1));
+    assert.equal(await route(activity.locator('li').nth(2).locator('a.recent-party').last()),'/contract/xrs-xusdc-mainnet-v1');
+    assert.equal(await route(home.locator('.home-watchlist')),'/watchlist');
+    if(failed)assert.equal(await activity.locator('.history-outcome.is-negative').count(),1);
+    await layout(page,'initial');
+    const firstRow=Math.round((await first.boundingBox()).y);
+    if(mainnet&&language==='en')assert.ok(firstRow<height,'initial record off screen at '+firstRow);
+    await screenshot();
+    await screenshot('-page',true);
+    if(width<=1059){
+      assert.ok(await picker.isVisible());
+      if(width<=767&&mainnet){
+        const toggle=home.locator('.home-expand');
+        assert.equal(await home.locator('.home-stat:visible').count(),4);
+        await toggle.click();
+        assert.equal(await home.locator('.home-stat:visible').count(),8);
+        await layout(page,'more metrics');
+        await screenshot('-expanded');
+        await toggle.click();
+      }
+      await pick('blocks');
+      assert.equal(await activity.isVisible(),false);
+      await home.locator('.home-blocks').waitFor({state:'visible'});
+      await layout(page,'blocks');
+      const producer=home.locator('.home-producer').first();
+      assert.ok(await producer.isVisible(),'producer absent in compact blocks view');
+      assert.equal(await route(producer),'/account/'+identifier(0));
+      await screenshot('-blocks');
+      if(mainnet){
+        await pick('volume');
+        await home.locator('.eco-bars').waitFor({state:'visible'});
+        await layout(page,'chart');
+        await screenshot('-volume');
+        const range=home.locator('.eco-range button').first();
+        await range.click();await pick('activity');await pick('volume');
+        assert.equal(await range.getAttribute('aria-pressed'),'true','time range lost on switch');
+      } else assert.equal(await picker.locator('button').count(),2);
+      await pick('activity');
+    } else {
+      assert.equal(await picker.isVisible(),false);
+      assert.ok(await home.locator('.home-blocks').isVisible());
+    }
+    if(width<=900){
+      await menu.click();
+      await page.locator('.explorer-preferences').waitFor({state:'visible'});
+      await layout(page,'open menu');
+      await page.keyboard.press('Escape');
+      assert.equal(await menu.getAttribute('aria-expanded'),'false');
+      await menu.click();
+    }
+    const search=page.locator('.explorer-search input');
+    await page.keyboard.press('/');
+    assert.ok(await search.evaluate(el=>el===document.activeElement));
+    if(width<=900)assert.equal(await menu.getAttribute('aria-expanded'),'false');
+    if(width<500){
+      const guide=page.locator('.explorer-search-touch-tip');
+      assert.ok(await guide.isVisible());
+      assert.equal(await guide.textContent(),await search.getAttribute('aria-label'));
+    }
+    await search.fill('851302');
+    await page.locator('.explorer-search-assist.is-ready').waitFor({state:'visible'});
+    assert.ok(await search.evaluate(el=>el.getBoundingClientRect().height>=44));
+    assert.deepEqual(errors,[]);
+    return {name,firstRow};
+  } catch(error){
+    if(shots)await page.screenshot({path:resolve(shots,'fail-'+name+'.png')}).catch(()=>{});
+    throw new Error(name+': '+error.message);
+  } finally {await page.close();}
+}
+
+const cases=[
+  {name:'desktop',width:1440},{name:'desktop-light',width:1440,theme:'light'},
+  {name:'mobile',width:390},{name:'wallet',width:393,height:580},{name:'mobile-light',width:390,theme:'light'},
+  {name:'tablet',width:820},{name:'delayed',width:390,stale:true},{name:'missing',width:390,unavailable:true},
+  {name:'failed',width:390,failed:true},{name:'testnet',width:390,network:'testnet'},
+  {name:'small',width:320,language:'pt',currency:'BRL'},{name:'translated',width:1060,theme:'light',language:'de',currency:'EUR'}
+];
+if(args.includes('--all')){
+  for(const [index,language] of LANGUAGE_CODES.entries())for(const width of [320,393,768,1060,1360]){
+    cases.push({width,language,theme:(width+index)%2?'light':'dark',currency:['EUR','JPY','BTC','VND','BRL'][index%5]});
+  }
+}
+const browser=await chromium.launch({headless:true});
+const results=[],failures=[];
+try {
+  for(let start=0;start<cases.length;start+=3){
+    await Promise.all(cases.slice(start,start+3).map(async config=>{
+      try{results.push(await verify(browser,config));}
+      catch(error){failures.push(error.message);console.error(error.message);}
+    }));
+  }
+} finally {await browser.close();}
+console.log('Offline overview checks:',results.length,'passed,',failures.length,'failed.');
+for(const {name,firstRow} of results)if(['mobile','wallet','desktop'].includes(name))console.log(name,'first transaction at',firstRow,'px');
+if(failures.length)process.exitCode=1;

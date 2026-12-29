@@ -155,7 +155,7 @@ const BLOCKS = '/history/blocks';
 const SECTIONS = Object.freeze([['/', 'Overview'], ['/transactions', 'Transactions'], [BLOCKS, 'Blocks'], ['/balances', 'Wallets'], ['/tokens', 'Tokens'],
   ['/pools', 'Pools'], ['/validators', 'Validators'], ['/contracts', 'Contracts'], ['/stats', 'Network']]);
 const TYPES = Object.freeze([['auto', 'Any type'], ['account', 'Wallet'], ['tx', 'Transaction'], ['block', 'Block'], ['token', 'Token'], ['contract', 'Contract'], ['pool', 'Pool']]);
-const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type',
+const LABELS = Object.freeze({home: 'Xeris Explorer overview', menu: 'Menu', sections: 'Explorer sections', search: 'Search', searchType: 'Search type', preferences:'Preferences',
   field: 'Search by address, transaction, block number or token name', fieldShort: 'Address or token name',
   // On the narrowest screens the type menu, while it is left on "Any type", is named by this one short word.
   typeShort: 'Type',
@@ -321,15 +321,26 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
           const input = searchInput.current, copies = [...(hintCopies.current?.children || [])].map(node => node.textContent || '');
           const style = input && typeof input.clientWidth === 'number' && typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle(input) : null;
           const pen = style && copies.length === HINTS.length ? globalThis.document?.createElement?.('canvas')?.getContext?.('2d') : null;
-          const room = pen ? input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) : 0;
-          if (pen && room > 0) { pen.font = style.font; setFieldHint(HINTS[fittingHint(copies.map(text => pen.measureText(text).width), room)]); return; }
+          // Search fields reserve space for a native clear control in WebKit and Chromium.
+          const room = pen ? input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 20 : 0;
+          if (pen && room > 0) {
+            pen.font = style.font || [style.fontWeight,style.fontSize,style.fontFamily].join(' ');
+            setFieldHint(HINTS[fittingHint(copies.map(text => pen.measureText(text).width), room)]);
+            return;
+          }
         } catch { /* measuring is a refinement: the screen width decides instead */ }
         setFieldHint(hintFor());
       };
       follow();for (const query of watched) query.addEventListener('change', follow);
+      const fonts = globalThis.document?.fonts;
+      fonts?.addEventListener?.('loadingdone', follow);
       try { if (searchInput.current?.nodeType === 1 && typeof globalThis.ResizeObserver === 'function') { const sized = new globalThis.ResizeObserver(follow); sized.observe(searchInput.current); observers.push(sized); } } catch { /* optional */ }
       try { if (hintCopies.current?.nodeType === 1 && typeof globalThis.MutationObserver === 'function') { const reworded = new globalThis.MutationObserver(follow); reworded.observe(hintCopies.current, {subtree: true, childList: true, characterData: true}); observers.push(reworded); } } catch { /* optional */ }
-      return () => { for (const query of watched) query.removeEventListener('change', follow); for (const observer of observers) observer.disconnect(); };
+      return () => {
+        fonts?.removeEventListener?.('loadingdone', follow);
+        for (const query of watched) query.removeEventListener('change', follow);
+        for (const observer of observers) observer.disconnect();
+      };
     }, []);
     const section = activeSection(location.pathname, {blocks: mainnet, from: location.state?.from});
     const firstPage = React.useRef(true);
@@ -406,9 +417,10 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
     // quieter second line, so the count ends that line; elsewhere it stands beside the whole hint.
     const count = hint?.progress ? h('span',{className:'explorer-search-count',translate:'no','aria-hidden':'true'},`${hint.progress.length} / ${hint.progress.needed}`) : null;
     const countOnTip = Boolean(count && hint.ready && hint.tip);
-    // With nothing typed yet, the help says how to come back to the field from anywhere. Touch screens hide it.
+    // On focus, show the keyboard shortcut or the full guide to supported identifiers on touch screens.
     const tip = state === 'idle' && !query.trim();
-    return h('header', {className:'explorer-header',onKeyDown:closeMenu},
+    return h('header', {className:'explorer-header',onKeyDown:closeMenu,
+      onBlur:event=>{if(open&&event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))setOpen(false);}},
       h('div', {className:'explorer-header-main'},
         h(Link, {to:'/',className:'explorer-wordmark','aria-label':LABELS.home,onClick:event=>markNavigation(event,'/')},
           h('img',{src:'/logos/logodark.png',alt:'',width:32,height:32}),
@@ -419,6 +431,7 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
           h('form',{className:'explorer-search',onSubmit:submit,role:'search'},
             icon('search','explorer-search-icon'),
             h('input',{ref:searchInput,type:'search','aria-label':LABELS.field,'aria-keyshortcuts':'/',placeholder:fieldHint,value:query,maxLength:512,
+              onFocus:()=>setOpen(false),
               onChange:event=>{setQuery(event.target.value);setError(null);setOpen(false);},onPaste:paste,'aria-invalid':Boolean(error),
               'aria-describedby':error?'explorer-search-error':hint?'explorer-search-hint':undefined,
               autoComplete:'off',autoCapitalize:'none',autoCorrect:'off',spellCheck:false,enterKeyHint:'search'}),
@@ -440,9 +453,19 @@ export function createNavigation(React, Link, useLocation, useNavigate, {network
               h('span',null,error.message),error.tip&&h('span',{className:'explorer-search-tip'},error.tip)),
             !countOnTip&&count,
             hint?.ready&&h('kbd',{className:'explorer-search-enter','aria-hidden':'true'},'↵'),
-            tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut)))),
+            tip&&h('p',{className:'explorer-search-shortcut-tip','aria-hidden':'true'},LABELS.shortcut),
+            tip&&h('p',{className:'explorer-search-touch-tip','aria-hidden':'true'},LABELS.field)))),
       h('nav',{id:'explorer-navigation',className:`explorer-navigation${open?' is-open':''}`,'aria-label':LABELS.sections},
         ...links.map(([to,label])=>h(Link,{key:to,to,onClick:event=>{markNavigation(event,to);setOpen(false);},
-          'aria-current':location.pathname===to?'page':section===to?'location':undefined},label))));
+          'aria-current':location.pathname===to?'page':section===to?'location':undefined},label)),
+        // The standard footer controls remain a single source for language,
+        // appearance and network selection, reachable from the phone menu.
+        h('a',{className:'explorer-preferences',href:'#site-footer-preferences',onClick:event=>{
+          setOpen(false);
+          if(!globalThis.document?.getElementById?.('site-footer-preferences')){
+            event.preventDefault();
+            globalThis.document?.getElementById?.('site-footer')?.scrollIntoView?.();
+          }
+        }},LABELS.preferences)));
   };
 }

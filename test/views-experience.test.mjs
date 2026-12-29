@@ -10,6 +10,7 @@ import {createHistoryViews, blockPageWindow, blockPageSlots, readBlockSlots, blo
 import {activityFromArchive, activityFromLive, createActivityFeed} from '../src/activity.mjs';
 import {createBlockTimes} from '../src/chain-time.mjs';
 import {fallbackKit} from '../src/experience.mjs';
+import {describeActivity, outcomeSentence} from '../src/plain.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async (turns = 12) => { for (let i = 0; i < turns; i++) await tick(); };
@@ -518,6 +519,68 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
     assert.deepEqual(helpMarks(step), []);
     assert.ok(!helpMarks(tree).includes('system-program'));
   } finally { contract.dispose(); }
+});
+
+function receiptView(tx, node, calls, search = '') {
+  return mount(React => {
+    const api = {...liveApi([]), transaction: async (id, options) => {
+      calls.push([id, options]);
+      if (node instanceof Error) throw node;
+      return node;
+    }};
+    const kit = {...kitFor(React), describeActivity, outcomeSentence};
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/tx/' + tx.signature, search}), archiveClient([tx]), {api, blockTimes: quietTimes(), kit});
+    return () => React.createElement(View, {kind: 'transaction', Fallback: () => null});
+  });
+}
+
+test('an unsuccessful or uncertain receipt shows the request and the actual outcome without claiming a transfer', async () => {
+  for (const status of ['failed', 'partial', 'pending', 'included', 'queued', 'unrecognized']) {
+    const tx = archived(1, 990, {status, amount: '11100000001'}), ui = receiptView(tx, null, []);
+    try {
+      const tree = await ui.ready(), story = find(tree, withClass('tx-story'))[0];
+      assert.match(clean(story), /Native transfer · 11\.100000001 XRS \$22\.20/);
+      assert.doesNotMatch(clean(story), /sent|received/);
+      assert.equal(clean(find(story, withClass('tx-story-note'))[0]), outcomeSentence(status));
+      assert.deepEqual(links(find(tree, withClass('tx-participants'))[0], '/account/').map(node => node.props.to),
+        ['/account/' + WALLET, '/account/' + OTHER, '/account/' + WALLET]);
+      assert.equal(clean(find(story, withClass('tx-fee'))[0]), 'Fee Not reported');
+    } finally { ui.dispose(); }
+  }
+});
+
+test('a network fee is exact, separate from the amount and shown only for the matching receipt', async () => {
+  const tx = archived(1, 990, {block_hash: 'b'.repeat(64)});
+  const node = liveRow(1, 990, {block_hash: tx.block_hash, meta: {fee: '100000001'}});
+  for (const [archive, reply, expected, read] of [
+    [tx, node, '0.100000001 XRS $0.20', true],
+    [{...tx, fee: 0}, node, '0 XRS $0.00', false],
+    [{...tx, meta: {fee: 500000000}}, node, '0.5 XRS $1.00', false],
+    [{...tx, slot: 1}, node, 'Not reported', false],
+    [tx, {...node, signature: signature(2)}, 'Not reported', true],
+    [tx, {...node, block_slot: 991}, 'Not reported', true],
+    [tx, {...node, block_hash: 'c'.repeat(64)}, 'Not reported', true],
+    [tx, {...node, meta: {fee: Number.MAX_SAFE_INTEGER + 1}}, 'Not reported', true],
+    [tx, {...node, meta: {fee: '18446744073709551616'}}, 'Not reported', true],
+    [tx, new Error('offline'), 'Not reported', true],
+  ]) {
+    const calls = [], ui = receiptView(archive, reply, calls);
+    try {
+      const tree = await ui.ready(), raw = find(tree, withClass('history-raw'))[0];
+      assert.deepEqual(calls, read ? [[tx.signature, {optional: true}]] : []);
+      assert.equal(clean(find(tree, withClass('tx-fee'))[0]), 'Fee ' + expected);
+      assert.match(clean(find(tree, withClass('tx-headline'))[0]), /sent 1 XRS \$2\.00/);
+      assert.deepEqual(JSON.parse(text(find(raw, n => n.type === 'pre').at(-1))), archive);
+    } finally { ui.dispose(); }
+  }
+  const calls = [], live = receiptView(tx, {...node, status: undefined, error: 'failed', block_slot: 0}, calls, '?source=live');
+  try {
+    const tree = await live.ready();
+    assert.equal(calls.length, 1, 'the live receipt is never read twice');
+    assert.equal(clean(find(tree, withClass('tx-fee'))[0]), 'Fee 0.100000001 XRS $0.20');
+    assert.equal(clean(find(tree, withClass('tx-story-note'))[0]), outcomeSentence('failed'));
+    assert.equal(links(tree, '/block/').length, 0);
+  } finally { live.dispose(); }
 });
 
 test('recorded results get their own section, named in plain words, only when the transaction has some', async () => {

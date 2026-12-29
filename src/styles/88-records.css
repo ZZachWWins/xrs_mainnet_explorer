@@ -1,0 +1,193 @@
+/* Transaction receipts and wallets. Keep the identifier and its action together
+   even if a signature wraps. These rules do not affect other record headings. */
+#root main.history-view:has(>.tx-story),#explorer-content>.wallet-page.max-w-7xl{padding-top:18px!important}
+.history-view:has(>.tx-story) .record-head,#root .wallet-page .wallet-head,#root .wallet-head+.grid{margin-bottom:20px!important}
+#root .history-view:has(>.tx-story) .record-back,#explorer-content>.wallet-page>a.inline-flex{min-height:44px;margin:0 0 8px}
+.history-view:has(>.tx-story) .record-identity{
+  display:grid;grid-template-columns:minmax(0,max-content) 44px auto;align-items:center;gap:6px;justify-content:start
+}
+.history-view:has(>.tx-story) .record-id,.wallet-identity>div:first-child{
+  background:var(--x-bg-inset);border-color:var(--x-border-soft);color:var(--x-text-body);text-align:start;user-select:all
+}
+.history-view:has(>.tx-story) .record-id{font-size:13px}
+.history-view .record-identity>.page-copy{width:44px;justify-content:center;padding:0}
+.history-view:has(>.tx-story)>:is(.history-record-section,.history-raw){margin-block:12px}
+.history-view .tx-story{border-color:var(--x-border);padding-block:20px}
+#root .history-view .tx-story .tx-headline{font-size:clamp(20px,1.7vw,24px);line-height:1.5;letter-spacing:-.012em}
+.history-view .tx-story .tx-party a{font-size:.8em;text-decoration:none}
+.history-view .tx-story .tx-party a:hover{text-decoration:underline}
+.tx-story .tx-amount,.tx-story .tx-requested .token-amount{display:inline-block;vertical-align:baseline;max-width:100%;white-space:normal}
+.tx-story .tx-amount strong,.tx-story .tx-requested .xrs-amount{display:inline-block;max-width:100%;vertical-align:baseline;font-variant-numeric:tabular-nums}
+.history-view :is(.tx-story,.tx-disclosure,.tx-participants) .xrs-amount{white-space:normal;overflow-wrap:anywhere}
+.tx-story .tx-amount .fiat-secondary,.tx-story .tx-requested .fiat-secondary{font:500 .78em/1.4 Inter,system-ui,sans-serif;color:var(--x-text-body)}
+.tx-story .tx-note{font-size:.75em;font-weight:500;color:var(--x-text-body)}
+.tx-story .history-outcome{font-size:16px;font-weight:700}
+.tx-story .tx-story-note{margin:6px 0 0;font-size:15px;color:var(--x-text-body)}
+.tx-story .tx-when{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;font-variant-numeric:tabular-nums}
+.tx-when>a{white-space:nowrap}
+.tx-fee{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.tx-fee-amount{color:var(--x-text);font-weight:600}
+.tx-fee-amount .fiat-secondary{font-size:13px;font-weight:400}
+.history-view .coin-leg .fiat-secondary{display:block;margin:2px 0 0;font:500 15px/1.4 Inter,system-ui,sans-serif;letter-spacing:0}
+.history-view .tx-participants{padding-block:16px 8px}
+.tx-participants .history-details{margin-top:10px}
+.tx-participants .history-detail{padding-block:10px;border-color:var(--x-border-soft)}
+.tx-participants .history-detail dt{font-size:14px}
+.tx-participants .history-detail dd{margin-top:2px}
+.tx-participants .history-identifier-row>a{font-size:14px;line-height:1.55;user-select:all}
+.tx-participants .history-identifier-stack,.tx-participants .history-identifier-row{gap:2px}
+.history-view .tx-disclosure{padding-block:4px;box-shadow:none}
+.tx-disclosure>summary,.history-view:has(>.tx-story)>.history-raw>summary{
+  display:flex;gap:14px;justify-content:space-between;align-items:center;list-style:none;line-height:1.5
+}
+.tx-disclosure>summary::-webkit-details-marker,.history-view:has(>.tx-story)>.history-raw>summary::-webkit-details-marker{display:none}
+.tx-disclosure>summary::after,.history-view:has(>.tx-story)>.history-raw>summary::after{
+  content:"";flex:none;width:9px;height:9px;margin-inline-end:5px;transform:rotate(45deg);border:solid var(--x-text-dim);border-width:0 2px 2px 0
+}
+.tx-disclosure[open]>summary::after,.history-view:has(>.tx-story)>.history-raw[open]>summary::after{transform:rotate(225deg)}
+.history-view:has(>.tx-story) summary:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+#root .history-view .tx-disclosure>summary h2{font-size:16px;letter-spacing:0;margin:0}
+.tx-disclosure>.history-table-wrap{margin:4px 0 14px}
+.tx-disclosure .history-table td{white-space:normal;overflow-wrap:anywhere}
+.tx-disclosure .history-table .history-number{font-size:14px}
+.tx-disclosure .history-table .history-number>span{max-width:100%;min-width:0}
+.tx-disclosure .history-facts{margin-top:8px}
+.tx-disclosure .history-instruction-heading{align-items:center}
+
+/* Account identity, native balance and price. The portfolio view keeps the
+   existing token coverage and per-page valuation explanations visible. */
+#root .wallet-page .wallet-head{gap:16px}
+.wallet-head>div:first-child{display:grid;place-items:center;width:56px;height:56px;padding:0;flex:none;border-radius:var(--x-radius-card);background:var(--x-brand);box-shadow:none}
+.wallet-head>div:first-child svg{height:28px;width:28px}
+.wallet-identity>div:first-child{padding:0 4px 0 12px;gap:4px}
+.wallet-identity>div:first-child button{flex:none;display:grid;place-items:center;min-width:44px;min-height:44px;color:var(--x-text-dim)}
+.wallet-identity>div:first-child button svg{width:17px;height:17px}
+#root .wallet-page .wallet-head+.grid{gap:16px!important}
+#root .wallet-page :is(.wallet-balance,.wallet-facts){min-width:0;padding:18px 22px!important;background:var(--x-bg-elevated)!important}
+#root .wallet-balance>.relative{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 24px}
+#root .wallet-balance .mb-4{flex-basis:100%;margin:0 0 4px;gap:8px}
+#root .wallet-balance .mb-4 h2{margin:0}
+#root .wallet-page .wallet-balance .text-4xl{margin:0;font-size:clamp(23px,2.2vw,32px)!important;line-height:1.35}
+.wallet-page .wallet-value{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;min-height:0}
+#root .wallet-page .wallet-value-amount{font-size:21px;line-height:1.4;color:var(--x-text-body);font-variant-numeric:tabular-nums}
+.wallet-page .wallet-facts{gap:4px}
+.wallet-facts>div{gap:10px;flex-wrap:wrap}
+.wallet-activity>.history-section-heading.has-tokens{border-bottom:1px solid var(--x-border-soft)}
+.wallet-activity .has-tokens .wallet-view-switch{display:flex;flex-wrap:wrap;align-items:stretch;gap:0 18px;max-width:100%}
+.wallet-activity .has-tokens button.wallet-view-choice{
+  padding:4px 2px 12px;min-width:0;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--x-text-dim);
+  font-size:16px;font-weight:600;line-height:1.45;white-space:normal;overflow-wrap:anywhere
+}
+.wallet-activity .has-tokens button.wallet-view-choice:hover{color:var(--x-text)}
+.wallet-activity .has-tokens button.wallet-view-choice[aria-pressed="true"]{color:var(--x-text);border-color:var(--x-accent);background:transparent}
+.wallet-activity .has-tokens button.wallet-view-choice[aria-pressed="true"]::before{content:none}
+.wallet-activity .wallet-tokens.activity-embedded{padding:16px 0 0;border:0;background:transparent;box-shadow:none;margin:0}
+.wallet-activity .activity-summary{border-radius:var(--x-radius);overflow:hidden;border-color:var(--x-border-soft);background:var(--x-border-soft)}
+.wallet-activity .activity-summary>div{padding:12px 14px}
+.wallet-activity .activity-summary dt{font-size:13px}
+.wallet-activity .activity-summary dd{margin-top:4px}
+.wallet-activity .activity-summary dd:not(.activity-fact-note){line-height:1.4}
+.history-view .wallet-overview-toggle{display:none}
+
+/* Give transaction descriptions and amounts independent space. In the narrow
+   layout the signature, copy action and block are accessible without opening
+   the transaction, even for a long raw amount or a translated action. */
+.activity-panel .activity-cell-signature .history-identifier-row{gap:2px}
+.activity-panel .activity-cell-signature .history-copy{display:inline-flex}
+.activity-panel .activity-cell-signature a{font-size:13px}
+.activity-panel .activity-table .activity-amount-xrs{white-space:normal;overflow-wrap:anywhere}
+.activity-panel .activity-table .activity-amount-stack{max-width:100%;min-width:0}
+.activity-panel .activity-table .activity-amount-stack>*{min-width:0;max-width:100%}
+.activity-panel .activity-table .history-outcome{white-space:normal}
+@container activity (min-width:1061px){
+  .activity-panel .activity-table td:is(.activity-cell-time,.activity-cell-type,.activity-cell-party,.activity-cell-amount,.activity-cell-outcome){white-space:normal}
+  .activity-panel .activity-table .activity-cell-amount{max-width:22ch;overflow-wrap:anywhere}
+}
+@container activity (max-width:1060px){
+  #root .activity-panel .activity-table tbody tr{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"type amount" "from to" "time outcome" "signature signature";gap:6px 12px
+  }
+  #root .activity-panel .activity-table td.activity-cell-signature{display:block;grid-area:signature;justify-self:start}
+  #root .activity-panel .activity-table td.activity-cell-party{grid-column:1/-1;grid-row:2}
+  #root .activity-panel .activity-table td.activity-cell-to{align-items:center;justify-content:flex-end}
+  .activity-panel .activity-table .activity-card-block::before{content:none}
+}
+@container activity (max-width:620px){
+  .history-view button.wallet-overview-toggle{
+    display:flex;align-items:center;gap:8px;width:100%;padding:8px 4px 8px 0;min-height:48px;
+    background:transparent;border:0;color:var(--x-text);font-size:14px;text-align:start
+  }
+  .wallet-overview-toggle>span:first-child{margin-inline-end:auto}
+  .wallet-overview-toggle>span+span{font-size:13px;font-weight:400;color:var(--x-text-dim);text-align:end}
+  .wallet-overview-toggle::after{content:"";flex:none;width:8px;height:8px;margin-block-end:4px;transform:rotate(45deg);border:solid var(--x-text-dim);border-width:0 2px 2px 0}
+  .wallet-overview-toggle[aria-expanded="true"]::after{transform:rotate(225deg);margin-block:4px 0}
+  .wallet-overview-toggle[aria-expanded="false"]+.activity-summary{display:none}
+  .wallet-overview-toggle[aria-expanded="true"]+.activity-summary{margin-top:0}
+  .wallet-activity .activity-actions{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px}
+  .wallet-activity .activity-filters{grid-template-columns:minmax(0,.8fr) minmax(0,1.35fr) minmax(0,1fr)}
+  .wallet-activity .activity-filter-label{display:none}
+  .wallet-activity .activity-filter{padding:5px;gap:2px 4px;font-size:13px;overflow-wrap:anywhere}
+  .wallet-activity .activity-download{padding:0}
+  .wallet-activity .activity-download span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .wallet-activity .activity-summary{margin:12px 0}
+  .wallet-activity .activity-summary>div{padding:10px}
+  .wallet-activity .activity-summary dt{font-size:12px}
+  .wallet-activity .activity-summary dd:not(.activity-fact-note){font-size:14px}
+  .activity-toolbar{margin:12px 0 6px}
+  #root .activity-panel .activity-table tbody tr{
+    grid-template-columns:minmax(0,1fr) minmax(136px,1fr);
+    grid-template-areas:"type outcome" "amount amount" "from to" "time signature";align-items:baseline;gap:3px 8px;padding:14px 12px 8px
+  }
+  #root .wallet-activity .activity-panel .activity-table :is(tbody,thead) tr{padding-inline:0}
+  #root .activity-panel .activity-table td.activity-cell-party{grid-row:3}
+  #root .activity-panel .activity-table td.activity-cell-amount{text-align:start;font-size:16px}
+  #root .activity-panel .activity-table td.activity-cell-amount .activity-amount-stack{justify-content:flex-start}
+  #root .activity-panel .activity-table td.activity-cell-time{align-self:center;flex-direction:column}
+  #root .activity-panel .activity-table td.activity-cell-signature{justify-self:end;margin-inline-end:-8px}
+  .activity-panel .activity-table .activity-cell-signature a{font-size:12px;flex:none}
+  .activity-panel .activity-table .activity-cell-type a{color:var(--x-accent);font-size:15px}
+  .activity-panel .activity-table .activity-party{line-height:2.35;font-size:12px}
+  .activity-panel .activity-table .activity-age{color:var(--x-text-dim)}
+}
+@media(max-width:959px){
+  .tx-disclosure>.history-table-wrap{overflow:visible;box-shadow:none;border:0}
+  .tx-disclosure .history-effects-table,.tx-disclosure .history-effects-table tbody{display:block}
+  .tx-disclosure .history-effects-table thead{display:none}
+  .tx-disclosure .history-effects-table tr{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--x-border);border-radius:var(--x-radius)}
+  .tx-disclosure .history-effects-table tr+tr{margin-top:10px}
+  #root .tx-disclosure .history-effects-table td{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;border:0;padding:0;min-width:0}
+  #root .tx-disclosure .history-effects-table td::before{content:attr(data-label);margin:0;font-size:13px;color:var(--x-text-dim)}
+}
+@media(max-width:767px){
+  #root main.history-view:has(>.tx-story),#explorer-content>.wallet-page.max-w-7xl{padding-top:6px!important}
+  #root .wallet-page .wallet-head,.history-view:has(>.tx-story) .record-head,#root .wallet-head+.grid{margin-bottom:14px!important}
+  .history-view:has(>.tx-story) .record-head-main,#root .wallet-page .wallet-head{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px 10px}
+  .history-view:has(>.tx-story) .record-head-text,.wallet-head>div:last-child,.wallet-head .wallet-identity{display:contents}
+  .history-view:has(>.tx-story) .record-tile,.wallet-page .wallet-head>div:first-child{width:36px;height:36px;border-radius:var(--x-radius)}
+  .history-view:has(>.tx-story) .record-tile svg,.wallet-head>div:first-child svg{width:22px;height:22px}
+  #root .history-view:has(>.tx-story) .record-title,#root .wallet-page .wallet-head h1{font-size:clamp(19px,5.65vw,26px)!important;line-height:1.35;margin:0;text-align:start}
+  .history-view:has(>.tx-story) .record-identity,.wallet-head .wallet-identity>div:first-child{grid-column:1/-1}
+  .history-view:has(>.tx-story) .record-identity{gap:2px}
+  .history-view:has(>.tx-story) .record-id,.wallet-head .wallet-identity>div:first-child span{font-size:12px;line-height:1.45}
+  .history-view .tx-story{padding-block:14px}
+  .tx-story .tx-story-top{flex-direction:column-reverse;align-items:stretch;gap:6px}
+  .tx-story .tx-story-status{align-self:flex-start}
+  .tx-story .tx-when{font-size:13px;gap:6px 14px}
+  .tx-story .tx-when time,.tx-story .activity-time.is-missing{flex-basis:100%}
+  .tx-participants .history-details{gap:0}
+  .tx-participants .history-detail{padding-block:8px}
+  .tx-participants .history-detail:last-child{display:flex;gap:10px;align-items:center;justify-content:space-between}
+  .tx-participants .history-identifier-row{width:100%;justify-content:space-between}
+  .tx-participants .history-identifier-row>a{font-size:13px}
+  .tx-disclosure .history-instruction-heading{align-items:flex-start;gap:4px}
+  #root .wallet-page .wallet-head{grid-template-columns:36px minmax(0,1fr) auto}
+  .wallet-head .watch-toggle-wrap{grid-row:1;grid-column:3;max-width:44vw}
+  .wallet-head .watch-toggle{padding-inline:10px}
+  .wallet-head .wallet-identity>div:first-child{grid-row:2;width:100%;justify-content:space-between}
+  .wallet-head .wallet-identity .name-tag{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere;text-align:start}
+  #root .wallet-page :is(.wallet-balance,.wallet-facts){padding:14px 16px!important}
+  #root .wallet-page .wallet-head+.grid{gap:12px!important}
+  #root .wallet-page .wallet-value-amount{font-size:18px}
+  .wallet-activity .has-tokens .wallet-view-switch{gap:0 12px}
+  .wallet-activity .has-tokens button.wallet-view-choice{font-size:15px;padding-inline:0}
+}
