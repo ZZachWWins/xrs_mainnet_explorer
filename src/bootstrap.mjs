@@ -198,9 +198,9 @@ const paintHealth = () => {
   // Written only on a change, so a translated label is not reset every second.
   if (network && word && `${network}:${word}` !== paintedStatus) { paintedStatus = `${network}:${word}`; status.textContent = `${NETWORKS[network].name} · ${word}`; }
   if (!freshness) return;
-  // Readers need to know the data is current, not how long the tab has been open.
+  // The status label already says "Updating". Its companion gives the age.
   freshness.textContent = healthState === 'delayed' && lastVerifiedAt
-    ? `Updating · Last verified ${age(Date.now() - lastVerifiedAt)}`
+    ? `Last verified ${age(Date.now() - lastVerifiedAt)}`
     : lastVerifiedAt ? `Updated ${age(Date.now() - lastVerifiedAt)}` : '';
 };
 const setHealth = (state, observedAtMs = lastVerifiedAt) => {
@@ -410,6 +410,48 @@ if (network) {
         storage: timeStorage, importModule})), {loading: 'Loading…', className: 'history-view'});
   }
   window.XerisExplorerWatch = React => withDeadline(importModule('./wallets-views.mjs'), NETWORK_PAGE_WAIT_MS, timers).then(module => module.createWatchButton(React, {storage: timeStorage, network, events: window}));
+  // Keep the browser's native scroll restoration. On Back, a long list can
+  // temporarily shrink to a loader, clipping the position before its rows arrive.
+  // Remember the last few offsets in this tab so we can finish that restoration.
+  const positions = new Map();
+  const entry = () => ({key: history.state?.key ?? history.state?.idx ?? 0, path: location.pathname, hash: location.hash});
+  let current = entry(), pendingPosition = null;
+  function changePage(traversing) {
+    const previous = current;
+    current = entry();
+    pendingPosition = null;
+    if (current.path === previous.path) return;
+    if (!previous.hash) {
+      positions.delete(previous.key);
+      if (window.scrollY > 0) positions.set(previous.key, {path: previous.path, y: window.scrollY});
+      if (positions.size > 20) positions.delete(positions.keys().next().value);
+    }
+    if (current.hash) return;
+    if (traversing) {
+      const saved = positions.get(current.key);
+      if (saved?.path === current.path) pendingPosition = {y: saved.y, until: Date.now() + 15_000};
+    } else {
+      // Save the old position before moving to the new page. A query-only
+      // filter change or a fragment link should never move to the page top.
+      try { window.scrollTo(0, 0); } catch { /* Optional in embedded browsers. */ }
+    }
+  }
+  // A new gesture always wins over a pending restoration.
+  const cancelPosition = () => { pendingPosition = null; };
+  for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
+    document.addEventListener(type, cancelPosition, {capture: true, passive: true});
+  }
+  function restorePosition() {
+    if (!pendingPosition) return;
+    const {y, until} = pendingPosition;
+    if (Date.now() > until) return cancelPosition();
+    // A placeholder can already be tall enough, but the following content
+    // moves when the list replaces it. Wait for the actual rows.
+    if (root.querySelector('.view-loading')) return;
+    if (root.getBoundingClientRect().bottom + window.scrollY < y || document.documentElement.scrollHeight < y + window.innerHeight) return;
+    cancelPosition();
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+  }
   const originalPush = history.pushState.bind(history);
   const originalReplace = history.replaceState.bind(history);
   for (const [method, original] of [['pushState', originalPush], ['replaceState', originalReplace]]) {
@@ -420,12 +462,15 @@ if (network) {
       clearTimeout(retryTimer);
       const summary = freshnessState.retain([checkpointPath]);
       setHealth(summary.state === 'stale' ? 'delayed' : 'live', summary.observedAtMs);
-      return original(state, unused, linked);
+      const result = original(state, unused, linked);
+      changePage(false);
+      return result;
     };
   }
   try { originalReplace(history.state, '', networkLink(location.href, network, location.href)); }
   catch { /* An unusual address never stops startup. */ }
   window.addEventListener('popstate', () => {
+    changePage(true);
     const summary = freshnessState.retain([checkpointPath]);
     setHealth(summary.state === 'stale' ? 'delayed' : 'live', summary.observedAtMs);
     try { if (selectedNetwork(location.href) !== network) location.reload(); }
@@ -433,6 +478,7 @@ if (network) {
   });
   // Network buttons reload the document, destroying React state and caches.
   const rewriteLinks = () => {
+    restorePosition();
     for (const link of document.querySelectorAll('#root a[href]')) {
       const href = link.getAttribute('href');
       if (href?.startsWith('/') && !href.startsWith('//')) {

@@ -82,6 +82,8 @@ function fixtures({network,stale,unavailable,failed,reads}) {
     if(p.endsWith('/v2/validators'))return ok([]);
     if(p.endsWith('/history/coverage'))return json(history(coverage));
     if(p.endsWith('/history/transactions'))return json(history(records));
+    if(p.includes('/history/transaction/'))return json(history(records.find(record=>record.signature===p.split('/').at(-1))));
+    if(p.includes('/v2/tx/'))return ok({...rows.find(row=>row.signature===p.split('/').at(-1)),fee:'1000000'});
     if(p.endsWith('/ecosystem-volume'))return json(volume);
     if(p.endsWith('/rates'))return json({base:'USD',as_of:new Date(now).toISOString().slice(0,10),
       rates:{EUR:'0.95',JPY:'153.6',BRL:'5.6',VND:'26000',BTC:'0.000012'},observed_at_ms:now,stale:false});
@@ -250,6 +252,93 @@ async function verify(browser,options){
   } finally {await page.close();}
 }
 
+// The iPhone SE wallet browser leaves 446 CSS pixels above its own controls.
+// A fresh page must not inherit the position of a tapped row. History traversal
+// should restore both the position and the panel that the reader left.
+async function walletNavigation(browser) {
+  const page=await browser.newPage({viewport:{width:375,height:446},isMobile:true,hasTouch:true,deviceScaleFactor:2,serviceWorkers:'block'});
+  const errors=[];
+  const snapshot=async suffix=>{if(shots)await page.screenshot({path:resolve(shots,'wallet-se-'+suffix+'.png')});};
+  try {
+    page.setDefaultTimeout(6000);
+    page.on('pageerror',error=>errors.push(error.message));
+    await page.addInitScript(()=>{
+      window.wideFrames=new Set();
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copiedId=value;}}});
+      new MutationObserver(()=>{
+        const width=document.documentElement?.scrollWidth;
+        if(width>innerWidth)window.wideFrames.add(width);
+      }).observe(document,{childList:true,attributes:true,subtree:true});
+    });
+    await page.route('**/*',fixtures({network:'mainnet',reads:[]}));
+    await page.goto(origin+'/?network=mainnet');
+    const signatures=page.locator('.recent-signature'),back=page.locator('.record-back');
+    await signatures.first().waitFor();
+    await page.evaluate(()=>document.fonts.ready);
+    const currency=page.locator('.quick-controls .site-field.is-currency select');
+    await currency.focus();
+    assert.ok(await currency.evaluate(element=>{
+      const {x,y,width,height}=element.getBoundingClientRect();
+      return width>=44&&height>=44&&document.activeElement===element&&document.elementFromPoint(x+width/2,y+height/2)===element;
+    }),'native currency control must retain its focus and tap area');
+    await currency.blur();
+    const scroll=async y=>page.evaluate(value=>window.scrollTo(0,value),y);
+    const check=async y=>{
+      await page.waitForFunction(value=>Math.abs(window.scrollY-value)<=1,y);
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+      assert.ok(Math.abs(await page.evaluate(()=>window.scrollY)-y)<=1,'position changed after render');
+    };
+    for(const [i,y] of [[0,234],[4,746]]){
+      await scroll(y);await check(y);
+      await snapshot('list-'+y);
+      await signatures.nth(i).tap();
+      await page.locator('.tx-story').waitFor();await check(0);
+      const target=await back.boundingBox();
+      assert.ok(target.y>=0&&target.y+target.height<=446,'receipt return link must be inside the viewport');
+      const story=await page.locator('.tx-story').boundingBox();
+      const identifier=page.locator('.record-id');
+      assert.equal(await identifier.count(),1);
+      assert.ok(story.y<320&&(await identifier.boundingBox()).y>=story.y+story.height,'the receipt must lead with the action');
+      assert.ok(await page.locator('.tx-story-status').evaluate(n=>n===n.parentElement.firstElementChild),'status first for keyboard users');
+      await snapshot('receipt-'+y);
+      const help=page.locator('.tx-story .glossary-button'),rect=await help.boundingBox();
+      assert.ok(rect.width>=44&&rect.height>=44,'the actual button must be reachable on a touch screen');
+      assert.ok(await help.evaluate(n=>{
+        const {x,y,width,height}=n.getBoundingClientRect();
+        return [[0,20],[0,-20],[20,0],[-20,0],[19,19],[-19,19],[19,-19],[-19,-19]]
+          .every(([dx,dy])=>document.elementFromPoint(x+width/2+dx,y+height/2+dy)?.closest('button')===n);
+      }),'other links must not cover the help area');
+      await page.touchscreen.tap(rect.x+22,rect.y+42);
+      await page.locator('.glossary-popover').waitFor({state:'visible'});
+      await page.keyboard.press('Escape');
+      await page.locator('.page-copy').tap();
+      assert.equal(await identifier.innerText(),new URL(page.url()).pathname.split('/').at(-1));
+      assert.equal(await page.evaluate(()=>window.copiedId),await identifier.innerText());
+      await scroll(350);
+      await page.goBack();await signatures.first().waitFor();await check(y);
+      await page.goForward();await page.locator('.tx-story').waitFor();await check(350);
+      await page.goBack();await signatures.first().waitFor();await check(y);
+    }
+    const pick=page.locator('[aria-controls="home-blocks"]');
+    await pick.tap();
+    await page.locator('.home-blocks .home-more').tap();
+    await page.waitForURL('**/history/blocks?network=mainnet');await check(0);
+    await page.goBack();await page.locator('.home-blocks').waitFor();
+    assert.equal(await pick.getAttribute('aria-pressed'),'true');
+    await page.locator('.explorer-menu').tap();
+    await page.locator('.explorer-preferences').tap();
+    await page.waitForFunction(()=>location.hash==='#site-footer-preferences'&&window.scrollY>0);
+    assert.deepEqual(await page.evaluate(()=>[...window.wideFrames]),[],'all frames must fit the wallet viewport');
+    assert.deepEqual(errors,[]);
+    return {name:'wallet-navigation'};
+  } catch(error){
+    await snapshot('failed');
+    const state=await page.evaluate(()=>[location.href,window.scrollY,document.querySelector('main.home')?.dataset.feed]);
+    throw new Error(error.stack+'\n'+JSON.stringify(state));
+  } finally {await page.close();}
+}
+
 const cases=[
   {name:'desktop',width:1440},{name:'desktop-light',width:1440,theme:'light'},
   {name:'mobile',width:390},{name:'wallet',width:393,height:580},{name:'mobile-light',width:390,theme:'light'},
@@ -265,6 +354,8 @@ if(args.includes('--all')){
 const browser=await chromium.launch({headless:true});
 const results=[],failures=[];
 try {
+  try{results.push(await walletNavigation(browser));}
+  catch(error){failures.push(error.message);console.error('wallet navigation',error.message);}
   for(let start=0;start<cases.length;start+=3){
     await Promise.all(cases.slice(start,start+3).map(async config=>{
       try{results.push(await verify(browser,config));}

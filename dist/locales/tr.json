@@ -310,7 +310,6 @@
     "Every wallet on Xeris and the XRS it holds, largest first.": "Xeris'teki tüm cüzdanlar ve tuttukları XRS, en büyükten küçüğe.",
     "Every wallet on the selected network and the XRS it holds.": "Seçili ağdaki tüm cüzdanlar ve tuttukları XRS.",
     "Explore": "Keşfet",
-    "Explore the Xeris network": "Xeris ağını keşfedin",
     "Explorer content": "Gezgin içeriği",
     "Explorer data is catching up": "Gezgin verileri güncelleniyor",
     "Explorer network": "Gezgin ağı",
@@ -529,7 +528,6 @@
     "Locked": "Kilitli",
     "Longest streak": "En uzun seri",
     "Look up any block, transaction, wallet or token on the Xeris network.": "Xeris ağındaki herhangi bir bloğu, işlemi, cüzdanı veya token'ı arayın.",
-    "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Yukarıdaki arama kutusuyla herhangi bir cüzdanı, işlemi veya bloğu bulun ve ağdaki hareketleri anında takip edin.",
     "Looking for a token, contract or pool? Choose its type first.": "Bir token, sözleşme veya havuz mu arıyorsunuz? Önce türünü seçin.",
     "Looks like a block hash — press Enter": "Blok hash'ine benziyor — Enter'a basın",
     "Looks like a contract or pool ID — press Enter": "Sözleşme veya havuz kimliğine benziyor — Enter'a basın",
@@ -1527,16 +1525,16 @@
       "replace": "$1 sa önce güncellendi"
     },
     {
-      "match": "^Updating · Last verified (\\d+)s ago$",
-      "replace": "Güncelleniyor · Son doğrulama $1 sn önce"
+      "match": "^Last verified (\\d+)s ago$",
+      "replace": "Son doğrulama $1 sn önce"
     },
     {
-      "match": "^Updating · Last verified (\\d+)m ago$",
-      "replace": "Güncelleniyor · Son doğrulama $1 dk önce"
+      "match": "^Last verified (\\d+)m ago$",
+      "replace": "Son doğrulama $1 dk önce"
     },
     {
-      "match": "^Updating · Last verified (\\d+)h ago$",
-      "replace": "Güncelleniyor · Son doğrulama $1 sa önce"
+      "match": "^Last verified (\\d+)h ago$",
+      "replace": "Son doğrulama $1 sa önce"
     },
     {
       "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
       "replace": "Gönderen adresini kopyala $1"
     },
     {
+      "match": "^Copy contract ID (.+)$",
+      "replace": "Sözleşme kimliğini kopyala $1"
+    },
+    {
       "match": "^Copy signed wire (.+)$",
       "replace": "İmzalı veriyi kopyala $1"
     },
@@ -2305,6 +2307,10 @@
     {
       "match": "^Copy recipient (.+)$",
       "replace": "Alıcıyı kopyala $1"
+    },
+    {
+      "match": "^Copy token ID (.+)$",
+      "replace": "Token kimliğini kopyala $1"
     },
     {
       "match": "^Copy address (.+)$",

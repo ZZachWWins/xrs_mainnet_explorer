@@ -5,7 +5,7 @@
    monospace. Every color is a design token, and every corner a shape token. */
 
 .market-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
-.market-amount{white-space:nowrap;font-variant-numeric:tabular-nums}
+.market-amount{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .market-unit{color:var(--x-text-dim)}
 .market-quiet{display:block;margin-top:2px;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif;white-space:normal}
 .market-id{color:var(--x-text-body);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}

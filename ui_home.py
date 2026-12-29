@@ -126,7 +126,7 @@ function XerisHomeWhen(value){
   return[v.createElement("span",{key:"date",className:"home-when",translate:"no"},date)," ",v.createElement("span",{key:"time",className:"home-when",translate:"no"},time)];
 }
 function XerisHomeWelcome(){
-  const h=v.createElement,[expanded,setExpanded]=v.useState(false);
+  const h=v.createElement,[expanded,setExpanded]=XerisHistoryRoute.useEntryState?.("figures",false)??v.useState(false);
   return h("header",{className:"home-welcome","data-expanded":expanded},
     h("div",{className:"home-title"},
       h("h1",{id:"home-overview-title"},"Network figures"),
@@ -262,7 +262,7 @@ def apply(code):
             'const homeMainnet=window.XerisExplorerAPI.network==="mainnet",homeBlocks=Array.isArray(e)?e.slice(0,%d):[],'
             'homeProducers=homeBlocks.length===0||homeBlocks.some(b=>b&&XerisOwnerAddress(b.proposer)),'
             'homeChart=!!(homeMainnet&&XerisHistoryRoute.EcosystemVolume);'
-            'const [homeFeed,setHomeFeed]=v.useState("activity");' % BLOCK_ROWS, 'derived values')
+            'const [homeFeed,setHomeFeed]=XerisHistoryRoute.useEntryState?.("feed","activity")??v.useState("activity");' % BLOCK_ROWS, 'derived values')
         text = one(text, 'a.jsxs("main",{className:"max-w-7xl mx-auto px-10 pt-16 animate-in fade-in duration-700",children:[',
             'a.jsxs("main",{className:"home max-w-7xl mx-auto px-10 pt-16","data-feed":homeFeed,children:[', 'page container')
         # Six separate stat cards (one orphaned on its own row) become a welcome and one panel of figures.

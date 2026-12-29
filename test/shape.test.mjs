@@ -7,7 +7,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 const root = new URL('../src/', import.meta.url);
 const files = ['explorer.css', ...readdirSync(new URL('styles/', root)).filter(name => name.endsWith('.css')).sort().map(name => 'styles/' + name)];
 // Selectors that draw a genuine circle: equal width and height, never text inside a capsule.
-const CIRCLE = /(ring|circle|spinner|dot|pulse|avatar|glossary-button|::before|::after|:before|:after)/;
+const CIRCLE = /(ring|circle|spinner|dot|pulse|avatar|glossary-button|glossary-mark|::before|::after|:before|:after)/;
 const MAX_CORNER_PX = 16;
 
 function rules(css) {

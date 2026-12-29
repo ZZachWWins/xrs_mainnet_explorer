@@ -12,13 +12,20 @@
   cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
   transition:background-color .15s ease,border-color .15s ease,color .15s ease}
 .glossary-hint .glossary-mark{font:inherit;color:inherit}
-/* The circle stays 20px. An unseen pad around it takes the press: 28px for a mouse,
-   44px wherever a finger may be used. */
+/* A little extra room beyond the visible mark for a mouse. */
 .glossary-hint .glossary-button::after{content:"";position:absolute;top:50%;left:50%;width:28px;height:28px;transform:translate(-50%,-50%);border-radius:50%}
-@media(any-pointer:coarse){.glossary-hint .glossary-button::after{width:44px;height:44px}}
 .glossary-hint .glossary-button:hover,.glossary-hint .glossary-button[aria-expanded="true"]{border-color:var(--x-accent);background:var(--x-bg-hover);color:var(--x-text)}
 .glossary-hint .glossary-button:active{transform:none}
 .glossary-hint .glossary-button:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+/* A full button on phones and touch screens. The mark keeps its place in a
+   line of text and the tap area sits above the padding of nearby links. */
+@media(max-width:767px),(any-pointer:coarse){
+  .glossary-hint{flex:none;align-items:center;justify-content:center;width:20px;height:20px}
+  .glossary-hint .glossary-button{flex:none;z-index:1;width:44px;height:44px;border-width:0;border-radius:4px}
+  .glossary-hint .glossary-button::after{content:none}
+  .glossary-hint .glossary-mark{display:grid;place-items:center;width:20px;height:20px;box-sizing:border-box;
+    border-width:1px;border-style:solid;border-color:inherit;border-radius:50%;pointer-events:none}
+}
 
 /* The note. The script places it beside its button and keeps it inside the viewport;
    it stays hidden for the instant before it has been placed. Text styles are reset

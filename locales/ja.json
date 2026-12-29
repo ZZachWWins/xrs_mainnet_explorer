@@ -310,7 +310,6 @@
     "Every wallet on Xeris and the XRS it holds, largest first.": "Xeris上のすべてのウォレットと保有XRSを、多い順に表示します。",
     "Every wallet on the selected network and the XRS it holds.": "選択中のネットワーク上のすべてのウォレットと、その保有XRSです。",
     "Explore": "探す",
-    "Explore the Xeris network": "Xerisネットワークを探索",
     "Explorer content": "エクスプローラーのコンテンツ",
     "Explorer data is catching up": "エクスプローラーのデータを同期中です",
     "Explorer network": "エクスプローラーのネットワーク",
@@ -529,7 +528,6 @@
     "Locked": "ロック中",
     "Longest streak": "最長連続日数",
     "Look up any block, transaction, wallet or token on the Xeris network.": "Xerisネットワーク上のブロック、トランザクション、ウォレット、トークンを検索できます。",
-    "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "上の検索欄からウォレット、トランザクション、ブロックを調べて、ネットワークの動きをリアルタイムで追いかけましょう。",
     "Looking for a token, contract or pool? Choose its type first.": "トークン、コントラクト、プールをお探しですか？先に種類を選んでください。",
     "Looks like a block hash — press Enter": "ブロックハッシュのようです — Enterで検索",
     "Looks like a contract or pool ID — press Enter": "コントラクトまたはプールのIDのようです — Enterで検索",
@@ -1527,16 +1525,16 @@
       "replace": "$1時間前に更新"
     },
     {
-      "match": "^Updating · Last verified (\\d+)s ago$",
-      "replace": "更新中 · 最終検証：$1秒前"
+      "match": "^Last verified (\\d+)s ago$",
+      "replace": "最終検証：$1秒前"
     },
     {
-      "match": "^Updating · Last verified (\\d+)m ago$",
-      "replace": "更新中 · 最終検証：$1分前"
+      "match": "^Last verified (\\d+)m ago$",
+      "replace": "最終検証：$1分前"
     },
     {
-      "match": "^Updating · Last verified (\\d+)h ago$",
-      "replace": "更新中 · 最終検証：$1時間前"
+      "match": "^Last verified (\\d+)h ago$",
+      "replace": "最終検証：$1時間前"
     },
     {
       "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
       "replace": "送信元アドレスをコピー $1"
     },
     {
+      "match": "^Copy contract ID (.+)$",
+      "replace": "コントラクトIDをコピー $1"
+    },
+    {
       "match": "^Copy signed wire (.+)$",
       "replace": "署名済みデータをコピー $1"
     },
@@ -2305,6 +2307,10 @@
     {
       "match": "^Copy recipient (.+)$",
       "replace": "受取人をコピー $1"
+    },
+    {
+      "match": "^Copy token ID (.+)$",
+      "replace": "トークンIDをコピー $1"
     },
     {
       "match": "^Copy address (.+)$",

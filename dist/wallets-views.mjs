@@ -27,7 +27,7 @@ import {tokenMark} from './asset-mark.mjs';
 export {isWalletAddress};
 /** Rows on one page of either list, as on Transactions. */
 export const PAGE_SIZE = 25;
-/** Decimal places a list shows at most; the full figure is in the cell's title. */
+/** Decimal places for an explicitly shortened balance preview. */
 export const SHOWN_DECIMALS = 4;
 /** The shared list's row flags (SNAPSHOT_FLAGS in accounts.mjs, which a test holds this copy to). */
 export const LIST_FLAGS = Object.freeze({validator: 1, largest: 2, unlisted: 4, rechecking: 8, exposed: 16});
@@ -201,15 +201,14 @@ const QUOTE_SYMBOLS = Object.freeze({xrs_native: 'wXRS', xeris_usdc: 'xUSDC'});
 
 /**
  * A change of the total supply ("+1000000000", "-500" raw units, from supplyChange) as whole tokens
- * with a sign: "+1,000", "−500" (a true minus), rounded down like every amount; null when the
- * decimals are not known. A change too small for the usual places is written in full
- * ("−0.0000005"), never as a sign before "<0.0001".
+ * with a sign: "+1,000", "−0.0000005" (a true minus), or null when
+ * the decimals are unknown. Keep every significant decimal place.
  */
 export function signedTokens(change, decimals) {
   if (typeof change !== 'string' || !/^[+-]\d+$/.test(change)) return null;
   const figure = wholeTokens(change.slice(1), decimals);
   if (!figure) return null;
-  return (change[0] === '-' ? '−' : '+') + (figure.shown.startsWith('<') ? figure.full : figure.shown);
+  return (change[0] === '-' ? '−' : '+') + figure.full;
 }
 
 /**
@@ -457,7 +456,7 @@ export function createWalletsViews(React, tools = {}) {
   function Balance({row}) {
     if (row.raw === null) return row.missing ? dash(row.missing === 'unlisted' ? 'Not listed yet' : null)
       : row.flags !== undefined ? h('span', {className: 'wallets-reading'}, 'Reading…') : dash();
-    const parts = balanceParts(row.raw);
+    const parts = balanceParts(row.raw, XRS_DECIMALS);
     if (!parts) return dash();
     const amount = Number.isSafeInteger(row.slot)
       ? h('span', {className: 'wallets-amount', title: `${parts.full} · read at block ${localCount(row.slot)}`},
@@ -713,8 +712,8 @@ export function createWalletsViews(React, tools = {}) {
     const amount = item.supply === null ? null : attempt(() => tokenAmount(item.supply, item.token_id, item.decimals === null ? null : {token_id: item.token_id, symbol: item.symbol, name: item.name, decimals: item.decimals}, {network}));
     if (!amount) return dash();
     return h('span', {className: 'token-follow-figure'},
-      h('span', {className: 'wallets-amount', translate: 'no', title: amount.kind === 'tokens' && amount.cut ? localText(amount.full) : undefined},
-        amount.kind === 'tokens' ? localText(amount.number) : localText(amount.text)),
+      h('span', {className: 'wallets-amount', translate: 'no'},
+        amount.kind === 'tokens' ? localText(amount.full) : localText(amount.text)),
       ...changeLines(lines));
   }
   function HoldersCell({item, lines}) {

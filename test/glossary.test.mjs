@@ -586,7 +586,8 @@ test('the stylesheet takes every colour from the design tokens and keeps the agr
   for (const [, property, value] of css.matchAll(/(?:^|[;{\s])(color|background|background-color|border-color|outline|box-shadow|border):([^;}]+)/g))
     assert.match(value, /var\(--x-|^(?:transparent|none|inherit|0)$/, `${property}:${value}`);
   assert.match(css, /\.glossary-button\{[^}]*width:20px;height:20px/);
-  assert.match(css, /any-pointer:coarse\)\{[^}]*::after\{width:44px;height:44px/);
+  assert.match(css, /any-pointer:coarse\)\{[^@]*\.glossary-button\{[^}]*width:44px;height:44px/);
+  assert.match(css, /\.glossary-mark\{[^}]*width:20px;height:20px[^}]*border-radius:50%/);
   assert.match(css, /\.glossary-popover\{[^}]*max-width:min\(320px,calc\(100vw - 24px\)\)/);
   assert.match(css, /\.glossary-popover\{[^}]*font:400 14px\/1\.5 Inter/);
   assert.match(css, /\.glossary-popover\{[^}]*background:var\(--x-bg-elevated\)[^}]*box-shadow:var\(--x-shadow\)/);

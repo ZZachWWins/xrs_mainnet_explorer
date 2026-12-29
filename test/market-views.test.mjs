@@ -250,7 +250,7 @@ test('Pools: the price pool keeps its box, then every pool in a table of 25 with
   assert.equal(words(all(card, cls('market-pool-title'))[0]), 'wXRS / xUSDC');
   const shown = words(card);
   assert.match(shown, /XRS price1 XRS = \$0\.014231 wXRS = 0\.01423 xUSDC/);
-  assert.match(shown, /Liquidity\$70\.202,466\.06 wXRS\$35\.0935\.10 xUSDC\$35\.10/);
+  assert.match(shown, /Liquidity\$70\.202,466\.055199338 wXRS\$35\.0935\.101886 xUSDC\$35\.10/);
   assert.match(shown, /Pool fee0\.3%/);
   assert.deepEqual(terms(card), ['xrs-price', 'liquidity', 'pool-fee']);
   assert.ok(links(card).some(item => item.to === '/contract/' + PRICE_POOL && item.text === 'View pool'));
@@ -259,7 +259,7 @@ test('Pools: the price pool keeps its box, then every pool in a table of 25 with
   assert.match(words(tree), /All poolsPage 1Pools: 1/);
   const table = all(tree, cls('market-pool-table'))[0];
   assert.deepEqual(all(table, node => node.type === 'th').map(words), ['Pair', 'Price in the pool', 'In the pool', 'Fee']);
-  assert.match(words(all(table, node => node.type === 'tr')[1]), /^wXRS \/ xUSDCxrs-xusdc-mainnet-v11 wXRS = 0\.01423 xUSDC2,466\.0551 wXRS35\.1018 xUSDC0\.3%$/);
+  assert.match(words(all(table, node => node.type === 'tr')[1]), /^wXRS \/ xUSDCxrs-xusdc-mainnet-v11 wXRS = 0\.01423 xUSDC2,466\.055199338 wXRS35\.101886 xUSDC0\.3%$/);
   for (const cell of all(table, node => node.type === 'td')) assert.ok(cell.props['data-label']);
   assert.deepEqual(api.calls.filter(call => call === 'page'), ['page']);
   assert.ok(!api.calls.includes('tokens'));
@@ -286,7 +286,7 @@ test('Pools: one page per read, the pager carries the cursor, and a later page h
 
 test('without a price the pool still reads in its own terms', async () => {
   const {tree, unmount} = await settle('pools', {price: false});
-  assert.match(words(all(tree, cls('market-pool'))[0]), /XRS price1 wXRS = 0\.01423 xUSDCLiquidity2,466\.06 wXRS35\.10 xUSDCPool fee0\.3%/);
+  assert.match(words(all(tree, cls('market-pool'))[0]), /XRS price1 wXRS = 0\.01423 xUSDCLiquidity2,466\.055199338 wXRS35\.101886 xUSDCPool fee0\.3%/);
   unmount();
 });
 

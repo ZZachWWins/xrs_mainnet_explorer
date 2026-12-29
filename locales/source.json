@@ -309,7 +309,6 @@
     "Every wallet on Xeris and the XRS it holds, largest first.",
     "Every wallet on the selected network and the XRS it holds.",
     "Explore",
-    "Explore the Xeris network",
     "Explorer content",
     "Explorer data is catching up",
     "Explorer network",
@@ -528,7 +527,6 @@
     "Locked",
     "Longest streak",
     "Look up any block, transaction, wallet or token on the Xeris network.",
-    "Look up any wallet, transaction or block with the search above, and follow the network as it happens.",
     "Looking for a token, contract or pool? Choose its type first.",
     "Looks like a block hash — press Enter",
     "Looks like a contract or pool ID — press Enter",
@@ -1549,19 +1547,19 @@
       "replace": "Updated $1h ago"
     },
     {
-      "match": "^Updating · Last verified (\\d+)s ago$",
-      "example": "Updating · Last verified 40s ago",
-      "replace": "Updating · Last verified $1s ago"
+      "match": "^Last verified (\\d+)s ago$",
+      "example": "Last verified 40s ago",
+      "replace": "Last verified $1s ago"
     },
     {
-      "match": "^Updating · Last verified (\\d+)m ago$",
-      "example": "Updating · Last verified 3m ago",
-      "replace": "Updating · Last verified $1m ago"
+      "match": "^Last verified (\\d+)m ago$",
+      "example": "Last verified 3m ago",
+      "replace": "Last verified $1m ago"
     },
     {
-      "match": "^Updating · Last verified (\\d+)h ago$",
-      "example": "Updating · Last verified 2h ago",
-      "replace": "Updating · Last verified $1h ago"
+      "match": "^Last verified (\\d+)h ago$",
+      "example": "Last verified 2h ago",
+      "replace": "Last verified $1h ago"
     },
     {
       "match": "^Last updated (.+)$",
@@ -2499,6 +2497,11 @@
       "replace": "Copy from address $1"
     },
     {
+      "match": "^Copy contract ID (.+)$",
+      "example": "Copy contract ID 2DbuhMZLxsRx…7wX2Moqz",
+      "replace": "Copy contract ID $1"
+    },
+    {
       "match": "^Copy signed wire (.+)$",
       "example": "Copy signed wire 2DbuhMZLxsRx…7wX2Moqz",
       "replace": "Copy signed wire $1"
@@ -2522,6 +2525,11 @@
       "match": "^Copy recipient (.+)$",
       "example": "Copy recipient 2DbuhMZLxsRx…7wX2Moqz",
       "replace": "Copy recipient $1"
+    },
+    {
+      "match": "^Copy token ID (.+)$",
+      "example": "Copy token ID 2DbuhMZLxsRx…7wX2Moqz",
+      "replace": "Copy token ID $1"
     },
     {
       "match": "^Copy address (.+)$",

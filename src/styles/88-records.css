@@ -10,7 +10,7 @@
   background:var(--x-bg-inset);border-color:var(--x-border-soft);color:var(--x-text-body);text-align:start;user-select:all
 }
 .history-view:has(>.tx-story) .record-id{font-size:13px}
-.history-view .record-identity>.page-copy{width:44px;justify-content:center;padding:0}
+.history-view .record-identity>.page-copy{display:inline-flex;align-items:center;justify-content:center;width:44px;padding:0}
 .history-view:has(>.tx-story)>:is(.history-record-section,.history-raw){margin-block:12px}
 .history-view .tx-story{border-color:var(--x-border);padding-block:20px}
 #root .history-view .tx-story .tx-headline{font-size:clamp(20px,1.7vw,24px);line-height:1.5;letter-spacing:-.012em}
@@ -20,6 +20,8 @@
 .tx-story .tx-amount strong,.tx-story .tx-requested .xrs-amount{display:inline-block;max-width:100%;vertical-align:baseline;font-variant-numeric:tabular-nums}
 .history-view :is(.tx-story,.tx-disclosure,.tx-participants) .xrs-amount{white-space:normal;overflow-wrap:anywhere}
 .tx-story .tx-amount .fiat-secondary,.tx-story .tx-requested .fiat-secondary{font:500 .78em/1.4 Inter,system-ui,sans-serif;color:var(--x-text-body)}
+.tx-story .tx-headline .fiat-secondary:not(:empty)::before{content:"("}
+.tx-story .tx-headline .fiat-secondary:not(:empty)::after{content:")"}
 .tx-story .tx-note{font-size:.75em;font-weight:500;color:var(--x-text-body)}
 .tx-story .history-outcome{font-size:16px;font-weight:700}
 .tx-story .tx-story-note{margin:6px 0 0;font-size:15px;color:var(--x-text-body)}
@@ -167,15 +169,17 @@
   .history-view:has(>.tx-story) .record-tile svg,.wallet-head>div:first-child svg{width:22px;height:22px}
   #root .history-view:has(>.tx-story) .record-title,#root .wallet-page .wallet-head h1{font-size:clamp(19px,5.65vw,26px)!important;line-height:1.35;margin:0;text-align:start}
   .history-view:has(>.tx-story) .record-identity,.wallet-head .wallet-identity>div:first-child{grid-column:1/-1}
-  .history-view:has(>.tx-story) .record-identity{gap:2px}
+  .history-view:has(>.tx-story) .tx-participants .record-identity{grid-template-columns:minmax(0,1fr) 44px;gap:2px}
+  .history-view:has(>.tx-story) .tx-participants .record-id{padding:0;border:0;background:none}
   .history-view:has(>.tx-story) .record-id,.wallet-head .wallet-identity>div:first-child span{font-size:12px;line-height:1.45}
   .history-view .tx-story{padding-block:14px}
-  .tx-story .tx-story-top{flex-direction:column-reverse;align-items:stretch;gap:6px}
+  .tx-story .tx-story-top{flex-direction:column;align-items:stretch;gap:12px}
   .tx-story .tx-story-status{align-self:flex-start}
   .tx-story .tx-when{font-size:13px;gap:6px 14px}
   .tx-story .tx-when time,.tx-story .activity-time.is-missing{flex-basis:100%}
   .tx-participants .history-details{gap:0}
   .tx-participants .history-detail{padding-block:8px}
+  .tx-participants .history-detail dd{margin-top:8px}
   .tx-participants .history-detail:last-child{display:flex;gap:10px;align-items:center;justify-content:space-between}
   .tx-participants .history-identifier-row{width:100%;justify-content:space-between}
   .tx-participants .history-identifier-row>a{font-size:13px}

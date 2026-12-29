@@ -226,8 +226,8 @@ for (const size of [5000, 1_000_000]) {
     assert.equal(tables.length, 2);
     assert.deepEqual(all(tables[0], node => node.type === 'th').map(words), ['Token', 'Xeris list', 'ID', 'Total supply', 'Created']);
     const listed = all(tables[0], node => node.type === 'tr').slice(1).map(words);
-    assert.deepEqual(listed, ['xUSDCXeris USD CoinMade by the Xeris networkxeris_usdc35.1018At the start of the chain',
-      'wXRSWrapped XRSMade by the Xeris networkxrs_native2,466.0551At the start of the chain']);
+    assert.deepEqual(listed, ['xUSDCXeris USD CoinMade by the Xeris networkxeris_usdc35.101886At the start of the chain',
+      'wXRSWrapped XRSMade by the Xeris networkxrs_native2,466.055199338At the start of the chain']);
     const rows = all(tables[1], node => node.type === 'tr').slice(1);
     assert.equal(rows.length, PAGE_SIZE);
     assert.match(words(rows[0]), /^T0Moon Cat 0lp_n00000001Block 300,000$/);
@@ -517,7 +517,7 @@ test('an unreadable holder figure hides balances without claiming the list adds 
   unmount();
 });
 
-test('holders that add up: each balance rounded down with its share, the authority marked, 25 per page with a pager', async () => {
+test('holders that add up: each exact balance with its share, the authority marked, 25 per page with a pager', async () => {
   forgetTrails();
   const rows = Array.from({length: 25}, (_, index) => ({address: index ? HOLDER.slice(0, -2) + String(index).padStart(2, '0') : AUTH, balance: 1_000_000}));
   const token = {...NETWORK[0], current_supply: 900_000_000};
@@ -537,10 +537,10 @@ test('a network token: its sentence, the mark in its own row, and a price only f
   const api = fakeApi({states: {'xrs-xusdc-mainnet-v1': {token_a: 'xrs_native', token_b: 'xeris_usdc', reserve_a: '2466055199338', reserve_b: '35101886', fee_bps: 30, is_active: true}}});
   const {tree, unmount} = await settle('token', {params: {id: 'xeris_usdc'}, api});
   assert.equal(words(all(tree, cls('market-summary-text'))[0]),
-    'xUSDC is one of the Xeris network\'s own tokens. Total supply now: 35.1018 xUSDC, out of a limit of 1,000,000,000 xUSDC. Wallet ' + shortIdentifier(AUTH) + ' holds the right to issue more.');
+    'xUSDC is one of the Xeris network\'s own tokens. Total supply now: 35.101886 xUSDC, out of a limit of 1,000,000,000 xUSDC. Wallet ' + shortIdentifier(AUTH) + ' holds the right to issue more.');
   assert.equal(all(tree, cls('market-fact')).map(words)[0], 'Xeris listMade by the Xeris network');
   assert.equal(words(tree).split('Made by the Xeris network').length, 2, 'the mark appears once on the page');
-  assert.match(words(all(tree, cls('market-price'))[0]), /^1 xUSDC = 70\.25 wXRSIn the pool: 2,466\.0551 wXRS$/);
+  assert.match(words(all(tree, cls('market-price'))[0]), /^1 xUSDC = 70\.25 wXRSIn the pool: 2,466\.055199338 wXRS$/);
   unmount();
 });
 
@@ -575,10 +575,10 @@ test('a priced pool that is not on the first page of pools gives "No price found
   unmount();
 });
 
-test('supply close to the limit is rounded down; zero supply says none exists yet; the open launch says so', async () => {
+test('supply close to the limit stays exact and a zero supply remains distinct', async () => {
   const near = {token_id: 'near_max', name: 'Nearly Full', symbol: 'NEAR', decimals: 9, current_supply: '999999999999950000', max_supply: String(E18), mint_authority: AUTH, mint_policy: 'Standard', created_slot: 5};
   let made = await settle('token', {params: {id: 'near_max'}, api: fakeApi({extra: [near]})});
-  assert.match(words(all(made.tree, cls('market-summary-text'))[0]), /Total supply now: 999,999,999\.9999 NEAR, out of a limit of 1,000,000,000 NEAR\. Wallet .* holds the right to issue more\./);
+  assert.match(words(all(made.tree, cls('market-summary-text'))[0]), /Total supply now: 999,999,999\.99995 NEAR, out of a limit of 1,000,000,000 NEAR\. Wallet .* holds the right to issue more\./);
   assert.equal(all(made.tree, cls('market-amount'))[0].props.title, '999,999,999.99995 NEAR');
   made.unmount();
   const open = {...MVMNT, token_id: 'lp_zopen', mint_authority: 'zopen', current_supply: '0'};
@@ -1010,7 +1010,7 @@ test('an exact figure in a title is written in the reader\'s digits, as the figu
   try {
     const made = await settle('token', {params: {id: 'near_max'}, api: fakeApi({extra: [near]})});
     const shown = all(made.tree, cls('market-amount'))[0];
-    assert.equal(words(all(shown, cls('market-num'))[0]), '999.999.999,9999');
+    assert.equal(words(all(shown, cls('market-num'))[0]), '999.999.999,99995');
     assert.equal(shown.props.title, '999.999.999,99995 NEAR');
     made.unmount();
   } finally { setNumberLocale('en-US'); }

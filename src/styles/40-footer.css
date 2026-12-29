@@ -4,7 +4,9 @@
    grid, so the links above line up with the fields below. Every colour is a design
    token. Nothing animates except a short colour change on hover, which is switched
    off for readers who ask for reduced motion. */
-.site-footer{font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* The footer briefly sits in the viewport as a long list reloads on Back.
+   Anchoring to it would pull the reader past the position the browser restored. */
+.site-footer{overflow-anchor:none;font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 /* Its edges are the page's own gutter, the line the logo and every page start on. */
 .site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px var(--x-gutter,40px) 24px}
 .site-footer :where(p,h2,ul){margin:0}

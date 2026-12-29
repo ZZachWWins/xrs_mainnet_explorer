@@ -310,7 +310,6 @@
   "Every wallet on Xeris and the XRS it holds, largest first.": "Alle Wallets auf Xeris mit ihrem XRS-Bestand, größter zuerst.",
   "Every wallet on the selected network and the XRS it holds.": "Alle Wallets im ausgewählten Netzwerk und ihr XRS-Guthaben.",
   "Explore": "Entdecken",
-  "Explore the Xeris network": "Das Xeris-Netzwerk entdecken",
   "Explorer content": "Explorer-Inhalt",
   "Explorer data is catching up": "Die Explorer-Daten werden synchronisiert",
   "Explorer network": "Explorer-Netzwerk",
@@ -529,7 +528,6 @@
   "Locked": "Gesperrt",
   "Longest streak": "Längste Serie",
   "Look up any block, transaction, wallet or token on the Xeris network.": "Schlagen Sie jeden Block, jede Transaktion, jede Wallet und jeden Token im Xeris-Netzwerk nach.",
-  "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Schlagen Sie mit der Suche oben jede Wallet, jede Transaktion und jeden Block nach und verfolgen Sie live, was im Netzwerk passiert.",
   "Looking for a token, contract or pool? Choose its type first.": "Sie suchen einen Token, Contract oder Pool? Wählen Sie zuerst den Typ aus.",
   "Looks like a block hash — press Enter": "Sieht nach einem Block-Hash aus — Enter drücken",
   "Looks like a contract or pool ID — press Enter": "Sieht nach einer Contract- oder Pool-ID aus — Enter drücken",
@@ -1527,16 +1525,16 @@
    "replace": "Aktualisiert vor $1 Std."
   },
   {
-   "match": "^Updating · Last verified (\\d+)s ago$",
-   "replace": "Wird aktualisiert · Zuletzt geprüft vor $1 Sek."
+   "match": "^Last verified (\\d+)s ago$",
+   "replace": "Zuletzt geprüft vor $1 Sek."
   },
   {
-   "match": "^Updating · Last verified (\\d+)m ago$",
-   "replace": "Wird aktualisiert · Zuletzt geprüft vor $1 Min."
+   "match": "^Last verified (\\d+)m ago$",
+   "replace": "Zuletzt geprüft vor $1 Min."
   },
   {
-   "match": "^Updating · Last verified (\\d+)h ago$",
-   "replace": "Wird aktualisiert · Zuletzt geprüft vor $1 Std."
+   "match": "^Last verified (\\d+)h ago$",
+   "replace": "Zuletzt geprüft vor $1 Std."
   },
   {
    "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
    "replace": "Absenderadresse $1 kopieren"
   },
   {
+   "match": "^Copy contract ID (.+)$",
+   "replace": "Contract-ID $1 kopieren"
+  },
+  {
    "match": "^Copy signed wire (.+)$",
    "replace": "Signierte Übertragungsdaten $1 kopieren"
   },
@@ -2305,6 +2307,10 @@
   {
    "match": "^Copy recipient (.+)$",
    "replace": "Empfänger $1 kopieren"
+  },
+  {
+   "match": "^Copy token ID (.+)$",
+   "replace": "Token-ID $1 kopieren"
   },
   {
    "match": "^Copy address (.+)$",

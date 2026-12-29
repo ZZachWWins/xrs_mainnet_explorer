@@ -32,13 +32,13 @@
 .history-view .wallets-table .history-copy{width:36px;min-width:36px;min-height:36px}
 
 /* Balances line up on the decimal separator: the whole part is right-aligned and the fraction
-   sits in a box wide enough for a separator and four digits. The balance and its value are
+   sits in a box wide enough for a separator and nine digits. The balance and its value are
    drawn with the same weight, so neither reads as the lesser figure. The figure style sits on
    the inner figure, never on the cell, so a phone card's labels above them stay alike. */
 .wallets-table th.history-number,.wallets-table td.history-number{text-align:right}
 .wallets-amount{display:inline-flex;justify-content:flex-end;align-items:baseline;white-space:nowrap}
 .wallets-amount,.wallets-value{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
-.wallets-fraction{display:inline-block;min-width:5ch;text-align:start}
+.wallets-fraction{display:inline-block;min-width:10ch;text-align:start}
 .wallets-value .fiat{color:inherit;font:inherit}
 .wallets-missing{color:var(--x-text-faint)}
 .wallets-cell-age{color:var(--x-text-body);font-size:14px}
@@ -83,12 +83,12 @@
   .wallets-table td.wallets-cell-wallet,.wallets-table td.wallets-cell-age,.wallets-table td.wallets-cell-action{grid-column:1/-1}
   .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:auto}
   .wallets-table th.history-number,.wallets-table td.history-number,.wallets-cell-action{text-align:start}
-  .wallets-amount{justify-content:flex-start}
+  .wallets-amount{justify-content:flex-start;max-width:100%;white-space:normal;overflow-wrap:anywhere;flex-wrap:wrap}
   .wallets-fraction{min-width:0}
   .history-view .wallets-table .history-copy{width:44px;min-width:44px;min-height:44px}
   .history-view .wallets-stop{width:100%;min-height:44px}
 }
-@media(max-width:380px){
+@media(max-width:550px){
   .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:1/-1}
 }
 

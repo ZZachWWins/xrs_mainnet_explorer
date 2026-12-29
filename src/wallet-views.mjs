@@ -1009,7 +1009,7 @@ export function createWalletTokens(React, {kit = null, link = null, api = null, 
     if (balance.state !== 'held') return reasoned('Not available right now', null);
     const amount = attempt(() => tokenAmount(balance.raw, row.token_id, meta, {network}));
     if (!amount) return reasoned('Not available right now', null);
-    return amount.kind === 'tokens' ? figure(localText(amount.number), {title: amount.cut ? localText(amount.full) : undefined}) : figure(localText(amount.text));
+    return amount.kind === 'tokens' ? figure(localText(amount.full)) : figure(localText(amount.text));
   }
 
   // A value worked out for one row (walletTokenValue), in the reader's currency: "About $1,234.56", or a dash that says why not.

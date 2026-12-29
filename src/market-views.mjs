@@ -379,7 +379,7 @@ export function createMarketViews(React, tools = {}) {
   // ---- Pools -------------------------------------------------------------------------
 
   /** The price, the liquidity and the fee of one pool, as the boxes of the Pools list and of a pool's page show them. */
-  function poolFigures(pool, tokens, money, {places = null, headingLevel = 'h3'} = {}) {
+  function poolFigures(pool, tokens, money, {headingLevel = 'h3'} = {}) {
     const a = tokens.get(pool.token_a), b = tokens.get(pool.token_b);
     const decimalsA = decimalsOf(tokens, pool.token_a), decimalsB = decimalsOf(tokens, pool.token_b);
     const symbolA = sideName(pool.token_a, tokens), symbolB = sideName(pool.token_b, tokens);
@@ -391,7 +391,7 @@ export function createMarketViews(React, tools = {}) {
     const said = pricePool ? unitPriceText(money, NATIVE_TOKEN, XRS_DECIMALS, 'XRS') : null;
     const label = (id, text) => h(headingLevel, {className: 'market-label'}, id ? term(id, text) : text);
     const side = (id, raw, decimals, symbol) => h('li', {className: 'market-side'},
-      decimals === null ? figure('—') : amount(raw, decimals, symbol, {places}), worth(id, raw, decimals, {className: 'fiat-secondary market-worth'}));
+      decimals === null ? figure('—') : amount(raw, decimals, symbol), worth(id, raw, decimals, {className: 'fiat-secondary market-worth'}));
     return [
       h('div', {key: 'price', className: 'market-box'},
         label(pricePool ? 'xrs-price' : null, pricePool ? 'XRS price' : 'Price'),
@@ -439,7 +439,7 @@ export function createMarketViews(React, tools = {}) {
             h('h2', {className: 'market-pool-title'}, link(to, h('span', {translate: 'no', dir: 'auto'}, pairArt(pool), name), {state: {from: 'pools'}})),
             h('code', {className: 'market-id', translate: 'no'}, pool.id)),
           link(to, 'View pool', {className: 'market-action', state: {from: 'pools'}})),
-        h('div', {className: 'market-boxes'}, ...poolFigures(pool, meta, money, {places: 2})));
+        h('div', {className: 'market-boxes'}, ...poolFigures(pool, meta, money)));
     })() : null;
     return page('pools',
       h(PageHeader, {title: 'Pools', hint: 'pool', lede: 'Pools hold two tokens so people can swap one for the other. The price comes from what is in them.'}),

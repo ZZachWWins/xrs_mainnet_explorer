@@ -298,6 +298,35 @@ test('Testnet shows no value', async () => {
   } finally { ui.dispose(); }
 });
 
+test('Back restores the wallet filter, page and expanded overview only for the original visit', async () => {
+  const records = Array.from({length: 60}, (_, i) => archived(i + 1, 900 - i));
+  let entry = 'original', mountNumber = 0;
+  const ui = mount(React => {
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/account/' + WALLET, key: entry}), archiveClient(records),
+      {api: liveApi([]), blockTimes: quietTimes(), kit: kitFor(React)});
+    return () => React.createElement(View.AccountActivity, {address: WALLET, key: mountNumber});
+  });
+  try {
+    let tree = await ui.ready();
+    button(tree, 'Overview').props.onClick();
+    button(tree, 'Sent').props.onClick();
+    tree = await ui.ready();
+    button(tree, 'Next').props.onClick();
+    tree = await ui.ready();
+    assert.match(clean(tree), /Showing 26–50 of 60 sent transactions/);
+    entry = 'another'; mountNumber++;
+    tree = await ui.ready();
+    assert.equal(button(tree, 'All').props['aria-pressed'], true);
+    assert.equal(button(tree, 'Overview').props['aria-expanded'], false);
+    assert.match(clean(tree), /Showing 1–25 of 60 transactions/);
+    entry = 'original'; mountNumber++;
+    tree = await ui.ready();
+    assert.equal(button(tree, 'Sent').props['aria-pressed'], true);
+    assert.equal(button(tree, 'Overview').props['aria-expanded'], true);
+    assert.match(clean(tree), /Showing 26–50 of 60 sent transactions/);
+  } finally { ui.dispose(); }
+});
+
 test('Received and Sent read the whole history first, then filter and page it', async () => {
   const records = Array.from({length: 130}, (_, i) => archived(i + 1, 900 - i, i % 10 === 0 ? {from: OTHER, to: WALLET} : {})), pages = [];
   const ui = walletView(archiveClient(records, {onPage: (...args) => pages.push(args)}), liveApi([]));
@@ -521,7 +550,7 @@ test('a transaction opens with one plain sentence whose addresses, contract and 
   } finally { contract.dispose(); }
 });
 
-function receiptView(tx, node, calls, search = '') {
+function receiptView(tx, node, calls, search = '', page) {
   return mount(React => {
     const api = {...liveApi([]), transaction: async (id, options) => {
       calls.push([id, options]);
@@ -529,10 +558,36 @@ function receiptView(tx, node, calls, search = '') {
       return node;
     }};
     const kit = {...kitFor(React), describeActivity, outcomeSentence};
-    const View = createHistoryViews(React, 'Link', () => ({pathname: '/tx/' + tx.signature, search}), archiveClient([tx]), {api, blockTimes: quietTimes(), kit});
+    const View = createHistoryViews(React, 'Link', () => ({pathname: '/tx/' + tx.signature, search}), archiveClient([tx]), {api, blockTimes: quietTimes(), kit, document: page});
     return () => React.createElement(View, {kind: 'transaction', Fallback: () => null});
   });
 }
+
+test('the phone receipt puts the outcome first and keeps one full signature with its copy button on resize', async () => {
+  const tx = archived(1, 990);
+  let resize;
+  const media = {
+    matches: true,
+    addEventListener(type, listener) { assert.equal(type, 'change'); resize = listener; },
+    removeEventListener(type, listener) { assert.equal(listener, resize); resize = null; }
+  };
+  const ui = receiptView(tx, null, [], '', {defaultView: {matchMedia: () => media}});
+  try {
+    for (const compact of [true, false, true]) {
+      if (resize) { media.matches = compact; resize(); }
+      const tree = await ui.ready();
+      const top = find(tree, withClass('tx-story-top'))[0];
+      assert.deepEqual(top.children.map(node => node.props.className),
+        compact ? ['tx-story-status', 'tx-headline'] : ['tx-headline', 'tx-story-status']);
+      const location = find(tree, withClass(compact ? 'tx-participants' : 'record-head'))[0];
+      assert.equal(clean(find(location, withClass('record-id'))[0]), tx.signature);
+      assert.equal(find(location, withClass('page-copy')).length, 1);
+      assert.equal(find(tree, withClass('record-id')).length, 1);
+      assert.equal(find(tree, withClass('page-copy')).length, 1);
+    }
+  } finally { ui.dispose(); }
+  assert.equal(resize, null);
+});
 
 test('an unsuccessful or uncertain receipt shows the request and the actual outcome without claiming a transfer', async () => {
   for (const status of ['failed', 'partial', 'pending', 'included', 'queued', 'unrecognized']) {

@@ -173,7 +173,7 @@ test('the Wallets list: its heading, the switch, largest first, sortable heading
   assert.match(words(cell(first, 'Wallet')), /Validator$/, 'the name tag follows');
   assert.equal(all(cell(first, 'Wallet'), cls('history-copy')).length, 1, 'a small copy control right after the address');
   const balance = all(cell(first, 'Balance (XRS)'), cls('wallets-amount'))[0];
-  assert.deepEqual([words(balance), balance.props.title, balance.props.translate], ['164,524,476.5578', '164,524,476.557855331 XRS', 'no']);
+  assert.deepEqual([words(balance), balance.props.title, balance.props.translate], ['164,524,476.557855331', '164,524,476.557855331 XRS', 'no']);
   assert.doesNotMatch(words(cell(first, 'Balance (XRS)')), /XRS/, 'the unit is in the heading, not in every cell');
   assert.equal(all(cell(first, 'Value'), node => node.props?.['data-raw'])[0].props['data-raw'], '164524476557855331');
   assert.equal(all(cell(first, 'Value'), cls('wallets-value')).length, 1, 'the figure style sits on a span inside the cell');
@@ -509,7 +509,7 @@ test('a token on the Xeris list is named and scaled by the list, never by what t
   const ui = page({view: 'watchlist', storage});
   const [plain, usdc] = tokenRows(await ui.settled());
   assert.equal(words(cell(usdc, 'Token')), 'xUSDC'); assert.doesNotMatch(words(usdc), /Checked by Xeris/);
-  assert.equal(words(all(cell(usdc, 'Total supply'), cls('wallets-amount'))[0]), '35.1018');
+  assert.equal(words(all(cell(usdc, 'Total supply'), cls('wallets-amount'))[0]), '35.101886');
   assert.equal(words(cell(plain, 'Token')), 'PLAIN'); assert.equal(words(all(cell(plain, 'Total supply'), cls('wallets-amount'))[0]), '123.45');
   ui.unmount();
 });
@@ -556,13 +556,13 @@ test('the watchlist\'s lede names the tokens once the reader follows one, and go
   assert.ok(TOKEN_WATCH_TEXT.includes('The wallets and tokens you watch, kept in this browser only and never sent anywhere.'));
 });
 
-test('the change of a supply is written in whole tokens with a true minus, rounded down like every amount', () => {
+test('the change of a supply is written in whole tokens with a true minus and all significant decimals', () => {
   setNumberLocale('en-US');
   assert.equal(signedTokens('-500000000000', 9), '−500');
   assert.equal(signedTokens('+1000', 0), '+1,000');
   assert.equal(signedTokens('+1', 6), '+0.000001');
   assert.equal(signedTokens('-500', 9), '−0.0000005', 'a burn too small for four places is written in full');
-  assert.equal(signedTokens('+123456789', 6), '+123.4567');
+  assert.equal(signedTokens('+123456789', 6), '+123.456789');
   assert.equal(signedTokens('+5', null), null); assert.equal(signedTokens('5', 0), null); assert.equal(signedTokens(null, 0), null);
 });
 
@@ -619,7 +619,7 @@ test('the tokens part\'s words are listed, and its styles keep to the design rul
   assert.doesNotMatch(css, /text-transform\s*:\s*uppercase/);
   assert.match(css, /@media\(max-width:767px\)\{[\s\S]*token-follow-table[\s\S]*wallet-tokens-table/);
   // Below 380 px each of the watchlist's figures takes the whole card.
-  const narrow = css.slice(css.indexOf('@media(max-width:380px)'));
+  const narrow = css.slice(css.indexOf('@media(max-width:550px)'));
   for (const name of ['token-follow-cell-supply', 'token-follow-cell-holders', 'token-follow-cell-price', 'token-follow-cell-checked']) assert.ok(narrow.includes(name), name);
   // On a phone two figures share a line: a long one (a supply of twenty digits) breaks inside its cell instead of running over the next.
   const phone = css.slice(css.indexOf('@media(max-width:767px)'));
@@ -1080,7 +1080,7 @@ test('the watchlist on Mainnet takes its balances from the shared list; a wallet
   const tree = await ui.settled();
   assert.equal(ui.reads(), 0);
   const rows = byWallet(tree);
-  assert.equal(words(all(cell(rows.get(A), 'Balance (XRS)'), cls('wallets-amount'))[0]), '28,853,866.0369');
+  assert.equal(words(all(cell(rows.get(A), 'Balance (XRS)'), cls('wallets-amount'))[0]), '28,853,866.0369052');
   const missing = all(cell(rows.get(made(500)), 'Balance (XRS)'), cls('wallets-missing'))[0];
   assert.deepEqual([words(missing), missing.props.title], ['—Not listed yet', 'Not listed yet']);
   assert.equal(words(cell(rows.get(made(0)), 'Balance (XRS)')), 'Reading…');
@@ -1412,7 +1412,7 @@ test('each balance read at a known block says that block in its title, a text th
   assert.equal(amount.props.title, '164,524,476.557855331 XRS · read at block 400,000');
   assert.equal(amount.props.translate, undefined, 'the title is translated');
   assert.deepEqual(amount.children.map(child => child.props.translate), ['no', 'no']);
-  assert.equal(words(amount), '164,524,476.5578');
+  assert.equal(words(amount), '164,524,476.557855331');
   const pattern = patternOf(amount.props.title);
   assert.equal(pattern?.replace, '$1 XRS · read at block $2');
   // A balance Re-checking keeps the same title on its figure, and says the block again on its mark.

@@ -310,7 +310,6 @@
     "Every wallet on Xeris and the XRS it holds, largest first.": "Semua dompet di Xeris beserta XRS yang dimilikinya, terbesar lebih dulu.",
     "Every wallet on the selected network and the XRS it holds.": "Semua dompet di jaringan yang dipilih beserta XRS yang dimilikinya.",
     "Explore": "Jelajahi",
-    "Explore the Xeris network": "Jelajahi jaringan Xeris",
     "Explorer content": "Konten explorer",
     "Explorer data is catching up": "Data explorer sedang menyusul",
     "Explorer network": "Jaringan explorer",
@@ -529,7 +528,6 @@
     "Locked": "Terkunci",
     "Longest streak": "Hari beruntun terlama",
     "Look up any block, transaction, wallet or token on the Xeris network.": "Cari blok, transaksi, dompet, atau token apa pun di jaringan Xeris.",
-    "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Cari dompet, transaksi, atau blok apa pun lewat pencarian di atas, dan ikuti perkembangan jaringan secara langsung.",
     "Looking for a token, contract or pool? Choose its type first.": "Mencari token, kontrak, atau pool? Pilih jenisnya dulu.",
     "Looks like a block hash — press Enter": "Sepertinya hash blok — tekan Enter",
     "Looks like a contract or pool ID — press Enter": "Sepertinya ID kontrak atau pool — tekan Enter",
@@ -1527,16 +1525,16 @@
       "replace": "Diperbarui $1 jam lalu"
     },
     {
-      "match": "^Updating · Last verified (\\d+)s ago$",
-      "replace": "Memperbarui · Terakhir diverifikasi $1 dtk lalu"
+      "match": "^Last verified (\\d+)s ago$",
+      "replace": "Terakhir diverifikasi $1 dtk lalu"
     },
     {
-      "match": "^Updating · Last verified (\\d+)m ago$",
-      "replace": "Memperbarui · Terakhir diverifikasi $1 mnt lalu"
+      "match": "^Last verified (\\d+)m ago$",
+      "replace": "Terakhir diverifikasi $1 mnt lalu"
     },
     {
-      "match": "^Updating · Last verified (\\d+)h ago$",
-      "replace": "Memperbarui · Terakhir diverifikasi $1 jam lalu"
+      "match": "^Last verified (\\d+)h ago$",
+      "replace": "Terakhir diverifikasi $1 jam lalu"
     },
     {
       "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
       "replace": "Salin alamat asal $1"
     },
     {
+      "match": "^Copy contract ID (.+)$",
+      "replace": "Salin ID kontrak $1"
+    },
+    {
       "match": "^Copy signed wire (.+)$",
       "replace": "Salin data bertanda tangan $1"
     },
@@ -2305,6 +2307,10 @@
     {
       "match": "^Copy recipient (.+)$",
       "replace": "Salin penerima $1"
+    },
+    {
+      "match": "^Copy token ID (.+)$",
+      "replace": "Salin ID token $1"
     },
     {
       "match": "^Copy address (.+)$",

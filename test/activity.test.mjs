@@ -1069,7 +1069,7 @@ test('a symbol two tokens on one page share is followed by each token’s ID; a 
   } finally { ui.dispose(); }
 });
 
-test('a figure cut to 4 decimals keeps the full figure in its title', async () => {
+test('a six-place token shows its full figure in the list as well as its title', async () => {
   const tx = archived(1, 990, {type: 'token_transfer', from: OTHER, to: WALLET, amount: '1234567'});
   tx.instructions[0].decoded.token_id = 'six_places';
   const api = {...liveApi([]), block: async () => null, tokenMeta: async wanted => new Map(wanted.map(id => [id, {token_id: id, symbol: 'SIX', name: 'Six', decimals: 6}]))};
@@ -1079,10 +1079,38 @@ test('a figure cut to 4 decimals keeps the full figure in its title', async () =
   });
   try {
     const cell = find(find(await ui.ready(), n => n.type === 'tr')[1], n => n.props?.['data-label'] === 'Amount')[0];
-    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+1.2345 SIX');
+    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+1.234567 SIX');
     const figure = find(cell, n => typeof n.props?.title === 'string' && text(n).includes('1.2345'));
     assert.equal(figure.length, 1); assert.equal(figure[0].props.title, '1.234567');
   } finally { ui.dispose(); }
+});
+
+test('mints and tiny transfers keep every decimal in both the wallet and overview', async () => {
+  const cases = [['xeris_usdc', 'xUSDC', 6, '4991299', '4.991299'], ['xeris_usdc', 'xUSDC', 6, '1', '0.000001'],
+    ['qa_precise', 'NANO', 18, '1', '0.000000000000000001'], ['xrs_native', 'wXRS', 9, '1', '0.000000001']];
+  const records = cases.map(([token, , , amount], index) => {
+    const tx = archived(index + 1, 990 - index, {type: index ? 'token_transfer' : 'token_mint', from: OTHER, to: WALLET, amount});
+    tx.instructions[0].decoded.token_id = token;
+    return tx;
+  });
+  const api = {...liveApi([]), block: async () => null, tokenMeta: async () => new Map(cases.map(([token, symbol, decimals]) =>
+    [token, {token_id: token, symbol, name: symbol, decimals}]))};
+  for (const wallet of [true, false]) {
+    const ui = mount(React => {
+      const View = createHistoryViews(React, 'Link', () => ({pathname: wallet ? '/account/' + WALLET : '/', search: ''}),
+        archiveClient(records), {api, blockTimes: createBlockTimes({...fast, readers: [async () => null]})});
+      return () => React.createElement(wallet ? View.AccountActivity : View.RecentActivity, wallet ? {address: WALLET} : {});
+    });
+    try {
+      const tree = await ui.ready();
+      const rows = find(tree, node => wallet ? node.props?.['data-label'] === 'Amount' : node.props?.className === 'recent-value');
+      assert.equal(rows.length, cases.length);
+      for (const [index, row] of rows.entries()) {
+        const [, symbol, , , exact] = cases[index];
+        assert.ok(text(row).replace(/\s+/g, ' ').trim().startsWith((wallet ? '+' : '') + exact + ' ' + symbol), text(row));
+      }
+    } finally { ui.dispose(); }
+  }
 });
 
 test('the full figure in the title is written in the reader’s digits, like the figure beside it', async () => {
@@ -1096,7 +1124,7 @@ test('the full figure in the title is written in the reader’s digits, like the
   });
   try {
     const cell = find(find(await ui.ready(), n => n.type === 'tr')[1], n => n.props?.['data-label'] === 'Amount')[0];
-    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+18.446.744.073,7095 U64');
+    assert.equal(text(cell).replace(/\s+/g, ' ').trim(), '+18.446.744.073,709551615 U64');
     const figure = find(cell, n => typeof n.props?.title === 'string' && text(n).includes('18.446'));
     assert.equal(figure.length, 1); assert.equal(figure[0].props.title, '18.446.744.073,709551615');
   } finally { ui.dispose(); setNumberLocale('en-US'); }

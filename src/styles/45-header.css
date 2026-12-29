@@ -146,6 +146,9 @@ html #network-status,html[data-freshness] #network-status{font-weight:600;font-s
 .quick-controls{gap:4px}
 .quick-controls .site-field{
   display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:44px;
+  /* WebKit can count the invisible native menu's intrinsic width before layout settles.
+     The value, tap target and focus ring all fit within this label. */
+  overflow:clip;
   margin:0;padding:0 29px 0 12px;border:0;border-radius:var(--x-radius,6px);background:none;
 }
 .quick-controls .site-field[hidden]{display:none}

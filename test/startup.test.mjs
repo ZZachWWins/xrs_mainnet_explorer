@@ -172,12 +172,12 @@ function page(t, {path = '/?network=testnet', core = specifier => import(new URL
     assign: href => assigned.push(href), reload: () => reloads.push(true),
   };
   const history = {state: null,
-    pushState(state, unused, url) { location.url = new URL(url, location.url); },
+    pushState(state, unused, url) { location.url = new URL(url, location.url); history.state = state; },
     replaceState(state, unused, url) {
       // Like a browser: a URL on another origin is refused.
       const next = new URL(url, location.url);
       if (next.origin !== location.url.origin) throw new Error('SecurityError');
-      replaced.push(url); location.url = next;
+      replaced.push(url); location.url = next; history.state = state;
     }};
   const listeners = new Map();
   const window = {document, location, history, addEventListener: (type, listener) => listeners.set(type, listener)};
@@ -194,6 +194,7 @@ function page(t, {path = '/?network=testnet', core = specifier => import(new URL
     MutationObserver, navigator, ...clock});
   const id = name => document.getElementById(name);
   return {document, window, location, clock, started, assigned, replaced, reloads, bundles, fetches, id,
+    popTo: (url, state = null) => { location.url = new URL(url, location.href); history.state = state; listeners.get('popstate')?.({state}); },
     text: name => id(name)?.textContent ?? null,
     panelHeading: () => id('root').querySelector('h1')?.textContent ?? null};
 }
@@ -312,6 +313,56 @@ test('a normal start shows the explorer and reports the node as live', async t =
   assert.equal(ui.id('root').getAttribute('aria-busy'), 'false');
   assert.deepEqual(ui.bundles, ['1'], 'the preloaded ?boot=1 request is the one used');
   assert.equal(ui.window.XerisExplorerStarted, true);
+});
+
+test('new Explorer pages start at the top without moving a filter, fragment or Back position', async t => {
+  const ui = page(t, {path: '/', bundle: renderingBundle()}); if (!ui) return;
+  const moves = [], {history} = ui.window;
+  ui.window.scrollTo = (x, y) => moves.push([ui.location.pathname, x, y]);
+  await ui.started; await ui.clock.advance(400);
+  assert.deepEqual(moves, [], 'startup keeps the initial position');
+  history.pushState({idx: 1}, '', '/tx/example');
+  assert.deepEqual(moves, [['/tx/example', 0, 0]], 'save the old position before scrolling the new page');
+  history.replaceState({idx: 1}, '', '/account/example');
+  assert.deepEqual(moves.at(-1), ['/account/example', 0, 0]);
+  history.replaceState({idx: 1}, '', '?view=tokens');
+  history.pushState({idx: 2}, '', '?view=charts');
+  history.pushState({idx: 3}, '', '/#site-footer-preferences');
+  assert.equal(ui.location.hash, '#site-footer-preferences');
+  assert.equal(ui.location.search, '?network=mainnet');
+  ui.popTo('/account/example?network=mainnet&view=charts');
+  ui.popTo('/?network=mainnet');
+  assert.equal(moves.length, 2);
+});
+
+test('Back can recover a deep list position once the rows arrive, unless the reader moved on', async t => {
+  const ui = page(t, {path: '/transactions', bundle: renderingBundle()}); if (!ui) return;
+  await ui.started; await ui.clock.advance(400);
+  const {window, document} = ui, root = ui.id('root');
+  window.innerHeight = 446;
+  window.scrollTo = (x, y) => { window.scrollY = y; };
+  const draw = async height => {
+    root.getBoundingClientRect = () => ({bottom: height - window.scrollY});
+    document.documentElement.scrollHeight = height + 800;
+    document.mutated(root);
+    await ui.clock.settle();
+  };
+  for (const cancel of [null, 'touchstart', 'pointerdown', 'wheel', 'keydown']) {
+    window.scrollY = 3248;
+    window.history.pushState({idx: 1, key: 'receipt'}, '', '/tx/example');
+    assert.equal(window.scrollY, 0);
+    window.scrollY = 350;
+    ui.popTo('/transactions?network=mainnet');
+    window.scrollY = 1200; // Native scroll restoration stopped at the temporary loader.
+    await draw(846);
+    assert.equal(window.scrollY, 1200);
+    if (cancel) for (const listener of document.listeners.get(cancel) || []) listener({});
+    await draw(4000);
+    assert.equal(window.scrollY, cancel ? 1200 : 3248);
+    window.scrollY = 750;
+    await draw(4300);
+    assert.equal(window.scrollY, 750, 'refreshes never pull the reader back');
+  }
 });
 
 test('an address that names no network starts on Mainnet', async t => {
@@ -559,6 +610,7 @@ test('a cached answer to an optional name-tag read does not mark the explorer as
   await ui.window.XerisExplorerAPI.validators();
   assert.equal(ui.document.documentElement.dataset.freshness, 'delayed');
   assert.equal(ui.text('network-status'), 'Testnet · Updating');
+  assert.match(ui.text('network-freshness'), /^Last verified \d+[smh] ago$/, 'the age does not repeat the network status');
 });
 
 test('an answer the CDN shared longer does not move the Updated line back while live', async t => {

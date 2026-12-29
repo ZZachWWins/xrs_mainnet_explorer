@@ -395,13 +395,20 @@ html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-
   cursor:pointer;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
   transition:background-color .15s ease,border-color .15s ease,color .15s ease}
 .glossary-hint .glossary-mark{font:inherit;color:inherit}
-/* The circle stays 20px. An unseen pad around it takes the press: 28px for a mouse,
-   44px wherever a finger may be used. */
+/* A little extra room beyond the visible mark for a mouse. */
 .glossary-hint .glossary-button::after{content:"";position:absolute;top:50%;left:50%;width:28px;height:28px;transform:translate(-50%,-50%);border-radius:50%}
-@media(any-pointer:coarse){.glossary-hint .glossary-button::after{width:44px;height:44px}}
 .glossary-hint .glossary-button:hover,.glossary-hint .glossary-button[aria-expanded="true"]{border-color:var(--x-accent);background:var(--x-bg-hover);color:var(--x-text)}
 .glossary-hint .glossary-button:active{transform:none}
 .glossary-hint .glossary-button:focus-visible{outline:2px solid var(--x-focus);outline-offset:2px}
+/* A full button on phones and touch screens. The mark keeps its place in a
+   line of text and the tap area sits above the padding of nearby links. */
+@media(max-width:767px),(any-pointer:coarse){
+  .glossary-hint{flex:none;align-items:center;justify-content:center;width:20px;height:20px}
+  .glossary-hint .glossary-button{flex:none;z-index:1;width:44px;height:44px;border-width:0;border-radius:4px}
+  .glossary-hint .glossary-button::after{content:none}
+  .glossary-hint .glossary-mark{display:grid;place-items:center;width:20px;height:20px;box-sizing:border-box;
+    border-width:1px;border-style:solid;border-color:inherit;border-radius:50%;pointer-events:none}
+}
 
 /* The note. The script places it beside its button and keeps it inside the viewport;
    it stays hidden for the instant before it has been placed. Text styles are reset
@@ -435,7 +442,9 @@ html:lang(ja) .network-range,html:lang(ja) .chart-range,html:lang(ja) .activity-
    grid, so the links above line up with the fields below. Every colour is a design
    token. Nothing animates except a short colour change on hover, which is switched
    off for readers who ask for reduced motion. */
-.site-footer{font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* The footer briefly sits in the viewport as a long list reloads on Back.
+   Anchoring to it would pull the reader past the position the browser restored. */
+.site-footer{overflow-anchor:none;font:400 15px/1.6 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 /* Its edges are the page's own gutter, the line the logo and every page start on. */
 .site-footer-inner{box-sizing:border-box;max-width:1280px;margin:0 auto;padding:56px var(--x-gutter,40px) 24px}
 .site-footer :where(p,h2,ul){margin:0}
@@ -683,6 +692,9 @@ html #network-status,html[data-freshness] #network-status{font-weight:600;font-s
 .quick-controls{gap:4px}
 .quick-controls .site-field{
   display:flex;flex-direction:row;align-items:center;gap:8px;min-width:0;min-height:44px;
+  /* WebKit can count the invisible native menu's intrinsic width before layout settles.
+     The value, tap target and focus ring all fit within this label. */
+  overflow:clip;
   margin:0;padding:0 29px 0 12px;border:0;border-radius:var(--x-radius,6px);background:none;
 }
 .quick-controls .site-field[hidden]{display:none}
@@ -1228,6 +1240,7 @@ td>.xrs-with-fiat.stacked.value-room,.wallet-fact>.xrs-with-fiat.stacked.value-r
 @container transactions (max-width:340px){
   .home-activity .recent-activity{margin-inline:5px}
   .home-activity .recent-activity li{column-gap:6px}
+  .home-activity .recent-activity li:has(.token-amount){grid-template-columns:minmax(0,1fr) minmax(0,max(48%,135px))}
   .home-activity .recent-route{gap:0 4px}
   .home-activity .recent-value strong{font-size:14px}
 }
@@ -1895,7 +1908,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
    monospace. Every color is a design token, and every corner a shape token. */
 
 .market-num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
-.market-amount{white-space:nowrap;font-variant-numeric:tabular-nums}
+.market-amount{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .market-unit{color:var(--x-text-dim)}
 .market-quiet{display:block;margin-top:2px;color:var(--x-text-dim);font:400 13px/1.45 Inter,system-ui,sans-serif;white-space:normal}
 .market-id{color:var(--x-text-body);font:400 13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
@@ -2362,13 +2375,13 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .history-view .wallets-table .history-copy{width:36px;min-width:36px;min-height:36px}
 
 /* Balances line up on the decimal separator: the whole part is right-aligned and the fraction
-   sits in a box wide enough for a separator and four digits. The balance and its value are
+   sits in a box wide enough for a separator and nine digits. The balance and its value are
    drawn with the same weight, so neither reads as the lesser figure. The figure style sits on
    the inner figure, never on the cell, so a phone card's labels above them stay alike. */
 .wallets-table th.history-number,.wallets-table td.history-number{text-align:right}
 .wallets-amount{display:inline-flex;justify-content:flex-end;align-items:baseline;white-space:nowrap}
 .wallets-amount,.wallets-value{color:var(--x-text);font:600 15px/1.5 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
-.wallets-fraction{display:inline-block;min-width:5ch;text-align:start}
+.wallets-fraction{display:inline-block;min-width:10ch;text-align:start}
 .wallets-value .fiat{color:inherit;font:inherit}
 .wallets-missing{color:var(--x-text-faint)}
 .wallets-cell-age{color:var(--x-text-body);font-size:14px}
@@ -2413,12 +2426,12 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   .wallets-table td.wallets-cell-wallet,.wallets-table td.wallets-cell-age,.wallets-table td.wallets-cell-action{grid-column:1/-1}
   .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:auto}
   .wallets-table th.history-number,.wallets-table td.history-number,.wallets-cell-action{text-align:start}
-  .wallets-amount{justify-content:flex-start}
+  .wallets-amount{justify-content:flex-start;max-width:100%;white-space:normal;overflow-wrap:anywhere;flex-wrap:wrap}
   .wallets-fraction{min-width:0}
   .history-view .wallets-table .history-copy{width:44px;min-width:44px;min-height:44px}
   .history-view .wallets-stop{width:100%;min-height:44px}
 }
-@media(max-width:380px){
+@media(max-width:550px){
   .wallets-table td.wallets-cell-balance,.wallets-table td.wallets-cell-value{grid-column:1/-1}
 }
 
@@ -2517,6 +2530,12 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .token-follow-status:focus{outline:none}
 .token-follow-status:empty{min-height:0}
 
+/* Reserve space for the exact balance and the final help button on tablets. */
+@media(min-width:768px) and (max-width:980px){
+  .wallet-tokens-table :is(th,td){padding-inline:8px}
+  .wallet-tokens-table th:last-child{padding-inline-end:16px}
+  .wallet-tokens-table :is(.wallet-token-num,.wallet-token-fiat,.wallet-token-moved){white-space:normal;overflow-wrap:anywhere}
+}
 @media(max-width:767px){
   .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
@@ -2541,7 +2560,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
      cell rather than running over the one beside it. */
   .token-follow-table .wallets-amount,.token-follow-table .token-follow-change,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
 }
-@media(max-width:380px){
+@media(max-width:550px){
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,
   #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
   #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:1/-1}
@@ -2560,7 +2579,7 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   background:var(--x-bg-inset);border-color:var(--x-border-soft);color:var(--x-text-body);text-align:start;user-select:all
 }
 .history-view:has(>.tx-story) .record-id{font-size:13px}
-.history-view .record-identity>.page-copy{width:44px;justify-content:center;padding:0}
+.history-view .record-identity>.page-copy{display:inline-flex;align-items:center;justify-content:center;width:44px;padding:0}
 .history-view:has(>.tx-story)>:is(.history-record-section,.history-raw){margin-block:12px}
 .history-view .tx-story{border-color:var(--x-border);padding-block:20px}
 #root .history-view .tx-story .tx-headline{font-size:clamp(20px,1.7vw,24px);line-height:1.5;letter-spacing:-.012em}
@@ -2570,6 +2589,8 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
 .tx-story .tx-amount strong,.tx-story .tx-requested .xrs-amount{display:inline-block;max-width:100%;vertical-align:baseline;font-variant-numeric:tabular-nums}
 .history-view :is(.tx-story,.tx-disclosure,.tx-participants) .xrs-amount{white-space:normal;overflow-wrap:anywhere}
 .tx-story .tx-amount .fiat-secondary,.tx-story .tx-requested .fiat-secondary{font:500 .78em/1.4 Inter,system-ui,sans-serif;color:var(--x-text-body)}
+.tx-story .tx-headline .fiat-secondary:not(:empty)::before{content:"("}
+.tx-story .tx-headline .fiat-secondary:not(:empty)::after{content:")"}
 .tx-story .tx-note{font-size:.75em;font-weight:500;color:var(--x-text-body)}
 .tx-story .history-outcome{font-size:16px;font-weight:700}
 .tx-story .tx-story-note{margin:6px 0 0;font-size:15px;color:var(--x-text-body)}
@@ -2717,15 +2738,17 @@ html:not([data-theme="light"]) .wallet-day.is-level-3,html:not([data-theme="ligh
   .history-view:has(>.tx-story) .record-tile svg,.wallet-head>div:first-child svg{width:22px;height:22px}
   #root .history-view:has(>.tx-story) .record-title,#root .wallet-page .wallet-head h1{font-size:clamp(19px,5.65vw,26px)!important;line-height:1.35;margin:0;text-align:start}
   .history-view:has(>.tx-story) .record-identity,.wallet-head .wallet-identity>div:first-child{grid-column:1/-1}
-  .history-view:has(>.tx-story) .record-identity{gap:2px}
+  .history-view:has(>.tx-story) .tx-participants .record-identity{grid-template-columns:minmax(0,1fr) 44px;gap:2px}
+  .history-view:has(>.tx-story) .tx-participants .record-id{padding:0;border:0;background:none}
   .history-view:has(>.tx-story) .record-id,.wallet-head .wallet-identity>div:first-child span{font-size:12px;line-height:1.45}
   .history-view .tx-story{padding-block:14px}
-  .tx-story .tx-story-top{flex-direction:column-reverse;align-items:stretch;gap:6px}
+  .tx-story .tx-story-top{flex-direction:column;align-items:stretch;gap:12px}
   .tx-story .tx-story-status{align-self:flex-start}
   .tx-story .tx-when{font-size:13px;gap:6px 14px}
   .tx-story .tx-when time,.tx-story .activity-time.is-missing{flex-basis:100%}
   .tx-participants .history-details{gap:0}
   .tx-participants .history-detail{padding-block:8px}
+  .tx-participants .history-detail dd{margin-top:8px}
   .tx-participants .history-detail:last-child{display:flex;gap:10px;align-items:center;justify-content:space-between}
   .tx-participants .history-identifier-row{width:100%;justify-content:space-between}
   .tx-participants .history-identifier-row>a{font-size:13px}

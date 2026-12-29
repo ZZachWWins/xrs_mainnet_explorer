@@ -310,7 +310,6 @@
   "Every wallet on Xeris and the XRS it holds, largest first.": "Xeris का हर वॉलेट और उसमें मौजूद XRS, सबसे ज़्यादा वाले पहले।",
   "Every wallet on the selected network and the XRS it holds.": "चुने गए नेटवर्क का हर वॉलेट और उसमें मौजूद XRS।",
   "Explore": "एक्सप्लोर",
-  "Explore the Xeris network": "Xeris नेटवर्क एक्सप्लोर करें",
   "Explorer content": "एक्सप्लोरर की सामग्री",
   "Explorer data is catching up": "एक्सप्लोरर का डेटा अपडेट हो रहा है",
   "Explorer network": "एक्सप्लोरर नेटवर्क",
@@ -529,7 +528,6 @@
   "Locked": "लॉक",
   "Longest streak": "सबसे लंबा सिलसिला",
   "Look up any block, transaction, wallet or token on the Xeris network.": "Xeris नेटवर्क का कोई भी ब्लॉक, ट्रांज़ैक्शन, वॉलेट या टोकन खोजें।",
-  "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "ऊपर दी गई खोज से कोई भी वॉलेट, ट्रांज़ैक्शन या ब्लॉक खोजें और नेटवर्क की हलचल साथ-साथ देखें।",
   "Looking for a token, contract or pool? Choose its type first.": "टोकन, कॉन्ट्रैक्ट या पूल खोज रहे हैं? पहले उसका प्रकार चुनें।",
   "Looks like a block hash — press Enter": "यह ब्लॉक हैश लगता है — Enter दबाएं",
   "Looks like a contract or pool ID — press Enter": "यह कॉन्ट्रैक्ट या पूल ID लगती है — Enter दबाएं",
@@ -1527,16 +1525,16 @@
    "replace": "$1 घंटे पहले अपडेट हुआ"
   },
   {
-   "match": "^Updating · Last verified (\\d+)s ago$",
-   "replace": "अपडेट हो रहा है · $1 सेकंड पहले सत्यापित"
+   "match": "^Last verified (\\d+)s ago$",
+   "replace": "$1 सेकंड पहले सत्यापित"
   },
   {
-   "match": "^Updating · Last verified (\\d+)m ago$",
-   "replace": "अपडेट हो रहा है · $1 मिनट पहले सत्यापित"
+   "match": "^Last verified (\\d+)m ago$",
+   "replace": "$1 मिनट पहले सत्यापित"
   },
   {
-   "match": "^Updating · Last verified (\\d+)h ago$",
-   "replace": "अपडेट हो रहा है · $1 घंटे पहले सत्यापित"
+   "match": "^Last verified (\\d+)h ago$",
+   "replace": "$1 घंटे पहले सत्यापित"
   },
   {
    "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
    "replace": "भेजने वाले का पता $1 कॉपी करें"
   },
   {
+   "match": "^Copy contract ID (.+)$",
+   "replace": "कॉन्ट्रैक्ट ID $1 कॉपी करें"
+  },
+  {
    "match": "^Copy signed wire (.+)$",
    "replace": "साइन किया वायर डेटा $1 कॉपी करें"
   },
@@ -2305,6 +2307,10 @@
   {
    "match": "^Copy recipient (.+)$",
    "replace": "पाने वाला $1 कॉपी करें"
+  },
+  {
+   "match": "^Copy token ID (.+)$",
+   "replace": "टोकन ID $1 कॉपी करें"
   },
   {
    "match": "^Copy address (.+)$",

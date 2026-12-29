@@ -202,6 +202,7 @@
 @container transactions (max-width:340px){
   .home-activity .recent-activity{margin-inline:5px}
   .home-activity .recent-activity li{column-gap:6px}
+  .home-activity .recent-activity li:has(.token-amount){grid-template-columns:minmax(0,1fr) minmax(0,max(48%,135px))}
   .home-activity .recent-route{gap:0 4px}
   .home-activity .recent-value strong{font-size:14px}
 }

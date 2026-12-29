@@ -361,15 +361,14 @@ export function createTokenViews(React, tools = {}) {
       : h(React.Fragment ?? 'span', {key: 's' + index}, Object.hasOwn(slots, part.slot) ? slots[part.slot] : '{' + part.slot + '}'));
   }
 
-  /** A whole amount: figure and symbol, rounded down, the exact figure in its title. */
+  /** A token holder, supply and pool must agree with the underlying transfers. */
   function amount(raw, decimals, symbol = null, {zero = null} = {}) {
-    const text = downText(raw, decimals);
+    const text = exactText(raw, decimals);
     if (text === null) return figure('—');
     if (zero !== null && amountOf(raw) === 0n) return zero;
-    // The exact figure in the title is written in the reader's digits, as the figure beside it is.
-    const exact = exactText(raw, decimals);
-    return h('span', {className: 'market-amount', translate: 'no', title: exact && exact !== text ? localText(exact) + (symbol ? ' ' + symbol : '') : undefined},
-      h('span', {className: 'market-num'}, localText(text)), symbol ? unit(symbol) : null);
+    const written = localText(text);
+    return h('span', {className: 'market-amount', translate: 'no', title: written + (symbol ? ' ' + symbol : '')},
+      h('span', {className: 'market-num'}, written), symbol ? unit(symbol) : null);
   }
   const blockLink = slot => slot > 0 ? link(`/block/${slot}`, figure(count(slot)), {className: 'market-sentence-link'}) : null;
   // A shortened wallet or contract is named by what it shows, as on the Wallets page; the whole value is in its title.
@@ -1629,16 +1628,16 @@ export function createTokenViews(React, tools = {}) {
   const party = value => isAddress(value) ? h('span', {className: 'market-owner'}, walletLink(value), nameTag(value))
     : isTokenId(value) ? contractLink(value) : figure('—');
   /**
-   * An amount of this token by the site's shared amount rules (token-amounts.mjs): whole tokens rounded down to
-   * four places, the exact figure in its title, the symbol isolated and followed by the ID where the rules say so.
+   * A movement shows the same exact units as its transaction receipt. The symbol
+   * is isolated and followed by the token ID whenever it might be ambiguous.
    */
   function moveAmount(raw, meta) {
     const made = attempt(() => tokenAmount(raw, meta.token_id, meta, {network, list: trust}));
     if (!made) return figure('—');
     if (made.kind === 'raw') return h('span', {className: 'market-amount', translate: 'no'}, made.text);
     const name = made.symbol ?? made.idText;
-    return h('span', {className: 'market-amount', translate: 'no', title: made.cut ? localText(made.full) + ' ' + name : undefined},
-      h('span', {className: 'market-num'}, localText(made.number)), unit(name),
+    return h('span', {className: 'market-amount', translate: 'no'},
+      h('span', {className: 'market-num'}, localText(made.full)), unit(name),
       made.symbol !== null && made.showId ? h('span', {className: 'market-quiet-inline market-pair-id', title: meta.token_id}, ' ' + made.idText) : null);
   }
 
@@ -1789,7 +1788,7 @@ export function createTokenViews(React, tools = {}) {
     const line = h('span', {className: 'market-price-line'}, translated('1 {token} = {amount}', {token: chain(who.symbol || who.name || middleId(id)),
       amount: h('span', {translate: 'no', className: 'market-amount'}, ratio === null ? '—' : localText(ratio), unit(quoteUnit))}));
     const rest = [
-      h('span', {key: 'held', className: 'market-quiet-inline'}, term('pool-price', `In the pool: ${localText(downText(quoteSideRaw, QUOTE_DECIMALS[quote]) ?? '—')} ${quoteUnit}`)),
+      h('span', {key: 'held', className: 'market-quiet-inline'}, term('pool-price', `In the pool: ${localText(exactText(quoteSideRaw, QUOTE_DECIMALS[quote]) ?? '—')} ${quoteUnit}`)),
       value ? h(React.Fragment ?? 'span', {key: 'money'}, fiat({via: answer.via, ratio: {n, d}, prefix: 'About ', minSignificant: 2, className: 'market-price-money'})) : null,
       value ? h('span', {key: 'source', className: 'market-quiet-inline market-price-source'}, quote === USDC_TOKEN
         ? translated('Estimated from the pool {pool}.', {pool: contractLink(poolId)})
@@ -1818,7 +1817,7 @@ export function createTokenViews(React, tools = {}) {
     const shown = known && !who.hidden ? who.symbol || who.name : '';
     units ??= shown || middleId(tokenId ?? '');
     const description = !who.hidden && typeof launch.description === 'string' ? clean(launch.description, DESCRIPTION_MAX) : '';
-    const xrs = raw => launch[raw] === null || launch[raw] === undefined ? '—' : localText(downText(launch[raw], 9) ?? '—');
+    const xrs = raw => launch[raw] === null || launch[raw] === undefined ? '—' : localText(exactText(launch[raw], 9) ?? '—');
     const tokenName = tokenId ? link(tokenPath(tokenId), chain(shown || middleId(tokenId)),
       {className: 'market-sentence-link', title: tokenId, 'aria-label': shown ? shown + ' ' + tokenId : tokenId}) : null;
     const lines = [

@@ -310,7 +310,6 @@
     "Every wallet on Xeris and the XRS it holds, largest first.": "Xeris 上的所有钱包及其持有的 XRS，从多到少。",
     "Every wallet on the selected network and the XRS it holds.": "所选网络上的每个钱包及其持有的 XRS。",
     "Explore": "探索",
-    "Explore the Xeris network": "探索 Xeris 网络",
     "Explorer content": "区块浏览器内容",
     "Explorer data is catching up": "区块浏览器数据正在同步",
     "Explorer network": "区块浏览器网络",
@@ -529,7 +528,6 @@
     "Locked": "锁定中",
     "Longest streak": "最长连续活跃",
     "Look up any block, transaction, wallet or token on the Xeris network.": "查询 Xeris 网络上的任何区块、交易、钱包或代币。",
-    "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "用上方的搜索框查询任何钱包、交易或区块，实时了解网络动态。",
     "Looking for a token, contract or pool? Choose its type first.": "要查找代币、合约或资金池？请先选择类型。",
     "Looks like a block hash — press Enter": "看起来是区块哈希 — 按回车键",
     "Looks like a contract or pool ID — press Enter": "看起来是合约或资金池 ID — 按回车键",
@@ -1527,16 +1525,16 @@
       "replace": "更新于 $1 小时前"
     },
     {
-      "match": "^Updating · Last verified (\\d+)s ago$",
-      "replace": "更新中 · 上次验证于 $1 秒前"
+      "match": "^Last verified (\\d+)s ago$",
+      "replace": "上次验证于 $1 秒前"
     },
     {
-      "match": "^Updating · Last verified (\\d+)m ago$",
-      "replace": "更新中 · 上次验证于 $1 分钟前"
+      "match": "^Last verified (\\d+)m ago$",
+      "replace": "上次验证于 $1 分钟前"
     },
     {
-      "match": "^Updating · Last verified (\\d+)h ago$",
-      "replace": "更新中 · 上次验证于 $1 小时前"
+      "match": "^Last verified (\\d+)h ago$",
+      "replace": "上次验证于 $1 小时前"
     },
     {
       "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
       "replace": "复制发送方地址 $1"
     },
     {
+      "match": "^Copy contract ID (.+)$",
+      "replace": "复制合约 ID $1"
+    },
+    {
       "match": "^Copy signed wire (.+)$",
       "replace": "复制已签名数据 $1"
     },
@@ -2305,6 +2307,10 @@
     {
       "match": "^Copy recipient (.+)$",
       "replace": "复制接收方 $1"
+    },
+    {
+      "match": "^Copy token ID (.+)$",
+      "replace": "复制代币 ID $1"
     },
     {
       "match": "^Copy address (.+)$",

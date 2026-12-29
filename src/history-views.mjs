@@ -271,6 +271,23 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   // The headings every page shares: one for a list, one for a single record.
   const PK=createPageKit(React,{Link,kit:K});
   const attempt=(run,fallback=null)=>{try{return run()??fallback;}catch{return fallback;}};
+  // Keep the reader's choices for Back and Forward, scoped to one router entry.
+  // A new visit to the same URL starts fresh. Store only controls, never the
+  // records or the feed, and do not add a history step for a filter change.
+  const visits=new Map();
+  function useEntryState(name,initial) {
+    const location=useLocation(),key=location?.key&&location.key+':'+location.pathname;
+    const [value,setValue]=React.useState(()=>visits.get(key)?.[name]??initial);
+    React.useEffect(()=>{
+      if(!key)return;
+      const choices=visits.get(key)||{};
+      visits.delete(key);
+      visits.set(key,{...choices,[name]:value});
+      if(visits.size>MAX_CACHED_PAGES)visits.delete(visits.keys().next().value);
+    },[key,name,value]);
+    return [value,setValue];
+  }
+  HistoryRoute.useEntryState=useEntryState;
   // A "?" beside a label, and a label with its "?" (a glossary id from src/glossary.mjs).
   const hint=id=>id?h(K.Hint,{id}):null;
   const term=(id,label)=>id?h(K.Term,{id},label):label;
@@ -327,13 +344,14 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   const shortId=id=>id.length>28?id.slice(0,19)+'…'+id.slice(-8):id;
   const groupDigits=digits=>String(digits).replace(/\B(?=(\d{3})+(?!\d))/g,',');
   /**
-   * A token amount. Written as whole tokens: the figure (its full value in the title when it was cut to 4
-   * decimals, in the reader's digits like the figure itself), the symbol as a link to the token with the ID in its title and accessible name, the shortened ID
+   * Every transaction surface shows the same exact units, including fractional
+   * amounts below one ten-thousandth. Only the fiat equivalent can be compact.
+   * The symbol links to the token with its ID in the title and accessible name, the shortened ID
    * after a symbol that could be taken for another token's, and the value in a quiet line when the amount has one.
    * A hidden token's ID stands in place of its symbol. Without the token's symbol and decimals: its raw units,
    * with the token's ID in the quiet line. `stack` puts the quiet lines under the amount (lists).
    */
-  function TokenAmount({units,token,value=null,sign='',stack=false,compact=false,strong=false,exact=false}) {
+  function TokenAmount({units,token,value=null,sign='',stack=false,compact=false,strong=false}) {
     // The ID is quiet text (the dim small words used beside a party), never the value line's class.
     const quiet=(key,content,props={})=>h('span',{key,className:'activity-with-word token-amount-quiet',...props},stack?null:' ',content);
     const idLink=(text,props={})=>link('/token/'+token,text,{title:token,translate:'no',...props});
@@ -350,7 +368,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       :value.worth==='usd'?h(K.Fiat,{usdMicros:units,prefix:'About ',compact,className:stack?'activity-fiat':'fiat-secondary'}):null;
     return h('span',{className:stack?'activity-amount-stack token-amount':'token-amount'},
       // The symbol is chain text in a <bdi>: a right-to-left or mixed symbol cannot move the figure, the words or the ID.
-      figure([mark(token,value.hidden),sign+shown(exact?value.full:value.number),' ',h('bdi',{key:'name',translate:'no'},name)],
+      figure([mark(token,value.hidden),sign+shown(value.full),' ',h('bdi',{key:'name',translate:'no'},name)],
         {className:stack?'activity-amount-xrs':undefined,...(value.cut?{title:shown(value.full)}:{})}),
       value.symbol!==null&&value.showId?quiet('id',value.idText,{translate:'no',title:token}):null,
       worth);
@@ -495,7 +513,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     return instructionValue(firstDecoded(tx));
   };
   // A receipt shows every digit without requiring a hover. Lists keep the shorter figure.
-  const amountNode=(value,amountFor=null)=>value.units&&value.token?h(TokenAmount,{units:value.units,token:value.token,value:amountFor?.(value.units,value.token)??null,exact:true})
+  const amountNode=(value,amountFor=null)=>value.units&&value.token?h(TokenAmount,{units:value.units,token:value.token,value:amountFor?.(value.units,value.token)??null})
     :value.raw?h('span',{className:'xrs-with-fiat'},h('span',{className:'xrs-amount',translate:'no'},nativeMark(h),shown(value.text)),' ',fiat(value.raw,{className:'fiat-secondary'})):shown(value.text);
 
   function Party({value,kind='address'}) {
@@ -603,15 +621,16 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
   function ActivityPanel({address=null,summary=false,onCount=null}) {
     const [version,setVersion]=React.useState(0);
-    const [showOverview,setShowOverview]=React.useState(false);
+    const [showOverview,setShowOverview]=useEntryState('overview',false);
     const feed=React.useMemo(()=>createActivityFeed({api,history:client,address,pageSize:ACTIVITY_PAGE_SIZE}),[address,version]);
-    const [view,setView]=React.useState({feed,index:0,retry:0}),[stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
-    const [choice,setChoice]=React.useState({way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
+    const [index,setIndex]=useEntryState('activityPage',0),[retry,setRetry]=React.useState(0);
+    const [stored,setStored]=React.useState({status:'loading'}),[clock,setClock]=React.useState({settled:false,version:0});
+    const [choice,setChoice]=useEntryState('direction',{way:'all',index:0,retry:0}),[full,setFull]=React.useState({status:'idle'}),[stamp,setStamp]=React.useState(0),[download,setDownload]=React.useState({status:'idle'});
     const alive=React.useRef(true),latest=React.useRef(null),returns=React.useRef(0),spoken=React.useRef(null),sayTimer=React.useRef(null),keep=useFocusKeeper();
     const [said,setSaid]=React.useState('');
     const validator=useValidator(address);
     React.useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
-    const index=view.feed===feed?view.index:0,key=index+':'+view.retry,now=useNow();
+    const key=index+':'+retry,now=useNow();
     latest.current={feed,index,key};
     // While a recent-only first page is replaced by full history, its rows stay on screen.
     const state=stored.feed===feed&&stored.key===key?stored:{status:'loading',previous:stored.feed===feed||stored.result?.mode==='live'&&stored.result.page===0&&index===0?stored.result:null};
@@ -695,7 +714,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const timeFor=row=>row?row.timestamp??times.get(row.slot):null;
     const amountFor=useTokenAmounts(tokenIdsOf(shown));
     // A page that then fails to load replaces the list and its pager: keep() hands focus on when the pressed button is gone.
-    const go=next=>{keep();setView({feed,index:Math.max(0,next),retry:view.feed===feed?view.retry:0});};
+    const go=next=>{keep();setIndex(Math.max(0,next));};
     const busy=state.status==='loading';
     const from=rows.length?index*feed.pageSize+1:0,to=index*feed.pageSize+rows.length;
 
@@ -814,7 +833,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const table=list=>h(ActivityTable,{rows:list,wallet:address,timeFor,settled:clock.settled,now,amountFor});
     const body=state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'Transactions could not be loaded'),
         h('p',null,'The network could not be reached.'),
-        h('button',{type:'button',onClick:()=>{keep();setView({feed,index,retry:view.retry+1});}},'Try again')):
+        h('button',{type:'button',onClick:()=>{keep();setRetry(value=>value+1);}},'Try again')):
       !result?h('div',{className:'view-loading',role:'status','aria-live':'polite'},spinner(),h('span',null,address?'Loading this wallet’s transactions…':'Loading transactions…')):
       filtering?(
         all.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,'The filter could not be applied'),
@@ -835,7 +854,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       state.status!=='error'&&saving,
       result&&state.status!=='error'&&h('div',{className:'activity-toolbar'},h('p',{className:'activity-range'},range),h('p',{className:'sr-only',role:'status'},said),
         h('p',{className:'activity-source'+(result.gap||result.mode==='live'&&client.network==='mainnet'?' is-limited':'')},...source,
-        result.mode==='live'&&client.network==='mainnet'&&h('button',{type:'button',className:'activity-inline-action',onClick:()=>{keep();setVersion(value=>value+1);}},'Load full history'))),
+        result.mode==='live'&&client.network==='mainnet'&&h('button',{type:'button',className:'activity-inline-action',onClick:()=>{go(0);setVersion(value=>value+1);}},'Load full history'))),
       scope&&state.status!=='error'&&h('p',{className:'activity-scope',role:'status'},scope),
       body);
   }
@@ -945,7 +964,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     if(part.type==='contract'&&id)return linked('/contract/',id.length>28?shortIdentifier(id):id);
     if(part.type==='token'&&id)return linked('/token/',id.length>28?shortIdentifier(id):id);
     if(part.type==='amount'&&part.tokens?.kind==='tokens'&&typeof part.units==='string'&&typeof part.token==='string'&&SAFE_ID.test(part.token)){
-      return h('span',{key:index,className:'tx-amount'},h(TokenAmount,{units:part.units,token:part.token,value:part.tokens,strong:true,exact:true}));
+      return h('span',{key:index,className:'tx-amount'},h(TokenAmount,{units:part.units,token:part.token,value:part.tokens,strong:true}));
     }
     if(part.type==='amount'){
       const priced=part.native===true&&typeof part.raw==='string';
@@ -996,19 +1015,19 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
 
   /** What a transaction did, how it ended and when, in words a first-time reader can follow. */
-  function TransactionStory({value,raw,row,parts,requested,amountFor,checkFee}) {
+  function TransactionStory({value,raw,row,parts,requested,amountFor,checkFee,compact}) {
     const done=completed(value.status);
     const note=!done&&attempt(()=>K.outcomeSentence(value.status));
     const contract=row.trade?.contract||(!done&&row.toKind==='contract'?row.to:null);
     const inBlock=Number.isSafeInteger(value.slot)&&value.slot>0;
+    const headline=h('h2',{key:'action',className:'tx-headline'},
+      contract?[h('span',{key:'type'},row.type),' · ',storyPart({type:'contract',value:contract},'contract')]:
+      parts.length?parts.map(storyPart):h('span',null,transactionType(value)),
+      requested?h('span',{className:'tx-requested'},' · ',amountNode(requested,amountFor)):null);
+    const outcome=h('p',{key:'outcome',className:'tx-story-status'},statusBadge(value.status,true));
     return h('section',{className:'history-record-section tx-story'},
-      // The sentence is the heading of this box. The outcome sits alone in the top right corner, with
-      // the bubble that says what that outcome means; the line under the sentence says when and where.
-      h('div',{className:'tx-story-top'},h('h2',{className:'tx-headline'},
-        contract?[h('span',{key:'type'},row.type),' · ',storyPart({type:'contract',value:contract},'contract')]:
-        parts.length?parts.map(storyPart):h('span',null,transactionType(value)),
-        requested?h('span',{className:'tx-requested'},' · ',amountNode(requested,amountFor)):null),
-        h('p',{className:'tx-story-status'},statusBadge(value.status,true))),
+      // Keep keyboard order the same as reading order at both widths.
+      h('div',{className:'tx-story-top'},compact?[outcome,headline]:[headline,outcome]),
       note?h('p',{className:'tx-story-note'},note):null,
       h('p',{className:'tx-when'},
         inBlock?h(BlockTimeDetail,{slot:value.slot,known:value.block_time_ms}):null,
@@ -1027,7 +1046,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
 
   // The body of one block or one transaction, under its RecordHeader. Each fact is said once.
   // `raw` is the record exactly as its source sent it; `fromNode` is true when that source is the live node.
-  function record(kind,value,{livePath=null,raw=value,fromNode=false,checkFee=false}={}) {
+  function record(kind,value,{livePath=null,raw=value,fromNode=false,checkFee=false,compact=false}={}) {
     if(kind==='block'){
       const count=Number.isSafeInteger(value.transaction_count)?value.transaction_count:Array.isArray(value.transactions)?value.transactions.length:null;
       const list=Array.isArray(value.transactions)?value.transactions:[];
@@ -1044,7 +1063,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
             h(Identifier,{value:signature,to:'/tx/'+signature,compact:true,label:'Copy transaction signature'})))):h('p',{className:'history-empty-inline'},'No transactions in this block.')),
         rawRecord(fromNode?'Raw node record':'Raw archive record',raw,{live:livePath?livePath+'?source=live':null}));
     }
-    return h(TransactionRecord,{value,raw,fromNode,checkFee,key:value.signature});
+    return h(TransactionRecord,{value,raw,fromNode,checkFee,compact,key:value.signature});
   }
   // The signed inputs remain available while the optional trade index catches up.
   // Key the component by transaction and input so navigation cannot reuse a result.
@@ -1099,7 +1118,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
 
   // One transaction's body. The tokens it moves are read once, so its amounts are written as whole tokens.
-  function TransactionRecord({value,raw,fromNode,checkFee}) {
+  function TransactionRecord({value,raw,fromNode,checkFee,compact}) {
     value={...value,instructions:archiveInstructions(value)};
     const effects=Array.isArray(value.effects)?value.effects:Array.isArray(value.receipt_effects?.effects)?value.receipt_effects.effects:[];
     const summary=activityFromArchive(value),amount=transactionValue({...value,effects});
@@ -1117,12 +1136,15 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const sameResult=told&&effects.length===1&&instructions.length===1&&effects[0]?.tx_type===summary.kind
       &&effects[0].from===summary.from&&effects[0].to===summary.to&&effects[0].amount_raw===instructions[0]?.decoded?.amount_raw;
     return h(React.Fragment,null,
-      h(TransactionStory,{value,raw,row:summary,parts,requested,amountFor,checkFee}),
+      h(TransactionStory,{value,raw,row:summary,parts,requested,amountFor,checkFee,compact}),
       summary.trade&&h(TradeDetails,{key:[value.signature,value.slot,summary.from,summary.trade.contract,summary.trade.side,summary.trade.input,summary.trade.minimum,value.status].join(':'),
         call:summary.trade,status:value.status,request:mainnet?tradeIdentity(value,summary.trade):null}),
       // The heading is the kind of transaction, with the bubble that explains that kind.
       h('section',{className:'history-record-section tx-participants'},h('div',{className:'history-section-heading'},h('h2',null,term(typeTerm(instructions[0]?.decoded?.type),transactionType(value)))),
         h('dl',{className:'history-details'},
+          compact&&value.signature&&details('Signature',h('div',{className:'record-identity'},
+            h('span',{className:'record-id',translate:'no'},value.signature),
+            h(PK.CopyButton,{value:value.signature,label:'Copy transaction signature'})),'signature'),
           // The sentence shortens both sides; their full addresses, with a copy button each, are here.
           details('From',summary.from?h(Identifier,{value:summary.from,to:'/account/'+summary.from,label:'Copy sender address',tag:true}):'—'),
           details('To',summary.to?h(Identifier,{value:summary.to,to:(summary.toKind==='contract'?'/contract/':'/account/')+summary.to,label:'Copy recipient',tag:true}):'—'),
@@ -1138,6 +1160,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
   }
 
   const FIRST_PAGE=Object.freeze({cursor:null,offset:0,index:0});
+  const phone=attempt(()=>page?.defaultView?.matchMedia('(max-width: 767px)'));
   function HistoryRoute({kind='blocks',Fallback=null}) {
     const location=useLocation(),key=kind+':'+location.pathname;
     const id=location.pathname.split('/').filter(Boolean).at(-1);
@@ -1154,6 +1177,16 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     // records and the archive runs a little behind it. So before either view gives up, the other source
     // is asked, and a reader who opens a record gets it from whichever one has it.
     const isBlock=kind==='block',isTransaction=kind==='transaction',isRecord=isTransaction||isBlock&&/^\d+$/.test(id);
+    // On a narrow screen, the full signature belongs with the other full IDs
+    // after the outcome. Render it once, in the same order as its copy action.
+    const [compact,setCompact]=React.useState(()=>Boolean(phone?.matches));
+    React.useEffect(()=>{
+      if(!isTransaction||!phone?.addEventListener)return;
+      const resize=()=>setCompact(phone.matches);
+      resize();
+      phone.addEventListener('change',resize);
+      return()=>phone.removeEventListener('change',resize);
+    },[isTransaction]);
     const canAsk=Boolean(Fallback)&&mainnet&&isRecord&&typeof(kind==='transaction'?api?.transaction:api?.block)==='function';
     const [asked,setAsked]=React.useState({key:null,held:null,value:null}),askKey=key+':'+retry;
     // true: the node has it. false: the node answered that it does not. 'unknown': it could not be asked. null: asking.
@@ -1204,13 +1237,13 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     // On the page the shortened signature stays in one piece: a phone breaks the line before it, never inside it.
     const headingTitle=isTransaction&&recordTitle?recordTitle.replace('…','\u2060…\u2060'):recordTitle;
     const recordTop=(value,fromLive=false,coverage=null)=>{
-      const recordId=isBlock?value?.hash||(shortSlot===null?id:null):value?.signature||id;
+      const recordId=isBlock?value?.hash||(shortSlot===null?id:null):compact&&value?.signature?null:value?.signature||id;
       return h(PK.RecordHeader,{back:isBlock?{to:'/history/blocks',label:'Back to Blocks'}:{to:'/transactions',label:'Back to Transactions'},icon:isBlock?'block':'transaction',
         title:headingTitle,id:recordId,copyLabel:isBlock?'Copy block hash':'Copy transaction signature',tag:recordId?hint(isBlock?'hash':'signature'):null,
         aside:isBlock&&value?h(AdjacentBlocks,{value,coverage,fromNode:fromLive}):null});
     };
     // A record the node holds and the archive does not yet is drawn like any other, from the node's answer.
-    const nodePage=()=>h('main',{className:'history-view'},recordTop(fromNode,true),record(kind,fromNode,{raw:asked.value,fromNode:true}));
+    const nodePage=()=>h('main',{className:'history-view'},recordTop(fromNode,true),record(kind,fromNode,{raw:asked.value,fromNode:true,compact}));
     if(live){
       // While the node is being asked, the page waits rather than showing a view that may have nothing to show.
       if(canAsk&&held===null)return h('main',{className:'history-view','aria-busy':true},
@@ -1295,7 +1328,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
       state.status==='error'?h('section',{className:'history-state',role:'alert'},h('h2',null,state.error.code==='NOT_INDEXED'?'Not found':'History is updating'),
         h('p',null,state.error.code==='NOT_INDEXED'?'Check that the number, hash or signature is complete and that you are on the right network.':'Please try again in a moment.'),
         h('button',{type:'button',onClick:()=>{keep();cache.current.clear();if(state.error?.code==='EXPIRED')setPages({key,stack:[FIRST_PAGE],part:0});setRetry(value=>value+1);}},'Try again')):
-      isList?body:record(kind,response.data,{livePath,checkFee}));
+      isList?body:record(kind,response.data,{livePath,checkFee,compact}));
   }
   // The wallet's charts are their own module, fetched the first time a reader opens them, so
   // the list never waits for them and keeps working when they cannot be loaded.

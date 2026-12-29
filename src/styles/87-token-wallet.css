@@ -67,6 +67,12 @@
 .token-follow-status:focus{outline:none}
 .token-follow-status:empty{min-height:0}
 
+/* Reserve space for the exact balance and the final help button on tablets. */
+@media(min-width:768px) and (max-width:980px){
+  .wallet-tokens-table :is(th,td){padding-inline:8px}
+  .wallet-tokens-table th:last-child{padding-inline-end:16px}
+  .wallet-tokens-table :is(.wallet-token-num,.wallet-token-fiat,.wallet-token-moved){white-space:normal;overflow-wrap:anywhere}
+}
 @media(max-width:767px){
   .wallet-tokens-table tr,.token-follow-table tr{grid-template-columns:repeat(2,minmax(0,1fr))}
   .wallet-tokens-table td.wallet-token-cell,.wallet-tokens-table td.wallet-token-moved{grid-column:1/-1}
@@ -91,7 +97,7 @@
      cell rather than running over the one beside it. */
   .token-follow-table .wallets-amount,.token-follow-table .token-follow-change,.wallet-tokens-table .wallet-token-num{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%}
 }
-@media(max-width:380px){
+@media(max-width:550px){
   #root .wallet-tokens-table td.wallet-token-balance,#root .wallet-tokens-table td.wallet-token-value,
   #root .token-follow-table td.token-follow-cell-supply,#root .token-follow-table td.token-follow-cell-holders,
   #root .token-follow-table td.token-follow-cell-price,#root .token-follow-table td.token-follow-cell-checked{grid-column:1/-1}

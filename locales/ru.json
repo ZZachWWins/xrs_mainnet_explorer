@@ -310,7 +310,6 @@
   "Every wallet on Xeris and the XRS it holds, largest first.": "Все кошельки в Xeris и количество XRS на каждом, сначала крупные.",
   "Every wallet on the selected network and the XRS it holds.": "Все кошельки выбранной сети и количество XRS на каждом.",
   "Explore": "Разделы",
-  "Explore the Xeris network": "Исследуйте сеть Xeris",
   "Explorer content": "Содержимое обозревателя",
   "Explorer data is catching up": "Обозреватель синхронизируется с сетью",
   "Explorer network": "Сеть обозревателя",
@@ -529,7 +528,6 @@
   "Locked": "Заблокировано",
   "Longest streak": "Самая длинная серия",
   "Look up any block, transaction, wallet or token on the Xeris network.": "Найдите любой блок, транзакцию, кошелёк или токен в сети Xeris.",
-  "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Найдите любой кошелёк, транзакцию или блок через поиск выше и следите за сетью в реальном времени.",
   "Looking for a token, contract or pool? Choose its type first.": "Ищете токен, контракт или пул? Сначала выберите тип.",
   "Looks like a block hash — press Enter": "Похоже на хеш блока — нажмите Enter",
   "Looks like a contract or pool ID — press Enter": "Похоже на ID контракта или пула — нажмите Enter",
@@ -1527,16 +1525,16 @@
    "replace": "Обновлено $1 ч назад"
   },
   {
-   "match": "^Updating · Last verified (\\d+)s ago$",
-   "replace": "Обновляется · Проверено $1 с назад"
+   "match": "^Last verified (\\d+)s ago$",
+   "replace": "Проверено $1 с назад"
   },
   {
-   "match": "^Updating · Last verified (\\d+)m ago$",
-   "replace": "Обновляется · Проверено $1 мин назад"
+   "match": "^Last verified (\\d+)m ago$",
+   "replace": "Проверено $1 мин назад"
   },
   {
-   "match": "^Updating · Last verified (\\d+)h ago$",
-   "replace": "Обновляется · Проверено $1 ч назад"
+   "match": "^Last verified (\\d+)h ago$",
+   "replace": "Проверено $1 ч назад"
   },
   {
    "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
    "replace": "Копировать адрес отправителя $1"
   },
   {
+   "match": "^Copy contract ID (.+)$",
+   "replace": "Копировать ID контракта $1"
+  },
+  {
    "match": "^Copy signed wire (.+)$",
    "replace": "Копировать подписанные данные $1"
   },
@@ -2305,6 +2307,10 @@
   {
    "match": "^Copy recipient (.+)$",
    "replace": "Копировать получателя $1"
+  },
+  {
+   "match": "^Copy token ID (.+)$",
+   "replace": "Копировать ID токена $1"
   },
   {
    "match": "^Copy address (.+)$",

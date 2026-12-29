@@ -310,7 +310,6 @@
   "Every wallet on Xeris and the XRS it holds, largest first.": "Mọi ví trên Xeris và lượng XRS mỗi ví đang giữ, nhiều nhất trước.",
   "Every wallet on the selected network and the XRS it holds.": "Mọi ví trên mạng đã chọn và lượng XRS mỗi ví đang giữ.",
   "Explore": "Khám phá",
-  "Explore the Xeris network": "Khám phá mạng Xeris",
   "Explorer content": "Nội dung trình khám phá",
   "Explorer data is catching up": "Dữ liệu của trình khám phá đang được đồng bộ",
   "Explorer network": "Mạng của trình khám phá",
@@ -529,7 +528,6 @@
   "Locked": "Đang khóa",
   "Longest streak": "Chuỗi ngày dài nhất",
   "Look up any block, transaction, wallet or token on the Xeris network.": "Tra cứu bất kỳ khối, giao dịch, ví hay token nào trên mạng Xeris.",
-  "Look up any wallet, transaction or block with the search above, and follow the network as it happens.": "Tra cứu bất kỳ ví, giao dịch hay khối nào bằng ô tìm kiếm phía trên và theo dõi mạng theo thời gian thực.",
   "Looking for a token, contract or pool? Choose its type first.": "Bạn đang tìm token, hợp đồng hay pool? Hãy chọn loại trước.",
   "Looks like a block hash — press Enter": "Có vẻ là mã hash khối — nhấn Enter",
   "Looks like a contract or pool ID — press Enter": "Có vẻ là ID hợp đồng hoặc pool — nhấn Enter",
@@ -1527,16 +1525,16 @@
    "replace": "Cập nhật $1 giờ trước"
   },
   {
-   "match": "^Updating · Last verified (\\d+)s ago$",
-   "replace": "Đang cập nhật · Xác minh lần cuối $1 giây trước"
+   "match": "^Last verified (\\d+)s ago$",
+   "replace": "Xác minh lần cuối $1 giây trước"
   },
   {
-   "match": "^Updating · Last verified (\\d+)m ago$",
-   "replace": "Đang cập nhật · Xác minh lần cuối $1 phút trước"
+   "match": "^Last verified (\\d+)m ago$",
+   "replace": "Xác minh lần cuối $1 phút trước"
   },
   {
-   "match": "^Updating · Last verified (\\d+)h ago$",
-   "replace": "Đang cập nhật · Xác minh lần cuối $1 giờ trước"
+   "match": "^Last verified (\\d+)h ago$",
+   "replace": "Xác minh lần cuối $1 giờ trước"
   },
   {
    "match": "^Last updated (.+)$",
@@ -2287,6 +2285,10 @@
    "replace": "Sao chép địa chỉ gửi $1"
   },
   {
+   "match": "^Copy contract ID (.+)$",
+   "replace": "Sao chép ID hợp đồng $1"
+  },
+  {
    "match": "^Copy signed wire (.+)$",
    "replace": "Sao chép dữ liệu đã ký $1"
   },
@@ -2305,6 +2307,10 @@
   {
    "match": "^Copy recipient (.+)$",
    "replace": "Sao chép người nhận $1"
+  },
+  {
+   "match": "^Copy token ID (.+)$",
+   "replace": "Sao chép ID token $1"
   },
   {
    "match": "^Copy address (.+)$",
