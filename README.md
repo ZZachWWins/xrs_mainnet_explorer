@@ -189,7 +189,7 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | `/networks/<network>/…` | `explorer.mjs` | Read-only proxy to the selected network's node |
 | `/.netlify/functions/rates` | `rates.mjs` | Exchange rates from one fixed public source |
 | `/.netlify/functions/history/…` | `history.mjs` | Mainnet history archive |
-| `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
+| `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot; `503` once its newest block is more than a day old |
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 | (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
 | `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |

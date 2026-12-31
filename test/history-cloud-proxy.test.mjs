@@ -83,6 +83,24 @@ test('a stored copy older than a day, or of unknown age, is never an answer',asy
   const {handle:unknown,files}=handler(offline);const {poh_timestamp,...rest}=files.get('blocks/0.json')['101'];files.set('blocks/0.json',{'101':rest});
   assert.equal((await request(unknown,'/api/history/transactions')).status,503);
 });
+test('a stored copy kept in the browser counts from its newest block, not from the visit that kept it',async()=>{
+  const day=24*60*60*1000,tipTime=now-3_600_000,values=new Map();
+  const cacheStorage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),removeItem:key=>values.delete(key),key:n=>[...values.keys()][n]??null,get length(){return values.size;}};
+  const visit=(clock,fetchImpl)=>createHistoryClient('mainnet',{now:()=>clock,cacheStorage,fetchImpl});
+  const {handle}=handler(offline),stored=path=>handle(new Request('https://explorer.example'+path));
+  const reads=client=>[client.page('transactions'),client.page('blocks'),client.record('transaction',signature)];
+  const first=await Promise.all(reads(visit(now,stored)));
+  assert.ok(first.every(value=>value.coverage.source==='blobs'));
+  for(const value of await Promise.all(reads(visit(tipTime+day,offline))))assert.equal(value.coverage.tip.slot,101);
+  for(const clock of [tipTime+day+1,now+26*day])for(const read of reads(visit(clock,offline)))await assert.rejects(read,error=>error.code==='UNAVAILABLE');
+  // One that cannot say when its newest block was made.
+  for(const [key,text] of values)if(text.includes('snapshot_tip_timestamp_ms'))values.set(key,text.replace(/"snapshot_tip_timestamp_ms":\d+/,'"snapshot_tip_timestamp_ms":null'));
+  for(const read of reads(visit(now,offline)))await assert.rejects(read,error=>error.code==='UNAVAILABLE');
+  // A copy of the archive's own answer stays what it was: shown as old, however long the outage.
+  values.clear();await visit(now,async()=>response({...payload([block]),coverage:{...coverage,source:'cloud'},cursor:null,snapshot_tip:tip})).page('blocks');
+  const kept=await visit(now+2*day,offline).page('blocks');
+  assert.deepEqual([kept.coverage.source,kept.coverage.stale,kept.coverage.snapshot_age_ms],['cloud',true,2*day]);
+});
 test('cloud continuation remains on cloud and forwards only the inner cursor',async()=>{
   let healthy=true;const urls=[];const {handle,calls}=handler(async url=>{urls.push(url);if(!healthy)throw Error('down');return response({...payload([block]),cursor:'cloud_inner'});});
   const first=await request(handle,'/api/history/blocks');const cursor=first.body.cursor;

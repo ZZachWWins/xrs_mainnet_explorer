@@ -1,3 +1,4 @@
+import {storedTipTime} from '../../services/history-index/stored-age.mjs';
 import {createAutomaticHistoryAdapter} from '../../services/history-index/incremental-blobs.mjs';
 import {createHistoryApiHandler} from '../../services/history-index/read-api.mjs';
 import {parseArchiveJSON, validateCoverage, validateDaily, validateTokenAnswer, validTokenCoverage, validTokenAnchors, validTokenProgress,
@@ -15,9 +16,6 @@ const CLOUD_CURSOR_MAX=640, TOKEN_CURSOR_MAX=680;
 const LISTED_ID=/^[\x20-\x7e]{1,128}$/;
 // How long Netlify's CDN may share the first page of a busy token read.
 const SHARED_SECONDS=15;
-// The stored copy stands in while the archive is away. Older than this it is no answer: lists would
-// end weeks ago with nothing on the page to say how long. The page then says "unavailable" and asks again.
-const STORED_MAX_AGE_MS=24*60*60*1000;
 class RequestError extends Error {constructor(status,message){super(message);this.status=status;}}
 class BindingError extends Error {}
 class StoredTooOld extends Error {}
@@ -242,13 +240,8 @@ export function createHistoryFunction({adapter=createAutomaticHistoryAdapter(),f
     return deadline(async()=>{
       const result=await snapshot(new Request(selected.url));const body=await readBody(result);
       if(body.coverage){
-        let timestamp=null;
-        // Tip time is read from the same integrity-checked immutable generation.
-        const slot=body.coverage.tip.slot;
-        const shard=await adapter.readJSON(`blocks/${Math.floor(slot/1000)}.json`,{generation:body.generation});
-        const value=shard?.data?.[String(slot)]?.poh_timestamp;
-        if(Number.isSafeInteger(value)&&value>0&&value<=clock())timestamp=value;
-        if(timestamp===null||clock()-timestamp>STORED_MAX_AGE_MS)throw new StoredTooOld();
+        const timestamp=await storedTipTime(adapter,body,clock());
+        if(timestamp===null)throw new StoredTooOld();
         stamp(body,'blobs',selected,clock(),timestamp);
       }
       return response(result.status,body);
