@@ -373,7 +373,7 @@ The same day a token is launched, its maker's announcement gives its ID, and the
 
 The Mainnet history comes from the cloud archive service in `services/history-index/` (see its `README.md` and `CLOUD-OPERATIONS.txt`), served at `https://explorer-api.xerisweb.com/history`.
 
-`netlify/functions/history.mjs` reads that service first. If it is unreachable, the Function falls back to the stored snapshot in the Netlify Blobs store `xeris-explorer-history` (chain `xeris-mainnet-v4`). The snapshot is older than the cloud archive, so it can confirm that a record exists but never that one is missing. A page that started in one source keeps that source. A busy archive's requested wait is passed on as `Retry-After`. If neither source answers, the page says so and offers a retry; it never shows an empty history.
+`netlify/functions/history.mjs` reads that service first. If it is unreachable, the Function falls back to the stored snapshot in the Netlify Blobs store `xeris-explorer-history` (chain `xeris-mainnet-v4`). The snapshot is older than the cloud archive, so it can confirm that a record exists but never that one is missing, and it answers only while its newest block is at most a day old. A page that started in one source keeps that source. A busy archive's requested wait is passed on as `Retry-After`. If neither source answers, the page says so and offers a retry; it never shows an empty history.
 
 `netlify/functions/archive-publish.mjs` publishes the reviewed snapshot fixed in its `INITIAL_ARCHIVE` constant into Blobs after a production deploy of `main`. Changing that snapshot is a source change. Netlify provides the Blobs context automatically; no token belongs in the browser bundle or the repository.
 

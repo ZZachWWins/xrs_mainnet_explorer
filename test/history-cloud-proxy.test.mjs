@@ -63,6 +63,26 @@ test('explicit wrong-chain evidence fails closed without concealing it with a sn
     const {handle,calls}=handler(fetchImpl);assert.equal((await request(handle,'/api/history/coverage')).status,503);assert.deepEqual(calls,[]);
   }
 });
+test('a stored copy older than a day, or of unknown age, is never an answer',async()=>{
+  const day=24*60*60*1000,tipTime=now-3_600_000,busy=async()=>new Response('',{status:503,headers:{'retry-after':'7'}});
+  const paths=['coverage','blocks','transactions','block/101','transaction/'+signature,'address/'+address,'search?q='+address];
+  for(const path of paths)for(const [clock,status] of [[tipTime+day,200],[tipTime+day+1,503],[tipTime+26*day,503]]){
+    const result=await request(handler(offline,{clock:()=>clock}).handle,'/api/history/'+path);
+    assert.equal(result.status,status,path);
+    if(status===503)assert.deepEqual([result.body.coverage,result.body.error.code],[null,'archive_unavailable']);
+  }
+  // A busy archive is asked again after the wait it named.
+  const refused=await request(handler(busy,{clock:()=>tipTime+26*day}).handle,'/api/history/blocks');
+  assert.deepEqual([refused.status,refused.headers.get('retry-after')],[503,'7']);
+  // A list begun while the copy was young enough starts again; it does not go on in the old copy.
+  let at=now;const {handle}=handler(offline,{clock:()=>at});
+  const {cursor}=(await request(handle,'/api/history/blocks')).body;at=tipTime+day+1;
+  const next=await request(handle,'/api/history/blocks?cursor='+cursor);
+  assert.deepEqual([next.status,next.body.error.code],[410,'expired']);
+  // A copy that cannot say when its newest block was made.
+  const {handle:unknown,files}=handler(offline);const {poh_timestamp,...rest}=files.get('blocks/0.json')['101'];files.set('blocks/0.json',{'101':rest});
+  assert.equal((await request(unknown,'/api/history/transactions')).status,503);
+});
 test('cloud continuation remains on cloud and forwards only the inner cursor',async()=>{
   let healthy=true;const urls=[];const {handle,calls}=handler(async url=>{urls.push(url);if(!healthy)throw Error('down');return response({...payload([block]),cursor:'cloud_inner'});});
   const first=await request(handle,'/api/history/blocks');const cursor=first.body.cursor;
