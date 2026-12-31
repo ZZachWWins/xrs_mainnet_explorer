@@ -70,9 +70,12 @@ test('ready archive requires matching chain, layout, nonempty bounded coverage a
   const requests=[];const client=createHistoryClient('mainnet',{fetchImpl:async(path,options)=>{requests.push({path,options});return response(body(coverage));}});
   assert.equal((await client.readiness()).ready,true);assert.equal(requests[0].path,'/.netlify/functions/history/coverage');assert.equal(requests[0].options.redirect,'error');assert.equal(requests[0].options.credentials,'omit');
 });
-test('archive unavailable signals explicit recent-view fallback without requesting archive rows',async()=>{
-  const events=[];let rows=0;loadHistoryRoute({readiness:async()=>({ready:false,reason:'UNAVAILABLE'}),page:async()=>{rows++;}}, {kind:'transactions'},value=>events.push(value));
-  await tick();assert.equal(events[0].status,'unavailable');assert.equal(rows,0);
+test('an archive that is away is an error with another try, one that is not this archive is unavailable, and neither is asked for rows',async()=>{
+  for(const [gate,status,code] of [[{ready:false,reason:'UNAVAILABLE',error:{code:'UNAVAILABLE',retryAfterMs:9}},'error','UNAVAILABLE'],[{ready:false,reason:'UNAVAILABLE'},'error','UNAVAILABLE'],
+    [{ready:false,reason:'INVALID_ARCHIVE',error:{code:'INVALID_ARCHIVE'}},'unavailable'],[{ready:false,reason:'disabled'},'unavailable']]){
+    const events=[];let rows=0;loadHistoryRoute({readiness:async()=>gate,page:async()=>{rows++;}}, {kind:'transactions'},value=>events.push(value));
+    await tick();assert.equal(events.length,1);assert.equal(events[0].status,status);assert.equal(events[0].error?.code,code);assert.equal(rows,0);
+  }
 });
 test('old transaction absent from activated archive stays not-indexed, never silently falls back',async()=>{
   const paths=[];const signature='3XjqbLivVquemCZEiKfbYbcxku9a12NMbyNpbFsSFjT4Am4FTfrttjyRPE1KB6xaQK4SDxGV2VvBccyxMMhhkn36';
@@ -125,13 +128,13 @@ test('view fallback is explicit; Testnet returns its existing component without 
 });
 import {notHeld} from '../src/history-views.mjs';
 // A record page with both sources: the archive (client) and the live node (api).
-function recordHarness({client,api,pathname,search=''}){
+function recordHarness({client,api,pathname,search='',options={}}){
   const state=[],refs=[],effects=[];let at=0,refAt=0,effectAt=0;const location={pathname,search};
   const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat().filter(v=>v!==false&&v!=null)}),
     useState(initial){const n=at++;if(!(n in state))state[n]=initial;return[state[n],v=>{state[n]=typeof v==='function'?v(state[n]):v;}];},
     useRef(initial){const n=refAt++;return refs[n]||(refs[n]={current:initial});},
     useEffect(fn,deps){const n=effectAt++,old=effects[n];if(!old||deps.some((v,i)=>v!==old.deps[i])){old?.cleanup?.();effects[n]={deps,cleanup:fn()};}}};
-  const View=createHistoryViews(React,'Link',()=>location,client,{api});
+  const View=createHistoryViews(React,'Link',()=>location,client,{api,...options});
   const render=props=>{at=0;refAt=0;effectAt=0;return View.HistoryRoute?View.HistoryRoute(props):View(props);};
   return {location,render,async settled(props){render(props);for(let turn=0;turn<6;turn++){await tick();render(props);}return render(props);}};
 }
@@ -207,6 +210,88 @@ test('a record the archive cannot answer for right now is shown from the live no
   assert.equal(asks,1);assert.match(textOf(tree),/History is updating/);assert.doesNotMatch(textOf(tree),/Not found/);
   assert.equal(findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again').length,1);
 });
+
+const nodeTransaction={signature:'3'.repeat(88),block_slot:9,tx_type:'native_transfer',from:'1'.repeat(32),to:'2'.repeat(32),amount:5,status:'confirmed',poh_timestamp:1795545129854};
+const nodeBlock={slot:1,hash:'c'.repeat(64),proposer:'1'.repeat(32),poh_timestamp:1795545129854,transactions:[]};
+// The archive as it answers while it is away: /coverage itself is a 503.
+const awayClient=paths=>createHistoryClient('mainnet',{fetchImpl:async path=>{paths.push(path);return response({error:{code:'archive_unavailable'},coverage:null,generation:null},503);}});
+
+test('with the archive away a transaction and a block keep the current design: the node\'s record, or History is updating with Try again',async()=>{
+  const Fallback=()=>null;
+  for(const [kind,pathname,held] of [['transaction','/tx/'+nodeTransaction.signature,nodeTransaction],['block','/block/1',nodeBlock]]){
+    const paths=[];let answer=async()=>held;
+    const api={transaction:(...given)=>answer(...given),block:(...given)=>answer(...given)};
+    let tree=await recordHarness({client:awayClient(paths),api,pathname}).settled({kind,Fallback});
+    assert.equal(findNodes(tree,n=>n.type===Fallback).length,0);assert.equal(findNodes(tree,n=>/^Back to /.test(n.props?.back?.label||'')).length,1);
+    assert.doesNotMatch(textOf(tree),/History is updating|Not found/);assert.deepEqual(paths,['/.netlify/functions/history/coverage']);
+    // Older than what the node keeps, or a node that cannot be asked either: said so, never "Not found", and asked again on request.
+    for(const failure of [unavailable,busy]){
+      answer=async()=>{throw failure();};
+      const ui=recordHarness({client:awayClient([]),api,pathname});tree=await ui.settled({kind,Fallback});
+      assert.equal(findNodes(tree,n=>n.type===Fallback).length,0);assert.match(textOf(tree),/History is updating/);assert.doesNotMatch(textOf(tree),/Not found/);
+      answer=async()=>held;findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again')[0].props.onClick();
+      assert.doesNotMatch(textOf(await ui.settled({kind,Fallback})),/History is updating/);
+    }
+  }
+  // A block by its hash cannot be asked of the node: the same message and button.
+  const tree=await recordHarness({client:awayClient([]),api:{transaction:async()=>null,block:async()=>null},pathname:'/history/block/'+'c'.repeat(64)}).settled({kind:'block'});
+  assert.match(textOf(tree),/History is updating/);assert.equal(findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again').length,1);
+});
+
+// Interval callbacks are fired by hand, so no test waits in real time.
+async function withTimers(run){
+  const saved=[globalThis.setInterval,globalThis.clearInterval,globalThis.document],timers=new Map();let id=0;
+  globalThis.setInterval=(call,ms)=>{timers.set(++id,{call,ms});return id;};globalThis.clearInterval=key=>{timers.delete(key);};
+  try{await run({timers,async fire(){for(const {call} of [...timers.values()])await call();for(let turn=0;turn<6;turn++)await tick();}});}
+  finally{[globalThis.setInterval,globalThis.clearInterval]=saved;if(saved[2]===undefined)delete globalThis.document;else globalThis.document=saved[2];}
+}
+const listBlock=slot=>({slot,hash:slot.toString(16).padStart(64,'0'),transaction_count:0,transactions:[],proposer:'1'.repeat(32),poh_timestamp:1795545129854});
+
+test('Blocks comes back by itself within a minute of the archive, asked once a minute and never while hidden',()=>withTimers(async({timers,fire})=>{
+  const paths=[];let away=true;
+  const client=createHistoryClient('mainnet',{fetchImpl:async path=>{paths.push(path);
+    return away?response({error:{code:'archive_unavailable'},coverage:null,generation:null},503):path.endsWith('/coverage')?response(body(coverage)):response({...body([listBlock(47625)]),snapshot_tip:coverage.tip,cursor:null});}});
+  const ui=recordHarness({client,api:null,pathname:'/history/blocks'});
+  let tree=await ui.settled({kind:'blocks'});
+  assert.match(textOf(tree),/History is updating/);assert.equal(findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again').length,1);
+  assert.equal(paths.length,1);assert.deepEqual([...timers.values()].map(timer=>timer.ms),[20_000]);
+  for(let turn=1;turn<=30;turn++){
+    await fire();tree=ui.render({kind:'blocks'});
+    assert.match(textOf(tree),/History is updating/);assert.doesNotMatch(textOf(tree),/Loading/,'the message stays while the archive is asked');
+    assert.equal(paths.length,1+Math.floor(turn/3),'one request a minute');
+  }
+  globalThis.document={hidden:true};for(let turn=0;turn<9;turn++)await fire();assert.equal(paths.length,11,'a hidden page asks nothing');delete globalThis.document;
+  away=false;for(let turn=0;turn<3;turn++)await fire();
+  tree=await ui.settled({kind:'blocks'});assert.match(textOf(tree),/47,625/);assert.doesNotMatch(textOf(tree),/History is updating/);
+  assert.equal(timers.size,0,'a list that is there asks nothing more');const count=paths.length;assert.equal(count,13);
+  await fire();assert.equal(paths.length,count);
+}));
+
+test('Try again on Blocks asks at once, and a page left behind stops asking',()=>withTimers(async({timers,fire})=>{
+  const paths=[],client=awayClient(paths),ui=recordHarness({client,api:null,pathname:'/history/blocks'});
+  let tree=await ui.settled({kind:'blocks'});
+  findNodes(tree,n=>n.type==='button'&&textOf(n)==='Try again')[0].props.onClick();tree=await ui.settled({kind:'blocks'});
+  assert.equal(paths.length,2);assert.match(textOf(tree),/History is updating/);assert.equal(timers.size,1);
+  ui.location.pathname='/history/block/'+'c'.repeat(64);await ui.settled({kind:'block'});
+  assert.equal(timers.size,0);const count=paths.length;await fire();assert.equal(paths.length,count);
+}));
+
+test('the last page of Blocks, read block by block, comes back too and waits longer while only part of it can be read',()=>withTimers(async({timers,fire})=>{
+  let away=false,part=false;const slots=[];
+  const down=()=>Object.assign(new Error('away'),{code:'UNAVAILABLE'}),whole={...coverage,tip:{slot:260,hash:'b'.repeat(64)},counts:{blocks:260,transactions:0}};
+  const client={network:'mainnet',readiness:async()=>({ready:true}),page:async()=>({generation,coverage:whole,snapshot_tip:whole.tip,data:Array.from({length:100},(_,n)=>listBlock(260-n)),cursor:'next'}),
+    record:async(kind,slot)=>{slots.push(slot);if(away||part&&slot!==10)throw down();return{generation,coverage:whole,data:listBlock(slot)};}};
+  const ui=recordHarness({client,api:null,pathname:'/history/blocks',options:{slotReadGapMs:0}});
+  let tree=await ui.settled({kind:'blocks'});
+  away=true;findNodes(tree,n=>n.type==='button'&&textOf(n)==='Last')[0].props.onClick();tree=await ui.settled({kind:'blocks'});
+  assert.match(textOf(tree),/History is updating/);assert.equal(timers.size,1);
+  slots.length=0;for(let turn=0;turn<30;turn++)await fire();assert.deepEqual(slots,Array(10).fill(10),'one block a minute, not the whole page');
+  away=false;part=true;let whole25=0;
+  for(let turn=0;turn<90;turn++){slots.length=0;await fire();await ui.settled({kind:'blocks'});if(slots.length>1)whole25++;}
+  assert.ok(whole25>=2&&whole25<=5,'half an hour: '+whole25);
+  part=false;for(let turn=0;turn<96;turn++)await fire();
+  tree=await ui.settled({kind:'blocks'});assert.doesNotMatch(textOf(tree),/History is updating/);assert.match(textOf(tree),/Showing 251–260 of 260 blocks/);assert.equal(timers.size,0);
+}));
 
 test('a later page of Blocks whose snapshot expired starts the list again from its newest page',async()=>{
   const expired=()=>Object.assign(new Error('This archive page expired.'),{code:'EXPIRED'});
@@ -289,7 +374,7 @@ test('only a definite answer from the node counts as not holding a record',()=>{
   for(const error of [busy(),{code:'RATE_LIMITED',retryable:true,status:429},{code:'TIMEOUT',retryable:true},{code:'HTTP_ERROR',status:500,retryable:true},{code:'NETWORK_MISMATCH'},null,undefined,'x'])assert.equal(notHeld(error),false);
 });
 
-test('unpublished Mainnet searches resolve built live fallbacks and preserve the account balance route',async()=>{
+test('unpublished Mainnet searches show the node\'s record in the current design and preserve the account balance route',async()=>{
   const source=await readFile(new URL('../dist/assets/explorer-ui.js',import.meta.url),'utf8');
   const start=source.indexOf('function hv(){'),end=source.indexOf('class XerisExplorerBoundary',start);
   const jsx=(type,props)=>({type,props}),names=['Zh','ev','Wh','Ce','tv','nv','rv','lv','sv','av','ov','iv','cv','uv','dv','pv','mv','A','XerisHistoryRoute'];
@@ -300,8 +385,10 @@ test('unpublished Mainnet searches resolve built live fallbacks and preserve the
   for(const [input,scope,pattern,fallback] of [['1','block','/block/:slot','sv'],['3'.repeat(88),'tx','/tx/:signature','av']]){
     const path=searchDestination(input,scope,{history:true}),route=routes.find(v=>v.props.path===pattern);
     assert.equal(path.split('/')[1],pattern.split('/')[1]);assert.equal(route.props.element.type,'XerisHistoryRoute');assert.equal(route.props.element.props.Fallback,fallback);
-    const ui=viewHarness(client,path),props=route.props.element.props;ui.render(props);await tick();await tick();
-    const tree=ui.render(props);assert.match(textOf(tree),/Recent network activity remains visible/);assert.equal(findNodes(tree,n=>n.type===fallback).length,1);
+    const api={transaction:async()=>nodeTransaction,block:async()=>nodeBlock};
+    const ui=recordHarness({client,api,pathname:path}),props=route.props.element.props,tree=await ui.settled(props);
+    assert.doesNotMatch(textOf(tree),/Recent network activity remains visible|Try again/);assert.equal(findNodes(tree,n=>n.type===fallback).length,0);
+    assert.equal(findNodes(tree,n=>/^Back to /.test(n.props?.back?.label||'')).length,1);
   }
   assert.equal(manifestReads,2);
   const address='H'.repeat(44);assert.equal(searchDestination(address,'auto',{history:true}),'/account/'+address);
