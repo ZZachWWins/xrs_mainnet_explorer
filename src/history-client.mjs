@@ -489,7 +489,10 @@ export function createHistoryClient(network,{fetchImpl=fetch,timeoutMs=10_000,ca
     for(;;){try{cacheStorage.setItem(key,encoded);break}catch{if(index.length<=1){index.length=0;break}evict()}}
     try{cacheStorage.setItem(CACHE_INDEX,JSON.stringify(index))}catch{}
   }catch{}};
-  const retained=path=>{const stored=cached(path);if(!stored)return null;const age=Math.max(0,now()-stored.observedAtMs);
+  // A kept copy of the stored snapshot counts from its newest block, not from the visit that kept it:
+  // more than a day old, or of unknown age, it is ignored.
+  const outdated=c=>c.source==='blobs'&&!(now()-c.snapshot_tip_timestamp_ms<=DAY_MS&&integer(c.snapshot_tip_timestamp_ms));
+  const retained=path=>{const stored=cached(path);if(!stored||outdated(stored.value.coverage))return null;const age=Math.max(0,now()-stored.observedAtMs);
     return{...stored.value,coverage:{...stored.value.coverage,stale:true,snapshot_age_ms:age}}};
   // The newest block the archive said it holds, from its last fresh answer. A block after it is
   // not asked for (the live node has it), which saves a "not found" answer for every new block.

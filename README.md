@@ -189,7 +189,7 @@ Netlify imports this repository with the committed `netlify.toml`: build `python
 | `/networks/<network>/…` | `explorer.mjs` | Read-only proxy to the selected network's node |
 | `/.netlify/functions/rates` | `rates.mjs` | Exchange rates from one fixed public source |
 | `/.netlify/functions/history/…` | `history.mjs` | Mainnet history archive |
-| `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot |
+| `/.netlify/functions/history-snapshot/…` | `history-snapshot.mjs` | Direct read of the stored Mainnet snapshot; `503` once its newest block is more than a day old |
 | (deploy event) | `archive-publish.mjs` | Publishes the reviewed archive snapshot after a production deploy |
 | (every five minutes) | `market-record.mjs` | Records the XRS price into Blobs |
 | `/.netlify/functions/market-history?range=7d\|30d\|90d\|all` | `market-history.mjs` | The XRS price over time |
@@ -373,7 +373,7 @@ The same day a token is launched, its maker's announcement gives its ID, and the
 
 The Mainnet history comes from the cloud archive service in `services/history-index/` (see its `README.md` and `CLOUD-OPERATIONS.txt`), served at `https://explorer-api.xerisweb.com/history`.
 
-`netlify/functions/history.mjs` reads that service first. If it is unreachable, the Function falls back to the stored snapshot in the Netlify Blobs store `xeris-explorer-history` (chain `xeris-mainnet-v4`). The snapshot is older than the cloud archive, so it can confirm that a record exists but never that one is missing. A page that started in one source keeps that source. A busy archive's requested wait is passed on as `Retry-After`. If neither source answers, the page says so and offers a retry; it never shows an empty history.
+`netlify/functions/history.mjs` reads that service first. If it is unreachable, the Function falls back to the stored snapshot in the Netlify Blobs store `xeris-explorer-history` (chain `xeris-mainnet-v4`). The snapshot is older than the cloud archive, so it can confirm that a record exists but never that one is missing, and it answers only while its newest block is at most a day old. A page that started in one source keeps that source. A busy archive's requested wait is passed on as `Retry-After`. If neither source answers, the page says so and offers a retry; it never shows an empty history.
 
 `netlify/functions/archive-publish.mjs` publishes the reviewed snapshot fixed in its `INITIAL_ARCHIVE` constant into Blobs after a production deploy of `main`. Changing that snapshot is a source change. Netlify provides the Blobs context automatically; no token belongs in the browser bundle or the repository.
 

@@ -295,7 +295,9 @@ test('patch modules are read from their current source, even when a cached copy 
     const script = ['import sys, importlib', `sys.path.insert(0, ${JSON.stringify(ROOT)}); sys.path.insert(0, ${JSON.stringify(dir)})`,
       'mode = sys.argv[2]', 'if mode == "import": print(importlib.import_module("ui_probe").ROWS)',
       'else:', '    import build', '    build.ROOT = __import__("pathlib").Path(sys.argv[1])', '    print(build.load_source_module("ui_probe").ROWS)'].join('\n');
-    const read = mode => { const run = spawnSync('python3', ['-c', script, dir, mode], {encoding: 'utf8'}); assert.equal(run.status, 0, run.stderr); return run.stdout.trim(); };
+    // The cache this test needs is written even where the shell or the build machine turns caches off or moves them.
+    const {PYTHONDONTWRITEBYTECODE, PYTHONPYCACHEPREFIX, ...env} = process.env;
+    const read = mode => { const run = spawnSync('python3', ['-c', script, dir, mode], {encoding: 'utf8', env}); assert.equal(run.status, 0, run.stderr); return run.stdout.trim(); };
     writeFileSync(file, 'ROWS = 6\n'); utimesSync(file, stamp, stamp);
     assert.equal(read('import'), '6');   // writes a bytecode cache
     writeFileSync(file, 'ROWS = 8\n'); utimesSync(file, stamp, stamp);  // same size, same second

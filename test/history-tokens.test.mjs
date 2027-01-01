@@ -321,12 +321,15 @@ test('a token route never reads the stored snapshot, even with the cloud archive
   }
 });
 
+// The stored copy's newest block, made this very moment: an old copy, or one of unknown age, is no answer.
+const storedTip = clock => ({readJSON: async () => ({data: {[coverage().tip.slot]: {poh_timestamp: clock()}}})});
+
 test('a token route never falls back to the stored snapshot, even one that would answer it', async () => {
   // A stored snapshot that answers every path, so a fallback would show.
   const asked = [];
   const snapshot = async request => { asked.push(new URL(request.url).pathname); return reply({generation, coverage: coverage(), data: []}); };
   for (const fetchImpl of [async () => { throw Error('offline fixture'); }, async () => reply({error: 'Archive busy'}, 503, {'retry-after': '3'})]) {
-    const handle = createHistoryFunction({adapter: store(), snapshot, fetchImpl, clock: () => now});
+    const handle = createHistoryFunction({adapter: storedTip(() => now), snapshot, fetchImpl, clock: () => now});
     for (const path of Object.keys(answers())) assert.equal((await call(handle, '/api/history' + path)).status, 503, path);
     // Other routes still fall back, which shows the stand-in is reached.
     assert.equal((await call(handle, '/api/history/blocks')).status, 200);
@@ -614,7 +617,7 @@ test('a coverage copy that is stale or from the stored snapshot is trusted for a
     // Without a change, the copy is the stored snapshot's: the cloud is down and Blobs answers coverage.
     const asked = [];
     const snapshot = async () => reply({generation, coverage: coverage(), data: null});
-    const handle = createHistoryFunction({adapter: {readJSON: async () => null}, snapshot, clock: () => clock, edgeCache: true,
+    const handle = createHistoryFunction({adapter: storedTip(() => clock), snapshot, clock: () => clock, edgeCache: true,
       fetchImpl: async url => serve(url.slice(CLOUD.length))});
     const client = createHistoryClient('mainnet', {now: () => clock, fetchImpl: async path => { asked.push(path); return handle(new Request('https://explorer.example' + path)); }});
     if (!change) cloudUp = false;

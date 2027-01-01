@@ -123,7 +123,9 @@ export function loadHistoryRoute(client, {kind, id, cursor}, emit) {
   let active=true;
   Promise.resolve().then(()=>client.readiness()).then(async gate=>{
     if(!active)return;
-    if(!gate.ready){emit({status:'unavailable',gate});return;}
+    // An archive that is away for now is an error with another try, and a record page then asks the node; the
+    // rest (another network, an answer that is not this archive's) stays without one.
+    if(!gate.ready){emit(gate.reason==='UNAVAILABLE'?{status:'error',error:gate.error??{code:'UNAVAILABLE'}}:{status:'unavailable',gate});return;}
     try {
       const response=await (['block','transaction'].includes(kind)?client.record(kind,id):client.page(kind,cursor,kind==='address'?id:null));
       if(active)emit({status:'ready',response});
@@ -1181,7 +1183,7 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
     const [pages,setPages]=React.useState({key,stack:[FIRST_PAGE],part:0}),[stored,setState]=React.useState({status:'loading'}),[retry,setRetry]=React.useState(0);
     // The last pages of the Blocks list are read block by block: `jump` is {index, tip}, the page and the tip it counts from.
     const [slotted,setSlotted]=React.useState({key:null,status:'idle'}),[restarted,setRestarted]=React.useState(null);
-    const cache=React.useRef(new Map()),shown=React.useRef(null),keep=useFocusKeeper();
+    const cache=React.useRef(new Map()),shown=React.useRef(null),returns=React.useRef(0),keep=useFocusKeeper();
     const isActivity=kind==='transactions'||kind==='address';
     const stack=pages.key===key?pages.stack:[FIRST_PAGE],part=pages.key===key?pages.part:0,cursor=stack.at(-1).cursor,cacheKey=key+':'+(cursor||'first');
     const jump=pages.key===key&&pages.jump?pages.jump:null,jumpKey=jump?`${key}:${jump.tip}:${jump.index}:${retry}`:null;
@@ -1216,19 +1218,20 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         .then(value=>settle(Boolean(value),value),error=>settle(notHeld(error)?false:'unknown'));
       return()=>{active=false;};
     },[askKey,asking]);
+    const settled=value=>{
+      // A later page of a list whose snapshot has since been replaced cannot be read again: the list starts over from its newest page.
+      if(value.status==='error'&&value.error?.code==='EXPIRED'&&cursor){cache.current.clear();setRestarted(key);setPages({key,stack:[FIRST_PAGE],part:0});return;}
+      const tagged={...value,key:cacheKey};
+      if(value.status==='ready'){cache.current.set(cacheKey,tagged);while(cache.current.size>MAX_CACHED_PAGES)cache.current.delete(cache.current.keys().next().value);}
+      setState(tagged);
+    };
     React.useEffect(()=>{
       if(client.network!=='mainnet'||live||isActivity)return;
       if(cache.current.has(cacheKey)){
         const cached=cache.current.get(cacheKey);cache.current.delete(cacheKey);cache.current.set(cacheKey,cached);setState(cached);return;
       }
       setState({status:'loading',key:cacheKey});
-      return loadHistoryRoute(client,{kind,id,cursor},value=>{
-        // A later page of a list whose snapshot has since been replaced cannot be read again: the list starts over from its newest page.
-        if(value.status==='error'&&value.error?.code==='EXPIRED'&&cursor){cache.current.clear();setRestarted(key);setPages({key,stack:[FIRST_PAGE],part:0});return;}
-        const tagged={...value,key:cacheKey};
-        if(value.status==='ready'){cache.current.set(cacheKey,tagged);while(cache.current.size>MAX_CACHED_PAGES)cache.current.delete(cache.current.keys().next().value);}
-        setState(tagged);
-      });
+      return loadHistoryRoute(client,{kind,id,cursor},settled);
     },[key,cursor,live,retry]);
     React.useEffect(()=>{
       if(!jumpKey)return undefined;
@@ -1239,6 +1242,36 @@ export function createHistoryViews(React,Link,useLocation,client,{api=null,block
         .then(rows=>{if(active)setSlotted(rows.length===slots.length?{key:jumpKey,status:'ready',rows}:{key:jumpKey,status:'error'});},()=>{if(active)setSlotted({key:jumpKey,status:'error'});});
       return()=>{active=false;};
     },[jumpKey]);
+    // A list of blocks that could not be read comes back by itself, like Transactions: asked about once a minute, only
+    // while somebody looks, with the message and its button in place until there is something to show.
+    const listFailed=mainnet&&!isActivity&&!isBlock&&!isTransaction&&state.status==='error',slotsFailed=Boolean(jumpKey)&&slotted.key===jumpKey&&slotted.status==='error';
+    React.useEffect(()=>{
+      if(!jump)returns.current=0;
+      if(!listFailed&&!slotsFailed)return undefined;
+      let active=true,running=false,ticks=0,stop=null;
+      // The last pages take 25 reads each: when the archive gives one of their blocks and the page fails all the same, they wait longer and longer.
+      const every=slotsFailed?3*2**Math.min(returns.current,5):3;
+      const timer=setInterval(async()=>{
+        if(running||globalThis.document?.hidden)return;
+        if(++ticks%every!==0)return;
+        running=true;
+        try{
+          if(slotsFailed){
+            const slot=blockPageSlots({tip:jump.tip,coverage:jump.coverage,index:jump.index})?.[0];
+            if(slot===undefined||(await client.record('block',slot))?.data?.slot!==slot||!active)return;
+            returns.current++;keep();setRetry(value=>value+1);
+          }else await new Promise(resolve=>{
+            stop=loadHistoryRoute(client,{kind,id,cursor},value=>{
+              resolve();
+              if(value.status==='ready'||value.error?.code==='EXPIRED'){keep();settled(value);}
+            });
+          });
+        }catch{/* The message stays; the next turn asks again. */}
+        finally{running=false;}
+      },REFRESH_MS);
+      timer?.unref?.();
+      return()=>{active=false;clearInterval(timer);stop?.();};
+    },[cacheKey,listFailed,slotsFailed,jumpKey]);
     // A record page is named after its record ("Block 186,363", "Transaction 2DbuhM…X2Moqz"); the header gives the browser tab the same name.
     // The node's own answer, in the archive's shape, for a record the node holds and the archive may not yet.
     const fromNode=held===true?recordFromNode(kind,asked.value):null;

@@ -1,5 +1,20 @@
 # Automatic public history backup
 
+**Switched off (Dec 31, 2026).** The copy stands still since Dec 5, 2026, 10:06 UTC,
+at block 320,986: the collector had taken the chain's newest block, and the network
+replaced that one block a moment later. Its successor does not join the stored one
+("Archive continuation does not join stored history"), and nothing here can go back
+a block, so every run since then failed. The scheduled function `archive-record` and
+the address `archive-status` described below are gone; the collector's code and the
+stored objects stay. The history Function gives no answer from a copy older than a
+day. Before it is switched on again:
+  - take only blocks that are at least 200 behind the source's tip (the network
+    replaces up to 64);
+  - start in a new namespace, or go back to the last common block;
+  - divide the manifest: with 15,367 transactions (Dec 31) one file of 4 MiB lasts
+    only until about 17,000 to 20,000;
+  - report it when the copy falls behind.
+
 The Sydney archive remains the primary public history service. The Netlify
 `archive-record` scheduled function now copies its verified public block and
 transaction history into the site's `xeris-explorer-history` Blobs store every

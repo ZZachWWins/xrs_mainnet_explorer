@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createArchiveRecorder} from '../src/archive-recorder.mjs';
-import {config} from '../netlify/functions/archive-record.mjs';
-import {createArchiveStatus} from '../netlify/functions/archive-status.mjs';
+import {readdir} from 'node:fs/promises';
 
-test('archive collector is scheduled each minute, with no public route configured',()=>{assert.deepEqual(config,{schedule:'* * * * *'});});
+test('the collector is not scheduled, and no address reports a copy that nothing adds to (AUTOMATIC-BACKUP.md)',async()=>{
+  const functions=await readdir(new URL('../netlify/functions/',import.meta.url));
+  assert.deepEqual(functions.filter(name=>/^archive-(record|status)/.test(name)),[]);
+});
 test('collector uses only fixed public source and persists bounded catch-up progress',async()=>{
   let slot=0;const requests=[],calls=[];
   const archive={current:async()=>slot?{manifest:{tip:{slot},source_tip:{slot:50000}}}:null,
@@ -19,13 +21,6 @@ test('HTTP failures, wrong-chain headers and oversized bodies never reach storag
     let writes=0;const run=createArchiveRecorder({archive:{current:async()=>null,append:async()=>{writes++;}},clock:()=>0,log:()=>{},fetchImpl:async()=>response()});
     assert.equal((await (await run()).json()).status,'retry');assert.equal(writes,0);
   }
-});
-test('public progress reports only committed metadata and refuses query-selected stores and mutation methods',async()=>{
-  let reads=0;const status=createArchiveStatus({clock:()=>200000,archive:{current:async()=>{reads++;return {manifest:{generation:'inc-fixture',tip:{slot:1000,hash:'a'},source_tip:{slot:3000,hash:'b'},transaction_count:4,updated_at_ms:199000,refs:{secret:'not returned'}}};}}});
-  const response=await status(new Request('https://fixture/.netlify/functions/archive-status'));const body=await response.json();
-  assert.equal(body.status,'catching_up');assert.equal(body.blocks,1000);assert.equal(body.refs,undefined);
-  assert.equal((await status(new Request('https://fixture/?store=other'))).status,400);
-  assert.equal((await status(new Request('https://fixture/',{method:'POST'}))).status,405);assert.equal(reads,1);
 });
 test('a hung storage read cannot keep the scheduled handler waiting indefinitely',async()=>{
   let writes=0;const run=createArchiveRecorder({archive:{current:()=>new Promise(()=>{}),append:async()=>{writes++;}},ioTimeoutMs:5,log:()=>{}});
